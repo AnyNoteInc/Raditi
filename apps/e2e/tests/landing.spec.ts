@@ -1857,7 +1857,10 @@ test.describe('anchor of the address on a first load', () => {
       await expect(root).toHaveAttribute('data-fonts', 'ready')
       await expect(root).toHaveCSS('scroll-behavior', 'smooth')
       await arrived(page)
-      expect((await arrival(page, '#faq')).miss).toBeLessThanOrEqual(0.5)
+      // The sections above stand on fractions of a pixel and the scroll on whole ones: when the
+      // fonts come, the anchoring of the browser may move the window by one pixel. Less than a
+      // pixel and a half is «in place».
+      expect((await arrival(page, '#faq')).miss).toBeLessThanOrEqual(1.5)
     })
 
     test(`keeps the questions in their place after a reload at ${width}px`, async ({ page }) => {
