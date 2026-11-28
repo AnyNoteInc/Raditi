@@ -18,9 +18,9 @@ import type { WebSearchRefusal, WebSearchStore } from './web-search-store.ts'
  * addresses and never turns a search engine's pages into a search of its own.
  */
 const withoutSearch =
-  'Go on with what you have: open with webfetch addresses from the results, from the client or from pages you read; ' +
+  'Go on with what you have: open with read_page (or webfetch) addresses from the results, from the client or from pages you read; ' +
   'an address you only remember gets one try, and when it fails never try variants of it (another document number, id or path). ' +
-  'Never open a search engine (Google, Yandex, Bing, DuckDuckGo and the like) with webfetch or the browser: they answer the platform with a CAPTCHA or an empty page. ' +
+  'Never open a search engine (Google, Yandex, Bing, DuckDuckGo and the like) with read_page, webfetch or the browser: they answer the platform with a CAPTCHA or an empty page. ' +
   'A fact you could not read at its source: leave it out or mark it «не проверено», and say so in client_message.'
 
 /**

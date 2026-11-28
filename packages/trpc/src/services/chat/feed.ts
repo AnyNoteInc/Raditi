@@ -13,6 +13,7 @@ import {
   type FeedItem,
   type FeedTaskHead,
   type ScheduledRunTrigger,
+  type TaskKind,
   type TaskStatus,
 } from '@repo/domain'
 
@@ -117,8 +118,11 @@ export async function feedHead(
     modelClass: string | null
     /** The project of the chat (docs/plan/84-projects.md, ПР2). */
     projectId: string | null
-    /** `quick_edits` — the journal «Быстрые правки» (plan 98). */
-    kind?: 'chat' | 'quick_edits'
+    /**
+     * `quick_edits` — the journal «Быстрые правки» (plan 98); `claims_audit` (plan 101, К3) is
+     * never opened as a chat (accessibleTasks), but the type of the column has it.
+     */
+    kind?: TaskKind
   },
 ): Promise<FeedTaskHead> {
   const project =

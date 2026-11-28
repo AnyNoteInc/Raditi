@@ -78,6 +78,17 @@ describe('the host of a fetched page', () => {
     expect(serialized).not.toMatch(/secret-query|private|path|https/)
   })
 
+  it('is read for the platform page reader too (plan 101, К1), with the code of its refusal', () => {
+    expect(
+      only('raditi_read_page', {
+        status: 'completed',
+        input: { url: 'https://News.example/2026/item?token=abc', page: 2 },
+        output: JSON.stringify({ ok: false, code: 'PAGE_BLOCKED', message: 'x' }),
+        time,
+      }),
+    ).toMatchObject({ tool: 'read_page', host: 'news.example', code: 'PAGE_BLOCKED' })
+  })
+
   it('reads an IDN in its ASCII form and an IP address, and nothing that is no address', () => {
     expect(fetchedHost('https://пример.рф/')).toBe('xn--e1afmkfd.xn--p1ai')
     expect(fetchedHost('http://10.0.0.1/a')).toBe('10.0.0.1')

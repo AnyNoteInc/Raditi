@@ -270,13 +270,28 @@ export interface TurnOutputBatch {
   events: AgentEvent[]
 }
 
+/**
+ * The raw output of the agent's CLI as it came, for the operator's sealed log
+ * (docs/plan/101-harness-reliability.md, К2, ОН19): complete stdout lines and stderr text, not
+ * journaled and not masked here — core masks them before they are stored.
+ */
+export interface TurnRawOutput {
+  stdout?: readonly string[]
+  stderr?: string
+}
+
 export interface TurnAgentExec {
   readonly execId: string
   /**
    * Resolves once the output ended. The next batch is read only after `record` resolved, so a
-   * durable cursor never runs ahead of the journal; a rejection stops reading.
+   * durable cursor never runs ahead of the journal; a rejection stops reading. `raw`, when given,
+   * receives the raw output for the sealed log; it must never throw, and an executor that cannot
+   * deliver it (the runner, for now) ignores it.
    */
-  output(record: (batch: TurnOutputBatch) => Promise<void>): Promise<void>
+  output(
+    record: (batch: TurnOutputBatch) => Promise<void>,
+    raw?: (output: TurnRawOutput) => void,
+  ): Promise<void>
   wait(): Promise<ExecExit>
   kill(): Promise<void>
 }

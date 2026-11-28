@@ -1010,13 +1010,18 @@ model Task {
   @@index([projectId, updatedAt(sort: Desc), id(sort: Desc)], map: "tasks_project_updated_idx", where: raw("project_id IS NOT NULL AND deleted_at IS NULL"))
   /// One live quick task per person and workspace (docs/plan/98-quick-edits.md, БПр2).
   @@unique([workspaceId, createdById], map: "tasks_quick_edits_owner_key", where: raw("kind = 'quick_edits' AND deleted_at IS NULL"))
+  /// One live service task «Проверка ответов агента» per workspace (docs/plan/101-harness-reliability.md, К3, ОН20).
+  @@unique([workspaceId], map: "tasks_claims_audit_key", where: raw("kind = 'claims_audit' AND deleted_at IS NULL"))
   @@map("tasks")
 }
 
-/// Must equal taskKinds in @repo/domain.
+/// Must equal taskKinds in @repo/domain. `claims_audit` — the service task «Проверка ответов агента»
+/// of a workspace: the keys of the audits of claims, never billed (docs/plan/101-harness-reliability.md,
+/// К3, ОН20; CHECK tasks_kind_check).
 enum TaskKind {
   chat
   quick_edits
+  claims_audit
 }
 
 /// Must equal taskStatuses in @repo/domain (checked by a test).
@@ -2397,6 +2402,31 @@ model WebSearchCall {
   @@index([workspaceId, createdAt])
   @@index([createdAt])
   @@map("web_search_calls")
+}
+
+/// A segment of the raw output of a turn's CLI in raditi-logs (docs/plan/101-harness-reliability.md,
+/// К2, ОН19; spec §14): stdout without `raditi_draft` rows and stderr, masked, sealed by core with a
+/// data key of Transit `ws-<workspaceId>`. Only where the objects lie and their size, no text. No
+/// foreign keys: the row outlives its task, and core's sweep removes the objects after 180 days,
+/// then the row.
+model TurnRawLog {
+  id          String    @id @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  taskId      String    @map("task_id") @db.Uuid
+  turnNo      Int       @map("turn_no")
+  /// The lease epoch of the attempt that read the output; `seq` counts its segments from 0.
+  epoch       Int
+  seq         Int
+  /// `tasks/<taskId>/turns/<turnNo>/<id>/` in raditi-logs.
+  prefix      String    @db.VarChar(200)
+  /// Sealed bytes of the parts and the manifest; set with `written_at` once the manifest is stored.
+  sizeBytes   Int?      @map("size_bytes")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  writtenAt   DateTime? @map("written_at") @db.Timestamptz(6)
+
+  @@index([taskId, turnNo])
+  @@index([createdAt])
+  @@map("turn_raw_logs")
 }
 
 /// A published page of a workspace (docs/plan/69-pages.md): one address `<slug>.<PAGES_BASE_DOMAIN>`,

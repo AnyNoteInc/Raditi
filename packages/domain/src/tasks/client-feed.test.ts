@@ -604,6 +604,9 @@ describe('free text is allowed in four fields, the agent words of a browser ques
       freeStrings(z.toJSONSchema(feedPayloadSchemas[type]), type, found)
     expect([...found].sort()).toEqual([
       'feed.cancelled.objects[].title',
+      // A quote of the turn's own answer or blocks (plan 101, К3): core finds it there verbatim
+      // before it writes it; shown as text in the platform's line.
+      'feed.facts.claims[].quote',
       'feed.failure.objects[].title',
       // The name of a file the agent made, as it had it: shown, never read as markup.
       'feed.file.name',

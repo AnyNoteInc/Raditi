@@ -607,6 +607,29 @@ describe('the rows of a dialog', () => {
     ])
   })
 
+  // Plan 101, К3, ОН20: the audit of the answer adds its own row of quotes and closed reasons.
+  it('tells what the audit of the answer found worth checking again', () => {
+    const { feed } = showFeed(
+      [
+        {
+          id: '16',
+          at: '2026-10-17T09:50:00.000Z',
+          type: 'feed.facts',
+          layout: null,
+          sources: null,
+          claims: [
+            { kind: 'arithmetic', quote: 'выручка выросла вдвое' },
+            { kind: 'unsourced', quote: '29,6 ГВт' },
+          ],
+        },
+      ],
+      headOf({ status: 'awaiting_user' }),
+    )
+    expect(within(feed).getAllByRole('listitem').map(text)).toEqual([
+      'Что стоит перепроверить: «выручка выросла вдвое» — не сходится расчёт; «29,6 ГВт» — не указан источник.',
+    ])
+  })
+
   it('says what `/undo` took back, and what stayed by what the chat left', () => {
     const rewind = (id: string, site: 'none' | 'check' | 'elsewhere'): FeedRow => ({
       id,

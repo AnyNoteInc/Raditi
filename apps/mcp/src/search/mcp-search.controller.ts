@@ -16,7 +16,7 @@ import type { McpWebSearchService } from './web-search.ts'
  */
 export const webSearchDescription =
   'Search the public web: up to 5 results, each with its title, address and short excerpts. Use it to find public sources or to check current facts. ' +
-  'Open with webfetch an address from the results, from the client or from a page you read; an address you only remember gets one try. ' +
+  'Read an address from the results, from the client or from a page you read with read_page (webfetch when it cannot read it); an address you only remember gets one try. ' +
   'For the documentation of a library use context7 when you have it. ' +
   'query is a short search phrase of public words, at most 200 characters: never the chat, a secret, a value of a variable, personal data or anything of the site that is not public. ' +
   `A turn has ${webSearchDefaults.turn} searches, and every answer says how many are left (searchesLeft): plan them before the first — one topic a search, the most important first — and send at most as many at once as are left, never more than 3 at once. ` +

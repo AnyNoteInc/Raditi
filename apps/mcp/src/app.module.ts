@@ -9,6 +9,7 @@ import { ArtifactsModule } from './artifacts/artifacts.module.ts'
 import { MemoryModule } from './memory/memory.module.ts'
 import { assertMcpNestToolAuthorization } from './server/mcp-runtime.ts'
 import { PagesModule } from './pages/pages.module.ts'
+import { ReaderModule } from './reader/reader.module.ts'
 import { RepoModule } from './repo/repo.module.ts'
 import { ScheduleModule } from './schedule/schedule.module.ts'
 import { SearchModule } from './search/search.module.ts'
@@ -26,7 +27,8 @@ import { WebModule } from './web/web.module.ts'
  * Every composition serves site_info. The cloud browser of a chat (web_*, WebModule,
  * docs/plan/57-browser-tasks.md, Б20) is there wherever the browser worker is configured
  * (BROWSER_WORKER_URL). The web search (search_web, SearchModule) is offered while its access is
- * in Vault (`subs/search/yandex`). The pages of the workspace (page_*, PagesModule,
+ * in Vault (`subs/search/yandex`). The page reader (read_page, ReaderModule, docs/plan/101-harness-
+ * reliability.md, К1) — always. The pages of the workspace (page_*, PagesModule,
  * docs/plan/69-pages.md) — where PAGES_BASE_DOMAIN is set; its artifacts (artifact_*, ArtifactsModule,
  * docs/plan/88-artifacts.md, with the synonyms doc_* of plan 69) and
  * the scheduled tasks of the chat's author (schedule_*, ScheduleModule,
@@ -35,7 +37,7 @@ import { WebModule } from './web/web.module.ts'
  * repository of a chat's project (repo_*, RepoModule, §4.4) — always, offered to a turn whose plan
  * names one. The built-in server «ВКонтакте» (vk_*, VkModule, docs/plan/99-vk-community.md) — always,
  * offered to a turn whose workspace has it on. The modules come in this order — site_info, web,
- * search, artifacts, pages, memory, repo, schedule, vk — and so do their tools.
+ * search, reader, artifacts, pages, memory, repo, schedule, vk — and so do their tools.
  */
 @Module({})
 export class AppModule {
@@ -56,6 +58,7 @@ export class AppModule {
         SiteInfoModule,
         ...(worker ? [WebModule] : []),
         SearchModule,
+        ReaderModule,
         ArtifactsModule,
         ...(config.pages ? [PagesModule] : []),
         MemoryModule,

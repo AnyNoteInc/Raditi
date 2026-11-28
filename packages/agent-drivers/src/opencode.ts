@@ -381,9 +381,11 @@ const lookAdvice =
 
 /**
  * How to call the fetch tool (plan 101, §А.8): the CLI waits 30 s for a page by default, and a
- * page read as markdown or HTML fills the context with markup. Said only when the turn has it.
+ * page read as markdown or HTML fills the context with markup. The platform's reader comes first
+ * where the turn has it (К1, ОН18): webfetch is its fallback. Said only when the turn has webfetch.
  */
 const webfetchAdvice =
+  'To read a page prefer raditi_read_page when you have it; use webfetch for an address it cannot read. ' +
   'Call webfetch with timeout: 15 (seconds; a page that is silent by then rarely answers later) and, to read a page, format: "text".'
 
 /**

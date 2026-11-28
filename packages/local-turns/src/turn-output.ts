@@ -12,12 +12,15 @@ import {
   type AgentEvent,
   type ExecCursor,
   type ExecHandle,
+  type TurnRawOutput,
 } from '@repo/domain'
 
 const MAX_BYTES = 32 * 1024 * 1024
 /** What the drivers' parsers read of one line: a longer one yields no events there either. */
 const MAX_LINE_BYTES = 256 * 1024
 const MAX_CHUNKS = 100_000
+/** Left in the raw log in place of a stdout line longer than MAX_LINE_BYTES (plan 101, К2). */
+export const RAW_SKIPPED_LINE = JSON.stringify({ type: 'raditi_raw_log', skipped: true })
 /**
  * Left in place of a stdout line longer than MAX_LINE_BYTES, as the agent's message: a result is
  * read only from the last message, so a skipped final line never revives an older one. Not JSON.
@@ -83,6 +86,10 @@ export function maskOutputLine(text: string, values: readonly string[]): string 
  * line cannot revive an older result. Everything a turn prints stays bounded by MAX_BYTES.
  * The values of the client's variables of the turn (`envValues`) are masked in each line before
  * it is parsed (maskOutputLine). Returns only the events read here.
+ *
+ * `raw`, when given, receives the complete stdout lines as they were decoded (before masking) and
+ * the stderr text, for the operator's sealed log (docs/plan/101-harness-reliability.md, К2): core
+ * masks them before it stores them. An over-long line goes as a marker; `raw` never stops reading.
  */
 export async function readTurnOutput(
   handle: Pick<ExecHandle, 'output'>,
@@ -92,7 +99,18 @@ export async function readTurnOutput(
   knownSecrets: readonly string[] = [],
   start: TurnOutputStart = { cursor: { stdout: 0, stderr: 0 }, eventCount: 0 },
   envValues: readonly string[] = [],
+  raw?: (output: TurnRawOutput) => void,
 ): Promise<{ events: AgentEvent[]; cursor: ExecCursor }> {
+  const tell = (output: TurnRawOutput) => {
+    if (!raw) return
+    try {
+      raw(output)
+    } catch {
+      // The sealed log is evidence for the operator, never a reason to stop the turn.
+    }
+  }
+  const stderrText = new TextDecoder('utf-8')
+  let rawLines: string[] = []
   const cursor = { stdout: start.cursor.stdout, stderr: start.cursor.stderr }
   const events: AgentEvent[] = []
   let pending = Buffer.alloc(0)
@@ -115,6 +133,7 @@ export async function readTurnOutput(
     } catch {
       throw turnOutputRejected('Agent output is not valid UTF-8')
     }
+    if (raw) rawLines.push(text)
     const containsSecret = (value: unknown): boolean => {
       if (typeof value === 'string')
         return knownSecrets.some((secret) => secret.length > 0 && value.includes(secret))
@@ -132,7 +151,10 @@ export async function readTurnOutput(
     if (containsSecret(parsed)) throw turnOutputRejected('Agent output contains a turn credential')
     return parsed
   }
-  const skipped = (): AgentEvent[] => [{ type: 'message', text: SKIPPED_LINE_MESSAGE }]
+  const skipped = (): AgentEvent[] => {
+    if (raw) rawLines.push(RAW_SKIPPED_LINE)
+    return [{ type: 'message', text: SKIPPED_LINE_MESSAGE }]
+  }
   for await (const chunk of handle.output()) {
     assertActive()
     if (++chunks > MAX_CHUNKS) throw turnOutputTooLarge('Agent output chunk limit exceeded')
@@ -147,6 +169,10 @@ export async function readTurnOutput(
     if (cursor.stdout + cursor.stderr > MAX_BYTES)
       throw turnOutputTooLarge('Agent output limit exceeded')
     const batch: AgentEvent[] = []
+    if (chunk.stream === 'stderr' && raw) {
+      const text = stderrText.decode(chunk.data, { stream: true })
+      if (text) tell({ stderr: text })
+    }
     if (chunk.stream === 'stdout') {
       let offset = 0
       const bytes = Buffer.from(chunk.data)
@@ -170,10 +196,15 @@ export async function readTurnOutput(
     // A durable stdout cursor only acknowledges complete lines. On reconnect the
     // trailing partial line is replayed in full instead of losing its prefix; replaying stderr
     // and lines without events is idempotent, so only chunks that yield events are journaled.
+    if (rawLines.length > 0) {
+      tell({ stdout: rawLines })
+      rawLines = []
+    }
     const kept = accept(batch)
     if (kept.length > 0) await record({ ...cursor, stdout: cursor.stdout - lineBytes }, kept)
   }
   if (skipping) await record({ ...cursor }, accept(skipped()))
   else if (pending.length > 0) await record({ ...cursor }, accept(decode(pending)))
+  if (rawLines.length > 0) tell({ stdout: rawLines })
   return { events, cursor }
 }

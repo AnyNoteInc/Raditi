@@ -25,6 +25,7 @@ import type { ArtifactOutbox } from '../artifacts/artifact-outbox.ts'
 import type { ChatFiles } from './chat-files.ts'
 import type { ArtifactChecks } from '../artifacts/artifact-checks.ts'
 import type { TurnFacts } from './turn-facts.ts'
+import type { ClaimsAudit } from '../claims-audit/claims-audit.ts'
 import type { MemoryChanges } from './memory-changes.ts'
 import type { PageChanges } from './page-changes.ts'
 import type { RepoChanges, RepoTurnPreparer } from './repo-turns.ts'
@@ -110,6 +111,11 @@ export interface PassRunnerDependencies {
    * reliability.md, С2): frames left unchecked, links not opened. Absent — no such line.
    */
   turnFacts?: Pick<TurnFacts, 'tell'>
+  /**
+   * The audit of the claims of a completed turn's answer (docs/plan/101-harness-reliability.md,
+   * К3, ОН20): one GLM call the platform pays for, after the facts; never awaited, never throws.
+   */
+  claimsAudit?: Pick<ClaimsAudit, 'schedule'>
   /** What the turn asked of the pages besides versions (docs/plan/73-pages-sites.md, Дер23). */
   pageChanges?: Pick<PageChanges, 'apply'>
   /** What the turn asked of the memory of its chat (docs/plan/84-projects.md, ПР18). */
@@ -465,6 +471,8 @@ export class PassRunner {
       await this.deps.artifacts?.tell?.(job.taskId, ending.turn)
       // Below them, what the platform itself found unchecked (plan 101, С2). Never throws.
       await this.deps.turnFacts?.tell(job.taskId, ending.turn)
+      // Then, in the background, the audit of its claims (plan 101, К3): its row comes after.
+      this.deps.claimsAudit?.schedule(job.taskId, ending.turn)
     }
     // After the answer of the turn, so that its files stand below it in the chat. A turn without
     // files still settles the pages it named (docs/plan/69-pages.md, Ст6).

@@ -227,9 +227,14 @@ describe('OpenCode driver: prepared files and argv', () => {
     expect(open.agent.raditi!.prompt).toContain(
       'Call webfetch with timeout: 15 (seconds; a page that is silent by then rarely answers later) and, to read a page, format: "text".',
     )
+    // The platform's reader first, webfetch as its fallback (plan 101, К1, ОН18).
+    expect(open.agent.raditi!.prompt).toContain(
+      'To read a page prefer raditi_read_page when you have it; use webfetch for an address it cannot read.',
+    )
     const closed = config(await driver.prepare(context))
     expect(closed.permission.webfetch).toBe('deny')
     expect(closed.agent.raditi!.prompt).not.toContain('webfetch')
+    expect(closed.agent.raditi!.prompt).not.toContain('raditi_read_page')
   })
 
   it('switches off what would reach the network and allows or denies every tool outright', async () => {

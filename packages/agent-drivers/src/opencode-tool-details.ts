@@ -25,10 +25,15 @@ import { mcpToolPrefix } from './opencode-mcp.ts'
  *   the CLI's own `invalid` tool, `completed`, with the model's tool name and the error in `input`;
  * - `time.start` and `time.end` in milliseconds.
  *
+ * The host is read only for webfetch and the platform's page reader `read_page` (plan 101, К1):
+ * both fetch a public page, and the host alone tells the facts of the turn which links were opened.
  * A tool of the cloud browser (`web_*`) gets no host and nothing of its input: its addresses and
  * what it typed are never stored (spec §8).
  */
 export type ToolCallDetails = { code?: string; durationMs?: number; host?: string }
+
+/** The tools whose fetched host is kept: webfetch and the platform's page reader (К1). */
+const HOST_TOOLS: ReadonlySet<string> = new Set(['webfetch', `${mcpToolPrefix}read_page`])
 
 /** Only the head of an error is read: a status or a timeout is named at its start. */
 const ERROR_HEAD = 600
@@ -137,7 +142,7 @@ function durationOf(state: JsonObject): number | undefined {
 export function toolCallDetails(tool: string, state: JsonObject): ToolCallDetails {
   const code = codeOf(tool, state)
   const durationMs = durationOf(state)
-  const host = tool === 'webfetch' ? fetchedHost(object(state.input)?.url) : undefined
+  const host = HOST_TOOLS.has(tool) ? fetchedHost(object(state.input)?.url) : undefined
   return {
     ...(code === undefined ? {} : { code }),
     ...(durationMs === undefined ? {} : { durationMs }),

@@ -2284,6 +2284,32 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       expect([...first.items, ...second.items].map((item) => item.id)).toEqual(newestFirst(rows))
     })
 
+    it('never lists, counts, pins or finds the service task of the audit of claims (plan 101, К3)', async () => {
+      const { owner, workspaceId } = await chatOwner()
+      const caller = callerOf(owner)
+      const [chat] = await chats(workspaceId, [{}])
+      const auditId = chatId()
+      taskIds.push(auditId)
+      await db.task.create({
+        data: {
+          id: auditId,
+          workspaceId,
+          kind: 'claims_audit',
+          status: 'done',
+          billable: false,
+          needsBrowser: false,
+          title: 'Проверка ответов агента',
+          pinnedAt: new Date(),
+        },
+      })
+      const listed = await caller.task.list({})
+      expect(listed.items.map((item) => item.id)).toEqual([chat!.id])
+      expect(listed.pinned).toEqual([])
+      expect((await caller.task.search({ query: 'Проверка' })).items).toEqual([])
+      const { folders } = await caller.task.folders({})
+      expect(folders.reduce((sum, folder) => sum + folder.count, 0)).toBe(1)
+    })
+
     it('reads a page through the index of the workspace, not all of its chats', async () => {
       const { owner, workspaceId } = await chatOwner()
       const rows = await chats(

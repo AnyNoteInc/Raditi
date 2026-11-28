@@ -1,0 +1,268 @@
+import { Logger } from '@nestjs/common'
+import {
+  readPageLimits,
+  redactBrowserAddress,
+  type ReadPageCode,
+  type ReadPageResult,
+} from '@repo/domain'
+
+import type { McpTurnAccess } from '../access/mcp-access.ts'
+import { PageFetchError, type FetchPage, type FetchedPage } from './page-fetch.ts'
+import { charsetOf, decodeBody, htmlText, plainText, textPages } from './page-text.ts'
+import { wikipediaArticle } from './wikipedia.ts'
+
+/**
+ * `raditi_read_page` (docs/plan/101-harness-reliability.md, К1, ОН18): the main text of one public
+ * page, page by page. Nothing of a page is stored: every call fetches it again (the spirit of ВП4,
+ * no cache of the web). The journal of a turn is one log line a call — the host, the status, the
+ * bytes, the code and the time — never the path, the query or the text.
+ */
+
+/** What the agent does after a refusal: a fixed text a code, never words of the page. */
+const leaveIt =
+  'A fact you could not read at its source: leave it out or mark it «не проверено», and say so in client_message.'
+export const readPageRefusals: Readonly<Record<ReadPageCode, string>> = {
+  PAGE_NOT_FOUND: `The site has no page at this address (404). Never guess another address on this site; open a link from search results or from a page you read. ${leaveIt}`,
+  PAGE_BLOCKED:
+    'The site refused the reader (an anti-bot check, 401, 403, 429 or 451). Do not retry it with webfetch or wait for it: find the fact on another source, or open the page in the cloud browser (web_open) when you have it.',
+  PAGE_TIMEOUT: `The site did not answer within ${readPageLimits.timeoutMs / 1000} seconds. Try once more later in the turn at most, or use another source.`,
+  PAGE_TOO_LARGE: `The page is larger than ${readPageLimits.bodyBytes / 1024 / 1024} MB. Look for a shorter page of the same source (a section, a summary, an HTML version of a document).`,
+  PAGE_NOT_TEXT:
+    'The address is not a page of text (a PDF, an image, a file). Look for an HTML version of it, or say the client where the file is.',
+  PAGE_EMPTY:
+    'The page shows its text with scripts, so the reader got none. Open it in the cloud browser (web_open) when you have it, or use another source.',
+  PAGE_UNREACHABLE: `The site could not be reached (no such name, a failed connection or a server error). Check the address once; do not try variants of it. ${leaveIt}`,
+  PAGE_ADDRESS_REFUSED:
+    'Addresses of private networks, of this machine and of the platform are closed. Read the pages of the workspace with the platform tools.',
+  PAGE_OUT_OF_RANGE:
+    'The page has fewer parts than asked: read the parts its first answer names (pages).',
+  PAGE_TURN_LIMIT: `This turn has read ${readPageLimits.turnReads} pages, the limit. Write the answer from what you have, and name in client_message what is left unchecked.`,
+}
+
+/** The second failure on one host says so: the agent leaves the site. */
+const LEAVE_HOST = ' This site failed twice in this turn: do not open it again in this turn.'
+
+export type ReadPageAnswer =
+  ({ ok: true } & ReadPageResult) | { ok: false; code: ReadPageCode; message: string }
+
+/** Anti-bot pages, not words an article about one carries. */
+const CHALLENGE =
+  /Just a moment\.\.\.|Attention Required! \| Cloudflare|cf-chl-|Checking your browser before accessing|Are you a robot\?|Подтвердите, что запросы отправляли вы/i
+/**
+ * Marks an ordinary page carries too — Cloudflare's script on every page it serves, the captcha of a
+ * contact form: a challenge only under a refusing status or on a page without text of its own.
+ */
+const CHALLENGE_HINT =
+  /challenge-platform|DDoS-Guard|showcaptcha|smartcaptcha|g-recaptcha|h-captcha/i
+/** A challenge page is short; a long page that names one is content. */
+const CHALLENGE_MAX_BYTES = 64 * 1024
+
+const HTML_TYPES = /^(?:text\/html|application\/xhtml\+xml)\b/
+const TEXT_TYPES = /^(?:text\/(?:plain|markdown|csv|x-markdown)|application\/(?:json|ld\+json))\b/
+const XML_TYPES = /^(?:text\/xml|application\/(?:xml|rss\+xml|atom\+xml))\b/
+
+interface TurnReads {
+  touched: number
+  reads: number
+  hosts: Map<string, number>
+}
+
+export interface McpPageReaderDeps {
+  fetch: FetchPage
+  now?: () => number
+  log?: (line: string) => void
+  /** A turn untouched this long is forgotten. */
+  turnTtlMs?: number
+  /** At most this many fetches of the process run at once; later ones wait. */
+  concurrency?: number
+}
+
+export class McpPageReader {
+  readonly #logger = new Logger('McpPageReader')
+  readonly #log: (line: string) => void
+  readonly #now: () => number
+  readonly #turns = new Map<string, TurnReads>()
+  readonly #ttlMs: number
+  readonly #concurrency: number
+  #running = 0
+  readonly #waiting: (() => void)[] = []
+
+  constructor(private readonly deps: McpPageReaderDeps) {
+    this.#log = deps.log ?? ((line) => this.#logger.log(line))
+    this.#now = deps.now ?? Date.now
+    this.#ttlMs = deps.turnTtlMs ?? 6 * 60 * 60 * 1000
+    this.#concurrency = deps.concurrency ?? 8
+  }
+
+  async read(scope: McpTurnAccess, address: string, page = 1): Promise<ReadPageAnswer> {
+    const turnKey = `${scope.taskId}:${scope.sessionId}:${scope.firstEpoch}:${scope.turn}`
+    const turn = this.#turn(turnKey)
+    const requested = URL.parse(address)
+    if (requested === null) return this.#refusal('PAGE_UNREACHABLE', false)
+    requested.hash = ''
+    const host = requested.hostname.toLowerCase()
+    if (turn.reads >= readPageLimits.turnReads) {
+      this.#journal(scope, host, 0, 0, 'PAGE_TURN_LIMIT', 0)
+      return this.#refusal('PAGE_TURN_LIMIT', false)
+    }
+    turn.reads += 1
+    const article = wikipediaArticle(requested)
+    const started = this.#now()
+    let fetched: FetchedPage
+    try {
+      fetched = await this.#limited(() => this.deps.fetch(article?.api ?? requested))
+    } catch (error) {
+      const code = fetchCode(error)
+      this.#journal(scope, host, 0, 0, code, this.#now() - started)
+      return this.#failed(turn, host, code)
+    }
+    const bytes = fetched.body.length
+    const code = this.#statusCode(fetched)
+    if (code !== undefined) {
+      this.#journal(scope, host, fetched.status, bytes, code, this.#now() - started)
+      return this.#failed(turn, host, code)
+    }
+    const extracted = extract(fetched)
+    if (extracted.code !== undefined) {
+      const failure =
+        extracted.code === 'PAGE_EMPTY' && challengeLike(fetched, CHALLENGE_HINT)
+          ? 'PAGE_BLOCKED'
+          : extracted.code
+      this.#journal(scope, host, fetched.status, bytes, failure, this.#now() - started)
+      return this.#failed(turn, host, failure)
+    }
+    const pages = textPages(extracted.text, readPageLimits.pageChars, readPageLimits.maxPages)
+    if (page > pages.length) {
+      this.#journal(scope, host, fetched.status, bytes, 'PAGE_OUT_OF_RANGE', this.#now() - started)
+      return {
+        ok: false,
+        code: 'PAGE_OUT_OF_RANGE',
+        message: `${readPageRefusals.PAGE_OUT_OF_RANGE} This page has ${pages.length}.`,
+      }
+    }
+    this.#journal(scope, host, fetched.status, bytes, 'ok', this.#now() - started)
+    const shown = article ? article.page : fetched.url
+    return {
+      ok: true,
+      url: redactBrowserAddress(shown.href),
+      title: extracted.title,
+      status: fetched.status,
+      page,
+      pages: pages.length,
+      text: pages[page - 1]!,
+      source: article ? 'wikipedia' : 'page',
+    }
+  }
+
+  #statusCode(fetched: FetchedPage): ReadPageCode | undefined {
+    const { status } = fetched
+    if (status === 404 || status === 410) return 'PAGE_NOT_FOUND'
+    if ([401, 403, 429, 451].includes(status)) return 'PAGE_BLOCKED'
+    // A challenge comes with 403 or 503 as often as with 200.
+    if (challengeLike(fetched, CHALLENGE)) return 'PAGE_BLOCKED'
+    if (status >= 400 && challengeLike(fetched, CHALLENGE_HINT)) return 'PAGE_BLOCKED'
+    if (status >= 300 && status < 400) return 'PAGE_UNREACHABLE'
+    if (status >= 400 || status < 200) return 'PAGE_UNREACHABLE'
+    return undefined
+  }
+
+  #failed(turn: TurnReads, host: string, code: ReadPageCode): ReadPageAnswer {
+    const siteFailure =
+      code !== 'PAGE_ADDRESS_REFUSED' && code !== 'PAGE_TOO_LARGE' && code !== 'PAGE_NOT_TEXT'
+    if (siteFailure && turn.hosts.size < 64) turn.hosts.set(host, (turn.hosts.get(host) ?? 0) + 1)
+    return this.#refusal(code, (turn.hosts.get(host) ?? 0) >= 2)
+  }
+
+  #refusal(code: ReadPageCode, leave: boolean): ReadPageAnswer {
+    return { ok: false, code, message: `${readPageRefusals[code]}${leave ? LEAVE_HOST : ''}` }
+  }
+
+  /**
+   * One line a call: the turn's ids, the host, the status, the bytes, the code and the time. The
+   * address's path and query may carry what the client is about; they never reach the log.
+   */
+  #journal(
+    scope: McpTurnAccess,
+    host: string,
+    status: number,
+    bytes: number,
+    code: string,
+    ms: number,
+  ): void {
+    this.#log(
+      `read_page task=${scope.taskId} turn=${scope.turn} host=${safeHost(host)} status=${status} bytes=${bytes} code=${code} ms=${Math.round(ms)}`,
+    )
+  }
+
+  async #limited<T>(work: () => Promise<T>): Promise<T> {
+    if (this.#running >= this.#concurrency)
+      await new Promise<void>((resolve) => this.#waiting.push(resolve))
+    this.#running += 1
+    try {
+      return await work()
+    } finally {
+      this.#running -= 1
+      this.#waiting.shift()?.()
+    }
+  }
+
+  #turn(key: string): TurnReads {
+    const now = this.#now()
+    for (const [old, reads] of this.#turns) {
+      if (now - reads.touched <= this.#ttlMs && this.#turns.size <= 5_000) break
+      this.#turns.delete(old)
+    }
+    let reads = this.#turns.get(key)
+    if (reads) this.#turns.delete(key)
+    else reads = { touched: now, reads: 0, hosts: new Map() }
+    reads.touched = now
+    // Kept in the order of use: the oldest is always first.
+    this.#turns.set(key, reads)
+    return reads
+  }
+}
+
+/** A short body that carries a mark of an anti-bot page. */
+function challengeLike(fetched: FetchedPage, marks: RegExp): boolean {
+  return fetched.body.length <= CHALLENGE_MAX_BYTES && marks.test(fetched.body.toString('utf8'))
+}
+
+/** A host as a log line may carry it: lower-case letters, digits, dots, dashes, brackets, colons. */
+function safeHost(host: string): string {
+  return /^[a-z0-9.:[\]-]{1,253}$/.test(host) ? host : 'invalid'
+}
+
+function fetchCode(error: unknown): ReadPageCode {
+  if (!(error instanceof PageFetchError)) return 'PAGE_UNREACHABLE'
+  switch (error.reason) {
+    case 'address_refused':
+      return 'PAGE_ADDRESS_REFUSED'
+    case 'timeout':
+      return 'PAGE_TIMEOUT'
+    case 'too_large':
+      return 'PAGE_TOO_LARGE'
+    default:
+      return 'PAGE_UNREACHABLE'
+  }
+}
+
+function extract(
+  fetched: FetchedPage,
+):
+  | { code: ReadPageCode; title?: never; text?: never }
+  | { code?: never; title: string; text: string } {
+  const type = fetched.contentType.trim()
+  const html = HTML_TYPES.test(type)
+  const xml = XML_TYPES.test(type)
+  // A server that names no type: a body that starts like HTML is read as one.
+  const sniffed =
+    type === '' &&
+    /^\s*(?:<!doctype html|<html\b)/i.test(fetched.body.subarray(0, 512).toString('latin1'))
+  if (!html && !sniffed && !xml && !TEXT_TYPES.test(type)) return { code: 'PAGE_NOT_TEXT' }
+  const body = decodeBody(fetched.body, charsetOf(type, fetched.body))
+  if (body.includes('\u0000')) return { code: 'PAGE_NOT_TEXT' }
+  const read =
+    html || sniffed ? htmlText(body, fetched.url) : { title: '', text: plainText(body, xml) }
+  if (read.text.trim().length < 40) return { code: 'PAGE_EMPTY' }
+  return read
+}

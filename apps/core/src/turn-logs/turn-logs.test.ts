@@ -1,0 +1,440 @@
+import { randomBytes, randomUUID } from 'node:crypto'
+
+import { ENV_VALUE_MASK, type ObjectStorage, type SecretStore } from '@repo/domain'
+import { describe, expect, it, vi } from 'vitest'
+
+import {
+  RAW_LOG_LINE_BYTES,
+  RAW_LOG_SEGMENT_BYTES,
+  RawLogBuffer,
+  isDraftLine,
+  rawStdoutLine,
+} from './raw-log-lines.ts'
+import { openRawLog, rawLogObjectKeys, sealRawLog, storeRawLog } from './raw-log-seal.ts'
+import { RawTurnLogs, type RawLogRows } from './raw-turn-logs.ts'
+import { RetentionSweep, type RetentionRows } from './retention-sweep.ts'
+import { rawLogTargetOf, readRawLogs, terminalSafe, type RawLogReaders } from './raw-log-cli.ts'
+
+const SECRET = 'client-secret-value-123'
+const CREDENTIAL = 'llm-turn-key-abcdef0123456789'
+
+/** Transit: wraps by remembering; the wrapped form says nothing of the key. */
+function fakeTransit() {
+  const wrapped = new Map<string, { key: string; plaintext: Uint8Array }>()
+  const secrets = {
+    transitDataKey: vi.fn(async (key: string) => {
+      const plaintext = new Uint8Array(randomBytes(32))
+      const ciphertext = `vault:v1:${randomUUID()}`
+      wrapped.set(ciphertext, { key, plaintext: new Uint8Array(plaintext) })
+      return { plaintext, ciphertext }
+    }),
+    transitDecryptDataKey: vi.fn(async (key: string, ciphertext: string) => {
+      const found = wrapped.get(ciphertext)
+      if (!found || found.key !== key) throw new Error('400 from Transit')
+      return new Uint8Array(found.plaintext)
+    }),
+  } satisfies Pick<SecretStore, 'transitDataKey' | 'transitDecryptDataKey'>
+  return secrets
+}
+
+function fakeStorage() {
+  const objects = new Map<string, Uint8Array>()
+  const storage = {
+    put: vi.fn(
+      async (bucket: string, key: string, body: Uint8Array | AsyncIterable<Uint8Array>) => {
+        if (!(body instanceof Uint8Array)) throw new Error('expected bytes')
+        objects.set(`${bucket}/${key}`, new Uint8Array(body))
+      },
+    ),
+    get: vi.fn(async (bucket: string, key: string) => {
+      const bytes = objects.get(`${bucket}/${key}`)
+      if (!bytes) return null
+      return (async function* () {
+        yield bytes
+      })()
+    }),
+    delete: vi.fn(async (bucket: string, key: string) => {
+      objects.delete(`${bucket}/${key}`)
+    }),
+  } satisfies Pick<ObjectStorage, 'put' | 'get' | 'delete'>
+  return { storage, objects }
+}
+
+function fakeRows() {
+  const rows: Array<{
+    id: string
+    prefix: string
+    createdAt: Date
+    seq: number
+    written?: number
+  }> = []
+  const store: RawLogRows = {
+    open: vi.fn(async (input) => {
+      const id = randomUUID()
+      const row = {
+        id,
+        prefix: `tasks/${input.taskId}/turns/${input.turnNo}/${id}/`,
+        createdAt: new Date(),
+        seq: input.seq,
+      }
+      rows.push(row)
+      return { id, prefix: row.prefix, createdAt: row.createdAt }
+    }),
+    markWritten: vi.fn(async ({ id, sizeBytes }) => {
+      const row = rows.find((item) => item.id === id)
+      if (!row || row.written !== undefined) return false
+      row.written = sizeBytes
+      return true
+    }),
+  }
+  return { store, rows }
+}
+
+const ref = { workspaceId: randomUUID(), taskId: randomUUID(), turnNo: 2, epoch: 1 }
+const quiet = { warn: vi.fn() }
+
+describe('raw log lines', () => {
+  it('drops only the wrapper drafts', () => {
+    expect(isDraftLine('{"type":"raditi_draft","kind":"text","text":"Hi"}')).toBe(true)
+    expect(isDraftLine('{"type":"text","text":"raditi_draft"}')).toBe(false)
+    expect(isDraftLine('raditi_draft is not JSON')).toBe(false)
+    expect(rawStdoutLine('{"type":"raditi_draft","kind":"reasoning","text":"…"}', [])).toBeNull()
+  })
+
+  it('masks values string by string in JSON lines and as text in other lines', () => {
+    const json = rawStdoutLine(JSON.stringify({ type: 'tool', output: `x ${SECRET} y` }), [SECRET])
+    expect(json).not.toContain(SECRET)
+    expect(JSON.parse(json!)).toEqual({ type: 'tool', output: `x ${ENV_VALUE_MASK} y` })
+    expect(rawStdoutLine(`plain ${SECRET}`, [SECRET])).toBe(`plain ${ENV_VALUE_MASK}`)
+  })
+
+  it('replaces an over-long line by a marker', () => {
+    const line = rawStdoutLine('x'.repeat(RAW_LOG_LINE_BYTES + 1), [])
+    expect(JSON.parse(line!)).toEqual({
+      type: 'raditi_raw_log',
+      skipped: 'line_too_long',
+      bytes: RAW_LOG_LINE_BYTES + 1,
+    })
+  })
+
+  it('masks a value of stderr split between two chunks', () => {
+    const buffer = new RawLogBuffer([SECRET])
+    buffer.appendStderr(`error: ${SECRET.slice(0, 7)}`)
+    buffer.appendStderr(`${SECRET.slice(7)} failed\nnext`)
+    const segment = buffer.take(true)!
+    expect(segment.stderr).toBe(`error: ${ENV_VALUE_MASK} failed\nnext`)
+    expect(buffer.take(true)).toBeNull()
+  })
+})
+
+describe('sealed raw log', () => {
+  const identity = { ...ref, seq: 0, logId: randomUUID(), createdAt: new Date().toISOString() }
+
+  it('round-trips through the data key of the workspace and refuses a changed part', async () => {
+    const secrets = fakeTransit()
+    const { storage, objects } = fakeStorage()
+    const segment = { stdout: ['{"type":"step"}', 'visible-words'], stderr: 'warn\n', bytes: 0 }
+    const sealed = await sealRawLog(secrets, identity, segment, false)
+    expect(secrets.transitDataKey).toHaveBeenCalledWith(`ws-${ref.workspaceId}`)
+    const prefix = `tasks/${ref.taskId}/turns/2/${identity.logId}/`
+    await storeRawLog(storage, prefix, sealed)
+    expect([...objects.keys()]).toEqual(rawLogObjectKeys(prefix).map((key) => `logs/${key}`))
+    // Neither the text nor the plain key is in S3.
+    for (const bytes of objects.values())
+      expect(Buffer.from(bytes).toString()).not.toContain('visible-words')
+
+    const { createdAt: _, ...expected } = identity
+    const opened = await openRawLog(storage, secrets, prefix, expected)
+    expect(opened.stdout).toBe('{"type":"step"}\nvisible-words\n')
+    expect(opened.stderr).toBe('warn\n')
+
+    await expect(openRawLog(storage, secrets, prefix, { ...expected, seq: 1 })).rejects.toThrow(
+      'names another log',
+    )
+    await expect(
+      openRawLog(storage, secrets, prefix, { ...expected, createdAt: new Date(0).toISOString() }),
+    ).rejects.toThrow('names another log')
+    await expect(
+      openRawLog(storage, secrets, prefix, { ...expected, createdAt: identity.createdAt }),
+    ).resolves.toMatchObject({ stderr: 'warn\n' })
+    const stdoutKey = `logs/${prefix}stdout.jsonl.zst.enc`
+    const body = objects.get(stdoutKey)!
+    body[body.length - 1]! ^= 1
+    await expect(openRawLog(storage, secrets, prefix, expected)).rejects.toThrow(
+      'does not match its manifest',
+    )
+  })
+
+  it('refuses a part sealed for another segment even with a matching manifest hash', async () => {
+    const secrets = fakeTransit()
+    const { storage } = fakeStorage()
+    const segment = { stdout: ['a'], stderr: '', bytes: 0 }
+    const sealed = await sealRawLog(secrets, identity, segment, false)
+    // The manifest claims another seq: the AAD no longer matches the tag.
+    const forged = { ...sealed, manifest: { ...sealed.manifest, seq: 5 } }
+    await storeRawLog(storage, 'p/', forged)
+    const { createdAt: _, ...expected } = identity
+    await expect(openRawLog(storage, secrets, 'p/', { ...expected, seq: 5 })).rejects.toThrow(
+      'authentication failed',
+    )
+  })
+})
+
+describe('RawTurnLogs', () => {
+  it('writes masked output without drafts in segments, row first, manifest last', async () => {
+    const secrets = fakeTransit()
+    const { storage, objects } = fakeStorage()
+    const { store, rows } = fakeRows()
+    const onSegment = vi.fn()
+    const logs = new RawTurnLogs({ rows: store, storage, secrets, logger: quiet, onSegment })
+    const log = logs.open(ref, { envValues: [SECRET], credentials: [CREDENTIAL] })
+    log.append({
+      stdout: [
+        '{"type":"raditi_draft","kind":"text","text":"half"}',
+        JSON.stringify({ type: 'text', text: `value ${SECRET} key ${CREDENTIAL}` }),
+      ],
+      stderr: `stderr ${SECRET}\n`,
+    })
+    // A segment of its own once the buffer passes the size of a segment.
+    log.append({ stdout: ['y'.repeat(200_000)] })
+    for (let index = 0; index < Math.ceil(RAW_LOG_SEGMENT_BYTES / 200_000); index++)
+      log.append({ stdout: ['z'.repeat(200_000)] })
+    log.append({ stdout: ['last'] })
+    await log.close()
+
+    expect(rows.map((row) => row.seq)).toEqual([0, 1])
+    expect(rows.every((row) => row.written! > 0)).toBe(true)
+    expect(onSegment).toHaveBeenCalledTimes(2)
+    expect(onSegment).toHaveBeenCalledWith('written')
+    const first = await openRawLog(storage, secrets, rows[0]!.prefix, {
+      ...ref,
+      seq: 0,
+      logId: rows[0]!.id,
+    })
+    expect(first.stdout).not.toContain('raditi_draft')
+    expect(first.stdout).not.toContain(SECRET)
+    expect(first.stdout).not.toContain(CREDENTIAL)
+    expect(first.stdout).toContain(ENV_VALUE_MASK)
+    expect(first.stderr).toBe(`stderr ${ENV_VALUE_MASK}\n`)
+    const second = await openRawLog(storage, secrets, rows[1]!.prefix, {
+      ...ref,
+      seq: 1,
+      logId: rows[1]!.id,
+    })
+    expect(second.stdout.endsWith('last\n')).toBe(true)
+    expect(objects.size).toBe(6)
+  })
+
+  it('never throws to the turn: a failed segment is counted and the row stays for the sweep', async () => {
+    const secrets = fakeTransit()
+    secrets.transitDataKey.mockRejectedValueOnce(new Error('503 from Transit'))
+    const { storage, objects } = fakeStorage()
+    const { store, rows } = fakeRows()
+    const onSegment = vi.fn()
+    const logger = { warn: vi.fn() }
+    const log = new RawTurnLogs({ rows: store, storage, secrets, logger, onSegment }).open(ref, {
+      envValues: [],
+      credentials: [],
+    })
+    log.append({ stdout: ['one'] })
+    await expect(log.close()).resolves.toBeUndefined()
+    expect(onSegment).toHaveBeenCalledWith('failed')
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.written).toBeUndefined()
+    expect(objects.size).toBe(0)
+    expect(logger.warn.mock.calls.flat().join('\n')).not.toContain('one')
+    // After close nothing more is taken.
+    log.append({ stdout: ['two'] })
+    await log.close()
+    expect(rows).toHaveLength(1)
+  })
+
+  it('writes nothing for an attempt without output', async () => {
+    const { store, rows } = fakeRows()
+    const log = new RawTurnLogs({
+      rows: store,
+      storage: fakeStorage().storage,
+      secrets: fakeTransit(),
+      logger: quiet,
+    }).open(ref, { envValues: [], credentials: [] })
+    log.append({ stdout: ['{"type":"raditi_draft","kind":"text","text":"x"}'] })
+    await log.close()
+    expect(rows).toHaveLength(0)
+  })
+})
+
+describe('RetentionSweep', () => {
+  function rowsOf(expired: string[], layout: number[], searches: number[]) {
+    const deleted: string[] = []
+    const rows: RetentionRows = {
+      expiredRawLogs: vi.fn(async () =>
+        expired.map((id, seq) => ({
+          id,
+          workspaceId: ref.workspaceId,
+          taskId: ref.taskId,
+          turnNo: 1,
+          epoch: 1,
+          seq,
+          prefix: `tasks/${ref.taskId}/turns/1/${id}/`,
+          createdAt: new Date(0),
+        })),
+      ),
+      deleteRawLog: vi.fn(async (id: string) => {
+        deleted.push(id)
+        return true
+      }),
+      deleteLayoutChecks: vi.fn(async () => layout.shift() ?? 0),
+      deleteWebSearchCalls: vi.fn(async () => searches.shift() ?? 0),
+    }
+    return { rows, deleted }
+  }
+
+  it('deletes the objects of an expired segment before its row, and rows in batches', async () => {
+    const { storage } = fakeStorage()
+    const { rows, deleted } = rowsOf(['a', 'b'], [5_000, 12], [3])
+    const onSwept = vi.fn()
+    await new RetentionSweep({ rows, storage, logger: quiet, onSwept }).tick()
+    expect(storage.delete.mock.calls.map(([bucket, key]) => `${bucket}/${key}`)).toEqual([
+      ...rawLogObjectKeys(`tasks/${ref.taskId}/turns/1/a/`).map((key) => `logs/${key}`),
+      ...rawLogObjectKeys(`tasks/${ref.taskId}/turns/1/b/`).map((key) => `logs/${key}`),
+    ])
+    expect(deleted).toEqual(['a', 'b'])
+    expect(rows.deleteLayoutChecks).toHaveBeenCalledTimes(2)
+    expect(onSwept.mock.calls).toEqual([
+      ['raw_log', 2],
+      ['layout_check', 5_012],
+      ['web_search', 3],
+    ])
+  })
+
+  it('keeps the row of a segment whose object could not be deleted, and goes on', async () => {
+    const { storage } = fakeStorage()
+    storage.delete.mockRejectedValueOnce(new Error('S3 503'))
+    const { rows, deleted } = rowsOf(['a', 'b'], [], [])
+    const logger = { warn: vi.fn() }
+    await new RetentionSweep({ rows, storage, logger }).tick()
+    expect(deleted).toEqual(['b'])
+    expect(logger.warn).toHaveBeenCalledWith('retention_sweep_failed kind=raw_log_segment')
+  })
+
+  it('a failing kind does not stop the others', async () => {
+    const { storage } = fakeStorage()
+    const { rows } = rowsOf([], [], [1])
+    vi.mocked(rows.deleteLayoutChecks).mockRejectedValueOnce(new Error('db'))
+    const onSwept = vi.fn()
+    const logger = { warn: vi.fn() }
+    await new RetentionSweep({ rows, storage, logger, onSwept }).tick()
+    expect(logger.warn).toHaveBeenCalledWith('retention_sweep_failed kind=layout_check')
+    expect(onSwept).toHaveBeenCalledWith('web_search', 1)
+  })
+})
+
+describe('operator command', () => {
+  it('parses a task or a turn of a task', () => {
+    const task = randomUUID()
+    expect(rawLogTargetOf(task)).toEqual({ taskId: task })
+    expect(rawLogTargetOf(`${task}/3`)).toEqual({ taskId: task, turnNo: 3 })
+    expect(terminalSafe('a\u001b]52;c;eA==\u0007b\tc\rd\n')).toBe(
+      'a\\u001b]52;c;eA==\\u0007b\tc\\u000dd\n',
+    )
+    expect(() => rawLogTargetOf(`${task}/0`)).toThrow()
+    expect(() => rawLogTargetOf('nope')).toThrow()
+  })
+
+  it('writes the audit entry before anything is unwrapped, then prints the log', async () => {
+    const secrets = fakeTransit()
+    const { storage } = fakeStorage()
+    const { store, rows } = fakeRows()
+    const log = new RawTurnLogs({ rows: store, storage, secrets, logger: quiet }).open(ref, {
+      envValues: [],
+      credentials: [],
+    })
+    log.append({ stdout: ['{"type":"step"}'], stderr: 'oops\n' })
+    await log.close()
+    const order: string[] = []
+    const create = vi.fn(async () => {
+      order.push('audit')
+      return {}
+    })
+    const queryRaw = vi.fn(async () =>
+      rows.map((row) => ({
+        id: row.id,
+        workspace_id: ref.workspaceId,
+        task_id: ref.taskId,
+        turn_no: ref.turnNo,
+        epoch: ref.epoch,
+        seq: row.seq,
+        prefix: row.prefix,
+        created_at: row.createdAt,
+      })),
+    )
+    const readers = {
+      db: { $queryRaw: queryRaw, auditLog: { create } },
+      storage,
+      secrets: {
+        transitDecryptDataKey: (key: string, ciphertext: string) => {
+          order.push('unwrap')
+          return secrets.transitDecryptDataKey(key, ciphertext)
+        },
+      },
+    } as unknown as RawLogReaders
+    const written: string[] = []
+    const count = await readRawLogs(
+      readers,
+      { taskId: ref.taskId, turnNo: 2 },
+      { operator: 'ops', reason: 'жалоба клиента' },
+      (text) => written.push(text),
+    )
+    expect(count).toBe(1)
+    expect(order).toEqual(['audit', 'unwrap'])
+    expect(create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorType: 'operator',
+        actorId: 'ops',
+        action: 'turn.raw_log.read',
+        workspaceId: ref.workspaceId,
+        targetId: ref.taskId,
+        meta: { reason: 'жалоба клиента', turnNo: 2, segments: [rows[0]!.id] },
+      }),
+    })
+    expect(written.join('')).toContain('{"type":"step"}')
+    expect(written.join('')).toContain('oops')
+  })
+
+  it('prints the agent output with its escape sequences neutralised', async () => {
+    const secrets = fakeTransit()
+    const { storage } = fakeStorage()
+    const { store, rows } = fakeRows()
+    const log = new RawTurnLogs({ rows: store, storage, secrets, logger: quiet }).open(ref, {
+      envValues: [],
+      credentials: [],
+    })
+    log.append({ stderr: 'red \u001b[31mtext\n' })
+    await log.close()
+    const readers = {
+      db: {
+        $queryRaw: vi.fn(async () =>
+          rows.map((row) => ({
+            id: row.id,
+            workspace_id: ref.workspaceId,
+            task_id: ref.taskId,
+            turn_no: ref.turnNo,
+            epoch: ref.epoch,
+            seq: row.seq,
+            prefix: row.prefix,
+            created_at: row.createdAt,
+          })),
+        ),
+        auditLog: { create: vi.fn(async () => ({})) },
+      },
+      storage,
+      secrets,
+    } as unknown as RawLogReaders
+    const written: string[] = []
+    await readRawLogs(readers, { taskId: ref.taskId }, { operator: 'ops', reason: 'r' }, (text) =>
+      written.push(text),
+    )
+    expect(written.join('')).toContain('red \\u001b[31mtext')
+    expect(written.join('')).not.toContain('\u001b')
+  })
+})

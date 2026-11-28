@@ -38,6 +38,7 @@ import { TURN_EXECUTOR, WARM_SANDBOXES } from './turns.tokens.ts'
 import { CoreWarmSandboxes } from './warm-turn-sandboxes.ts'
 import type { GitWorkspaceService } from '../git-workspace/git-workspace.service.ts'
 import { GIT_WORKSPACE } from '../git-workspace/git-workspace.tokens.ts'
+import { RawTurnLogs } from '../turn-logs/raw-turn-logs.ts'
 
 type RecoveryAssignments = ConstructorParameters<typeof TurnExecRecovery>[0]['assignments']
 
@@ -116,6 +117,7 @@ export const turnEngineProviders: Provider[] = [
       prisma: PrismaClient,
       storage: ObjectStorage,
       repository: GitWorkspaceService | null,
+      rawLogs: RawTurnLogs | null,
     ): TurnSupervisor | null => {
       const [driver] = drivers.list()
       if (!driver) return null
@@ -133,6 +135,8 @@ export const turnEngineProviders: Provider[] = [
         skillFiles: new TaskSkillFiles(prisma, storage),
         // The trusted git of the repositories of projects (docs/plan/84-projects.md, ПР12).
         repository,
+        // The sealed raw log of each attempt (docs/plan/101-harness-reliability.md, К2).
+        rawLogs,
       })
     },
     inject: [
@@ -147,6 +151,8 @@ export const turnEngineProviders: Provider[] = [
       PRISMA,
       OBJECT_STORAGE,
       { token: GIT_WORKSPACE, optional: true },
+      // Optional: the stands compose the engine without the module of raw logs.
+      { token: RawTurnLogs, optional: true },
     ],
   },
   {
@@ -161,8 +167,10 @@ export const turnEngineProviders: Provider[] = [
       live: LiveTurns,
       credentials: TurnCredentialSource,
       repository: GitWorkspaceService | null,
+      rawLogs: RawTurnLogs | null,
     ): TurnExecRecovery =>
       new TurnExecRecovery({
+        rawLogs,
         leases,
         assignments,
         executor,
@@ -183,6 +191,7 @@ export const turnEngineProviders: Provider[] = [
       LiveTurns,
       TURN_CREDENTIALS,
       { token: GIT_WORKSPACE, optional: true },
+      { token: RawTurnLogs, optional: true },
     ],
   },
   {

@@ -120,7 +120,9 @@ describe('McpWebSearchService', () => {
       if (answer.ok) throw new Error('expected a refusal')
       expect(answer.message).toContain('from the results, from the client or from pages you read')
       expect(answer.message).toContain('an address you only remember gets one try')
-      expect(answer.message).toMatch(/Never open a search engine .* with webfetch or the browser/)
+      expect(answer.message).toMatch(
+        /Never open a search engine .* with read_page, webfetch or the browser/,
+      )
       expect(answer.message).toContain('«не проверено»')
       expect(answer.message).toContain('client_message')
     },

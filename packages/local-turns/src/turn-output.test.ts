@@ -12,6 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   maskOutputLine,
+  RAW_SKIPPED_LINE,
   readTurnOutput,
   SKIPPED_LINE_MESSAGE,
   withLatestDrafts,
@@ -71,6 +72,44 @@ describe('bounded turn output', () => {
     )
     expect(record).toHaveBeenCalledOnce()
     expect(record).toHaveBeenCalledWith({ stdout: 13, stderr: 0 }, [])
+  })
+
+  it('hands the raw lines and stderr to the sealed log, never stopping on it (plan 101, К2)', async () => {
+    const line = JSON.stringify({ type: 'message', text: 'Привет' })
+    const bytes = Buffer.from(`${line}\nprogress\n`)
+    const err = Buffer.from('ошибка')
+    const raw: unknown[] = []
+    const record = vi.fn(async () => {})
+    const read = await readTurnOutput(
+      handle([
+        { stream: 'stdout', offset: 0, data: bytes.subarray(0, 5) },
+        // A Cyrillic letter split between two chunks of stderr is decoded whole.
+        { stream: 'stderr', offset: 0, data: err.subarray(0, 1) },
+        { stream: 'stderr', offset: 1, data: err.subarray(1) },
+        { stream: 'stdout', offset: 5, data: bytes.subarray(5) },
+        {
+          stream: 'stdout',
+          offset: bytes.length,
+          data: Buffer.from('x'.repeat(300 * 1024) + '\n'),
+        },
+      ]),
+      { parseEvent: (text) => (text.startsWith('{') ? [JSON.parse(text) as AgentEvent] : []) },
+      record,
+      () => {},
+      [],
+      undefined,
+      [],
+      (output) => {
+        raw.push(output)
+        throw new Error('a broken log never stops the turn')
+      },
+    )
+    expect(read.events[0]).toEqual({ type: 'message', text: 'Привет' })
+    expect(raw).toEqual([
+      { stderr: 'ошибка' },
+      { stdout: [line, 'progress'] },
+      { stdout: [RAW_SKIPPED_LINE] },
+    ])
   })
 
   // The agent's output, not the client's input: never a 400 «check the data you entered».

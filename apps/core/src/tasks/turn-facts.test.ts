@@ -135,12 +135,16 @@ describe('TurnFacts', () => {
     hosts?: string[]
     commands?: string[]
     told?: boolean
+    audited?: boolean
   }) {
     const created: unknown[] = []
     const db = {
       taskTurn: { findFirst: vi.fn(async () => ({ id: 'turn-1' })) },
       taskEvent: {
-        findFirst: vi.fn(async () => (answers.told ? { id: 1n } : null)),
+        findMany: vi.fn(async () => [
+          ...(answers.told ? [{ payload: { v: 1, layout: null } }] : []),
+          ...(answers.audited ? [{ payload: { v: 1, claims: [{ kind: 'unsourced' }] } }] : []),
+        ]),
         create: vi.fn(async (input: unknown) => {
           created.push(input)
           return { id: 2n }
@@ -240,6 +244,13 @@ describe('TurnFacts', () => {
     await new TurnFacts({ db: again.db as never }).tell('task-1', 1)
     expect(again.created).toEqual([])
     expect(again.db.$queryRaw).not.toHaveBeenCalled()
+    // A row of the audit of claims (plan 101, К3) does not stand for this line.
+    const audited = database({
+      frames: [{ kind: 'canvas', changed_at: at(10), checked_at: null }],
+      audited: true,
+    })
+    await new TurnFacts({ db: audited.db as never }).tell('task-1', 1)
+    expect(audited.created).toHaveLength(1)
   })
 
   it('never throws, and logs only the name of the error', async () => {

@@ -9,6 +9,11 @@ import { pluralRu } from '../plural.ts'
  * the turn wrote lead to pages the agent did not open. Written by core at the end of a completed
  * turn, never by the model, and only when something is unchecked: a turn where all is checked
  * gets no row. Counts and a closed word only — no address, no title, no text of the turn.
+ *
+ * `claims` (К3, ОН20) — what the audit of the answer found worth checking again, in a row of its
+ * own written after the audit: at most three short quotes of the turn's own words, each found
+ * verbatim in its answer or its blocks by core, with a closed reason. The auditor's words never
+ * reach the client: only the quote and the platform's phrase of the reason.
  */
 
 const version = z.literal(1)
@@ -45,11 +50,44 @@ const sourcesSchema = z.strictObject({
   snippet: count,
 })
 
+/**
+ * Why a claim is worth checking again (К3): it disagrees with something the turn itself read
+ * (`refuted`), a figure has no source (`unsourced`), one figure stands for different things
+ * (`scope`), a calculation of the turn does not add up (`arithmetic`).
+ */
+export const feedClaimKinds = ['refuted', 'arithmetic', 'scope', 'unsourced'] as const
+export type FeedClaimKind = (typeof feedClaimKinds)[number]
+
+export const feedClaimLimits = Object.freeze({
+  /** Items of one line. */
+  items: 3,
+  /** Characters of one quote. */
+  quote: 90,
+})
+
+/**
+ * A quote of the turn's own words: one line, short, no link, no guillemets of its own (the line
+ * puts it in «»). Core checks it is a part of the answer or of the blocks the turn wrote.
+ */
+export const feedClaimQuoteSchema = z
+  .string()
+  .min(2)
+  .max(feedClaimLimits.quote)
+  .refine((quote) => quote.trim() === quote && !/[\n\r«»<>]|https?:|www\./iu.test(quote), {
+    message: 'a quote is one line of plain words, no link',
+  })
+
+const claimSchema = z.strictObject({
+  kind: z.enum(feedClaimKinds),
+  quote: feedClaimQuoteSchema,
+})
+
 export const feedFactsPayloadSchema = z
   .strictObject({
     v: version,
     layout: layoutSchema.nullable(),
     sources: sourcesSchema.nullable(),
+    claims: z.array(claimSchema).min(1).max(feedClaimLimits.items).optional(),
   })
   .refine((row) => feedFactsShown(row), { message: 'a feed.facts row tells something unchecked' })
 export type FeedFactsPayload = z.infer<typeof feedFactsPayloadSchema>
@@ -57,6 +95,7 @@ export type FeedFactsPayload = z.infer<typeof feedFactsPayloadSchema>
 type Facts = {
   layout: { unit: FeedFactsUnit; changed: number; checked: number; flagged: number } | null
   sources: { unopened: number; snippet: number } | null
+  claims?: readonly { kind: FeedClaimKind | 'other'; quote: string }[] | undefined
 }
 
 /** Whether the facts hold anything to tell: the platform says nothing when all is checked. */
@@ -64,7 +103,8 @@ export function feedFactsShown(row: Facts): boolean {
   const layout =
     row.layout !== null && (row.layout.checked < row.layout.changed || row.layout.flagged > 0)
   const sources = row.sources !== null && row.sources.unopened + row.sources.snippet > 0
-  return layout || sources
+  const claims = (row.claims?.length ?? 0) > 0
+  return layout || sources || claims
 }
 
 /** The tolerant reading: a unit added later reads as `frame`; a broken row is unreadable. */
@@ -83,6 +123,18 @@ export const readFeedFacts = z.object({
   sources: z
     .object({ unopened: z.number().int().min(0), snippet: z.number().int().min(0) })
     .nullable(),
+  /** A reason added later reads as `other`: the quote is told without a reason. */
+  claims: z
+    .array(
+      z.object({
+        kind: z.string().transform((kind): FeedClaimKind | 'other' => {
+          const known = feedClaimKinds.find((each) => each === kind)
+          return known ?? 'other'
+        }),
+        quote: z.string().min(1),
+      }),
+    )
+    .optional(),
 })
 
 /** «из 22 слайдов» — the genitive after «из». */
@@ -98,6 +150,22 @@ const onWords: Record<FeedFactsUnit, readonly [string, string]> = {
   screen: ['экране', 'экранах'],
   picture: ['изображении', 'изображениях'],
   frame: ['кадре', 'кадрах'],
+}
+
+/** The platform's phrase of a reason (К3): neutral, of the words, never of the agent. */
+const claimWords: Record<FeedClaimKind, string> = {
+  refuted: 'расходится с источником',
+  arithmetic: 'не сходится расчёт',
+  scope: 'одна цифра в разных значениях',
+  unsourced: 'не указан источник',
+}
+
+/** A quote as the line shows it: one line, within the bound, the guillemets its own. */
+function shownQuote(quote: string): string {
+  const flat = quote.replace(/[«»]/gu, '"').replace(/\s+/gu, ' ').trim()
+  return flat.length > feedClaimLimits.quote
+    ? `${flat.slice(0, feedClaimLimits.quote - 1).trimEnd()}…`
+    : flat
 }
 
 /**
@@ -122,5 +190,19 @@ export function feedFactsText(row: Facts): string {
     parts.push(`Ссылки, которые агент не открывал: ${sources.unopened}.`)
   if (sources !== null && sources.snippet > 0)
     parts.push(`Ссылки, которые агент видел только в результатах поиска: ${sources.snippet}.`)
+  // К3: «Что стоит перепроверить: «…» — не указан источник; «…» — не сходится расчёт.»
+  const claims = (row.claims ?? [])
+    .filter((claim) => claim.quote.trim() !== '')
+    .slice(0, feedClaimLimits.items)
+  if (claims.length > 0)
+    parts.push(
+      `Что стоит перепроверить: ${claims
+        .map((claim) =>
+          claim.kind === 'other'
+            ? `«${shownQuote(claim.quote)}»`
+            : `«${shownQuote(claim.quote)}» — ${claimWords[claim.kind]}`,
+        )
+        .join('; ')}.`,
+    )
   return parts.join(' ')
 }

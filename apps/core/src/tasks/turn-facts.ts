@@ -178,11 +178,13 @@ export class TurnFacts {
         select: { id: true },
       })
       if (turnRow === null) return
-      const told = await db.taskEvent.findFirst({
+      // A row of the audit of claims (plan 101, К3) carries `claims` and is not this line.
+      const rows = await db.taskEvent.findMany({
         where: { taskId, turnId: turnRow.id, type: 'feed.facts' },
-        select: { id: true },
+        select: { payload: true },
+        take: 5,
       })
-      if (told !== null) return
+      if (rows.some((row) => !isClaimsRow(row.payload))) return
       const [frames, sources] = await Promise.all([
         this.#frames(taskId, turn),
         this.#sources(taskId, turn, turnRow.id),
@@ -349,4 +351,14 @@ export class TurnFacts {
       browsed: named(BROWSER_TOOLS, false),
     }
   }
+}
+
+/** A `feed.facts` row written by the audit of claims (plan 101, К3): it has the field `claims`. */
+function isClaimsRow(payload: unknown): boolean {
+  return (
+    typeof payload === 'object' &&
+    payload !== null &&
+    !Array.isArray(payload) &&
+    (payload as { claims?: unknown }).claims != null
+  )
 }

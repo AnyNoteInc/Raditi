@@ -76,6 +76,7 @@ import {
   scheduleListArgumentsSchema,
   scheduleUpdateArgumentsSchema,
 } from '../schedule/schedule-arguments.ts'
+import { readPageArgumentsSchema } from '../reader/reader-arguments.ts'
 import { webSearchArgumentsSchema } from '../search/search-arguments.ts'
 import type { McpTurnAccess } from './mcp-access.ts'
 
@@ -109,6 +110,8 @@ const webCall = z
       browserToolArgumentSchemas[request.name].safeParse(request.arguments ?? {}).success,
   )
 const searchCall = call('search_web', webSearchArgumentsSchema)
+// The page reader of any turn (docs/plan/101-harness-reliability.md, К1, ОН18).
+const readerCall = call('read_page', readPageArgumentsSchema)
 // The VK community of the workspace (docs/plan/99-vk-community.md, §3.2): its reads and the
 // proposals of posts and replies. A proposal publishes nothing — the client's button on its card
 // does — so a pass without its client may make one too (ВК6).
@@ -242,6 +245,11 @@ export interface McpSecurity {
    */
   searchTools?: boolean
   /**
+   * `read_page` for every turn (docs/plan/101-harness-reliability.md, К1, ОН18): the main text of a
+   * public page, fetched by this role with its address checks. A product path, every composition.
+   */
+  readerTools?: boolean
+  /**
    * The pages of a workspace (docs/plan/69-pages.md, Ст20): every turn, with a site or without,
    * where the pages are configured (PAGES_BASE_DOMAIN); their changes only where the client
    * watches (docs/plan/82-scheduled-tasks.md, Зп28, Зп32).
@@ -282,6 +290,7 @@ export function mcpSecurityOf(config: McpConfig): McpSecurity {
     allowLocalOrigin: config.appEnv !== 'production',
     ...(worker ? { webTools: true } : {}),
     searchTools: true,
+    readerTools: true,
     artifactsTools: true,
     memoryTools: true,
     repoTools: true,
@@ -294,9 +303,11 @@ export function mcpSecurityOf(config: McpConfig): McpSecurity {
 /**
  * Tool families beside site_info; a request sees and calls only those of its scope. `web` — the
  * cloud browser of a chat (docs/plan/57-browser-tasks.md, Б20); `search` — the web search of any
- * turn, while its key is in Vault; `artifacts` — the artifacts of the workspace, any turn
- * (docs/plan/88-artifacts.md, Ар22), and `artifact_synonyms` — the tools `doc_*` of plan 69 it
- * replaces, given only to `tools/call` so that `tools/list` never shows them (Ар3); `pages` — its pages read, while the pages are configured (Ст20);
+ * turn, while its key is in Vault; `reader` — the page reader of any turn (plan 101, К1);
+ * `artifacts` — the artifacts of the workspace, any turn (docs/plan/88-artifacts.md, Ар22), and
+ * `artifact_synonyms` — the tools `doc_*` of plan 69 it replaces, given only to `tools/call` so
+ * that `tools/list` never shows them (Ар3); `pages` — its pages read, while the pages are
+ * configured (Ст20);
  * `pages_changes` — their publication and every change, only by a turn the client watches: they
  * are live for every visitor once the turn ends (docs/plan/82-scheduled-tasks.md, Зп28, Зп32).
  * `schedule` — the scheduled tasks of the chat's author, read by any turn; `schedule_changes` —
@@ -307,6 +318,7 @@ export function mcpSecurityOf(config: McpConfig): McpSecurity {
 export const mcpToolFamilies = [
   'web',
   'search',
+  'reader',
   'artifacts',
   'artifact_changes',
   'artifact_synonyms',
@@ -327,6 +339,7 @@ export function mcpToolFamiliesOf(access: McpTurnAccess, security: McpSecurity):
   const families: McpToolFamily[] = []
   if (security.webTools && access.requirements.browser) families.push('web')
   if (security.searchTools) families.push('search')
+  if (security.readerTools) families.push('reader')
   return [...families, ...contentFamiliesOf(access, security), ...chatFamiliesOf(access, security)]
 }
 
@@ -423,6 +436,7 @@ export function mcpBodyAllowed(body: unknown, families: readonly McpToolFamily[]
       siteInfoCall.safeParse(request.params).success ||
       (families.includes('web') && webCall.safeParse(request.params).success) ||
       (families.includes('search') && searchCall.safeParse(request.params).success) ||
+      (families.includes('reader') && readerCall.safeParse(request.params).success) ||
       (families.includes('artifacts') && artifactsCall.safeParse(request.params).success) ||
       (families.includes('artifact_changes') &&
         artifactChangesCall.safeParse(request.params).success) ||

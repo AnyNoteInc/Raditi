@@ -301,12 +301,24 @@ const SKILL_USES: Readonly<Record<string, string>> = {
  */
 const WEB_SEARCH =
   '- When `raditi_search_web` is among your tools, use it to find public sources or to check ' +
-  'current facts; open with the fetch tool (webfetch) an address from the search results, from the ' +
-  'client or from a page you read (an address you only remember gets one try), and read the ' +
+  'current facts; open with `raditi_read_page` (or the fetch tool, webfetch) an address from the ' +
+  'search results, from the client or from a page you read (an address you only remember gets one ' +
+  'try), and read the ' +
   'documentation of a library with context7 when you have it. Make the search phrase of public ' +
   'words only: never ' +
   'the chat history, a secret or personal data. When your answer rests on search results, give ' +
   'the client the addresses of the sources.\n'
+
+/**
+ * The platform's page reader (`raditi_read_page`, docs/plan/101-harness-reliability.md, К1, ОН18):
+ * the main text of a page, Wikipedia through its API, a code and the next step when a site refuses.
+ * The fetch tool stays open as the fallback (ОН18); the words name the reader for when it is there.
+ */
+const READ_PAGE =
+  '- When `raditi_read_page` is among your tools, read a page with it: it gives the main text in ' +
+  'parts (page 2 and on only when you need them) and, when a site refuses, a code with what to do ' +
+  'next — follow it rather than retrying the same address. Use the fetch tool (webfetch) only for an ' +
+  'address the reader cannot read.\n'
 
 /**
  * How the agent researches (docs/plan/101-harness-reliability.md, Б3, ОН3): a turn of 22.11.2026
@@ -325,8 +337,8 @@ const RESEARCH =
   'timeout, a wrong document) — stop: leave it out, or keep it marked «не проверено». Never wait ' +
   'with sleep for a site that refused you.\n' +
   '- When `raditi_search_web` is among your tools, its searches are the budget of the turn: never ' +
-  'get around it by opening the result pages of a search engine with the fetch tool or the ' +
-  'browser.\n' +
+  'get around it by opening the result pages of a search engine with the page reader, the fetch ' +
+  'tool or the browser.\n' +
   '- Every figure goes with its year; a figure older than 12 months keeps its year and is never ' +
   'told in the present tense.\n' +
   '- Stop when every question has a source you read or the searches are used up; then write, and ' +
@@ -344,6 +356,7 @@ function internetSection(internet: InternetFacts): string {
     "(curl, npm, pnpm), go through the platform's proxy to any public site over HTTP or " +
     'HTTPS. Addresses of private networks and of the platform are closed.\n' +
     WEB_SEARCH +
+    READ_PAGE +
     skills +
     '- What you send out leaves the platform. Never send a secret, a password or personal data ' +
     'of anyone, nor a value of a client variable anywhere but the service it is for; search with ' +

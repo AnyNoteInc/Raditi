@@ -65,6 +65,19 @@ describe('the web search in the instructions (spec §20, «Веб-поиск а�
       expect(text.indexOf(line!)).toBeGreaterThan(text.indexOf('## The internet'))
     }
   })
+
+  it('prefers the page reader of the platform and keeps the fetch tool as its fallback (plan 101, К1)', () => {
+    const text = openTaskInstructions({ skills: [] }, { browser: false, inbox: null })
+    const line = text.split('\n').find((row) => row.startsWith('- When `raditi_read_page`'))
+    expect(line).toBeDefined()
+    expect(line).toContain('read a page with it')
+    expect(line).toContain('follow it rather than retrying the same address')
+    expect(line).toContain(
+      'Use the fetch tool (webfetch) only for an address the reader cannot read',
+    )
+    expect(text.indexOf(line!)).toBeGreaterThan(text.indexOf('## The internet'))
+    expect(text.indexOf(line!)).toBeLessThan(text.indexOf('## Research'))
+  })
 })
 
 describe('openTaskInstructions (docs/plan/61-chats-first.md, §5.7)', () => {
