@@ -399,7 +399,7 @@ describe('landing texts', () => {
       expect(text).not.toContain(gone)
     }
     for (const kept of [
-      'Сначала покажу. Решаете вы.',
+      'Каждый шаг на виду. Просьбу можно отменить.',
       'Оплату пока не принимаем: сервис готовится к запуску.',
     ]) {
       expect(text).toContain(kept)

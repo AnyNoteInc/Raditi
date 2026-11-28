@@ -12,7 +12,7 @@ import styles from './studio.module.css'
 const tabs = [
   { key: 'browser', label: 'Свой браузер' },
   { key: 'documents', label: 'Документы и страницы' },
-  { key: 'telegram', label: 'Telegram + веб' },
+  { key: 'telegram', label: 'Telegram и браузер' },
   { key: 'projects', label: 'Проекты и память' },
 ] as const
 
@@ -143,6 +143,7 @@ export function PowerShowcase({ heading }: { heading: ReactNode }) {
               </p>
             </div>
             <div className={styles.visual}>
+              <span className={styles.sample}>Пример</span>
               <div className={styles.bar}>
                 <span className={styles.barStatus}>
                   {site.host} · {control ? 'управляете вы' : 'смотрит Радити'}
@@ -165,7 +166,7 @@ export function PowerShowcase({ heading }: { heading: ReactNode }) {
                     aria-pressed={picked === index}
                     onClick={() => setPicked(index)}
                   >
-                    <span className={styles.siteName}>{item.name}</span>
+                    <span className={styles.siteName}>{nbsp(item.name)}</span>
                     <strong className={styles.sitePrice}>{nbsp(item.price)}</strong>
                     <span className={styles.siteNote}>{item.note}</span>
                   </button>
@@ -187,6 +188,7 @@ export function PowerShowcase({ heading }: { heading: ReactNode }) {
               <p>{readable(told[current].text)}</p>
             </div>
             <div className={styles.visual}>
+              <span className={styles.sample}>Пример</span>
               {told[current].link && <p className={styles.link}>{readable(told[current].link)}</p>}
               <ResultRows rows={told[current].rows} />
             </div>

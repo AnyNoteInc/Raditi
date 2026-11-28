@@ -122,7 +122,9 @@ describe('HeroStudio', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Вернуть результат' }))
     expect(result()).toContain(heroExamples.compare.title)
-    expect(plain(document.body.textContent)).toContain('Сначала покажу. Решаете вы.')
+    expect(plain(document.body.textContent)).toContain(
+      'Каждый шаг на виду. Просьбу можно отменить.',
+    )
   })
 })
 
@@ -136,7 +138,7 @@ describe('PowerShowcase', () => {
     expect(tabs().map((tab) => tab.textContent)).toEqual([
       'Свой браузер',
       'Документы и страницы',
-      'Telegram + веб',
+      'Telegram и браузер',
       'Проекты и память',
     ])
     expect(tabs().map((tab) => tab.getAttribute('aria-selected'))).toEqual([
@@ -175,16 +177,16 @@ describe('PowerShowcase', () => {
     render(<PowerShowcase heading={null} />)
     const log = () => plain(panel().querySelector('[aria-live="polite"]')?.textContent)
 
-    expect(log()).toBe('Радити сверил RoastLab: 1 390 ₽ / кг, доставка завтра.')
-    fireEvent.click(screen.getByRole('button', { name: /CoffeeCraft/ }))
-    expect(screen.getByRole('button', { name: /CoffeeCraft/ })).toHaveAttribute(
+    expect(log()).toBe('Радити сверил Обжарня №7: 1 390 ₽ / кг, доставка завтра.')
+    fireEvent.click(screen.getByRole('button', { name: /Зерно\s+и\s+Ко/ }))
+    expect(screen.getByRole('button', { name: /Зерно\s+и\s+Ко/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(log()).toContain('Радити сверил CoffeeCraft')
+    expect(log()).toContain('Радити сверил Зерно и Ко')
 
     fireEvent.click(screen.getByRole('button', { name: 'Взять управление' }))
-    expect(log()).toBe('Вы выбрали CoffeeCraft, 1 540 ₽ / кг — Радити учтёт это в таблице.')
+    expect(log()).toBe('Вы выбрали Зерно и Ко, 1 540 ₽ / кг — Радити учтёт это в таблице.')
     expect(plain(panel().textContent)).toContain('управляете вы')
     fireEvent.click(screen.getByRole('button', { name: 'Вернуть Радити' }))
     expect(plain(panel().textContent)).toContain('смотрит Радити')

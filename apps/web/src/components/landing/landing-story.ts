@@ -42,9 +42,9 @@ const examples = {
     ],
     title: 'Таблица по трём поставщикам',
     rows: [
-      { label: 'RoastLab · доставка завтра', value: '1 390 ₽ / кг', marked: true },
-      { label: 'CoffeeCraft · от 10 кг', value: '1 540 ₽ / кг' },
-      { label: 'ЗерноПро · самовывоз', value: '1 620 ₽ / кг' },
+      { label: 'Обжарня №7 · доставка завтра', value: '1 390 ₽ / кг', marked: true },
+      { label: 'Зерно и Ко · от 10 кг', value: '1 540 ₽ / кг' },
+      { label: 'Бобовый двор · самовывоз', value: '1 620 ₽ / кг' },
     ],
   },
   page: {
@@ -178,7 +178,12 @@ export const stories = [
 
 /** The sites of the browser under «Свой браузер»: the visitor picks one of the three. */
 export const browserSites = [
-  { name: 'RoastLab', host: 'roastlab.example', price: '1 390 ₽ / кг', note: 'Доставка завтра' },
-  { name: 'CoffeeCraft', host: 'coffeecraft.example', price: '1 540 ₽ / кг', note: 'От 10 кг' },
-  { name: 'ЗерноПро', host: 'zernopro.example', price: '1 620 ₽ / кг', note: 'Самовывоз' },
+  {
+    name: 'Обжарня №7',
+    host: 'obzharnya7.example',
+    price: '1 390 ₽ / кг',
+    note: 'Доставка завтра',
+  },
+  { name: 'Зерно и Ко', host: 'zernoiko.example', price: '1 540 ₽ / кг', note: 'От 10 кг' },
+  { name: 'Бобовый двор', host: 'bobovydvor.example', price: '1 620 ₽ / кг', note: 'Самовывоз' },
 ] as const

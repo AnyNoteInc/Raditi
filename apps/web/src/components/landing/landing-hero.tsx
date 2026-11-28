@@ -131,7 +131,11 @@ export function HeroStudio() {
 
       <div className={styles.panes} data-busy={busy ? '' : undefined}>
         <div className={styles.paneSteps}>
-          <p className={styles.kicker}>{nbsp('Ход работы — всё на виду')}</p>
+          <div className={styles.kickerRow}>
+            <p className={styles.kicker}>{nbsp('Ход работы — всё на виду')}</p>
+            {/* The suppliers, the cafe and the figures are made up: the card says so. */}
+            <span className={styles.sample}>Пример</span>
+          </div>
           <ol className={styles.steps} role="list" aria-busy={busy}>
             {example.steps.map((step, index) => {
               const state = busy ? (index === 0 ? 'now' : 'wait') : 'done'
@@ -158,7 +162,9 @@ export function HeroStudio() {
           </ol>
           <div className={styles.controls}>
             <span className={styles.safeNote}>
-              {undone ? 'Отменено. Всё как было.' : 'Сначала покажу. Решаете вы.'}
+              {nbsp(
+                undone ? 'Отменено. Всё как было.' : 'Каждый шаг на виду. Просьбу можно отменить.',
+              )}
             </span>
             <button
               type="button"

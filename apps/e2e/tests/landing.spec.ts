@@ -573,7 +573,7 @@ test.describe('hover and press', () => {
         action,
         studio(page).getByRole('button', { name: 'Написать письмо' }),
         studio(page).getByRole('button', { name: 'Показать' }),
-        page.locator('#power').getByRole('tab', { name: 'Telegram + веб' }),
+        page.locator('#power').getByRole('tab', { name: 'Telegram и браузер' }),
         page.locator('#top > header a[href="/sign-in"]'),
         pricingAction(page),
       ]
@@ -799,13 +799,13 @@ test.describe('possibilities', () => {
     await expect(list.getByRole('tab')).toHaveText([
       'Свой браузер',
       'Документы и страницы',
-      'Telegram + веб',
+      'Telegram и браузер',
       'Проекты и память',
     ])
     await hydrated(tabs(page).first())
     for (const [name, heading] of [
       ['Документы и страницы', 'Готовые документы и страницы по ссылке'],
-      ['Telegram + веб', 'Один помощник в браузере и в Telegram'],
+      ['Telegram и браузер', 'Один помощник в браузере и в Telegram'],
       ['Проекты и память', 'Проекты с инструкциями и памятью'],
       ['Свой браузер', 'Свой браузер, в который можно зайти'],
     ] as const) {
@@ -829,7 +829,7 @@ test.describe('possibilities', () => {
     await first.focus()
     for (const [key, name] of [
       ['ArrowRight', 'Документы и страницы'],
-      ['ArrowRight', 'Telegram + веб'],
+      ['ArrowRight', 'Telegram и браузер'],
       ['End', 'Проекты и память'],
       ['ArrowRight', 'Свой браузер'],
       ['ArrowLeft', 'Проекты и память'],
@@ -847,7 +847,7 @@ test.describe('possibilities', () => {
     const stage = panel(page)
     const takeover = stage.getByRole('button', { name: 'Взять управление' })
     await hydrated(takeover)
-    await expect(stage).toContainText('roastlab.example · смотрит Радити')
+    await expect(stage).toContainText('obzharnya7.example · смотрит Радити')
     const sites = stage.getByRole('group', { name: 'Сайты поставщиков' }).getByRole('button')
     await expect(sites).toHaveCount(3)
     await expect(sites.first()).toHaveAttribute('aria-pressed', 'true')
@@ -858,13 +858,13 @@ test.describe('possibilities', () => {
     await sites.nth(1).click()
     await expect(sites.nth(1)).toHaveAttribute('aria-pressed', 'true')
     await expect(sites.first()).toHaveAttribute('aria-pressed', 'false')
-    await expect(stage).toContainText('coffeecraft.example · управляете вы')
-    await expect(stage.locator('[aria-live="polite"]')).toContainText('Вы выбрали CoffeeCraft')
+    await expect(stage).toContainText('zernoiko.example · управляете вы')
+    await expect(stage.locator('[aria-live="polite"]')).toContainText('Вы выбрали Зерно и Ко')
 
     await giveBack.click()
     await expect(stage.getByRole('button', { name: 'Взять управление' })).toBeVisible()
-    await expect(stage).toContainText('coffeecraft.example · смотрит Радити')
-    await expect(stage.locator('[aria-live="polite"]')).toContainText('Радити сверил CoffeeCraft')
+    await expect(stage).toContainText('zernoiko.example · смотрит Радити')
+    await expect(stage.locator('[aria-live="polite"]')).toContainText('Радити сверил Зерно и Ко')
   })
 
   // A phone: the stage, the tabs and the sites in one column, nothing past the window.
@@ -875,7 +875,7 @@ test.describe('possibilities', () => {
       for (const name of [
         'Свой браузер',
         'Документы и страницы',
-        'Telegram + веб',
+        'Telegram и браузер',
         'Проекты и память',
       ]) {
         await tabs(page).filter({ hasText: name }).click()
@@ -2906,7 +2906,7 @@ test.describe('studio of the first screen', () => {
     await expect(studio(page)).toContainText('Отменено. Всё как было.')
     await studio(page).getByRole('button', { name: 'Вернуть результат' }).click()
     await expect(result(page)).toContainText('Таблица по трём поставщикам')
-    await expect(studio(page)).toContainText('Сначала покажу. Решаете вы.')
+    await expect(studio(page)).toContainText('Каждый шаг на виду. Просьбу можно отменить.')
   })
 
   // The card of the work in one column on a phone: the longest result inside the window.

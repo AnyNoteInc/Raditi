@@ -130,6 +130,24 @@
   padding-right: 20px;
   border-right: 1px solid var(--f-border);
 }
+.kickerRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+/* Made-up data: the suppliers, the cafe and the figures of a card are an example. */
+.sample {
+  align-self: flex-start;
+  padding: 2px 9px;
+  border: 1px solid var(--f-border);
+  border-radius: var(--raditi-radius-pill);
+  background: var(--f-surface);
+  color: var(--raditi-graphite);
+  font-size: 12px;
+  font-weight: 600;
+}
 .kicker {
   color: var(--raditi-graphite);
   font-size: 13px;
