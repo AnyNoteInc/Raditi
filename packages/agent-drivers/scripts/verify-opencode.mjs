@@ -2512,6 +2512,10 @@ try {
     assert.ok(shown.startsWith(header), `The CLI named no saved output: ${JSON.stringify(shown)}`)
     const file = shown.slice(header.length).split('\n')[0]
     assert.match(file.slice(saved.length), /^\/tool_[A-Za-z0-9]+$/, `Saved as: ${file}`)
+    // At most `tool_output.max_bytes` of the configuration (plan 101, С4) after the header line
+    // and the blank line under it.
+    const kept = Buffer.byteLength(shown.slice(header.length + file.length + 1), 'utf8')
+    assert.ok(kept <= 16_384 + 2, `The CLI kept ${kept} bytes of the output for the model`)
     assert.ok(file.startsWith(`${saved}/`), `Saved as: ${file}`)
     const found = output.llm[2].toolOutputs.at(-1)
     const line = found.split(`${file}:\n`)[1]?.split('\n')[0] ?? ''
@@ -2523,7 +2527,7 @@ try {
       describe(),
     )
     pass(
-      `a long output — the CLI kept the end for the model and saved the output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read (${line.trim()}); the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
+      `a long output — the CLI kept the end for the model (${kept} bytes) and saved the output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read (${line.trim()}); the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
     )
   }
 

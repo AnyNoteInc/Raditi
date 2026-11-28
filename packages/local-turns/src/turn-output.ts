@@ -36,7 +36,7 @@ const FINISHED_KIND = { text: 'message', reasoning: 'reasoning' } as const
 
 /**
  * A batch without the drafts the next draft of the same part has superseded (plan 101, Б8): a
- * draft carries the whole text of its part from the start, so the last one of a part in a batch
+ * whole draft (no `from`) carries the text of its part from the start, so the last one of a part in a batch
  * stands for those before it. A draft is superseded only by the next draft of its kind, before
  * that kind's finished event, and only when that draft continues its text — the next part may
  * begin another text. The last draft of each part stays: a viewer of a running turn sees it, and
@@ -45,11 +45,15 @@ const FINISHED_KIND = { text: 'message', reasoning: 'reasoning' } as const
  */
 export function withLatestDrafts(batch: readonly AgentEvent[]): AgentEvent[] {
   return batch.filter((event, index) => {
-    if (event.type !== 'draft') return true
+    // A piece with `from` holds only the text added since the previous draft: it is never
+    // superseded, and a whole draft is not superseded by a piece either.
+    if (event.type !== 'draft' || event.from !== undefined) return true
     for (let at = index + 1; at < batch.length; at++) {
       const next = batch[at]!
       if (next.type === FINISHED_KIND[event.kind]) return true
-      if (next.type === 'draft' && next.kind === event.kind) return !next.text.startsWith(event.text)
+      if (next.type === 'draft' && next.kind === event.kind) {
+        return next.from !== undefined || !next.text.startsWith(event.text)
+      }
     }
     return true
   })

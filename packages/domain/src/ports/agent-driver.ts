@@ -347,6 +347,10 @@ export const agentOutputLimits = Object.freeze({
   commandOutput: 4000,
   path: 1024,
   tool: 200,
+  /** A host name (`tool_call.host`): the bound of a DNS name. */
+  host: 253,
+  /** How long a tool call ran (`tool_call.durationMs`): a day, past any turn. */
+  toolDurationMs: 86_400_000,
   questionText: 1000,
   questionOptions: 6,
   questionOption: 200,
@@ -401,6 +405,33 @@ export function clipCommandOutput(output: string): { output: string; outputCut: 
 /** Native session ids end up in literal snapshot paths: validated whole, never truncated. */
 export const nativeSessionIdSchema = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,199}$/)
 
+/**
+ * Why a tool call went wrong or found nothing (`tool_call.code`): a closed set the driver maps
+ * the CLI's answer to, or a code a platform tool answered with (`SEARCH_TURN_LIMIT`).
+ */
+export const toolCallCodes = [
+  'http_403',
+  'http_404',
+  'http_429',
+  'timeout',
+  'captcha',
+  'empty',
+  'mcp_invalid',
+  'unknown_tool',
+] as const
+export type ToolCallCode = (typeof toolCallCodes)[number]
+/** A code of the platform as its tools answer with it. */
+export const PLATFORM_TOOL_CODE = /^[A-Z][A-Z0-9_]{2,39}$/
+export const toolCallCodeSchema = z.union([
+  z.enum(toolCallCodes),
+  z.string().regex(PLATFORM_TOOL_CODE),
+])
+/** A host name, lower case (IDN in its ASCII form), or an IP address — nothing of a path. */
+export const toolCallHostSchema = z
+  .string()
+  .max(limits.host)
+  .regex(/^(?:[a-z0-9-]{1,63}\.)*[a-z0-9-]{1,63}$|^\[[0-9a-f:.]{2,45}\]$/)
+
 /** Common events — the only agent vocabulary the orchestrator, chat and billing see (CLAUDE.md, rule 8). */
 export const agentEventSchema = z.discriminatedUnion('type', [
   z.object({
@@ -414,13 +445,17 @@ export const agentEventSchema = z.discriminatedUnion('type', [
    */
   z.object({ type: z.literal('reasoning'), text: z.string().max(limits.messageText) }),
   /**
-   * What the model has written so far of a text or a thought that is not finished yet, whole
-   * from its start: a viewer sees words as they come. The finished `message` or `reasoning`
-   * stands for it; a draft never reaches a result.
+   * What the model has written of a text or a thought that is not finished yet: a viewer sees
+   * words as they come. Without `from` — the text whole from its start (every draft journaled
+   * before 28.11.2026); with it — only what the part gained since its previous draft, beginning
+   * at `from` in the part's text (plan 101, Б8). A reader joins the pieces of a part while each
+   * begins where the last one ended, and starts again from a piece that does not. The finished
+   * `message` or `reasoning` stands for it; a draft never reaches a result.
    */
   z.object({
     type: z.literal('draft'),
     kind: z.enum(['text', 'reasoning']),
+    from: z.number().int().min(0).max(limits.messageText).optional(),
     text: z.string().max(limits.messageText),
   }),
   z.object({
@@ -437,7 +472,21 @@ export const agentEventSchema = z.discriminatedUnion('type', [
     path: z.string().max(limits.path),
     change: z.enum(['add', 'update', 'delete']),
   }),
-  z.object({ type: z.literal('tool_call'), tool: z.string().max(limits.tool), ok: z.boolean() }),
+  z.object({
+    type: z.literal('tool_call'),
+    tool: z.string().max(limits.tool),
+    ok: z.boolean(),
+    /**
+     * Operator-only details (docs/plan/101-harness-reliability.md, С1, ОН12): never shown to the
+     * client. `code` — why the call went wrong (or found nothing), from a closed set or a code of
+     * the platform; `durationMs` — how long it ran; `host` — the host a page was fetched from,
+     * only for the CLI's own page fetching, never a path or a query and never an address of the
+     * cloud browser (spec §8).
+     */
+    code: toolCallCodeSchema.optional(),
+    durationMs: z.number().int().min(0).max(limits.toolDurationMs).optional(),
+    host: toolCallHostSchema.optional(),
+  }),
   /**
    * The agent's plan of its work: its whole to-do list at this moment, which replaces the one
    * before (docs/plan/89-agent-todos.md, ТД2). Words of the agent to the client, like a message.
@@ -457,6 +506,37 @@ export const agentEventSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('failed'), reason: z.string().max(limits.failureReason) }),
 ])
 export type AgentEvent = z.infer<typeof agentEventSchema>
+
+type DraftEvent = Extract<AgentEvent, { type: 'draft' }>
+
+/** What a reader holds of a part's draft: its text from `start` to `end` of the part's text. */
+export interface JoinedDraft {
+  kind: DraftEvent['kind']
+  text: string
+  /** Where `text` begins in the part's text: 0 — the reader holds it from its start. */
+  start: number
+  end: number
+}
+
+/**
+ * The draft a reader holds after `event` (plan 101, Б8), given what it held of the same kind
+ * before: a draft without `from` is the whole text; a piece that begins where the held text ends
+ * is joined to it; any other piece — the first one read, one after a gap, or one that would make
+ * the text longer than a message — is held alone, from its offset.
+ */
+export function joinDraft(before: JoinedDraft | null, event: DraftEvent): JoinedDraft {
+  const { kind, text } = event
+  if (event.from === undefined) return { kind, text, start: 0, end: text.length }
+  const end = event.from + text.length
+  if (
+    before !== null &&
+    before.kind === kind &&
+    before.end === event.from &&
+    before.text.length + text.length <= limits.messageText
+  )
+    return { kind, text: before.text + text, start: before.start, end }
+  return { kind, text, start: event.from, end }
+}
 export type AgentEventType = AgentEvent['type']
 
 /**

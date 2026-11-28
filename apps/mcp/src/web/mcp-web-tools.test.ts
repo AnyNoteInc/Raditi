@@ -192,11 +192,13 @@ describe('the web tools of the mcp role', () => {
     const stale = await call('web_click', { observation: 'o1', ref: 'e1' })
     expect(stale.body.result).toMatchObject({ isError: true })
     expect(JSON.parse(stale.body.result.content[0].text)).toEqual({
+      ok: false,
       code: 'BROWSER_STALE_OBSERVATION',
       message: browserTaskCodes.BROWSER_STALE_OBSERVATION.message,
     })
     const failed = await call('web_observe', {})
     expect(JSON.parse(failed.body.result.content[0].text)).toEqual({
+      ok: false,
       code: 'BROWSER_ACTION_FAILED',
       message: browserTaskCodes.BROWSER_ACTION_FAILED.message,
     })

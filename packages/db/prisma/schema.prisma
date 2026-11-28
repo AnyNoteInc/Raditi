@@ -2374,8 +2374,9 @@ model BrowserCheckpoint {
 /// One call of the agent's web search (`raditi_search_web`, spec §20, «Веб-поиск агента —
 /// 08.11.2026»): a row is written, under one lock, before the request leaves for the search
 /// service, so the limits of a turn and of the whole service hold for parallel calls; the calls
-/// of a workspace are counted, not limited (its credits are). Neither the query nor what came
-/// back is kept: only who asked, when, how it ended and how long.
+/// of a workspace are counted, not limited (its credits are). A call refused by a limit or for
+/// want of credits is a row too (`refused_*`, plan 101 С5), which no limit counts. Neither the
+/// query nor what came back is kept: only who asked, when, how it ended and how long.
 model WebSearchCall {
   id          String    @id @default(uuid(7)) @db.Uuid
   workspaceId String    @map("workspace_id") @db.Uuid
@@ -2384,7 +2385,7 @@ model WebSearchCall {
   sessionId   String    @map("session_id") @db.VarChar(64)
   turnNo      Int       @map("turn_no")
   firstEpoch  Int       @map("first_epoch")
-  /// webSearchStatuses; NULL while the request is out.
+  /// webSearchStatuses or webSearchRefusalStatuses (latency 0); NULL while the request is out.
   status      String?   @db.VarChar(24)
   latencyMs   Int?      @map("latency_ms")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -2871,6 +2872,28 @@ model ArtifactOp {
   @@index([taskId, turnNo])
   @@index([createdAt])
   @@map("artifact_ops")
+}
+
+/// The frames `artifact_layout` drew in a turn and what it found (docs/plan/101-harness-reliability.md,
+/// С7, С2): written by mcp after each render; a frame whose key is unchanged since is not drawn
+/// again in that turn, and core compares them with the frames the turn changed. Only keys and a
+/// count: no report text, nothing of the client. No foreign keys: like `web_search_calls`, the rows
+/// are facts of a turn, and they go with their age.
+model ArtifactLayoutCheck {
+  taskId     String   @map("task_id") @db.Uuid
+  turnNo     Int      @map("turn_no")
+  artifactId String   @map("artifact_id") @db.Uuid
+  frame      String   @db.VarChar(40)
+  /// `canvasThumbKey` of the frame as the turn saw it before the render.
+  thumbKey   String   @map("thumb_key") @db.Char(26)
+  /// ok | problems (CHECK artifact_layout_checks_outcome_check, with `problems`).
+  outcome    String   @db.VarChar(8)
+  problems   Int
+  checkedAt  DateTime @default(now()) @map("checked_at") @db.Timestamptz(6)
+
+  @@id([taskId, turnNo, artifactId, frame])
+  @@index([checkedAt])
+  @@map("artifact_layout_checks")
 }
 
 /// The chats an artifact is in (§7.1, Ар21): created, attached, mentioned or edited there, and the

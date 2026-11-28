@@ -53,7 +53,7 @@ describe('pinned upstream JSONL fixture', () => {
           { text: 'Проверить страницу', status: 'pending' },
         ],
       },
-      { type: 'tool_call', tool: 'bash', ok: true },
+      { type: 'tool_call', tool: 'bash', ok: true, durationMs: 1 },
       {
         type: 'command',
         command: 'pwd',
@@ -61,9 +61,9 @@ describe('pinned upstream JSONL fixture', () => {
         output: '/workspace/repo\n',
         outputCut: false,
       },
-      { type: 'tool_call', tool: 'write', ok: true },
+      { type: 'tool_call', tool: 'write', ok: true, durationMs: 0 },
       { type: 'file_change', path: 'index.html', change: 'update' },
-      { type: 'tool_call', tool: 'site_info', ok: true },
+      { type: 'tool_call', tool: 'site_info', ok: true, durationMs: 0 },
       {
         type: 'usage',
         usage: { inputUncached: 50, cacheRead: 40, cacheWrite: 10, output: 20, reasoning: 5 },
@@ -239,6 +239,39 @@ describe("the model's reasoning (docs/plan/61-chats-first.md, К32)", () => {
   })
 })
 
+describe("the wrapper's drafts in pieces (plan 101, Б8)", () => {
+  const row = (fields: Record<string, unknown>) =>
+    opencode.parseEvent(JSON.stringify({ type: 'raditi_draft', ...fields }))
+
+  it('reads a piece with its offset, and a whole draft without one', () => {
+    expect(row({ kind: 'text', from: 0, text: 'Открываю ' })).toEqual([
+      { type: 'draft', kind: 'text', from: 0, text: 'Открываю ' },
+    ])
+    expect(row({ kind: 'reasoning', from: 9, text: '  ' })).toEqual([
+      { type: 'draft', kind: 'reasoning', from: 9, text: '  ' },
+    ])
+    expect(row({ kind: 'text', text: 'Открываю сайт' })).toEqual([
+      { type: 'draft', kind: 'text', text: 'Открываю сайт' },
+    ])
+  })
+
+  it('drops a piece with a bad offset, a blank start, or one ending past a message', () => {
+    const limit = agentOutputLimits.messageText
+    for (const fields of [
+      { kind: 'text', from: -1, text: 'x' },
+      { kind: 'text', from: 1.5, text: 'x' },
+      { kind: 'text', from: '3', text: 'x' },
+      { kind: 'text', from: null, text: 'x' },
+      { kind: 'text', from: 0, text: '   ' },
+      { kind: 'text', from: 4, text: '' },
+      { kind: 'text', from: limit - 1, text: 'xy' },
+      { kind: 'text', text: '  ' },
+    ])
+      expect(row(fields)).toEqual([])
+    expect(row({ kind: 'text', from: limit - 2, text: 'xy' })).toHaveLength(1)
+  })
+})
+
 describe('untrusted stdout boundary', () => {
   const driver = opencode
 
@@ -399,7 +432,8 @@ describe('OpenCode 1.18.34 turns recorded by the G1 spike', () => {
     const rejected = eventsOf('permission-request-rejected')
     expect(rejected).toEqual([
       { type: 'started', nativeSessionId: session(422) },
-      { type: 'tool_call', tool: 'bash', ok: false },
+      // A rejected permission is no failure the closed set of codes names.
+      { type: 'tool_call', tool: 'bash', ok: false, durationMs: 118 },
       { type: 'command', command: 'echo denied-marker', exitCode: null },
       expect.objectContaining({ type: 'usage' }),
     ])
@@ -536,7 +570,7 @@ describe('OpenCode 1.18.34 turns recorded by the G1 spike', () => {
         input: { tool: 'webfetch', error: "Model tried to call unavailable tool 'webfetch'." },
         output: 'The arguments provided to the tool are invalid',
       }),
-    ).toEqual([{ type: 'tool_call', tool: 'webfetch', ok: false }])
+    ).toEqual([{ type: 'tool_call', tool: 'webfetch', ok: false, code: 'unknown_tool' }])
     expect(tool('invalid', { status: 'completed', input: {} })).toEqual([
       { type: 'tool_call', tool: 'invalid', ok: false },
     ])
@@ -576,7 +610,7 @@ describe('OpenCode 1.18.34 turns recorded by the G1 spike', () => {
     // The name the model wrote for a call the CLI refused is read the same way.
     expect(
       tool('invalid', { status: 'completed', input: { tool: 'raditi_wp_rest', error: 'x' } }),
-    ).toEqual([{ type: 'tool_call', tool: 'wp_rest', ok: false }])
+    ).toEqual([{ type: 'tool_call', tool: 'wp_rest', ok: false, code: 'mcp_invalid' }])
   })
 })
 

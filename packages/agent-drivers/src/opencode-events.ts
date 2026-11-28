@@ -19,6 +19,7 @@ import {
 } from './jsonl.ts'
 import { platformToolName } from './opencode-mcp.ts'
 import { todoListEvents } from './opencode-todo.ts'
+import { toolCallDetails } from './opencode-tool-details.ts'
 
 // `opencode run --format json` of the pinned 1.18.34: one row per finished part.
 //   step_start, reasoning (with `--thinking`), text, tool_use (a tool part that is completed or
@@ -97,6 +98,7 @@ function toolEvents(part: JsonObject): AgentEvent[] {
       type: 'tool_call',
       tool: platformToolName(text(input?.tool, agentOutputLimits.tool) || tool),
       ok: false,
+      ...toolCallDetails(tool, state),
     })
   const ok = state.status === 'completed'
   // The agent's plan of its work (docs/plan/89-agent-todos.md, ТД3): the list in place of the
@@ -106,7 +108,13 @@ function toolEvents(part: JsonObject): AgentEvent[] {
     if (list.length > 0) return list
   }
   // Only the reported name: what a tool of the CLI itself did is read by the name of the row.
-  const result = events({ type: 'tool_call', tool: platformToolName(tool), ok })
+  // With the operator-only details (С1), each read through a closed dictionary.
+  const result = events({
+    type: 'tool_call',
+    tool: platformToolName(tool),
+    ok,
+    ...toolCallDetails(tool, state),
+  })
   if (tool === 'bash') {
     const command = text(input?.command, agentOutputLimits.command)
     const metadata = object(state.metadata)
@@ -145,12 +153,23 @@ function toolEvents(part: JsonObject): AgentEvent[] {
   return result
 }
 
-/** A draft is never clipped: one longer than a message is not printed by the wrapper at all. */
-function draft(kind: unknown, value: unknown): AgentEvent[] {
+/**
+ * A draft is never clipped: one longer than a message is not printed by the wrapper at all. With
+ * `from` it is a piece of its part's text that begins there (plan 101, Б8) and may be blanks
+ * only; a piece that would end past a message's limit, or an offset that is no whole number, is
+ * no draft — the viewer then starts again from the next piece it gets.
+ */
+function draft(kind: unknown, from: unknown, value: unknown): AgentEvent[] {
   if (kind !== 'text' && kind !== 'reasoning') return []
-  if (typeof value !== 'string' || value.trim() === '') return []
-  if (value.length > agentOutputLimits.messageText) return []
-  return events({ type: 'draft', kind, text: value })
+  if (typeof value !== 'string' || value === '') return []
+  if (from === undefined) {
+    if (value.trim() === '' || value.length > agentOutputLimits.messageText) return []
+    return events({ type: 'draft', kind, text: value })
+  }
+  if (typeof from !== 'number' || !Number.isSafeInteger(from) || from < 0) return []
+  if (from === 0 && value.trim() === '') return []
+  if (from + value.length > agentOutputLimits.messageText) return []
+  return events({ type: 'draft', kind, from, text: value })
 }
 
 export function parseOpencodeEvent(line: string): AgentEvent[] {
@@ -165,7 +184,7 @@ export function parseOpencodeEvent(line: string): AgentEvent[] {
   if (row.type === 'text' && part?.type === 'text') return message(part.text)
   if (row.type === 'reasoning' && part?.type === 'reasoning') return reasoningEvents(part.text)
   // The wrapper's own row (DRAFT_RELAY in opencode-wrapper.ts): what a part holds so far.
-  if (row.type === 'raditi_draft') return draft(row.kind, row.text)
+  if (row.type === 'raditi_draft') return draft(row.kind, row.from, row.text)
   if (row.type === 'tool_use' && part?.type === 'tool') return toolEvents(part)
   if (row.type !== 'step_finish' || part?.type !== 'step-finish') return []
   const tokens = object(part.tokens)

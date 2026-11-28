@@ -20,6 +20,8 @@ import {
   artifactImportArgumentsSchema,
   artifactLayoutArgumentsSchema,
   artifactRenderArgumentsSchema,
+  artifactToolArgumentSchemas,
+  type ArtifactToolName,
 } from '@repo/domain/artifacts'
 import {
   browserToolArgumentSchemas,
@@ -40,6 +42,7 @@ import {
 import { z } from 'zod'
 
 import { rpcId } from '../common/json-rpc.ts'
+import { argumentsRefusal } from './arguments-refusal.ts'
 import { mcpProfilesOf, type McpConfig } from '../config/config.ts'
 import {
   pageDeleteArgumentsSchema,
@@ -439,6 +442,55 @@ export function mcpBodyAllowed(body: unknown, families: readonly McpToolFamily[]
       (families.includes('vk') && vkCall.safeParse(request.params).success)
     )
   return true
+}
+
+/** The tools of each family whose wrong arguments the tool's own refusal answers (С3, ОН15). */
+const refusedByFields: Partial<Record<McpToolFamily, readonly ArtifactToolName[]>> = {
+  artifacts: artifactsCall.options.map((option) => option.shape.name.value),
+  artifact_changes: artifactChangesCall.options.map((option) => option.shape.name.value),
+  artifact_layout: [artifactLayoutCall.shape.name.value],
+  artifact_vision: [artifactVisionCall.shape.name.value],
+}
+const namedCall = z.strictObject({
+  name: z.string(),
+  arguments: z.record(z.string(), z.unknown()).optional(),
+  _meta: z.record(z.string(), z.unknown()).optional(),
+})
+
+/**
+ * A well-formed call of a tool this request is offered whose arguments alone do not fit its schema
+ * (docs/plan/101-harness-reliability.md, С3, ОН15): the tool's refusal with the path of each field
+ * and what it takes — built from the platform's schema, never echoing the caller's values or the
+ * names of keys the schema does not know — instead of a bare «Invalid MCP request». Null — not such
+ * a call: the request is refused as a whole. The call is refused either way; nothing reaches the tool.
+ */
+export function mcpArgumentsRefusal(
+  body: unknown,
+  families: readonly McpToolFamily[],
+): { code: 'ARTIFACT_OP_INVALID'; message: string } | null {
+  if (!bounded(body)) return null
+  const parsed = envelope.safeParse(body)
+  if (!parsed.success || parsed.data.method !== 'tools/call' || parsed.data.id === undefined)
+    return null
+  if (!CallToolRequestSchema.safeParse(body).success) return null
+  const params = namedCall.safeParse(parsed.data.params)
+  if (!params.success) return null
+  const name = params.data.name as ArtifactToolName
+  if (!families.some((family) => refusedByFields[family]?.includes(name))) return null
+  const schema = artifactToolArgumentSchemas[name]
+  const args = params.data.arguments ?? {}
+  const result = schema.safeParse(args)
+  if (result.success) return null
+  // The walk over the schema reads untrusted input: any surprise there fails closed into the bare
+  // 400 of the policy, never a 500 of the guard.
+  try {
+    return {
+      code: 'ARTIFACT_OP_INVALID',
+      message: argumentsRefusal(name, schema, args, result.error.issues),
+    }
+  } catch {
+    return null
+  }
 }
 
 /**

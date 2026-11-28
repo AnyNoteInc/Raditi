@@ -34,6 +34,8 @@ import { vkRefusalText } from '../vk/errors.ts'
 import type { VkActionKind, VkActionState } from '../vk/feed.ts'
 
 export type { VkActionKind, VkActionState }
+// The line of the platform below an answer (`feed.facts`, plan 101, С2): its words live with it.
+export { feedFactsText } from './feed-facts.ts'
 
 /**
  * What the platform itself says in a dialog — the catalogue the feed design calls

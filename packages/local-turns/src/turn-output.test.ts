@@ -328,6 +328,20 @@ describe('superseded drafts in a batch', () => {
     expect(withLatestDrafts(batch)).toEqual(batch)
   })
 
+  it('keeps every delta piece: a piece holds only its added text (plan 101, Б8)', () => {
+    const piece = (from: number, text: string): AgentEvent => ({
+      type: 'draft',
+      kind: 'text',
+      text,
+      from,
+    })
+    const batch = [piece(0, 'ab'), piece(2, 'abc'), piece(5, ' ')]
+    expect(withLatestDrafts(batch)).toEqual(batch)
+    // A whole draft followed by a piece of its part is not superseded by the piece.
+    const mixed = [draft('Ответ', 'text'), piece(5, 'Ответ дальше')]
+    expect(withLatestDrafts(mixed)).toEqual(mixed)
+  })
+
   it('journals one draft per part, counted as journaled against the turn limit', async () => {
     const lines = ['Ду', 'Думаю', 'Думаю, как'].map(
       (text) => JSON.stringify({ type: 'draft', kind: 'reasoning', text }) + '\n',

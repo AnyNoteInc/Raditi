@@ -1,5 +1,6 @@
 import { artifactKindSpecOf } from '@repo/domain/artifacts'
 import { documentKindOf } from '@repo/domain/tasks/chat-documents'
+import { feedFactsText } from '@repo/domain/tasks/client-feed-labels'
 import type { TaskStatus } from '@repo/domain'
 import { terminalTaskStatuses } from '@repo/domain/tasks/task-status'
 
@@ -144,6 +145,8 @@ export function feedEntries(rows: readonly FeedRow[], head: FeedHeadState | null
   }
   rows.forEach((row, index) => {
     if (row.type === 'skipped') return
+    // A line of the platform with nothing to tell (plan 101, С2) takes no place in the list.
+    if (row.type === 'feed.facts' && feedFactsText(row) === '') return
     // A document begun or changed (docs/plan/69-pages.md, Ст22): no entry of its own, and never
     // the end of a turn's work.
     // An artifact shown as Markdown (plan 88, Ар46) stands after the answer of its turn: it joins

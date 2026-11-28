@@ -21,7 +21,13 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
 import { contentMaskPath, ContentPrivacy } from '../privacy/content-privacy.ts'
-import { McpWebService, type McpWebOptions } from './mcp-web.ts'
+import {
+  McpWebService,
+  WEB_LEAVE_SITE,
+  webRefusal,
+  webRefusalOf,
+  type McpWebOptions,
+} from './mcp-web.ts'
 import type { McpWebAdmission, McpWebStore } from './mcp-web-store.ts'
 
 const SITE = 'https://site.example.test/'
@@ -890,5 +896,133 @@ describe('the web tools of a browser task', () => {
     } finally {
       await new Promise((resolve) => server.close(resolve))
     }
+  })
+})
+
+describe('pages that are no content, and sites that failed twice (plan 101, С8)', () => {
+  const sorry = 'https://www.google.com/sorry/index?continue=https://www.google.com/search%3Fq%3Dx'
+  const wall = (code: string, leaveSite: boolean) =>
+    expect.objectContaining({
+      name: 'DomainError',
+      code,
+      message: leaveSite
+        ? expect.stringContaining(WEB_LEAVE_SITE)
+        : expect.not.stringContaining(WEB_LEAVE_SITE),
+    })
+
+  it('refuses a search engine «sorry» page and an anti-bot check of web_open', async () => {
+    const { scope, service, worker } = fixture()
+    worker.action.mockResolvedValueOnce({
+      tool: 'web_open',
+      page: { pageId: 1, url: sorry, title: 'https://www.google.com/search?q=x' },
+    })
+    await expect(
+      service.call(scope, 'web_open', { url: 'https://www.google.com/search?q=x' }),
+    ).rejects.toEqual(wall('SEARCH_ENGINE', false))
+    worker.action.mockResolvedValueOnce({
+      tool: 'web_open',
+      page: { pageId: 1, url: 'https://shop.example.test/', title: 'Just a moment...' },
+    })
+    await expect(
+      service.call(scope, 'web_open', { url: 'https://shop.example.test/' }),
+    ).rejects.toEqual(wall('PAGE_BLOCKED', false))
+  })
+
+  it('refuses an empty result page that web_observe reads, but not one element of it', async () => {
+    const { scope, service, worker } = fixture()
+    const page = { pageId: 1, url: 'https://www.bing.com/search?q=x', title: 'x - Поиск' }
+    const observed = {
+      tool: 'web_observe' as const,
+      observation: 'o2',
+      page,
+      tabs: [page],
+      controller: 'agent' as const,
+      tree: '- searchbox "Введите запрос" [ref=e1]',
+      truncated: false,
+    }
+    worker.action.mockResolvedValueOnce(observed)
+    await expect(service.call(scope, 'web_observe', {})).rejects.toEqual(
+      wall('SEARCH_ENGINE', false),
+    )
+    worker.action.mockResolvedValueOnce(observed)
+    await expect(service.call(scope, 'web_observe', { ref: 'e1' })).resolves.toMatchObject({
+      tool: 'web_observe',
+    })
+  })
+
+  it('says to leave a site from its second failure in the turn, and only in that turn', async () => {
+    const { scope, service, worker } = fixture()
+    const blocked = {
+      tool: 'web_open' as const,
+      page: { pageId: 1, url: 'https://news.example.test/a', title: 'DDoS-Guard' },
+    }
+    worker.action.mockResolvedValueOnce(blocked)
+    await expect(
+      service.call(scope, 'web_open', { url: 'https://news.example.test/a' }),
+    ).rejects.toEqual(wall('PAGE_BLOCKED', false))
+    // Observing the same blocked page again is no new failure.
+    worker.action.mockResolvedValueOnce({
+      tool: 'web_observe',
+      observation: 'o3',
+      page: blocked.page,
+      tabs: [blocked.page],
+      controller: 'agent',
+      tree: '',
+      truncated: false,
+    })
+    await expect(service.call(scope, 'web_observe', {})).rejects.toEqual(
+      wall('PAGE_BLOCKED', false),
+    )
+    // A timeout of another page of the same site is its second failure.
+    worker.action.mockRejectedValueOnce(browserTaskError('BROWSER_TIMEOUT'))
+    await expect(
+      service.call(scope, 'web_open', { url: 'https://www.news.example.test/b' }),
+    ).rejects.toEqual(wall('BROWSER_TIMEOUT', true))
+    // Another site, and the same site in the next turn, start from nothing.
+    worker.action.mockRejectedValueOnce(browserTaskError('BROWSER_TIMEOUT'))
+    await expect(
+      service.call(scope, 'web_open', { url: 'https://other.example.test/' }),
+    ).rejects.toEqual(wall('BROWSER_TIMEOUT', false))
+    worker.action.mockResolvedValueOnce(blocked)
+    await expect(
+      service.call({ ...scope, turn: scope.turn + 1 }, 'web_open', {
+        url: 'https://news.example.test/a',
+      }),
+    ).rejects.toEqual(wall('PAGE_BLOCKED', false))
+    // Nor does the same turn number of a retried attempt (another session).
+    worker.action.mockResolvedValueOnce(blocked)
+    await expect(
+      service.call({ ...scope, sessionId: `${scope.sessionId}-retry` }, 'web_open', {
+        url: 'https://news.example.test/a',
+      }),
+    ).rejects.toEqual(wall('PAGE_BLOCKED', false))
+    // A refusal of the platform is no failure of the site.
+    worker.action.mockRejectedValueOnce(browserTaskError('BROWSER_ADDRESS_DENIED'))
+    await expect(
+      service.call(scope, 'web_open', { url: 'https://other.example.test/' }),
+    ).rejects.toEqual(wall('BROWSER_ADDRESS_DENIED', false))
+  })
+
+  it('answers a refusal of a page with its fixed words only, never the address', async () => {
+    const { scope, service, worker } = fixture()
+    worker.action.mockResolvedValue({
+      tool: 'web_open',
+      page: {
+        pageId: 1,
+        url: 'https://secret-host.example.test/p?token=x',
+        title: 'Just a moment...',
+      },
+    })
+    for (const leaveSite of [false, true]) {
+      const error = await service
+        .call(scope, 'web_open', { url: 'https://secret-host.example.test/p?token=x' })
+        .catch((caught: unknown) => caught)
+      expect(webRefusalOf(error)).toEqual(wall('PAGE_BLOCKED', leaveSite))
+      expect(JSON.stringify({ message: (error as Error).message })).not.toMatch(/secret-host|token/)
+    }
+    expect(
+      webRefusalOf(new DomainError('PAGE_BLOCKED', 'https://secret-host.example.test/', 403))
+        .message,
+    ).toBe(webRefusal('PAGE_BLOCKED').message)
   })
 })

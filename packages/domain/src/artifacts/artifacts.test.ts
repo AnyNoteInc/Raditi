@@ -36,6 +36,8 @@ import {
   type ArtifactOp,
   artifactCreateArgumentsSchema,
   artifactLayoutArgumentsSchema,
+  artifactLayoutBudget,
+  artifactLayoutFramesInvalid,
   artifactLayoutsUsed,
   artifactSkeletonRefused,
   artifactRenderArgumentsSchema,
@@ -406,9 +408,12 @@ describe('null as an absent field (plan 101, Б6)', () => {
     expect(
       artifactCreateArgumentsSchema.parse({ kind: 'slides', title: 'Питч', project: null }).project,
     ).toBeNull()
-    expect(artifactLayoutArgumentsSchema.parse({ artifactId, frame: null, detail: null })).toEqual({
+    expect(
+      artifactLayoutArgumentsSchema.parse({ artifactId, frame: null, frames: null, detail: null }),
+    ).toEqual({
       artifactId,
       frame: undefined,
+      frames: undefined,
       detail: undefined,
     })
     expect(
@@ -441,7 +446,39 @@ describe('the refusal of a skeleton (plan 101, Б6)', () => {
   })
 })
 
-describe('the layout checks of a turn (plan 101, Б4)', () => {
+describe('the layout checks of a turn (plan 101, Б4, С7)', () => {
+  it('takes several frames or all of them, and leaves frame with frames to the service', () => {
+    const parse = (args: object) => artifactLayoutArgumentsSchema.safeParse({ artifactId, ...args })
+    expect(parse({ frames: ['s1', 's2'] }).data?.frames).toEqual(['s1', 's2'])
+    expect(parse({ frames: 'all' }).data?.frames).toBe('all')
+    // Both at once pass the schema: the service refuses them in words the agent reads.
+    expect(parse({ frame: 's1', frames: ['s2'] }).success).toBe(true)
+    expect(parse({ frames: [] }).success).toBe(false)
+    expect(parse({ frames: 'every' }).success).toBe(false)
+    expect(parse({ frames: ['Слайд 1'] }).success).toBe(false)
+    const many = Array.from(
+      { length: artifactRenderLimits.layoutFramesPerCall + 1 },
+      (_, at) => `s${at}`,
+    )
+    expect(parse({ frames: many }).success).toBe(false)
+  })
+
+  it('counts the budget by frames: two each, at least 20, at most 120', () => {
+    expect(artifactLayoutBudget(0)).toBe(20)
+    expect(artifactLayoutBudget(1)).toBe(20)
+    expect(artifactLayoutBudget(10)).toBe(20)
+    expect(artifactLayoutBudget(22)).toBe(44)
+    expect(artifactLayoutBudget(60)).toBe(120)
+    expect(artifactLayoutBudget(500)).toBe(120)
+  })
+
+  it('refuses frames it cannot draw with the code of an invalid call, no word «batch»', () => {
+    const refused = artifactLayoutFramesInvalid('name frame or frames, not both')
+    expect(refused.code).toBe('ARTIFACT_OP_INVALID')
+    expect(refused.httpStatus).toBe(400)
+    expect(refused.message).toBe('name frame or frames, not both')
+  })
+
   it('names the number in the refusal and what to do with the frames left', () => {
     const used = artifactLayoutsUsed(artifactRenderLimits.layoutsPerTurn)
     expect(used.code).toBe('ARTIFACT_LIMIT')
@@ -457,7 +494,7 @@ describe('the layout checks of a turn (plan 101, Б4)', () => {
   it('gives one rule with the number, never «check every slide»', () => {
     const text = artifactsSection()
     expect(text).toContain(
-      `It has ${artifactRenderLimits.layoutsPerTurn} checks a turn and each answer says how many are left: send the checks of a deck in one step, leave untouched section slides for last, fix what it reports in your own blocks, and name in \`client_message\` the frames you could not check.`,
+      'in one call: `frames` — their keys, or `all` (`frame` — one; both left out — the only or the first frame). It has 2 checks a turn for each frame of the artifact, at least 20 and at most 120; a frame unchanged since its check costs none, and each answer says how many are left: send again the frames a call did not reach, fix what it reports in your own blocks, and name in `client_message` the frames you could not check.',
     )
     expect(text.match(/checks a turn/g)).toHaveLength(1)
     expect(text).not.toMatch(/check every (screen|slide|picture)/i)

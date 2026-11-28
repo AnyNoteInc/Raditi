@@ -10,7 +10,7 @@
 
 Решения без слов владельца помечены «По умолчанию» — по его указанию от 09.10.2026 («принимай все решения по умолчанию»).
 
-**Статус.** Этап 1 (P40) сделан в коде 28.11.2026, проверки пакетов зелёные, живого хода OpenCode не было, не закоммичено; этапы 2–3 впереди. Этапы — §2, отчёт — §5. Ветка `fix/harness-reliability` (от `fix/artifacts-on-demand`, P39: правки пересекаются в `section.ts`, `turn-instructions.ts`, `mcp-artifacts.controller.ts`).
+**Статус.** Этап 1 (P40) сделан и закоммичен 28.11.2026 (`0b36eda1`); его остатки (дельты черновиков, подсказка webfetch, описания полей, пакет кадров) закрыл этап 2. Этап 2 (P41) — С1–С8 сделаны в коде 28.11.2026, проверки пакетов и `pnpm verify:db` зелёные, не закоммичено; живого хода OpenCode не было, ревью безопасности С3 впереди. Этап 3 (P42) впереди. Этапы — §2, отчёт — §5. Ветка `fix/harness-reliability` (от `fix/artifacts-on-demand`, P39: правки пересекаются в `section.ts`, `turn-instructions.ts`, `mcp-artifacts.controller.ts`).
 
 ---
 
@@ -33,7 +33,7 @@
 | ОН1 | Лимит поиска называется числом в описании `search_web`; каждый ответ поиска несёт `searchesLeft`; не больше 3 поисков разом | По умолчанию |
 | ОН2 | Тексты отказов поиска без «open a known address»: адреса — из выдачи, от клиента или со страниц, прочитанных в ходе; адрес по памяти — одна попытка, без вариантов номера, id или пути; поисковики через fetch и браузер не открывать | По умолчанию |
 | ОН3 | Раздел инструкций `## Research`: план вопросов до первого поиска; первоисточник против пересказа; «две неудачи на один факт — стоп, пометить «не проверено»»; без `sleep` в ожидании сайта; не обходить бюджет поиска, когда `search_web` объявлен; у каждой цифры — год, старше 12 месяцев — не в настоящем времени | По умолчанию; запрет поисковиков при объявленном `search_web` уточняет решение 26.10.2026 об открытом интернете |
-| ОН4 | Лимит поиска — 10 за ход (было 3, ВП4 spec §20) | **Решение владельца по ВП4**, принято значение по умолчанию из разбора |
+| ОН4 | Лимит поиска — 10 за ход (было 3, ВП4 spec §20) | **Решение владельца по ВП4** от 28.11.2026: «да, лимит поиска 10 подтверждаю» |
 | ОН5 | Ложная SecurityError: убрать `serviceWorkers: 'block'` из рендера кадра (service worker и так невозможен: `sandbox allow-scripts`, `worker-src 'none'`); цитата разобранной ошибки Chromium — до 96 знаков; подсказка про хранилище — только для `localStorage`, `sessionStorage`, `cookie`, `indexedDB` | По умолчанию; правка 88.15б spec |
 | ОН6 | `artifact_layout`: остаток проверок в ответе и в отказе; одно правило с числом вместо двух; затем проверка пакетом кадров | По умолчанию; правка плана 88 §7.5 |
 | ОН7 | `artifact_*`: `null` у необязательного поля = поля нет; предел 50 операций назван в описании (не `.max(50)` в общей схеме); рецепт кадров в описании `artifact_edit`; текст отказа «slides take no skeleton» с примером; ответ `artifact_create` называет следующий шаг | По умолчанию |
@@ -76,7 +76,7 @@
 
 ### Этап 1 (P40) — 28.11.2026
 
-Сделано (по умолчанию, кроме Б5 — решение владельца по ВП4, принято значение по умолчанию):
+Сделано (по умолчанию, кроме Б5 — решение владельца по ВП4, подтверждено 28.11.2026):
 - **Б1 (ОН5).** `frame-renderer.ts` — без `serviceWorkers: 'block'` (комментарий почему); `layout-report.ts` — `scriptError`: разобранная ошибка Chromium до 96 знаков (`layoutErrorQuoteChars`), подсказка о песочнице — только для `localStorage`, `sessionStorage`, `cookie`, `indexedDB`; строки ошибок не склеиваются по разным свойствам. `agentLayoutsPerTurn` удалён из `limits.ts`. Тесты: `frame-renderer.test.ts` (настоящий Chromium; с возвращённым флагом оба падают), `layout-report.test.ts`; `verify:artifacts` проверяет `problems === 0` у чистого слайда и чистого экрана холста.
 - **Б2 (ОН1, ОН2).** `search_web`: число поисков на ход в описании (`webSearchDescription`), «не больше 3 разом», ответ `{ results, searchesLeft }`; один текст отказа для `SEARCH_TURN_LIMIT` / `SEARCH_SERVICE_LIMIT` / `SEARCH_QUOTA_EXHAUSTED` (адреса — из выдачи, от клиента или прочитанных страниц, адрес по памяти — одна попытка, поисковики не открывать, «не проверено» в `client_message`), у `SEARCH_TURN_LIMIT` — число и «продолжим следующим сообщением». `WEB_SEARCH` в `turn-instructions.ts` — без «known address», с одной попыткой.
 - **Б3 (ОН3).** Раздел `## Research` после «The internet» (строка о поисковиках — только при `raditi_search_web`; год у цифры, 12 месяцев); `OPEN_BROWSER` — браузер не для поиска, CAPTCHA поисковика оставить; из навыка Playwright убрано «a search engine included»; то же сужение CAPTCHA — в описании `web_observe`.
@@ -103,6 +103,39 @@
 - Шаблон «new-site» (`templates.ts`) даёт 2 замечания вёрстки на свежем холсте (контраст кнопки 3:1, цели касания < 24 px) — вне плана.
 - Синтетические фикстуры с «Raditi website agent» (`opencode-runner-fixture.test.mjs`, запись `81-g6-live-content`) не трогали — ничего не проверяют.
 - Коммита нет; выкладка `mcp` нужна для лимита 10.
+
+
+### Этап 2 (P41) — 28.11.2026
+
+Всё — по умолчанию (§1); ОН13 — решение владельца, принято значение по умолчанию (формулировка строки ждёт владельца).
+
+Сделано:
+- **С1 (ОН12).** `tool_call` — необязательные `code` (закрытый набор `toolCallCodes` или код платформы `^[A-Z][A-Z0-9_]{2,39}$`), `durationMs` (до суток), `host` (`toolCallHostSchema`) — `packages/domain/src/ports/agent-driver.ts`; драйвер — `packages/agent-drivers/src/opencode-tool-details.ts` (каждое поле проверяется отдельно, плохое значение убирает только его). На исходниках 1.18.34: `isError` MCP приходит как `completed` с текстом результата — код берётся из тела `{ok:false, code}`; ошибка транспорта — `status: error`, HTTP 400 и -32602 → `mcp_invalid`. `host` — только `webfetch`, после `redactBrowserAddress`, только hostname; у `web_*` ничего из входа и выхода не пишется (тест). Маска (`turn-events-mask.ts`) перепроверяет `code`/`host` и отбрасывает сломанные. Клиенту поля не уходят (белый список `activity.ts`, тест). Тесты на отказ `web_*` (`PAGE_BLOCKED`) и `ARTIFACT_OP_INVALID`.
+- **С2 (ОН13).** `feed.facts` v1: домен `packages/domain/src/tasks/feed-facts.ts` (строгая запись, терпимое чтение, русский текст со склонением), регистрация в ленте, `/export`, вебе (`feed-list.tsx`, тихая строка скрыта) и Telegram (`TOLD`). Писатель `apps/core/src/tasks/turn-facts.ts` — после `artifacts.tell` на живом пути и при восстановлении, не чаще раза за ход, не бросает. Ревью исправило главное: время правки кадра — запись агента (`applied` или принятая `checking`), а не строка `check` конца хода (иначе почти всегда «0 из N»); перенос кадра верхнего уровня — не правка; удалённый из кадра блок — правка; ссылки — из блоков с `written_task_id`/`written_turn` хода; облачный браузер — по всему чату, поиск — только этот ход. Миграция не нужна (CHECK — только приставка `feed.`).
+- **С3 (ОН15).** Сторож `mcp`: вызов `artifact_*` предложенного семейства, где не подходят только аргументы, — отказ инструмента `ARTIFACT_OP_INVALID` (200, `isError`) с путём и тем, что поле принимает (`apps/mcp/src/access/arguments-refusal.ts`, `mcpArgumentsRefusal` в `mcp-policy.ts`): текст только из схемы домена, ≤3 полей и 900 знаков, без эха значений и чужих ключей (временный фаззинг 20 000 вызовов — без эха и исключений); любое исключение разбора — прежний 400. `doc_*` и другие семейства — голый 400. Описания полей 12 инструментов `artifact_*` — `apps/mcp/src/artifacts/artifact-arguments.ts` (равенство со схемой домена — тест; JSON-схемы для модели +2,4 тыс. знаков).
+- **С4 (ОН16).** `tool_output: {max_lines: 2000, max_bytes: 16384}` в конфигурации хода (ключ сверен с бинарником 1.18.34); `compaction.prune` не включён, `MODEL_LIMIT.context` 1M; проверка 13b в `verify-opencode.mjs`. Подсказка webfetch (§А.8): `timeout: 15`, `format: "text"` — в промпте драйвера только при открытом интернете.
+- **С5 (ОН14).** Отказы `search_web` — строки `web_search_calls` со статусами `refused_turn` / `refused_service` / `refused_credits` (`latency_ms` 0, без запроса), после резерва вне блокировки, по возможности; ни один счёт их не учитывает; `unavailable` строки не пишет. Миграция `20261128203100_web_search_refusals` (CHECK с новой веткой).
+- **С6 (ОН17).** `turn.audit` v1 (`apps/core/src/turns/turn-audit.ts`): после конечной записи журнала, без ожидания, через 5 с, раз на ход (`NOT EXISTS`), `client_visible = false`; гистограммы `raditi_turn_model_steps`, `raditi_turn_max_context_tokens`, `raditi_turn_bad_tool_run`, `raditi_turn_research_failed_ratio` с меткой `outcome`. Плохой вызов — `ok = false` или любой `code` (в SQL М3: `(o.ev->>'ok')::bool AND o.ev->>'code' IS NULL AS good`). Исследование — по инструментам платформы и полю `host`, без имён CLI. Скрипт `pnpm --filter core turn:postmortem <task-id>` (режим A, `apps/core/src/turns/turn-postmortem.ts`): тексты — только с `--text`, `--json` — только с `--text`, деньги — Decimal.
+- **С7 (ОН6).** `artifact_layout` с `frames: string[] | 'all'`; `frame` с `frames` — отказ сервиса `artifactLayoutFramesInvalid`; бюджет `artifactLayoutBudget` = clamp(2 × кадры, 20, 120) на артефакт + 120 за ход; неизменённый кадр (тот же `canvasThumbKey`, считает `mcp` до отрисовки) не рисуется и бюджет не тратит; пакет — по 2 кадра, новый кадр не позже 15 с, остальное — `unchecked` + `next`; таблица `artifact_layout_checks` (миграция `20261128210000_artifact_layout_checks`). `apps/browser` не менялся. Правило в `section.ts` — с числами 2/20/120.
+- **С8.** `apps/mcp/src/web/page-block.ts` — `SEARCH_ENGINE` (sorry, капча, согласие, пустая выдача поисковика) и `PAGE_BLOCKED` (антибот-проверка любого сайта) в `web_open`/`web_observe` (с `ref` дерево не читается); `host-failures.ts` — неудачи по хосту за ход (ключ — задача, сессия, первая эпоха, ход; только хост, в памяти, 6 ч, без журнала), со второй неудачи — фраза «больше не открывать в этом ходе». Тело отказа `web_*` — `{ok:false, code, message}`, поэтому С1 видит коды `web_*`. Плагин OpenCode не делали (по желанию).
+- **Б8 этапа 1 закончен дельтами (ОН9).** Домен `draft.from` и `joinDraft`; обёртка печатает только добавившийся текст и режет только вне целого написания значения (ревью закрыло утечку: придержанный хвост мог начаться внутри уже целого значения); драйвер; сборка и чтение назад (≤400 строк) в `activity.ts`; `withLatestDrafts` (`local-turns`) не отбрасывает куски с `from`. Веб не менялся. Замер на ходе 01a22142: `turn.output` 8,05 → 0,90 МиБ (−88,8%), черновики 7,32 → 0,17 МиБ.
+
+Проверки (28.11.2026):
+- `pnpm typecheck` (38/38), `pnpm lint` (38/38), `pnpm test` (37/37: core 1516, mcp 601, web 3104, trpc 531, agent-drivers 302, domain и др.) — зелёные.
+- `pnpm check-architecture` — нарушений нет; `pnpm check-env` — ok.
+- `pnpm verify:db` — миграции, сверка `schema.prisma` и интеграционные наборы пакетов (в том числе `artifacts-store.integration.test.ts`, `web-search-store.integration.test.ts`, `turn-facts.integration.test.ts`, `turn-audit.test.ts`) — PASS: база 842, core 1871, llm 616, mcp 636, preview 64, billing 1405, tRPC 790, web 3110; `schema.prisma` совпадает с миграциями.
+- Снимок `turn-planner.test.ts.snap` обновлён с `-u`: изменился только абзац вёрстки `section.ts` (С7).
+
+Не сделано:
+- Живого хода OpenCode с GLM не было: `verify:opencode` (13b с новым `tool_output`, текст ошибки MCP 400 у streamable-HTTP, webfetch с `format: text`) и `verify:artifacts` (`frames: 'all'` на колоде — сколько слайдов успевает за 15 с) не прогонялись; эффект на метриках §3 не измерен.
+- Ревью безопасности С3 (ОН15) обязательно до выкладки.
+- С6: `research_tail_rub`, доля проверенных кадров и режим B (вскрытие снимка) — не делали.
+- С2: «только сниппет» — ход с удачным `search_web`, а не сверка с выдачей (выдачи в базе нет, ВП4; точность потребует изменить ВП4); ссылки, данные клиентом, и ссылки-контакты считаются неоткрытыми; откат правки к прежнему виду оставляет кадр непроверенным; агенту о строке платформы не сказано (Б3/Б7, по желанию).
+- Очистки по сроку у `artifact_layout_checks` нет (как и у `web_search_calls`); индекс по `checked_at` есть.
+- Мелочи ревью, оставленные как есть: при отказе потолка хода слот артефакта уже списан; кэш `canvasThumbKey` не учитывает байты файлов (сейчас они приходят в конце хода); отказ рендера одного кадра тратит слот.
+- С9 (помощник `research`) и С10 (бюджет хода в ответах) — идеи для стенда, не делали.
+- Порядок выкладки: `core` раньше образа песочницы с новой обёрткой (`raditi_draft` с `from`); web не позже `core` (`feed.facts`); выкладка `mcp` — лимит поиска, С3, С5, С7, С8.
+- Коммита нет.
 
 ---
 
@@ -465,7 +498,7 @@
 - Если 1.18.34 принимает `tool_output: { max_lines: 2000, max_bytes: 16384 }` (проверить на verify:opencode), остаток CLI сохранит в файл, и модель дочитает его через rg/read: `external_directory` уже разрешён, opencode.ts:271-275. Эффект −13…−17%.
 - `compaction.prune` включать только после замера, из-за сброса кэша. `MODEL_LIMIT.context` не уменьшать: сжатие посреди хода теряет факты.
 
-**С5. Отказы поиска — строками.** Строка в `web_search_calls` со `status = 'refused_turn' | 'refused_credits'`. Это правка текста ВП4 «отказ строки не пишет». До неё считать по journald.
+**С5. Отказы поиска — строками.** Строка в `web_search_calls` со `status = 'refused_turn' | 'refused_credits' | 'refused_service'` (сделано в P41; `unavailable` строки не пишет, отказы ни в один счёт не входят). Это правка текста ВП4 «отказ строки не пишет». До неё считать по journald.
 
 **С6. Метрики и разбор хода.**
 - В конце хода core (там же, где пишется итог, turn-journal.ts) считает из `token_usage` и `turn.output`: число шагов, `max_ctx`, самую длинную серию плохих вызовов, `research_tail_rub` (после С1) и долю проверенных кадров.
@@ -557,7 +590,7 @@ GROUP BY 1 ORDER BY 2 DESC;
 WITH t AS (
   SELECT e.turn_id, e.id, o.ord,
          (o.ev->>'ok')::bool
-           AND coalesce(o.ev->>'code', '') NOT IN ('captcha', 'empty') AS good
+           AND o.ev->>'code' IS NULL AS good  -- after С1 any code is bad: a platform refusal comes as ok:true with its code
   FROM task_events e
   CROSS JOIN LATERAL jsonb_array_elements(e.payload->'events') WITH ORDINALITY AS o(ev, ord)
   WHERE e.type = 'turn.output' AND o.ev->>'type' = 'tool_call'

@@ -3,14 +3,13 @@ import { Ctx, Payload } from '@nestjs/microservices'
 import { McpController, Tool, ToolScopes, type McpContext } from '@rekog/mcp-nest'
 import {
   browserToolArgumentSchemas as schemas,
-  isDomainError,
   type BrowserToolArguments,
   type BrowserToolName,
 } from '@repo/domain'
 
 import { MCP_REQUEST_ACCESS, type McpRequest } from '../access/mcp-request.ts'
 import { mcpCanonicalJson } from '../common/canonical-json.ts'
-import { isWebAgentCode, webRefusal, type McpWebService } from './mcp-web.ts'
+import { webRefusalOf, type McpWebService } from './mcp-web.ts'
 import { MCP_WEB } from './web.tokens.ts'
 
 const reads = {
@@ -227,17 +226,15 @@ export class McpWebController {
       const response = await this.web.call(scope, tool, args)
       return { content: [{ type: 'text', text: mcpCanonicalJson(response) }] }
     } catch (error) {
-      // A fixed code and its fixed text: the model reads what to do next, never the page.
-      const refusal =
-        isDomainError(error) && isWebAgentCode(error.code)
-          ? webRefusal(error.code)
-          : webRefusal('BROWSER_ACTION_FAILED')
+      // A fixed code and its fixed text: the model reads what to do next, never the page. The body
+      // is the platform's refusal (`mcpToolRefusalBody`): `ok: false` tells the driver its code.
+      const refusal = webRefusalOf(error)
       return {
         isError: true,
         content: [
           {
             type: 'text',
-            text: JSON.stringify({ code: refusal.code, message: refusal.message }),
+            text: JSON.stringify({ ok: false, code: refusal.code, message: refusal.message }),
           },
         ],
       }

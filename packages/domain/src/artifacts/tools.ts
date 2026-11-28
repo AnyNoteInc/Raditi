@@ -5,7 +5,7 @@ import { outboxFileNameSchema } from '../tasks/chat-files.ts'
 import { artifactBlockKeySchema, artifactIntentSchema, artifactTitleSchema } from './blocks.ts'
 import { artifactCommentBodySchema } from './comments.ts'
 import { artifactKindSchema } from './kinds.ts'
-import { artifactLimits } from './limits.ts'
+import { artifactLimits, artifactRenderLimits } from './limits.ts'
 import { absentIfNull, artifactBatchSchema } from './ops.ts'
 
 /**
@@ -145,6 +145,17 @@ export const artifactLayoutArgumentsSchema = z.strictObject({
   artifactId: z.uuid(),
   /** The frame: a screen, a slide or a picture; absent — the only frame, or the first one. */
   frame: absentIfNull(artifactBlockKeySchema),
+  /**
+   * Several frames in one call (plan 101, С7): their keys, or `all` — every frame of the artifact.
+   * Named with `frame` too — refused by the service, not here: a refine would fail the request
+   * policy into a bare 400 the agent cannot read.
+   */
+  frames: absentIfNull(
+    z.union([
+      z.array(artifactBlockKeySchema).min(1).max(artifactRenderLimits.layoutFramesPerCall),
+      z.literal('all'),
+    ]),
+  ),
   /** Every finding, past the 1 500 characters of the report. */
   detail: absentIfNull(z.boolean()),
 })

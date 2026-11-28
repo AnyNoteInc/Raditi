@@ -63,7 +63,7 @@ export function artifactsSection(
     'Put project files, code, memory or browser data into an artifact other people can open only when the client asks in this message. Never share, publish or delete unless the client asked. When you made or changed an artifact, name it in `client_message` in one or two lines; never retell it.',
     ...(released.some((kind) => artifactKindSpecs[kind].framed)
       ? [
-          `When \`raditi_artifact_layout\` is offered, check with it the screens, slides or pictures you drew or changed (\`frame\`: its key; left out — the only or the first frame). It has ${artifactRenderLimits.layoutsPerTurn} checks a turn and each answer says how many are left: send the checks of a deck in one step, leave untouched section slides for last, fix what it reports in your own blocks, and name in \`client_message\` the frames you could not check.`,
+          `When \`raditi_artifact_layout\` is offered, check with it the screens, slides or pictures you drew or changed, in one call: \`frames\` — their keys, or \`all\` (\`frame\` — one; both left out — the only or the first frame). It has ${artifactRenderLimits.layoutsPerFrame} checks a turn for each frame of the artifact, at least ${artifactRenderLimits.layoutsPerTurn} and at most ${artifactRenderLimits.layoutsPerTurnMax}; a frame unchanged since its check costs none, and each answer says how many are left: send again the frames a call did not reach, fix what it reports in your own blocks, and name in \`client_message\` the frames you could not check.`,
         ]
       : []),
     // The slides of «Презентация» (§7.6, 88.25).

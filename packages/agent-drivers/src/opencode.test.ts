@@ -206,6 +206,32 @@ describe('OpenCode driver: prepared files and argv', () => {
     expect(raditi.description).toBe('Raditi chat agent')
   })
 
+  it('keeps 16 KiB of a tool output in the context and leaves compaction as it was (plan 101, С4)', async () => {
+    const value = config(await driver.prepare(context)) as CliConfig & Record<string, unknown>
+    expect(value.tool_output).toEqual({ max_lines: 2000, max_bytes: 16_384 })
+    // The rest is read where the CLI saves it.
+    expect(value.permission.external_directory[`${toolOutput}/*`]).toBe('allow')
+    expect(value).not.toHaveProperty('compaction')
+    const provider = value.provider as Record<
+      string,
+      { models: Record<string, { limit: { context: number } }> }
+    >
+    expect(provider.raditi!.models['glm-5.3']!.limit.context).toBe(1_000_000)
+  })
+
+  it('tells how to call webfetch only to a turn that has it (plan 101, §А.8)', async () => {
+    const open = config(
+      await driver.prepare({ ...context, egressProxy: 'http://sandbox-gw:3128', internet: true }),
+    )
+    expect(open.permission.webfetch).toBe('allow')
+    expect(open.agent.raditi!.prompt).toContain(
+      'Call webfetch with timeout: 15 (seconds; a page that is silent by then rarely answers later) and, to read a page, format: "text".',
+    )
+    const closed = config(await driver.prepare(context))
+    expect(closed.permission.webfetch).toBe('deny')
+    expect(closed.agent.raditi!.prompt).not.toContain('webfetch')
+  })
+
   it('switches off what would reach the network and allows or denies every tool outright', async () => {
     const value = config(await driver.prepare(context))
     expect(value).toMatchObject({
@@ -1279,20 +1305,23 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     const rows = result.stdout
       .split('\n')
       .filter(Boolean)
-      .map((line) => JSON.parse(line) as { type: string; kind?: string; text?: string })
+      .map(
+        (line) => JSON.parse(line) as { type: string; kind?: string; from?: number; text?: string },
+      )
     expect(rows.at(-1)).toMatchObject({ type: 'text' })
+    // Each draft is what the part gained since the last one, from where it begins (plan 101, Б8).
     const drafts = rows.filter((row) => row.type === 'raditi_draft')
-    expect(drafts.map((row) => [row.kind, row.text])).toEqual([
-      ['reasoning', 'Let me '],
-      ['reasoning', 'Let me open it.'],
-      ['text', 'Открываю '],
-      ['text', 'Открываю сайт.'],
+    expect(drafts.map((row) => [row.kind, row.from, row.text])).toEqual([
+      ['reasoning', 0, 'Let me '],
+      ['reasoning', 7, 'open it.'],
+      ['text', 0, 'Открываю '],
+      ['text', 9, 'сайт.'],
     ])
     expect(failure(result.stdout).filter((event) => event.type === 'draft')).toEqual([
-      { type: 'draft', kind: 'reasoning', text: 'Let me ' },
-      { type: 'draft', kind: 'reasoning', text: 'Let me open it.' },
-      { type: 'draft', kind: 'text', text: 'Открываю ' },
-      { type: 'draft', kind: 'text', text: 'Открываю сайт.' },
+      { type: 'draft', kind: 'reasoning', from: 0, text: 'Let me ' },
+      { type: 'draft', kind: 'reasoning', from: 7, text: 'open it.' },
+      { type: 'draft', kind: 'text', from: 0, text: 'Открываю ' },
+      { type: 'draft', kind: 'text', from: 9, text: 'сайт.' },
     ])
   })
 
@@ -1310,9 +1339,59 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     const drafts = result.stdout
       .split('\n')
       .filter((line) => line.includes('raditi_draft'))
-      .map((line) => (JSON.parse(line) as { text: string }).text)
-    // Never a piece of the value at the end: core masks it only whole.
-    expect(drafts).toEqual(['Ключ ', 'Ключ secretvalue-1234 задан.'])
+      .map((line) => JSON.parse(line) as { from?: number; text: string })
+    // Never a piece of the value at the end: core masks it only whole. A part that holds a whole
+    // value is printed whole, without an offset: the mask changes its length.
+    expect(drafts).toEqual([
+      { type: 'raditi_draft', kind: 'text', from: 0, text: 'Ключ ' },
+      { type: 'raditi_draft', kind: 'text', text: 'Ключ secretvalue-1234 задан.' },
+    ])
+  })
+
+  it('holds back the start of a value as JSON spells it, and half of a pair of units', async () => {
+    mcpAnswer = accept
+    gatewayStream = {
+      pauseMs: 600,
+      pieces: [
+        [chunk({ content: 'Пароль pass\\"wo' })],
+        [chunk({ content: 'rd-1, знак \ud83d' })],
+        [chunk({ content: '\ude00 ок' })],
+      ],
+    }
+    const result = await launch({ envValues: { PASS: 'pass"word-1' } }, { run: { llm: true } })
+    expect(result.code).toBe(0)
+    const drafts = result.stdout
+      .split('\n')
+      .filter((line) => line.includes('raditi_draft'))
+      .map((line) => JSON.parse(line) as { from?: number; text: string })
+    expect(drafts.map((row) => [row.from, row.text])).toEqual([
+      [0, 'Пароль '],
+      [undefined, 'Пароль pass\\"word-1, знак '],
+      [undefined, 'Пароль pass\\"word-1, знак 😀 ок'],
+    ])
+  })
+
+  it('never cuts a whole value between two pieces when the held tail begins inside it', async () => {
+    mcpAnswer = accept
+    gatewayStream = {
+      pauseMs: 600,
+      // The end of the first value begins the second one: the tail held for the second must not
+      // leave the first value's start in one piece and its end in the next, each masked alone.
+      pieces: [[chunk({ content: 'Ключ tokenABCD' })], [chunk({ content: ' готов.' })]],
+    }
+    const result = await launch(
+      { envValues: { FIRST: 'tokenABCD', SECOND: 'ABCDzzzz9' } },
+      { run: { llm: true } },
+    )
+    expect(result.code).toBe(0)
+    const drafts = result.stdout
+      .split('\n')
+      .filter((line) => line.includes('raditi_draft'))
+      .map((line) => JSON.parse(line) as { from?: number; text: string })
+    expect(drafts.map((row) => [row.from, row.text])).toEqual([
+      [0, 'Ключ '],
+      [undefined, 'Ключ tokenABCD готов.'],
+    ])
   })
 
   it('hands the MCP token once more through a pipe of its own to each relayed server', async () => {

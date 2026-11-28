@@ -1,7 +1,12 @@
 import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { type FeedRow } from '@repo/domain'
-import { artifactRenderLimits, artifactStale, slidesThemeBlock } from '@repo/domain/artifacts'
+import {
+  artifactRenderLimits,
+  artifactStale,
+  canvasThumbKey,
+  slidesThemeBlock,
+} from '@repo/domain/artifacts'
 import { PRISMA, SECRET_STORE } from '@repo/service-runtime'
 import request from 'supertest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -132,6 +137,9 @@ function fakeStore(
     kindOf: vi.fn<S['kindOf']>(async () => 'document'),
     admit: vi.fn<S['admit']>(async () => true),
     take: vi.fn<S['take']>(async () => 1),
+    counted: vi.fn<S['counted']>(async () => 0),
+    layoutChecks: vi.fn<S['layoutChecks']>(async () => []),
+    recordLayoutCheck: vi.fn<S['recordLayoutCheck']>(async () => undefined),
     feed: vi.fn<S['feed']>(async (_taskId: string, _turn: number, row: FeedRow) => {
       rows.push(row)
     }),
@@ -215,6 +223,30 @@ type Result = { body: { result: { isError?: boolean; content: { text: string }[]
 const answer = (res: Result) =>
   JSON.parse(res.body.result.content[0]!.text) as Record<string, unknown>
 
+/** A block of a canvas as the store reads it. */
+const canvasBlock = (key: string, parent: string | null, kind = 'frame', content = '') => ({
+  key,
+  kind,
+  parent,
+  rev: 1,
+  content: kind === 'frame' ? '' : content,
+  props: {},
+  checking: false,
+  hold: null,
+})
+/** A canvas of these screens, each with its html. */
+const canvasOf = (...frames: string[]) => ({
+  id: artifactId,
+  kind: 'canvas',
+  title: 'Сайт',
+  seq: 7,
+  version: 1,
+  blocks: frames.flatMap((key) => [
+    canvasBlock(key, null),
+    canvasBlock(`${key}-html`, key, 'html', `<h1>${key}</h1>`),
+  ]),
+})
+
 describe('the frames drawn by the browser worker (plan 88, Ар32, 88.15б, 88.15в)', () => {
   const drawn: Awaited<ReturnType<McpFrameRenderer>> = {
     title: 'Сайт',
@@ -230,7 +262,7 @@ describe('the frames drawn by the browser worker (plan 88, Ар32, 88.15б, 88.1
       { width: 390, part: 0, type: 'image/jpeg', data: '/9j/BBBB' },
     ],
   }
-  const tools = async (scope: McpTurnAccess, worker = true, store = fakeStore().store) => {
+  const tools = async (scope: McpTurnAccess, worker = true, store = canvasStore()) => {
     const render = vi.fn<McpFrameRenderer>(async () => drawn)
     const server = await start(store, scope, { worker, render })
     const list = await post(server, { jsonrpc: '2.0', id: 2, method: 'tools/list' })
@@ -241,6 +273,12 @@ describe('the frames drawn by the browser worker (plan 88, Ар32, 88.15б, 88.1
         .map((tool) => tool.name)
         .filter((name) => name === 'artifact_layout' || name === 'artifact_render'),
     }
+  }
+
+  function canvasStore() {
+    const { store } = fakeStore()
+    store.read.mockResolvedValue(canvasOf('home', 'about', 'prices'))
+    return store
   }
 
   it('offers artifact_layout where the worker is, artifact_render only to a turn that sees images', async () => {
@@ -276,7 +314,7 @@ describe('the frames drawn by the browser worker (plan 88, Ар32, 88.15б, 88.1
     expect(refused.status).toBe(400)
   })
   it('says how many layout checks are left, and names the number when they are used (plan 101, Б4)', async () => {
-    const { store } = fakeStore()
+    const store = canvasStore()
     const { server, render } = await tools(base, true, store)
     store.take.mockResolvedValue(artifactRenderLimits.layoutsPerTurn)
     const last = await post(
@@ -284,9 +322,14 @@ describe('the frames drawn by the browser worker (plan 88, Ар32, 88.15б, 88.1
       call('artifact_layout', { artifactId, frame: 'home', detail: null }),
     )
     expect(answer(last)).toMatchObject({ checksLeft: 0 })
+    // The artifact's own budget (3 frames — the floor of 20) and the ceiling of the turn (С7).
+    expect(store.take).toHaveBeenCalledWith(
+      `artifact-layout:${base.taskId}:${base.turn}:${artifactId}`,
+      artifactRenderLimits.layoutsPerTurn,
+    )
     expect(store.take).toHaveBeenCalledWith(
       `artifact-layout:${base.taskId}:${base.turn}`,
-      artifactRenderLimits.layoutsPerTurn,
+      artifactRenderLimits.layoutsPerTurnMax,
     )
     // The count of a refused check is above the limit: it comes from the same statement.
     store.take.mockResolvedValue(artifactRenderLimits.layoutsPerTurn + 1)
@@ -336,6 +379,208 @@ describe('the frames drawn by the browser worker (plan 88, Ар32, 88.15б, 88.1
     const refused = await post(server, call('artifact_layout', { artifactId }))
     expect(answer(refused)).toMatchObject({ code: 'ARTIFACT_OP_INVALID' })
     expect(render).not.toHaveBeenCalled()
+  })
+})
+
+describe('artifact_layout of several frames in one call (plan 101, С7)', () => {
+  const report = (frame: string, problems: number) => ({
+    title: 'Сайт',
+    report: problems > 0 ? `Layout of ${frame}: ${problems} problems.` : 'No problems found.',
+    ru: '',
+    problems,
+    heights: [{ width: 1440, height: 900 }],
+    pictures: [],
+  })
+  const keyOf = (canvas: ReturnType<typeof canvasOf>, frame: string) =>
+    canvasThumbKey({ blocks: canvas.blocks, frame, title: canvas.title })
+
+  /** The service alone, with a clock the renders move. */
+  function service(frames: string[], options: { renderMs?: number } = {}) {
+    const { store } = fakeStore()
+    const canvas = canvasOf(...frames)
+    store.read.mockResolvedValue(canvas)
+    let clock = 1_000_000
+    const render = vi.fn<McpFrameRenderer>(async (request) => {
+      clock += options.renderMs ?? 0
+      return report(request.frame, request.frame === 'prices' ? 2 : 0)
+    })
+    const tools = new McpArtifactsService({ store, render, now: () => clock })
+    return {
+      store,
+      render,
+      canvas,
+      layout: (args: object) => tools.layout(base, { artifactId, ...args }),
+    }
+  }
+
+  it('draws every frame of all, a report only where it found problems, and keeps each outcome', async () => {
+    const { store, render, canvas, layout } = service(['home', 'about', 'prices'])
+    const answered = await layout({ frames: 'all' })
+    expect(answered).toEqual({
+      ok: true,
+      value: {
+        frames: [
+          { frame: 'home', problems: 0 },
+          { frame: 'about', problems: 0 },
+          { frame: 'prices', problems: 2, report: 'Layout of prices: 2 problems.' },
+        ],
+        checksLeft: artifactRenderLimits.layoutsPerTurn - 1,
+      },
+    })
+    expect(render.mock.calls.map(([request]) => request.frame).sort()).toEqual([
+      'about',
+      'home',
+      'prices',
+    ])
+    expect(store.take).toHaveBeenCalledTimes(6)
+    expect(store.recordLayoutCheck).toHaveBeenCalledWith({
+      taskId: base.taskId,
+      turnNo: base.turn,
+      artifactId,
+      frame: 'prices',
+      thumbKey: keyOf(canvas, 'prices'),
+      problems: 2,
+    })
+    expect(store.recordLayoutCheck).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not draw a frame unchanged since its check in this turn, nor spend a check on it', async () => {
+    const { store, render, canvas, layout } = service(['home', 'about'])
+    store.layoutChecks.mockResolvedValue([
+      { frame: 'home', thumbKey: keyOf(canvas, 'home'), problems: 1 },
+      // Changed since: another key — drawn again.
+      { frame: 'about', thumbKey: 'f'.repeat(26), problems: 0 },
+    ])
+    const answered = await layout({ frames: ['home', 'about', 'home'] })
+    expect(answered.ok && answered.value).toMatchObject({
+      frames: [
+        { frame: 'home', problems: 1, unchanged: true },
+        { frame: 'about', problems: 0 },
+      ],
+    })
+    expect(render).toHaveBeenCalledTimes(1)
+    expect(store.take).toHaveBeenCalledTimes(2)
+    // One frame: the same answer as before, its report standing; what is left, counted not taken.
+    render.mockClear()
+    store.take.mockClear()
+    store.counted.mockResolvedValue(5)
+    const one = await layout({ frame: 'home' })
+    expect(one.ok && one.value).toMatchObject({
+      problems: 1,
+      unchanged: true,
+      checksLeft: artifactRenderLimits.layoutsPerTurn - 5,
+    })
+    expect(render).not.toHaveBeenCalled()
+    expect(store.take).not.toHaveBeenCalled()
+    // `detail` asks for more than the report the agent has: drawn again.
+    await layout({ frame: 'home', detail: true })
+    expect(render).toHaveBeenCalledWith(expect.objectContaining({ frame: 'home', detail: true }))
+  })
+
+  it('names the ceiling of the turn when it, not the artifact’s budget, is spent', async () => {
+    const { store, layout } = service(['home'])
+    store.take.mockImplementation(async (key, limit) => (key.endsWith(artifactId) ? 1 : limit + 1))
+    expect(await layout({ frame: 'home' })).toMatchObject({
+      ok: false,
+      code: 'ARTIFACT_LIMIT',
+      details: { checks: artifactRenderLimits.layoutsPerTurnMax },
+    })
+  })
+
+  it('counts the budget by the frames of the artifact: two each, up to 120', async () => {
+    const frames = Array.from({ length: 30 }, (_, at) => `s${at + 1}`)
+    const { store, layout } = service(frames)
+    await layout({ frames: ['s1'] })
+    expect(store.take).toHaveBeenCalledWith(
+      `artifact-layout:${base.taskId}:${base.turn}:${artifactId}`,
+      60,
+    )
+  })
+
+  it('names the frames left unchecked when the checks run out in the middle', async () => {
+    const { store, render, layout } = service(['home', 'about', 'prices', 'team'])
+    let takes = 0
+    // Both counters of each render: the third render finds the artifact's budget spent.
+    store.take.mockImplementation(async (key, limit) => {
+      takes += 1
+      return key.endsWith(artifactId) && takes > 4 ? limit + 1 : takes
+    })
+    const answered = await layout({ frames: 'all' })
+    expect(answered.ok && answered.value).toMatchObject({
+      checksLeft: 0,
+      unchecked: ['prices', 'team'],
+      next: `All ${artifactRenderLimits.layoutsPerTurn} layout checks of this turn are used: these frames stay unchecked — name them in client_message`,
+    })
+    expect(render).toHaveBeenCalledTimes(2)
+  })
+
+  it('starts no frame past its time and gives the rest back to be sent again', async () => {
+    const frames = ['a1', 'a2', 'a3', 'a4', 'a5']
+    const { render, layout } = service(frames, {
+      renderMs: artifactRenderLimits.layoutBatchStartMs * 0.6,
+    })
+    const answered = await layout({ frames: 'all' })
+    // Two at a time: the first two run, the clock passes the start time, nothing else starts.
+    expect(render).toHaveBeenCalledTimes(artifactRenderLimits.layoutBatchParallel)
+    expect(answered.ok && answered.value).toMatchObject({
+      frames: [
+        { frame: 'a1', problems: 0 },
+        { frame: 'a2', problems: 0 },
+      ],
+      unchecked: ['a3', 'a4', 'a5'],
+      next: 'This call ran out of time before these frames: call again with frames set to them',
+    })
+  })
+
+  it('names a frame the renderer could not draw, and goes on with the others', async () => {
+    const { render, layout } = service(['home', 'about'])
+    render.mockImplementation(async (request) => {
+      if (request.frame === 'home') throw new Error('socket hang up')
+      return report(request.frame, 0)
+    })
+    const answered = await layout({ frames: 'all' })
+    expect(answered.ok && answered.value).toMatchObject({
+      frames: [
+        {
+          frame: 'home',
+          unchecked: 'The renderer of frames is not available now; try again later',
+        },
+        { frame: 'about', problems: 0 },
+      ],
+    })
+  })
+
+  it('refuses frame with frames, and a key that is no frame of the artifact, spending nothing', async () => {
+    const { store, render, layout } = service(['home'])
+    expect(await layout({ frame: 'home', frames: ['home'] })).toMatchObject({
+      ok: false,
+      code: 'ARTIFACT_OP_INVALID',
+      message: 'Name frame for one frame or frames for several, not both; nothing was checked',
+    })
+    expect(await layout({ frames: ['home', 'home-html', 'nope'] })).toMatchObject({
+      ok: false,
+      code: 'ARTIFACT_OP_INVALID',
+      message:
+        'Not a frame of this artifact: home-html, nope; its frames are home. Nothing was checked',
+    })
+    expect(store.take).not.toHaveBeenCalled()
+    expect(render).not.toHaveBeenCalled()
+  })
+
+  it('answers frame with frames through the guard as the tool’s refusal, not a bare 400', async () => {
+    const { store } = fakeStore()
+    store.read.mockResolvedValue(canvasOf('home'))
+    const render = vi.fn<McpFrameRenderer>(async () => report('home', 0))
+    const server = await start(store, base, { worker: true, render })
+    const res = await post(
+      server,
+      call('artifact_layout', { artifactId, frame: 'home', frames: 'all' }),
+    )
+    expect(res.status).toBe(200)
+    expect(res.body.result.isError).toBe(true)
+    expect(answer(res)).toMatchObject({ code: 'ARTIFACT_OP_INVALID' })
+    const all = await post(server, call('artifact_layout', { artifactId, frames: 'all' }))
+    expect(answer(all)).toMatchObject({ frames: [{ frame: 'home', problems: 0 }] })
   })
 })
 
@@ -528,6 +773,30 @@ describe('the artifacts of a workspace through the gateway (plan 88, 88.6)', () 
     expect(batch.ops[0]).toMatchObject({ block: 's1', after: slidesThemeBlock.key, kind: 'frame' })
     expect(batch.ops[0]).not.toMatchObject({ content: null })
     expect(batch.ops[1]).toMatchObject({ after: null, parent: 's1' })
+  })
+
+  it('answers wrong arguments with the fields to fix, never echoing them (plan 101, С3)', async () => {
+    const { store } = fakeStore()
+    const server = await start(store)
+    const res = await post(
+      server,
+      call('artifact_edit', {
+        artifactId,
+        opId: 'w1',
+        ops: [{ op: 'insert', after: null, kind: 'html', content: 5, sekretField: 'tok-42' }],
+      }),
+    )
+    expect(res.status).toBe(200)
+    expect(res.body.result.isError).toBe(true)
+    const refused = answer(res)
+    expect(refused).toMatchObject({ ok: false, code: 'ARTIFACT_OP_INVALID' })
+    expect(refused.message).toContain('ops[0].content: a string, or leave the key out')
+    expect(refused.message).toContain('ops[0]: an unknown key — leave it out')
+    expect(JSON.stringify(res.body)).not.toMatch(/sekret|tok-42/)
+    expect(store.apply).not.toHaveBeenCalled()
+    // A tool the turn is not offered stays a bare refusal of the request.
+    const foreign = await post(server, call('artifact_render', { artifactId: 'x' }))
+    expect(foreign.status).toBe(400)
   })
 
   it('reads by blocks with the news since the last read, and moves the read (Ар21)', async () => {

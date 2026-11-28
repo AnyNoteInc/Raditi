@@ -5,6 +5,7 @@ import { loadMcpConfig } from '../config/config.ts'
 import { testMcpConfig } from '../testing/fakes.ts'
 import type { McpTurnAccess } from './mcp-access.ts'
 import {
+  mcpArgumentsRefusal,
   mcpBodyAllowed,
   mcpCallNeedsClient,
   mcpHeadersAllowed,
@@ -675,5 +676,155 @@ describe('the built-in server «ВКонтакте» (plan 99, ВК6, ВК15)', 
       call('vk_publish', { communityId, text: 'x' }),
     ])
       expect(mcpBodyAllowed(body, ['vk'])).toBe(false)
+  })
+})
+
+describe('the precise refusal of the arguments of artifact_* (plan 101, С3, ОН15)', () => {
+  const artifactId = '7b8f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b'
+  const body = (name: string, args?: unknown, extra: Record<string, unknown> = {}) => ({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'tools/call',
+    params: { name, ...(args === undefined ? {} : { arguments: args }), ...extra },
+  })
+  const refusal = (name: string, args: unknown) => {
+    const request = body(name, args)
+    // The call is refused either way: the policy never lets it reach the tool.
+    expect(mcpBodyAllowed(request, ['artifacts', 'artifact_changes', 'artifact_layout'])).toBe(
+      false,
+    )
+    return mcpArgumentsRefusal(request, ['artifacts', 'artifact_changes', 'artifact_layout'])
+  }
+
+  it('names each field by its path and what it takes, in the words of the schema', () => {
+    expect(
+      refusal('artifact_edit', {
+        artifactId,
+        opId: 'a1',
+        ops: [
+          { op: 'edit', block: 'intro', find: 'а', replace: 'б' },
+          { op: 'edit', block: 'intro', find: 'а', replace: 'б' },
+          { op: 'edit', block: 'intro', find: 'а', replace: 'б' },
+          { op: 'insert', after: null, kind: 'html', content: 5 },
+        ],
+      }),
+    ).toEqual({
+      code: 'ARTIFACT_OP_INVALID',
+      message:
+        'The arguments of artifact_edit do not fit its schema, nothing was done: ops[3].content: a string, or leave the key out. Fix these fields and call again.',
+    })
+    expect(
+      refusal('artifact_edit', {
+        artifactId,
+        opId: 'a1',
+        ops: [{ op: 'replace', block: 'a', content: 'x' }],
+      })?.message,
+    ).toContain('ops[0].ifRev: required — an integer')
+    expect(
+      refusal('artifact_edit', { artifactId, opId: 'a1', ops: [{ op: 'rewrite' }] })?.message,
+    ).toContain('ops[0].op: one of "insert", "replace", "edit", "move", "delete", "props", "title"')
+    expect(refusal('artifact_layout', { artifactId, frame: 'Слайд 1' })?.message).toContain(
+      'frame: a section id is 1–40 lower-case letters, digits and hyphens, or leave the key out',
+    )
+    // `frames` of plan 101, С7: a list or "all"; into the list by its index, never echoing the key.
+    expect(refusal('artifact_layout', { artifactId, frames: 'every' })?.message).toContain(
+      'frames: a list, or exactly "all", or leave the key out',
+    )
+    expect(refusal('artifact_layout', { artifactId, frames: [] })?.message).toContain(
+      'frames: at least 1 item',
+    )
+    const frameKey = refusal('artifact_layout', { artifactId, frames: ['s1', 'BAD KEY 7'] })!
+    expect(frameKey.message).toContain(
+      'frames[1]: a section id is 1–40 lower-case letters, digits and hyphens',
+    )
+    expect(frameKey.message).not.toContain('BAD KEY')
+    // frame with frames fits the schema: the tool refuses it in its own words (С7).
+    expect(
+      mcpBodyAllowed(body('artifact_layout', { artifactId, frame: 's1', frames: 'all' }), [
+        'artifact_layout',
+      ]),
+    ).toBe(true)
+    expect(refusal('artifact_create', { kind: 'deck', title: 'План' })?.message).toContain(
+      'kind: one of "document", "canvas", "slides", "image"',
+    )
+    expect(refusal('artifact_read', {})?.message).toContain('artifactId: required — a UUID')
+    expect(refusal('artifact_edit', { artifactId, opId: 'a1', ops: [] })?.message).toContain(
+      'ops: at least 1 item',
+    )
+    expect(refusal('artifact_trash', { artifactId, confirmedByClient: false })?.message).toContain(
+      'confirmedByClient: exactly true',
+    )
+  })
+
+  it('echoes nothing of the call: no value, no name of a key the schema does not know', () => {
+    const unknown = refusal('artifact_read', { artifactId, sekretToken: 'tok-123' })!
+    expect(unknown.message).toContain(
+      'arguments: an unknown key — leave it out; the keys are artifactId, part, from, blocks, sinceSeq',
+    )
+    const props = refusal('artifact_edit', {
+      artifactId,
+      opId: 'a1',
+      ops: [
+        {
+          op: 'insert',
+          after: null,
+          kind: 'frame',
+          props: { PasswordKey: 1, apiKey: { value: 'sk-live-999' } },
+          extraField: 'leak-me',
+        },
+      ],
+    })!
+    expect(props.message).toContain('ops[0].props: a key of the form')
+    expect(props.message).toContain('ops[0].props: each value is a number, or a string')
+    expect(props.message).toContain('ops[0]: an unknown key — leave it out')
+    const values = refusal('artifact_layout', { artifactId: 'not-an-id-777', frame: 'BAD KEY 42' })!
+    expect(values.message).toContain('artifactId: a UUID')
+    for (const message of [unknown.message, props.message, values.message])
+      for (const foreign of [
+        'sekret',
+        'tok-123',
+        'Password',
+        'apiKey',
+        'sk-live',
+        'extraField',
+        'leak',
+        'not-an-id',
+        'BAD KEY',
+      ])
+        expect(message).not.toContain(foreign)
+    expect(props.message.length).toBeLessThanOrEqual(900)
+  })
+
+  it('leaves every other refused request a bare refusal', () => {
+    const wrong = { artifactId: 'x' }
+    // A tool the request is not offered, or not of the artifacts.
+    expect(mcpArgumentsRefusal(body('artifact_read', wrong), ['pages'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_trash', { artifactId }), ['artifacts'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_render', wrong), ['artifact_layout'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_render', wrong), ['artifact_vision'])).not.toBeNull()
+    expect(mcpArgumentsRefusal(body('memory_save', { kind: 'x' }), ['memory'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_unknown', wrong), ['artifacts'])).toBeNull()
+    expect(
+      mcpArgumentsRefusal(body('doc_read', { docId: 'x' }), ['artifacts', 'artifact_synonyms']),
+    ).toBeNull()
+    // More than the arguments is wrong: the envelope, the params, the id, the bounds.
+    expect(
+      mcpArgumentsRefusal(body('artifact_read', wrong, { extra: 1 }), ['artifacts']),
+    ).toBeNull()
+    expect(
+      mcpArgumentsRefusal({ ...body('artifact_read', wrong), id: undefined }, ['artifacts']),
+    ).toBeNull()
+    expect(
+      mcpArgumentsRefusal({ ...body('artifact_read', wrong), extra: 1 }, ['artifacts']),
+    ).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_read', 'text'), ['artifacts'])).toBeNull()
+    expect(
+      mcpArgumentsRefusal(body('artifact_read', JSON.parse('{"__proto__":{"a":1}}')), [
+        'artifacts',
+      ]),
+    ).toBeNull()
+    // Arguments that fit are not refused here at all.
+    expect(mcpArgumentsRefusal(body('artifact_read', { artifactId }), ['artifacts'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_list'), ['artifacts'])).toBeNull()
   })
 })

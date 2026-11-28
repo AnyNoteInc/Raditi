@@ -76,6 +76,7 @@ import {
 import { vkLimits } from '../vk/limits.ts'
 import { PLAIN_CHAT, taskRequirementsSchema } from './task-requirements.ts'
 import { taskStatuses } from './task-status.ts'
+import { feedFactsPayloadSchema, readFeedFacts } from './feed-facts.ts'
 
 /**
  * The customer-facing feed of a task — docs/research/2026-10-client-feed/feed-design.md
@@ -152,6 +153,9 @@ export const feedEventTypes = [
   // (docs/plan/99-vk-community.md, §3.3).
   'feed.vk_proposal',
   'feed.vk_action',
+  // What the platform itself found unchecked in a completed turn: frames the layout check did not
+  // pass since their change, links to pages the agent did not open (plan 101, С2, ОН13).
+  'feed.facts',
 ] as const
 export type FeedEventType = (typeof feedEventTypes)[number]
 
@@ -1021,6 +1025,7 @@ export const feedPayloadSchemas = Object.freeze({
   'feed.schedule_left': feedScheduleLeftPayloadSchema,
   'feed.vk_proposal': feedVkProposalPayloadSchema,
   'feed.vk_action': feedVkActionPayloadSchema,
+  'feed.facts': feedFactsPayloadSchema,
 }) satisfies Record<FeedEventType, z.ZodType>
 
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
@@ -1073,6 +1078,7 @@ export const feedRowSchemaWithin = (maxBytes: number) =>
       row('feed.schedule_left', feedScheduleLeftPayloadSchema),
       row('feed.vk_proposal', feedVkProposalPayloadSchema),
       row('feed.vk_action', feedVkActionPayloadSchema),
+      row('feed.facts', feedFactsPayloadSchema),
     ])
     .superRefine((value, ctx) => {
       if (feedPayloadBytes(value.payload) > maxBytes)
@@ -1637,6 +1643,7 @@ export type FeedEvent =
   | ({ type: 'feed.schedule_left' } & z.infer<typeof readScheduleLeft>)
   | ({ type: 'feed.vk_proposal' } & z.infer<typeof readVkProposal>)
   | ({ type: 'feed.vk_action' } & z.infer<typeof readVkAction>)
+  | ({ type: 'feed.facts' } & z.infer<typeof readFeedFacts>)
   | { type: 'newer' }
   | { type: 'unreadable' }
   | { type: 'skipped' }
@@ -1842,6 +1849,9 @@ const readers: Record<FeedEventType, Record<number, Reader>> = {
   'feed.vk_action': {
     1: (payload) =>
       readWith(readVkAction, payload, (data) => ({ type: 'feed.vk_action', ...data })),
+  },
+  'feed.facts': {
+    1: (payload) => readWith(readFeedFacts, payload, (data) => ({ type: 'feed.facts', ...data })),
   },
 }
 

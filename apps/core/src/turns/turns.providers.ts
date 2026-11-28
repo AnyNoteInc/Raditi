@@ -1,4 +1,5 @@
 import { Logger, type Provider } from '@nestjs/common'
+import type { Registry } from '@prometheus-io/client'
 import type { AgentDriverRegistry } from '@repo/agent-drivers'
 import type { PrismaClient } from '@repo/db'
 import type {
@@ -17,12 +18,14 @@ import type { CoreConfig } from '../config/config.ts'
 import { BACKGROUND_JOBS, CORE_CONFIG } from '../config/config.tokens.ts'
 import { AGENT_DRIVERS } from '../drivers/drivers.tokens.ts'
 import { OBJECT_STORAGE } from '../infra/infra.tokens.ts'
+import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
 import { SITE_LEASES, TURN_ASSIGNMENTS } from '../leases/leases.tokens.ts'
 import { TURN_CREDENTIALS } from '../llm/llm.tokens.ts'
 import { RemoteTurnExecutor } from '../runner-api/remote-turn-executor.ts'
 import { SANDBOX_PROVIDER } from '../sandbox/sandbox.tokens.ts'
 import { SnapshotService } from '../sessions/snapshot.service.ts'
 import { LiveTurns } from './live-turns.ts'
+import { TurnAudits, turnAuditMetrics } from './turn-audit.ts'
 import { TurnExecRecovery } from './turn-exec-recovery.ts'
 import { TaskInboxFiles } from './turn-inbox.ts'
 import { TaskProjectFiles } from './turn-project-files.ts'
@@ -90,8 +93,14 @@ export const turnEngineProviders: Provider[] = [
   },
   {
     provide: TaskEventTurnJournal,
-    useFactory: (prisma: PrismaClient) => new TaskEventTurnJournal(prisma),
-    inject: [PRISMA],
+    // The audit of a turn that ended (docs/plan/101-harness-reliability.md, С6): its event and
+    // the histograms of the registry of the process, when the process has one.
+    useFactory: (prisma: PrismaClient, registry: Registry | null) =>
+      new TaskEventTurnJournal(
+        prisma,
+        new TurnAudits(prisma, { metrics: registry ? turnAuditMetrics(registry) : null }),
+      ),
+    inject: [PRISMA, { token: METRICS_REGISTRY, optional: true }],
   },
   {
     provide: TurnSupervisor,

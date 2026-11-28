@@ -115,6 +115,13 @@ export const artifactLayoutsUsed = (checks: number): DomainError =>
     { limit: 'layoutsPerTurn', checks },
   )
 
+/**
+ * `artifact_layout` named its frames so that nothing can be drawn (plan 101, С7): both `frame` and
+ * `frames`, or a key that is no frame of the artifact — what to send instead, no word «batch».
+ */
+export const artifactLayoutFramesInvalid = (problem: string): DomainError =>
+  refusal('ARTIFACT_OP_INVALID', problem, 400)
+
 export const artifactForbidden = (): DomainError =>
   refusal('ARTIFACT_FORBIDDEN', 'Your role on this artifact does not allow this', 403)
 

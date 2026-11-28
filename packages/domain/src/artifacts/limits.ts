@@ -114,8 +114,25 @@ export const artifactRenderLimits = Object.freeze({
   /** One width with every output, and one call of `artifact_layout`. */
   widthMs: 30_000,
   layoutCallMs: 20_000,
-  /** Calls of `artifact_layout` a turn (§7.5). */
+  /**
+   * Frames `artifact_layout` draws a turn for one artifact (§7.5; plan 101, С7): two a frame of
+   * it, at least `layoutsPerTurn`, at most `layoutsPerTurnMax` — also the ceiling of the turn over
+   * every artifact. A frame unchanged since its check in this turn is not drawn again and spends
+   * nothing.
+   */
   layoutsPerTurn: 20,
+  layoutsPerFrame: 2,
+  layoutsPerTurnMax: 120,
+  /** Frames one call of `artifact_layout` may name. */
+  layoutFramesPerCall: 120,
+  /**
+   * A call of `artifact_layout` with several frames starts no new one after this (plan 101, С7):
+   * each may wait the 35 s of the worker's render, all within the 60 s of an MCP call of the CLI;
+   * the frames not reached come back to be sent again.
+   */
+  layoutBatchStartMs: 15_000,
+  /** Frames drawn at once by one call: the pool is 2 containers of 2 renders, a screen takes 2. */
+  layoutBatchParallel: 2,
   layoutReportChars: 1500,
   /** Quotes of the frame's text the report may carry. */
   layoutQuoteChars: 32,
@@ -148,3 +165,12 @@ export const artifactRenderLimits = Object.freeze({
   diagramRenderMs: 10_000,
   diagramSvgBytes: 512 * KiB,
 })
+
+/**
+ * The frames `artifact_layout` may draw a turn for an artifact of `frames` frames (plan 101, С7):
+ * clamp(2 × frames, 20, 120) — a deck of 22 slides is checked whole, twice where it is fixed.
+ */
+export function artifactLayoutBudget(frames: number): number {
+  const { layoutsPerFrame, layoutsPerTurn, layoutsPerTurnMax } = artifactRenderLimits
+  return Math.min(layoutsPerTurnMax, Math.max(layoutsPerTurn, layoutsPerFrame * frames))
+}

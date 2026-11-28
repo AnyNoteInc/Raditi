@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   agentEventSchema,
   agentOutputLimits,
+  joinDraft,
   preparedRunExposesSecret,
   preparedRunLimits,
   preparedFilesSchema,
@@ -271,5 +272,54 @@ describe('preparedFilesSchema', () => {
       },
     ])
       expect(preparedFilesSchema.safeParse(invalid).success).toBe(false)
+  })
+})
+
+describe('drafts in pieces (plan 101, Б8)', () => {
+  const piece = (kind: 'text' | 'reasoning', text: string, from?: number) =>
+    agentEventSchema.parse({ type: 'draft', kind, text, ...(from === undefined ? {} : { from }) })
+  const join = (...events: ReturnType<typeof piece>[]) =>
+    events.reduce<ReturnType<typeof joinDraft> | null>(
+      (held, event) => joinDraft(held, event as Parameters<typeof joinDraft>[1]),
+      null,
+    )
+
+  it('accepts an offset only as a whole number within a message', () => {
+    expect(piece('text', 'x', 0)).toMatchObject({ from: 0 })
+    for (const from of [-1, 0.5, agentOutputLimits.messageText + 1])
+      expect(
+        agentEventSchema.safeParse({ type: 'draft', kind: 'text', from, text: 'x' }).success,
+      ).toBe(false)
+  })
+
+  it('joins pieces that follow each other, and reads a draft without an offset as whole', () => {
+    expect(join(piece('text', 'Откры', 0), piece('text', 'ваю', 5))).toEqual({
+      kind: 'text',
+      text: 'Открываю',
+      start: 0,
+      end: 8,
+    })
+    expect(join(piece('text', 'Откры'), piece('text', 'ваю', 5))).toMatchObject({
+      text: 'Открываю',
+      start: 0,
+    })
+  })
+
+  it('starts again from a piece after a gap, of another kind, or past a message', () => {
+    expect(join(piece('text', 'Откры', 0), piece('text', 'сайт', 9))).toEqual({
+      kind: 'text',
+      text: 'сайт',
+      start: 9,
+      end: 13,
+    })
+    expect(join(piece('reasoning', 'Let', 0), piece('text', ' me', 3))).toMatchObject({
+      kind: 'text',
+      start: 3,
+    })
+    const long = 'x'.repeat(agentOutputLimits.messageText - 1)
+    expect(join(piece('text', long, 0), piece('text', 'yz', long.length))).toMatchObject({
+      text: 'yz',
+      start: long.length,
+    })
   })
 })

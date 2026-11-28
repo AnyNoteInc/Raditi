@@ -582,6 +582,31 @@ describe('the rows of a dialog', () => {
     expect(text(feed)).toContain('Попросите агента сделать файл ещё раз')
   })
 
+  // docs/plan/101-harness-reliability.md, С2, ОН13: the platform's own line below the answer.
+  it('tells what the platform found unchecked in the turn, and nothing of a quiet row', () => {
+    const facts = (
+      id: string,
+      layout: { changed: number; checked: number; flagged: number } | null,
+      sources: { unopened: number; snippet: number } | null,
+    ): FeedRow => ({
+      id,
+      at: '2026-10-17T09:50:00.000Z',
+      type: 'feed.facts',
+      layout: layout === null ? null : { unit: 'slide', ...layout },
+      sources,
+    })
+    const { feed } = showFeed(
+      [
+        facts('14', { changed: 22, checked: 20, flagged: 0 }, { unopened: 2, snippet: 0 }),
+        facts('15', { changed: 4, checked: 4, flagged: 0 }, { unopened: 0, snippet: 0 }),
+      ],
+      headOf({ status: 'awaiting_user' }),
+    )
+    expect(within(feed).getAllByRole('listitem').map(text)).toEqual([
+      'Проверено оформление 20 из 22 слайдов. Ссылки, которые агент не открывал: 2.',
+    ])
+  })
+
   it('says what `/undo` took back, and what stayed by what the chat left', () => {
     const rewind = (id: string, site: 'none' | 'check' | 'elsewhere'): FeedRow => ({
       id,

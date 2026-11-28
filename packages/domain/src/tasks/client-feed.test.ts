@@ -397,6 +397,15 @@ const samples: Record<FeedEventType, Record<string, unknown>[]> = {
     { v: 1, action: 'update', name: 'Цены конкурентов', reason: 'placeholder' },
     { v: 1, action: 'delete', name: null, reason: 'not_found' },
   ],
+  'feed.facts': [
+    { v: 1, layout: { unit: 'slide', changed: 22, checked: 20, flagged: 0 }, sources: null },
+    { v: 1, layout: null, sources: { unopened: 2, snippet: 0 } },
+    {
+      v: 1,
+      layout: { unit: 'screen', changed: 3, checked: 3, flagged: 1 },
+      sources: { unopened: 0, snippet: 4 },
+    },
+  ],
   'feed.vk_proposal': [
     {
       v: 1,
@@ -501,6 +510,7 @@ describe('feed vocabulary', () => {
       'feed.schedule_left',
       'feed.vk_proposal',
       'feed.vk_action',
+      'feed.facts',
     ])
     expect(Object.keys(feedPayloadSchemas)).toEqual([...feedEventTypes])
     expect(isFeedEventType('feed.step')).toBe(true)
@@ -1516,6 +1526,11 @@ describe('reading stored rows', () => {
       ],
       'feed.vk_action': [
         { v: 1, actionId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d05', kind: 'post', state: 'done' },
+      ],
+      'feed.facts': [
+        { v: 1, layout: { unit: 'slide', changed: 0, checked: 0, flagged: 0 }, sources: null },
+        { v: 1, layout: null, sources: { unopened: -1, snippet: 0 } },
+        { v: 1, layout: 'все', sources: null },
       ],
     }
     for (const type of feedEventTypes)
