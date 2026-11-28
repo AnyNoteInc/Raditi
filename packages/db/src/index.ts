@@ -643,3 +643,9 @@ export {
   deleteExpiredLayoutChecks,
   deleteExpiredWebSearchCalls,
 } from './usage-retention.ts'
+export {
+  WEB_PAGE_READ_RETENTION_DAYS,
+  deleteExpiredWebPageReads,
+  recordWebPageRead,
+  type WebPageReadInput,
+} from './web-page-reads.ts'

@@ -8,11 +8,17 @@ import { describe, expect, it, vi } from 'vitest'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
 import { PageFetchError, type FetchedPage } from './page-fetch.ts'
-import { McpPageReader, READER_BUSY_MESSAGE, readPageRefusals } from './read-page.ts'
+import {
+  McpPageReader,
+  READER_BUSY_MESSAGE,
+  readPageRefusals,
+  type PageReadRecord,
+} from './read-page.ts'
 import { wikipediaArticle } from './wikipedia.ts'
 
 const scope = {
   taskId: '01a22142-0000-7000-8000-000000000001',
+  workspaceId: '01a22142-0000-7000-8000-000000000009',
   sessionId: 's1',
   firstEpoch: 1,
   turn: 3,
@@ -209,18 +215,107 @@ describe('McpPageReader', () => {
       expect(lines[0]).not.toContain(leaked)
   })
 
-  it('reads an article of Wikipedia through its REST API and names its page', async () => {
-    const { reader, urls } = readerOf(async (url) =>
+  const title = '%D0%9C%D0%B0%D0%BB%D1%8B%D0%B9_%D0%B1%D0%B8%D0%B7%D0%BD%D0%B5%D1%81'
+
+  it('reads an article of Wikipedia through the REST API of MediaWiki and names its page', async () => {
+    const { reader, urls, lines } = readerOf(async (url) =>
       page({ url, contentType: 'text/html; charset=utf-8', body: Buffer.from(article) }),
     )
     const answer = await reader.read(scope, 'https://ru.m.wikipedia.org/wiki/Малый_бизнес#История')
-    expect(urls).toEqual([
-      'https://ru.wikipedia.org/api/rest_v1/page/html/%D0%9C%D0%B0%D0%BB%D1%8B%D0%B9_%D0%B1%D0%B8%D0%B7%D0%BD%D0%B5%D1%81',
-    ])
+    expect(urls).toEqual([`https://ru.wikipedia.org/w/rest.php/v1/page/${title}/html`])
+    expect(lines[0]).toMatch(/code=ok ms=\d+$/)
     expect(answer).toMatchObject({
       ok: true,
       source: 'wikipedia',
       url: 'https://ru.wikipedia.org/wiki/%D0%9C%D0%B0%D0%BB%D1%8B%D0%B9_%D0%B1%D0%B8%D0%B7%D0%BD%D0%B5%D1%81',
+    })
+  })
+
+  it.each([403, 404, 410])(
+    'falls back to rest_v1 when the REST API of MediaWiki answers %i',
+    async (status) => {
+      const { reader, urls, lines } = readerOf(async (url) =>
+        url.pathname.startsWith('/w/rest.php/')
+          ? page({ url, status, body: Buffer.from('') })
+          : page({ url, body: Buffer.from(article) }),
+      )
+      const answer = await reader.read(scope, 'https://ru.wikipedia.org/wiki/Малый_бизнес')
+      expect(urls).toEqual([
+        `https://ru.wikipedia.org/w/rest.php/v1/page/${title}/html`,
+        `https://ru.wikipedia.org/api/rest_v1/page/html/${title}`,
+      ])
+      expect(answer).toMatchObject({ ok: true, source: 'wikipedia' })
+      expect(lines[0]).toMatch(/code=ok ms=\d+ wiki=rest_v1$/)
+    },
+  )
+
+  it('answers the fallback of Wikipedia as it is, and never falls back on other statuses', async () => {
+    const missing = readerOf(async (url) => page({ url, status: 404, body: Buffer.from('') }))
+    expect(await missing.reader.read(scope, 'https://en.wikipedia.org/wiki/Nothing')).toMatchObject(
+      { ok: false, code: 'PAGE_NOT_FOUND' },
+    )
+    expect(missing.urls).toHaveLength(2)
+    const busy = readerOf(async (url) => page({ url, status: 429, body: Buffer.from('') }))
+    expect(await busy.reader.read(scope, 'https://en.wikipedia.org/wiki/X')).toMatchObject({
+      ok: false,
+      code: 'PAGE_BLOCKED',
+    })
+    expect(busy.urls).toEqual(['https://en.wikipedia.org/w/rest.php/v1/page/X/html'])
+    // An address refused by the checks of the fetch is not retried on the old API either.
+    const refused = readerOf(async () => {
+      throw new PageFetchError('address_refused')
+    })
+    expect(await refused.reader.read(scope, 'https://en.wikipedia.org/wiki/X')).toMatchObject({
+      code: 'PAGE_ADDRESS_REFUSED',
+    })
+    expect(refused.urls).toHaveLength(1)
+  })
+
+  describe('the journal of reads', () => {
+    it('writes a row a read with the host, the status, the bytes and the code only', async () => {
+      const rows: PageReadRecord[] = []
+      const reader = new McpPageReader({
+        fetch: async () => page(),
+        log: () => {},
+        record: async (row) => {
+          rows.push(row)
+        },
+      })
+      await reader.read(scope, 'https://Site.Example/secret-path?client=Иванов&token=abc')
+      await vi.waitFor(() => expect(rows).toHaveLength(1))
+      expect(rows[0]).toEqual({
+        workspaceId: scope.workspaceId,
+        taskId: scope.taskId,
+        turnNo: 3,
+        host: 'site.example',
+        status: 200,
+        bytes: Buffer.byteLength(article),
+        code: 'ok',
+        ms: expect.any(Number),
+        busy: false,
+      })
+      const written = JSON.stringify(rows[0])
+      for (const leaked of ['secret-path', 'client', 'token', 'Факт'])
+        expect(written).not.toContain(leaked)
+    })
+
+    it('answers the agent when the row cannot be written', async () => {
+      const reader = new McpPageReader({
+        fetch: async () => page(),
+        log: () => {},
+        record: async () => {
+          throw new Error('database is out')
+        },
+      })
+      expect((await reader.read(scope, 'https://site.example/a')).ok).toBe(true)
+      const sync = new McpPageReader({
+        fetch: async () => page(),
+        log: () => {},
+        record: () => {
+          throw new Error('thrown at once')
+        },
+      })
+      expect((await sync.read(scope, 'https://site.example/a')).ok).toBe(true)
     })
   })
 
@@ -264,6 +359,34 @@ describe('McpPageReader', () => {
       releases[2]!()
       expect((await Promise.all(answers)).every((answer) => answer.ok)).toBe(true)
     })
+
+    it(`gives a busy read back ${readPageLimits.busyReturns} times a turn, then counts it`, async () => {
+      const rows: PageReadRecord[] = []
+      let release = () => {}
+      const reader = new McpPageReader({
+        concurrency: 1,
+        queueWaitMs: 5,
+        log: () => {},
+        record: async (row) => {
+          rows.push(row)
+        },
+        fetch: () => new Promise<FetchedPage>((resolve) => (release = () => resolve(page()))),
+      })
+      // Another turn holds the only slot for the whole test.
+      const holder = reader.read({ ...scope, turn: 9 } as McpTurnAccess, 'https://slow.example/a')
+      const busyReads = readPageLimits.turnReads + readPageLimits.busyReturns
+      for (let i = 0; i < busyReads; i++)
+        expect(await reader.read(scope, `https://site.example/${i}`)).toMatchObject({
+          code: 'PAGE_TIMEOUT',
+        })
+      // The loop ends at the limit of the turn instead of retrying for ever.
+      expect(await reader.read(scope, 'https://site.example/more')).toMatchObject({
+        code: 'PAGE_TURN_LIMIT',
+      })
+      await vi.waitFor(() => expect(rows.filter((row) => row.busy)).toHaveLength(busyReads))
+      release()
+      expect((await holder).ok).toBe(true)
+    })
   })
 
   it('has a next step for every code, and every code is a platform code of С1', () => {
@@ -276,9 +399,11 @@ describe('McpPageReader', () => {
 
 describe('wikipediaArticle', () => {
   it('takes the articles of any language and leaves other pages', () => {
-    expect(wikipediaArticle(new URL('https://en.wikipedia.org/wiki/AC/DC'))?.api.href).toBe(
-      'https://en.wikipedia.org/api/rest_v1/page/html/AC%2FDC',
-    )
+    expect(wikipediaArticle(new URL('https://en.wikipedia.org/wiki/AC/DC'))).toMatchObject({
+      api: new URL('https://en.wikipedia.org/w/rest.php/v1/page/AC%2FDC/html'),
+      fallback: new URL('https://en.wikipedia.org/api/rest_v1/page/html/AC%2FDC'),
+      page: new URL('https://en.wikipedia.org/wiki/AC%2FDC'),
+    })
     for (const address of [
       'https://en.wikipedia.org/wiki/Special:Search?search=x',
       'https://ru.wikipedia.org/wiki/Служебная:Поиск',

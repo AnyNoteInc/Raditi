@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { feedRowSchema, readFeedRow } from './client-feed.ts'
-import { feedFactsPayloadSchema, feedFactsShown, feedFactsText } from './feed-facts.ts'
+import {
+  factsInTheirTurns,
+  feedFactsPayloadSchema,
+  feedFactsShown,
+  feedFactsText,
+} from './feed-facts.ts'
 
 const layout = (changed: number, checked: number, flagged = 0, unit = 'slide' as const) => ({
   unit,
@@ -138,5 +143,46 @@ describe('feed.facts (plan 101, С2)', () => {
         sources: null,
       })
     })
+  })
+})
+
+describe('feed.facts in their turn (plan 102, И4)', () => {
+  type Row = { id: string; type: string; turn?: number }
+  const ids = (rows: readonly Row[]) => factsInTheirTurns(rows).map((row) => row.id)
+
+  it('writes and reads the turn the row tells of; a broken turn reads as none', () => {
+    const payload = { v: 1, layout: null, sources: { unopened: 1, snippet: 0 }, turn: 3 }
+    expect(feedFactsPayloadSchema.parse(payload)).toEqual(payload)
+    expect(feedFactsPayloadSchema.safeParse({ ...payload, turn: 0 }).success).toBe(false)
+    expect(readFeedRow('feed.facts', payload)).toMatchObject({ type: 'feed.facts', turn: 3 })
+    expect(readFeedRow('feed.facts', { ...payload, turn: 'x' })).toMatchObject({
+      type: 'feed.facts',
+      turn: undefined,
+    })
+  })
+
+  it('moves an audit row that came after the client’s next words back to the end of its turn', () => {
+    const rows: Row[] = [
+      { id: '1', type: 'feed.request' },
+      { id: '2', type: 'feed.result', turn: 1 },
+      { id: '3', type: 'feed.file' },
+      { id: '4', type: 'feed.facts', turn: 1 },
+      { id: '5', type: 'feed.request' },
+      { id: '6', type: 'feed.step', turn: 2 },
+      { id: '7', type: 'feed.facts', turn: 1 },
+      { id: '8', type: 'feed.result', turn: 2 },
+      { id: '9', type: 'feed.facts', turn: 2 },
+    ]
+    expect(ids(rows)).toEqual(['1', '2', '3', '4', '7', '5', '6', '8', '9'])
+  })
+
+  it('keeps the place of a row without a turn, or whose turn’s answer is not among the rows', () => {
+    const rows: Row[] = [
+      { id: '1', type: 'feed.result', turn: 1 },
+      { id: '2', type: 'feed.request' },
+      { id: '3', type: 'feed.facts' },
+      { id: '4', type: 'feed.facts', turn: 7 },
+    ]
+    expect(ids(rows)).toEqual(['1', '2', '3', '4'])
   })
 })

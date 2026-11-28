@@ -6,7 +6,7 @@
 
 Решения без слов владельца помечены «По умолчанию» — по его указанию от 09.10.2026 («принимай все решения по умолчанию»).
 
-**Статус.** План оформлен; работа — ветка `fix/harness-reliability` (после плана 101).
+**Статус.** И1–И7 сделаны 28.11.2026 (по умолчанию), коммита нет; живой прогон `verify:turn-eval --live` и И8 — впереди. Ветка `fix/harness-reliability` (после плана 101).
 
 ---
 
@@ -43,4 +43,31 @@
 
 ## 3. Отчёт
 
-Пишется по ходу.
+### 28.11.2026 — И1–И7
+
+Всё — по умолчанию (ИР1–ИР3 и решения ниже); spec — §8 и §20, «Обвязка OpenCode: измерение и остатки — план 102».
+
+Сделано:
+- **И1.** Стенд `pnpm verify:turn-eval` (`apps/core/scripts/verify-turn-eval.mjs`, `apps/core/scripts/verify-turn-eval/`, `infra/dev/turn-eval-verify/`): полные ходы продукта на 5 запросах, записанный веб для поиска и читалки, репетиция на синтетическом Z.ai и `--live` со сторожем соединений, сводка и `--compare`. Запрос `presentation` — дословный текст хода 01a22142 (данных клиента в нём нет; ИР2 соблюдено). Репетиция проверяет и коды `tool_call` (`REHEARSAL_EXPECTED.codes`).
+- **И1, находка стенда — драйвер.** OpenCode 1.18.34 превращает MCP-результат с `isError: true` в исключение с текстом результата (проверено по бандлу 1.18.34: `if(B.isError)throw Error(текстов через \n)`), часть — `status: error`, а драйвер читал код только из выполненного вызова — у `PAGE_NOT_FOUND`, `SEARCH_TURN_LIMIT`, `ARTIFACT_*` кода не было. `refusalCode` (`packages/agent-drivers/src/opencode-tool-details.ts`) читает теперь и текст ошибки вызова `raditi_*`: JSON `{ ok: false, code }` или `{ code }` без `ok` (артефакты, память, страницы), раньше HTTP-статуса и таймаута; закрытый словарь `PLATFORM_TOOL_CODE` тот же; у выполненного вызова по-прежнему нужен `ok: false`. Отказ `search_web` несёт `ok: false`. Фикстура `platform-refusals` в `opencode-turns.json`, тесты драйвера и `search.app.test.ts`. Повторная репетиция: `codes: read_page:PAGE_NOT_FOUND×1`, `search_web:SEARCH_TURN_LIMIT×1` (до правки — пусто).
+- **И2.** Читалка: Википедия — `/w/rest.php/v1/page/<Title>/html`, на 403/404/410 — `rest_v1` (`wiki=rest_v1` в журнале); «читалка занята» возвращается не больше 3 раз за ход (`readPageLimits.busyReturns`); журнал — таблица `web_page_reads` (миграция `20261129100000_web_page_reads`, без пути, query и текста, каскад с пространством, 180 дней — вид `web_page_read` у `RetentionSweep`).
+- **И3.** `feed.facts`: адреса из запросов клиента в чате (без инструкции запуска расписания) неоткрытыми не считаются; строка о строке платформы в ANSWERING.
+- **И4.** `feed.facts.turn` и `factsInTheirTurns` (`@repo/domain`) — показ в чате и `/export` в своём ходе. Telegram: `feed.facts` уходит только с доставкой прохода, поздняя строка аудита остаётся в кабинете.
+- **И5.** Протокол раннера: stderr как прочитан, `stderrCut`, `skipped` (метрики `raditi_turn_raw_log_batch_skipped_{lines,bytes}_total`), `failed.raw`; `core` выбрасывает удержанное начало обрезанной строки stderr и незаконченную строку при `failed`.
+- **И6.** Отказ очереди поиска — `refused_busy` (миграция `20261129100100_web_search_refused_busy`), вне лимитов хода и месяца; агенту — `SEARCH_RATE_LIMITED`.
+- **И7.** Шаблон `new-site`: кнопка на `--primary`, ссылки шапки ≥ 40 px; `verify:artifacts` проверяет, что свежий холст на экранах home, uslugi, kontakty — без замечаний (`problems === 0`).
+- Попутно: `infra/app/verify-images.mjs` — `turn-postmortem.mjs` и `turn-raw-log.mjs` (план 101, С6, К2) внесены в команды оператора образа `core`; без этого `pnpm test:infra` падал с коммита P42.
+
+Проверки:
+- `pnpm format:check` — чисто (5 файлов переформатированы); `pnpm typecheck` — 38/38; `pnpm lint` — 38/38; `pnpm check-architecture` — нарушений нет (3027 модулей); `pnpm check-env` — ok (161 переменная).
+- `pnpm test` — 36 из 37 задач зелёные с первого раза: domain 5340, core 1568 (+332 с базой), mcp 680, web 3105, trpc 531, agent-drivers 305, runner 66, browser 100, llm 488, ui 106 и др.; два теста упали по таймауту 5 с под общей нагрузкой (`ui` `login-form.test.tsx`, `web` `artifacts-view.test.tsx`) и прошли отдельным прогоном.
+- `pnpm test:infra` — 639 тестов, 0 падений.
+- `pnpm verify:db` — PASS: миграции (обе новые), `schema.prisma` совпадает с миграциями; база 850, core 1923, llm 616, mcp 716, preview 64, billing 1405, tRPC 791, web 3112.
+- `pnpm verify:artifacts` — 198 проверок PASS, 0 FAIL (в том числе «свежий холст шаблона без замечаний вёрстки»).
+- `pnpm verify:turn-eval` (репетиция) — PASS, 29 проверок, 151 с; после добавления проверки кодов — повторно PASS, 29 проверок, 147 с; `codes:` — `read_page:PAGE_NOT_FOUND×1` и `search_web:SEARCH_TURN_LIMIT×1`.
+
+Не сделано:
+- Живого прогона `verify:turn-eval --live` (до и после правок) не было: эффект на метриках не измерен, И8 (С9, С10) ждёт его.
+- Ссылки-контакты, откат правки и «только сниппет» в `feed.facts` — как в плане 101.
+- Раннер с новым протоколом не проверен на настоящей песочной ВМ; порядок выкладки — `core` раньше раннеров, web не позже `core` (`feed.facts.turn`), выкладка `mcp` (читалка, поиск, `web_page_reads`).
+- Коммита нет.

@@ -792,7 +792,7 @@ export class RunnerHub implements OnApplicationShutdown {
           this.#reject(open, error)
           live.commands.delete(report.commandId)
           live.answered.add(report.commandId)
-        } else if (live.exec) live.exec.fail(error)
+        } else if (live.exec) live.exec.fail(error, report.raw)
         else
           for (const open of live.commands.values())
             if (open.command.type !== 'destroy') this.#reject(open, error)

@@ -38,12 +38,27 @@ const segmentOutcomes: readonly RawLogOutcome[] = ['written', 'failed', 'dropped
           registers: [registry],
         })
         for (const outcome of segmentOutcomes) segments.inc({ outcome }, 0)
+        // What runners dropped at their report limit (plan 102, И5).
+        const skippedLines = new Counter({
+          name: 'raditi_turn_raw_log_batch_skipped_lines_total',
+          help: 'Raw stdout lines of turns runners dropped at their report limit',
+          registers: [registry],
+        })
+        const skippedBytes = new Counter({
+          name: 'raditi_turn_raw_log_batch_skipped_bytes_total',
+          help: 'Raw stderr bytes of turns runners dropped at their report limit',
+          registers: [registry],
+        })
         return new RawTurnLogs({
           rows: rawLogRowsIn(db),
           storage,
           secrets,
           logger: new Logger('RawTurnLogs'),
           onSegment: (outcome) => segments.inc({ outcome }),
+          onBatchSkipped: ({ stdoutLines, stderrBytes }) => {
+            if (stdoutLines > 0) skippedLines.inc(stdoutLines)
+            if (stderrBytes > 0) skippedBytes.inc(stderrBytes)
+          },
         })
       },
       inject: [PRISMA, OBJECT_STORAGE, SECRET_STORE, METRICS_REGISTRY],

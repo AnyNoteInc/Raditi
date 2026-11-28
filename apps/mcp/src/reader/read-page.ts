@@ -9,13 +9,14 @@ import {
 import type { McpTurnAccess } from '../access/mcp-access.ts'
 import { PageFetchError, type FetchPage, type FetchedPage } from './page-fetch.ts'
 import { charsetOf, decodeBody, htmlText, plainText, textPages } from './page-text.ts'
-import { wikipediaArticle } from './wikipedia.ts'
+import { WIKIPEDIA_FALLBACK_STATUSES, wikipediaArticle } from './wikipedia.ts'
 
 /**
  * `raditi_read_page` (docs/plan/101-harness-reliability.md, К1, ОН18): the main text of one public
  * page, page by page. Nothing of a page is stored: every call fetches it again (the spirit of ВП4,
- * no cache of the web). The journal of a turn is one log line a call — the host, the status, the
- * bytes, the code and the time — never the path, the query or the text.
+ * no cache of the web). The journal of a turn is one log line a call and one row of
+ * `web_page_reads` (docs/plan/102-harness-eval.md, И2; written best effort) — the host, the status,
+ * the bytes, the code and the time — never the path, the query or the text.
  */
 
 /** What the agent does after a refusal: a fixed text a code, never words of the page. */
@@ -41,7 +42,8 @@ export const readPageRefusals: Readonly<Record<ReadPageCode, string>> = {
 
 /**
  * PAGE_TIMEOUT before any fetch: every slot of the process stayed busy for the whole wait. Not the
- * site's failure — the host is not counted and the read is given back to the turn.
+ * site's failure — the host is not counted, and the read is given back to the turn up to
+ * readPageLimits.busyReturns times a turn; past them a busy read counts (plan 102, И2).
  */
 export const READER_BUSY_MESSAGE = `The reader stayed busy with other pages for ${readPageLimits.timeoutMs / 1000} seconds and did not open this one. Try once more later in the turn at most, or use another source.`
 
@@ -73,7 +75,28 @@ const XML_TYPES = /^(?:text\/xml|application\/(?:xml|rss\+xml|atom\+xml))\b/
 interface TurnReads {
   touched: number
   reads: number
+  /** Busy reads given back to the turn (readPageLimits.busyReturns at most). */
+  busyReturns: number
   hosts: Map<string, number>
+}
+
+/**
+ * One row of the journal of reads (`web_page_reads`): what the log line says, never the path, the
+ * query or the text of a page.
+ */
+export interface PageReadRecord {
+  workspaceId: string
+  taskId: string
+  turnNo: number
+  host: string
+  /** The HTTP status of the last answer; 0 — none came. */
+  status: number
+  bytes: number
+  /** `ok` or a ReadPageCode. */
+  code: string
+  ms: number
+  /** The read waited for a slot past its deadline and never left (`queue=full`). */
+  busy: boolean
 }
 
 export interface McpPageReaderDeps {
@@ -86,6 +109,8 @@ export interface McpPageReaderDeps {
   concurrency?: number
   /** How long a fetch waits for a slot before PAGE_TIMEOUT; default readPageLimits.timeoutMs. */
   queueWaitMs?: number
+  /** Writes a row of the journal of reads; its failure is logged, never the agent's. */
+  record?: (row: PageReadRecord) => Promise<void>
 }
 
 export class McpPageReader {
@@ -122,12 +147,28 @@ export class McpPageReader {
     const article = wikipediaArticle(requested)
     const started = this.#now()
     let fetched: FetchedPage
+    let fellBack = false
     try {
-      fetched = await this.#limited(() => this.deps.fetch(article?.api ?? requested))
+      fetched = await this.#limited(async () => {
+        if (!article) return this.deps.fetch(requested)
+        const primary = await this.deps.fetch(article.api)
+        if (!WIKIPEDIA_FALLBACK_STATUSES.has(primary.status)) return primary
+        // MediaWiki's REST API refused the article: the old one may still serve it.
+        fellBack = true
+        return this.deps.fetch(article.fallback)
+      })
     } catch (error) {
       if (error instanceof ReaderBusy) {
-        turn.reads -= 1
-        this.#journal(scope, host, 0, 0, 'PAGE_TIMEOUT', this.#now() - started, ' queue=full')
+        // Given back a few times a turn; then the busy read counts, so a loop ends at the limit.
+        const returned = turn.busyReturns < readPageLimits.busyReturns
+        if (returned) {
+          turn.reads -= 1
+          turn.busyReturns += 1
+        }
+        this.#journal(scope, host, 0, 0, 'PAGE_TIMEOUT', this.#now() - started, {
+          busy: true,
+          note: ` queue=full${returned ? '' : ' counted=1'}`,
+        })
         return { ok: false, code: 'PAGE_TIMEOUT', message: READER_BUSY_MESSAGE }
       }
       const code = fetchCode(error)
@@ -135,9 +176,10 @@ export class McpPageReader {
       return this.#failed(turn, host, code)
     }
     const bytes = fetched.body.length
+    const note = fellBack ? { note: ' wiki=rest_v1' } : {}
     const code = this.#statusCode(fetched)
     if (code !== undefined) {
-      this.#journal(scope, host, fetched.status, bytes, code, this.#now() - started)
+      this.#journal(scope, host, fetched.status, bytes, code, this.#now() - started, note)
       return this.#failed(turn, host, code)
     }
     const extracted = extract(fetched)
@@ -146,19 +188,27 @@ export class McpPageReader {
         extracted.code === 'PAGE_EMPTY' && challengeLike(fetched, CHALLENGE_HINT)
           ? 'PAGE_BLOCKED'
           : extracted.code
-      this.#journal(scope, host, fetched.status, bytes, failure, this.#now() - started)
+      this.#journal(scope, host, fetched.status, bytes, failure, this.#now() - started, note)
       return this.#failed(turn, host, failure)
     }
     const pages = textPages(extracted.text, readPageLimits.pageChars, readPageLimits.maxPages)
     if (page > pages.length) {
-      this.#journal(scope, host, fetched.status, bytes, 'PAGE_OUT_OF_RANGE', this.#now() - started)
+      this.#journal(
+        scope,
+        host,
+        fetched.status,
+        bytes,
+        'PAGE_OUT_OF_RANGE',
+        this.#now() - started,
+        note,
+      )
       return {
         ok: false,
         code: 'PAGE_OUT_OF_RANGE',
         message: `${readPageRefusals.PAGE_OUT_OF_RANGE} This page has ${pages.length}.`,
       }
     }
-    this.#journal(scope, host, fetched.status, bytes, 'ok', this.#now() - started)
+    this.#journal(scope, host, fetched.status, bytes, 'ok', this.#now() - started, note)
     const shown = article ? article.page : fetched.url
     return {
       ok: true,
@@ -196,8 +246,9 @@ export class McpPageReader {
   }
 
   /**
-   * One line a call: the turn's ids, the host, the status, the bytes, the code and the time. The
-   * address's path and query may carry what the client is about; they never reach the log.
+   * One line a call and one row of `web_page_reads`: the turn's ids, the host, the status, the
+   * bytes, the code and the time. The address's path and query may carry what the client is about;
+   * they never reach the log or the table. The row is written best effort, not awaited.
    */
   #journal(
     scope: McpTurnAccess,
@@ -206,11 +257,29 @@ export class McpPageReader {
     bytes: number,
     code: string,
     ms: number,
-    note = '',
+    { note = '', busy = false }: { note?: string; busy?: boolean } = {},
   ): void {
+    const shownHost = safeHost(host)
+    const roundedMs = Math.max(0, Math.round(ms))
     this.#log(
-      `read_page task=${scope.taskId} turn=${scope.turn} host=${safeHost(host)} status=${status} bytes=${bytes} code=${code} ms=${Math.round(ms)}${note}`,
+      `read_page task=${scope.taskId} turn=${scope.turn} host=${shownHost} status=${status} bytes=${bytes} code=${code} ms=${roundedMs}${note}`,
     )
+    const record = this.deps.record
+    if (!record) return
+    const row: PageReadRecord = {
+      workspaceId: scope.workspaceId,
+      taskId: scope.taskId,
+      turnNo: scope.turn,
+      host: shownHost,
+      status,
+      bytes,
+      code,
+      ms: roundedMs,
+      busy,
+    }
+    void Promise.resolve()
+      .then(() => record(row))
+      .catch(() => this.#logger.warn('read_page journal row was not recorded'))
   }
 
   /**
@@ -253,7 +322,7 @@ export class McpPageReader {
     }
     let reads = this.#turns.get(key)
     if (reads) this.#turns.delete(key)
-    else reads = { touched: now, reads: 0, hosts: new Map() }
+    else reads = { touched: now, reads: 0, busyReturns: 0, hosts: new Map() }
     reads.touched = now
     // Kept in the order of use: the oldest is always first.
     this.#turns.set(key, reads)

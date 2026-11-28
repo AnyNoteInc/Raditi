@@ -1,10 +1,19 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 
-import { ENV_VALUE_MASK, type ObjectStorage, type SecretStore } from '@repo/domain'
+import {
+  ENV_VALUE_MASK,
+  runnerRawOutputSchema,
+  type ObjectStorage,
+  type SecretStore,
+  type RunnerRawOutput,
+} from '@repo/domain'
 import { describe, expect, it, vi } from 'vitest'
 
+import { ExecStream } from '../runner-api/exec-stream.ts'
 import {
   RAW_LOG_LINE_BYTES,
+  RAW_LOG_STDERR_BATCH_CUT_TEXT,
+  RAW_LOG_STDERR_ENDED_TEXT,
   RAW_LOG_STDERR_SKIPPED_TEXT,
   RAW_LOG_SEGMENT_BYTES,
   RawLogBuffer,
@@ -138,6 +147,136 @@ describe('raw log lines', () => {
     expect(segment.stderr).toBe(`ok\n${RAW_LOG_STDERR_SKIPPED_TEXT}after\n`)
     expect(segment.stderr).not.toContain(SECRET.slice(0, 7))
     expect(segment.stderr).not.toContain(SECRET.slice(7))
+  })
+})
+
+describe('a runner’s line cut (plan 102, И5)', () => {
+  it('discards the held start of a line a runner cut instead of flushing it', () => {
+    const buffer = new RawLogBuffer([SECRET])
+    buffer.appendStderr(`ok\nKEY=${SECRET.slice(0, 7)}`)
+    buffer.cutStderr('batch_limit')
+    buffer.appendStderr('next\n')
+    const segment = buffer.take(true)!
+    expect(segment.stderr).toBe(`ok\n${RAW_LOG_STDERR_BATCH_CUT_TEXT}next\n`)
+  })
+
+  it('ends a too long line being skipped at the cut: the runner resumes at a new line', () => {
+    const buffer = new RawLogBuffer([])
+    buffer.appendStderr('y'.repeat(RAW_LOG_LINE_BYTES + 1))
+    buffer.cutStderr('batch_limit')
+    buffer.appendStderr('fresh\n')
+    expect(buffer.take(true)!.stderr).toBe(
+      `${RAW_LOG_STDERR_SKIPPED_TEXT}${RAW_LOG_STDERR_BATCH_CUT_TEXT}fresh\n`,
+    )
+  })
+
+  it('marks an ended output only when a line was held', () => {
+    const clean = new RawLogBuffer([])
+    clean.appendStderr('done\n')
+    clean.cutStderr('ended')
+    expect(clean.take(true)!.stderr).toBe('done\n')
+    const held = new RawLogBuffer([SECRET])
+    held.appendStderr(`done\nKEY=${SECRET.slice(0, 7)}`)
+    held.cutStderr('ended')
+    expect(held.take(true)!.stderr).toBe(`done\n${RAW_LOG_STDERR_ENDED_TEXT}`)
+  })
+
+  /**
+   * The boundary case of plan 101 («Остатки этапа 3»): a stderr line started in one report of a
+   * runner and dropped at the limit in the next. The reports are those RawOutbox sends
+   * (apps/runner, raw-outbox.test.ts), through ExecStream into the sealed log.
+   */
+  async function sealedThroughRunnerReports(
+    reports: { output?: RunnerRawOutput[]; fail?: RunnerRawOutput },
+    masks = { envValues: [SECRET], credentials: [CREDENTIAL] },
+  ) {
+    const secrets = fakeTransit()
+    const { storage } = fakeStorage()
+    const { store, rows } = fakeRows()
+    const onBatchSkipped = vi.fn()
+    const log = new RawTurnLogs({
+      rows: store,
+      storage,
+      secrets,
+      logger: quiet,
+      onBatchSkipped,
+    }).open(ref, masks)
+    const stream = new ExecStream(
+      { execId: 'exec1', cursor: { stdout: 0, stderr: 0 }, eventCount: 0 },
+      [],
+    )
+    const ended = stream.consume(
+      async () => {},
+      (output) => log.append(output),
+    )
+    ended.catch(() => {})
+    let at = 0
+    for (const raw of reports.output ?? []) {
+      const parsed = runnerRawOutputSchema.parse(raw)
+      await stream.deliver({
+        from: { stdout: at, stderr: 0 },
+        to: { stdout: at + 1, stderr: 0 },
+        events: [],
+        raw: parsed,
+      })
+      at += 1
+    }
+    if (reports.fail) stream.fail(new Error('exec lost'), runnerRawOutputSchema.parse(reports.fail))
+    else await stream.exited({ code: 0, reason: 'exited' })
+    await ended.catch(() => {})
+    await log.close()
+    const parts = await Promise.all(
+      rows.map((row) =>
+        openRawLog(storage, secrets, row.prefix, { ...ref, seq: row.seq, logId: row.id }),
+      ),
+    )
+    return {
+      stderr: parts.map((part) => part.stderr).join(''),
+      stdout: parts.map((part) => part.stdout).join(''),
+      onBatchSkipped,
+    }
+  }
+
+  it('stores no part of a secret whose line a runner cut in its next report', async () => {
+    const { stderr, onBatchSkipped } = await sealedThroughRunnerReports({
+      output: [
+        { stderr: `whole line\nTOKEN=${SECRET.slice(0, 9)}` },
+        { stderrCut: true, skipped: { stderrBytes: 1_048_590 } },
+        { stderr: 'next\n', skipped: { stderrBytes: 5 } },
+      ],
+    })
+    expect(stderr).toBe(`whole line\n${RAW_LOG_STDERR_BATCH_CUT_TEXT}next\n`)
+    expect(stderr).not.toContain(SECRET.slice(0, 9))
+    expect(stderr).not.toContain(SECRET.slice(9))
+    expect(onBatchSkipped.mock.calls).toEqual([
+      [{ stdoutLines: 0, stderrBytes: 1_048_590 }],
+      [{ stdoutLines: 0, stderrBytes: 5 }],
+    ])
+  })
+
+  it('without the cut signal (the old protocol) the held start would reach the log', async () => {
+    // What the signal prevents: an old runner's marker text flushes the held start unmasked.
+    const { stderr } = await sealedThroughRunnerReports({
+      output: [
+        { stderr: `TOKEN=${SECRET.slice(0, 9)}` },
+        { stderr: '\n[raditi: raw stderr skipped: batch limit]\n' },
+      ],
+    })
+    expect(stderr).toContain(SECRET.slice(0, 9))
+  })
+
+  it('keeps a failed exec’s tail masked and drops its unfinished last line', async () => {
+    const { stderr, stdout } = await sealedThroughRunnerReports({
+      output: [{ stderr: `KEY=${SECRET.slice(0, 5)}` }],
+      fail: {
+        stdout: [JSON.stringify({ type: 'text', text: `key ${CREDENTIAL}` })],
+        stderr: `${SECRET.slice(5)} failed\nTOKEN=${SECRET.slice(0, 9)}`,
+      },
+    })
+    expect(stdout).not.toContain(CREDENTIAL)
+    expect(stdout).toContain(ENV_VALUE_MASK)
+    expect(stderr).toBe(`KEY=${ENV_VALUE_MASK} failed\n${RAW_LOG_STDERR_ENDED_TEXT}`)
+    expect(stderr).not.toContain(SECRET.slice(0, 9))
   })
 })
 
@@ -372,6 +511,7 @@ describe('RetentionSweep', () => {
       }),
       deleteLayoutChecks: vi.fn(async () => layout.shift() ?? 0),
       deleteWebSearchCalls: vi.fn(async () => searches.shift() ?? 0),
+      deleteWebPageReads: vi.fn(async () => 0),
     }
     return { rows, deleted }
   }

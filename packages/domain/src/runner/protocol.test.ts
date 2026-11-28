@@ -567,6 +567,32 @@ describe('runner reports', () => {
     )
   })
 
+  it('carries an optional line cut and counts, and raw output with a failed exec (plan 102, И5)', () => {
+    const cut = { stderrCut: true, skipped: { stderrBytes: 12 } }
+    expect(runnerReportSchema.parse({ ...output([]), raw: cut })).toMatchObject({ raw: cut })
+    expect(runnerRawOutputSchema.parse({ stderr: 'a\n', skipped: { stdoutLines: 3 } })).toEqual({
+      stderr: 'a\n',
+      skipped: { stdoutLines: 3 },
+    })
+    for (const bad of [
+      { stderrCut: false },
+      { skipped: {} },
+      { skipped: { stderrBytes: 0 } },
+      { skipped: { stdoutLines: 1, other: 1 } },
+    ])
+      expect(runnerRawOutputSchema.safeParse(bad).success).toBe(false)
+    const failed = { ...base, type: 'failed', code: 'EXEC_LOST' }
+    expect(runnerReportSchema.parse(failed)).not.toHaveProperty('raw')
+    expect(runnerReportSchema.parse({ ...failed, raw: { stderr: 'tail' } })).toMatchObject({
+      raw: { stderr: 'tail' },
+    })
+    // Only an exec fails with its output: a command's failure carries none.
+    expect(
+      runnerReportSchema.safeParse({ ...failed, commandId: ids.command, raw: { stderr: 'x' } })
+        .success,
+    ).toBe(false)
+  })
+
   it('refuses a cursor that moves backwards, an oversized batch and invalid events', () => {
     expect(runnerReportSchema.safeParse(output([], { stdout: 9, stderr: 5 })).success).toBe(false)
     const text = 'x'.repeat(20_000)

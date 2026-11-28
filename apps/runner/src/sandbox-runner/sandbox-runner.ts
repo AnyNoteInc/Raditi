@@ -941,8 +941,9 @@ export class SandboxRunner {
 
   /**
    * Output batches in order, each only after core journaled the one before; then the exit. The
-   * raw output read since the previous report rides with each (RawOutbox, plan 101, К2); a
-   * re-attach reads it again from core's cursor, so what a refused batch carried is not kept.
+   * raw output read since the previous report rides with each, and with the exec's `failed`
+   * (RawOutbox, plan 101, К2; plan 102, И5); a re-attach reads it again from core's cursor, so
+   * what a batch core refused carried is not kept.
    */
   #drain(held: Held, pump: Pump): void {
     const raw = new RawOutbox()
@@ -980,7 +981,7 @@ export class SandboxRunner {
         const exit = await pump.agent.wait()
         pump.done = true
         held.phase = 'exited'
-        const tail = raw.take(true)
+        const tail = raw.take()
         await this.#report(
           held,
           pump.epoch,
@@ -994,9 +995,13 @@ export class SandboxRunner {
         pump.done = true
         pump.stop.abort()
         await pump.agent.kill().catch(() => {})
+        // What was read after the last accepted batch, the refused one's included: core masks it
+        // and drops the unfinished last stderr line (plan 102, И5).
+        const tail = raw.take()
         await this.#report(held, pump.epoch, {
           type: 'failed',
           code: runnerFailureCode(error, 'EXEC_LOST', passes.output),
+          ...(tail && { raw: tail }),
         })
       }
     })()
@@ -1227,38 +1232,40 @@ function remember(set: Set<string>, value: string, limit: number): void {
 
 // The raw output of the agent's CLI on its way to core's sealed log (docs/plan/101-harness-
 // reliability.md, К2, ОН19): what the local executor hands over between two reports of the runner
-// rides with the next output batch, or with the exit. The wrapper's draft rows stay here, as the
-// sealed log keeps none of them; nothing is masked here — core masks the raw output as it masks a
-// local executor's, with the client's variables and the turn credentials both.
+// rides with the next output batch, with the exit, or with the failure of the exec
+// (docs/plan/102-harness-eval.md, И5). The wrapper's draft rows stay here, as the sealed log keeps
+// none of them; nothing is masked here — core masks the raw output as it masks a local executor's,
+// with the client's variables and the turn credentials both.
 
 /** Left of the stdout lines one report could not carry: JSON, so the part stays JSONL. */
 export const rawBatchSkippedLine = (lines: number): string =>
   JSON.stringify({ type: 'raditi_raw_log', skipped: 'batch_limit', lines })
-/** Left of the stderr text one report could not carry. */
-export const RAW_BATCH_SKIPPED_TEXT = '\n[raditi: raw stderr skipped: batch limit]\n'
 
-/** Kept free of the limit: the object's own syntax and both markers. */
+/** Kept free of the limit: the object's own syntax, the markers and the counts. */
 const RESERVE_BYTES = 1024
-/**
- * The longest unfinished stderr line held for a later report: core's line limit
- * (RAW_LOG_LINE_BYTES) — core would drop a longer line anyway.
- */
-export const RAW_STDERR_TAIL_BYTES = 256 * 1024
 
 /** Bytes an item adds to the serialized report: its JSON plus a separator. */
 const jsonBytes = (text: string) => Buffer.byteLength(JSON.stringify(text)) + 1
 
 /**
  * The raw output read since the last report, bounded by runnerLimits: past the limit the rest of
- * stdout or stderr until the next report is dropped, and a marker at the end of the part says so. Never throws: the sealed log is
- * evidence, never a reason to stop a turn.
+ * stdout or stderr until the next report is dropped and counted (`skipped`); stdout ends with a
+ * marker line, stderr with the `stderrCut` signal. Never throws: the sealed log is evidence, never
+ * a reason to stop a turn.
+ *
+ * stderr goes as it was read, an unfinished last line included: core holds that line until its
+ * newline (it masks stderr by whole lines). When the limit cuts stderr, the kept text ends at its
+ * last newline, `stderrCut` tells core to discard the start of the cut line it may already hold
+ * from an earlier report (И5), and stderr resumes only past the next newline, in this report or a
+ * later one — core never stores a part of a line, so never half of a secret no mask matches.
  */
 export class RawOutbox {
   #stdout: string[] = []
   #stderr: string[] = []
   #bytes = 0
   #skippedLines = 0
-  #skippedStderr = false
+  #skippedStderrBytes = 0
+  #stderrCut = false
   /** A dropped stderr line has not ended yet: kept across reports. */
   #stderrResync = false
 
@@ -1280,64 +1287,55 @@ export class RawOutbox {
     if (stderr && this.#stderrResync) {
       // Still the line part of which was dropped: the rest of it goes too, up to its newline.
       const newline = stderr.indexOf('\n')
-      stderr = newline < 0 ? '' : stderr.slice(newline + 1)
+      const rest = newline < 0 ? '' : stderr.slice(newline + 1)
+      this.#skippedStderrBytes += Buffer.byteLength(stderr) - Buffer.byteLength(rest)
+      stderr = rest
       if (newline >= 0) this.#stderrResync = false
     }
     if (!stderr) return
-    if (!this.#skippedStderr && this.#admit(jsonBytes(stderr), true)) {
+    if (!this.#stderrCut && this.#admit(jsonBytes(stderr), true)) {
       this.#stderr.push(stderr)
       return
     }
-    if (!this.#skippedStderr) this.#skipStderr()
+    if (!this.#stderrCut) this.#cutStderr()
+    this.#skippedStderrBytes += Buffer.byteLength(stderr)
     this.#stderrResync = !stderr.endsWith('\n')
   }
 
-  /**
-   * stderr is masked by whole lines in core: a line cut by the limit would keep the half of a
-   * secret no mask matches. So the kept text ends at its last newline, and after the drop stderr
-   * resumes only past the next newline, in this report or a later one.
-   */
-  #skipStderr(): void {
+  /** The kept stderr ends at its last newline; the unfinished line after it is dropped. */
+  #cutStderr(): void {
     const kept = this.#stderr.join('')
     const newline = kept.lastIndexOf('\n')
-    this.#stderr = newline < 0 ? [] : [kept.slice(0, newline + 1)]
-    this.#skippedStderr = true
+    const whole = newline < 0 ? '' : kept.slice(0, newline + 1)
+    this.#skippedStderrBytes += Buffer.byteLength(kept) - Buffer.byteLength(whole)
+    this.#stderr = whole ? [whole] : []
+    this.#stderrCut = true
   }
 
-  /**
-   * What the next report carries, or nothing; the outbox starts over. stderr goes by whole lines:
-   * the unfinished line after the last newline stays here for a later report (core masks stderr by
-   * whole lines, and the rest of a line dropped in the next report would leave its start — half a
-   * secret — in core's buffer). `final` (the exit) carries that tail too. A tail longer than
-   * RAW_STDERR_TAIL_BYTES is dropped with a marker, and so is the rest of its line.
-   */
-  take(final = false): RunnerRawOutput | undefined {
+  /** What the next report carries, or nothing; the outbox starts over. */
+  take(): RunnerRawOutput | undefined {
     const stdout = this.#skippedLines
       ? [...this.#stdout, rawBatchSkippedLine(this.#skippedLines)]
       : this.#stdout
-    let stderr = this.#stderr.join('')
-    let tail = ''
-    let skipped = this.#skippedStderr
-    if (!skipped && !final) {
-      const newline = stderr.lastIndexOf('\n')
-      tail = stderr.slice(newline + 1)
-      stderr = stderr.slice(0, newline + 1)
-      if (Buffer.byteLength(tail) > RAW_STDERR_TAIL_BYTES) {
-        tail = ''
-        skipped = true
-        this.#stderrResync = true
-      }
+    const stderr = this.#stderr.join('')
+    const skipped = {
+      ...(this.#skippedLines > 0 && { stdoutLines: this.#skippedLines }),
+      ...(this.#skippedStderrBytes > 0 && { stderrBytes: this.#skippedStderrBytes }),
     }
-    if (skipped) stderr += RAW_BATCH_SKIPPED_TEXT
+    const cut = this.#stderrCut
     this.#stdout = []
-    this.#stderr = tail ? [tail] : []
-    this.#bytes = tail ? jsonBytes(tail) : 0
+    this.#stderr = []
+    this.#bytes = 0
     this.#skippedLines = 0
-    this.#skippedStderr = false
-    if (stdout.length === 0 && stderr.length === 0) return undefined
+    this.#skippedStderrBytes = 0
+    this.#stderrCut = false
+    if (stdout.length === 0 && stderr.length === 0 && !cut && Object.keys(skipped).length === 0)
+      return undefined
     return {
       ...(stdout.length > 0 && { stdout }),
       ...(stderr.length > 0 && { stderr }),
+      ...(cut && { stderrCut: true as const }),
+      ...(Object.keys(skipped).length > 0 && { skipped }),
     }
   }
 

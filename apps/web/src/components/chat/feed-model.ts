@@ -1,7 +1,7 @@
 import { artifactKindSpecOf } from '@repo/domain/artifacts'
 import { documentKindOf } from '@repo/domain/tasks/chat-documents'
 import { feedFactsText } from '@repo/domain/tasks/client-feed-labels'
-import type { TaskStatus } from '@repo/domain'
+import { factsInTheirTurns, type TaskStatus } from '@repo/domain'
 import { terminalTaskStatuses } from '@repo/domain/tasks/task-status'
 
 import type { FeedHeadState } from './feed-state'
@@ -117,9 +117,12 @@ export function stopRequested(
  * The entries of the feed: every row as it is, except the stages. The stages of a turn are
  * folded into one line at the place of its first stage, with the time the turn worked — from the
  * first stage to the row that ended the turn. The stages of the turn at work stay in the live
- * block and are not repeated here. A stage the reader does not know (`skipped`) is left out.
+ * block and are not repeated here. A stage the reader does not know (`skipped`) is left out. A line
+ * of the platform that came after the client's next words (the audit of claims answers up to 30 s
+ * after the turn) stands in its own turn (plan 102, И4).
  */
-export function feedEntries(rows: readonly FeedRow[], head: FeedHeadState | null): FeedEntry[] {
+export function feedEntries(feedRows: readonly FeedRow[], head: FeedHeadState | null): FeedEntry[] {
+  const rows = factsInTheirTurns(feedRows)
   const liveTurn = head !== null && LIVE.includes(head.task.status) ? head.task.turnNo : Number.NaN
   const byTurn = new Map<number, StepRow[]>()
   for (const row of rows) {

@@ -134,8 +134,18 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
         payload: {
           v: 1,
           turn: 1,
-          message: 'Готово. Данные: https://www.iea.org/x и https://wef.org/y.',
+          message:
+            'Готово. Данные: https://www.iea.org/x, https://wef.org/y и ваш https://kofe.example.ru/menu.',
         },
+      },
+    })
+    // The address the client gave is the client's own (plan 102, И3): never unopened.
+    await db.taskEvent.create({
+      data: {
+        taskId: task.id,
+        type: 'feed.request',
+        clientVisible: true,
+        payload: { v: 1, kind: 'first', text: 'Возьмите меню с https://kofe.example.ru/menu' },
       },
     })
     await db.taskEvent.create({
@@ -167,7 +177,8 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
       select: { turnId: true, payload: true, clientVisible: true },
     })
     // Links not opened: wef.org (its fetch met a CAPTCHA) and source-b of the block b; iea.org was
-    // fetched, source-a downloaded, the pictures are no sources, d and its link were not written.
+    // fetched, source-a downloaded, kofe.example.ru the client gave, the pictures are no sources, d
+    // and its link were not written.
     expect(rows).toEqual([
       {
         turnId: turn.id,
@@ -176,6 +187,7 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
           v: 1,
           layout: { unit: 'slide', changed: 3, checked: 1, flagged: 1 },
           sources: { unopened: 2, snippet: 0 },
+          turn: 1,
         },
       },
     ])

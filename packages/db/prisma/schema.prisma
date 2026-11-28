@@ -209,6 +209,7 @@ model Workspace {
   attachments        Attachment[]
   browserSessions    BrowserSession[]
   webSearchCalls     WebSearchCall[]
+  webPageReads       WebPageRead[]
   pages              Page[]
   pageTrees          PageTree[]
   artifacts          Artifact[]
@@ -2390,7 +2391,7 @@ model WebSearchCall {
   sessionId   String    @map("session_id") @db.VarChar(64)
   turnNo      Int       @map("turn_no")
   firstEpoch  Int       @map("first_epoch")
-  /// webSearchStatuses or webSearchRefusalStatuses (latency 0); NULL while the request is out.
+  /// webSearchStatuses, webSearchRefusalStatuses or `refused_busy` (latency 0); NULL while out.
   status      String?   @db.VarChar(24)
   latencyMs   Int?      @map("latency_ms")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -2402,6 +2403,35 @@ model WebSearchCall {
   @@index([workspaceId, createdAt])
   @@index([createdAt])
   @@map("web_search_calls")
+}
+
+/// The journal of `raditi_read_page` (docs/plan/102-harness-eval.md, И2): one row a read, written
+/// best effort by mcp — the host, the HTTP status, the bytes, the code and the time; never the
+/// path, the query or the text of a page. Goes with its workspace; core's sweep deletes rows after
+/// 180 days (the retention of raditi-logs, spec §14).
+model WebPageRead {
+  id          String   @id @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  /// The turn of the read, as its key names it; no foreign key to the task.
+  taskId      String   @map("task_id") @db.Uuid
+  turnNo      Int      @map("turn_no")
+  host        String   @db.VarChar(253)
+  /// The HTTP status of the last answer; 0 — none came.
+  status      Int
+  bytes       Int
+  /// `ok` or a ReadPageCode.
+  code        String   @db.VarChar(40)
+  ms          Int
+  /// Waited for a slot of the reader past its deadline and never left.
+  busy        Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, turnNo])
+  @@index([workspaceId, createdAt])
+  @@index([createdAt])
+  @@map("web_page_reads")
 }
 
 /// A segment of the raw output of a turn's CLI in raditi-logs (docs/plan/101-harness-reliability.md,

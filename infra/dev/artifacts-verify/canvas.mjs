@@ -137,8 +137,26 @@ export async function canvasAndRender({ root, databaseUrl, check }) {
         source.policy.includes("connect-src 'none'"),
     )
 
+    // Plan 102, И7: a fresh canvas of the template has no findings of layout on any screen, at
+    // either width — the agent starts from a clean check, not from the template's own faults.
+    const templateFindings = []
+    for (const frame of ['home', 'uslugi', 'kontakty']) {
+      const screen = await renderer.render({
+        artifactId: canvas.id,
+        frame,
+        viewer: person,
+        output: 'layout',
+      })
+      if (screen.problems !== 0) templateFindings.push(`${frame}: ${screen.report}`)
+    }
+    check(
+      'a fresh canvas of the template «Холст для нового сайта» has no findings of layout',
+      templateFindings.length === 0,
+      templateFindings.join('\n'),
+    )
+
     // Plan 101, Б1: a clean screen reports nothing — no script error of the renderer itself, at
-    // either width. A canvas of its own: the screens of the template carry findings of their design.
+    // either width. A canvas of its own with a screen of a few lines.
     const plain = await createGalleryArtifact(db, {
       userId: user.id,
       appEnv: 'development',

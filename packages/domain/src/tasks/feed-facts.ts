@@ -14,10 +14,16 @@ import { pluralRu } from '../plural.ts'
  * own written after the audit: at most three short quotes of the turn's own words, each found
  * verbatim in its answer or its blocks by core, with a closed reason. The auditor's words never
  * reach the client: only the quote and the platform's phrase of the reason.
+ *
+ * `turn` (plan 102, И4) — the number of the turn the row tells of: the audit comes up to 30 s after
+ * the answer, and the client may have written again by then; the feed shows the row in its turn
+ * (`factsInTheirTurns`), not below the client's next words. A row written before it has none and
+ * stays where its id puts it.
  */
 
 const version = z.literal(1)
 const count = z.number().int().min(0).max(1000)
+const turnNo = z.number().int().min(1).max(999_999)
 
 /**
  * What the frames are called: the kind of the artifacts the turn changed — slides of a
@@ -88,6 +94,7 @@ export const feedFactsPayloadSchema = z
     layout: layoutSchema.nullable(),
     sources: sourcesSchema.nullable(),
     claims: z.array(claimSchema).min(1).max(feedClaimLimits.items).optional(),
+    turn: turnNo.optional(),
   })
   .refine((row) => feedFactsShown(row), { message: 'a feed.facts row tells something unchecked' })
 export type FeedFactsPayload = z.infer<typeof feedFactsPayloadSchema>
@@ -135,7 +142,36 @@ export const readFeedFacts = z.object({
       }),
     )
     .optional(),
+  /** A turn that does not read is no turn: the row stays where its id puts it. */
+  turn: turnNo.optional().catch(undefined),
 })
+
+/**
+ * The rows of a feed with each `feed.facts` row that names its turn shown in that turn (plan 102,
+ * И4): a row that came after the client's next words — the audit of claims answers up to 30 s
+ * after the turn — goes back to the end of its turn, before the first request after that turn's
+ * `feed.result`. A row whose turn's answer is not among the rows, or that already stands in its
+ * turn, keeps its place; the order of every other row is kept.
+ */
+export function factsInTheirTurns<T extends { type: string }>(rows: readonly T[]): T[] {
+  const turnOf = (row: T): unknown => (row as { turn?: unknown }).turn
+  const out: T[] = []
+  for (const row of rows) {
+    const turn = row.type === 'feed.facts' ? turnOf(row) : undefined
+    if (typeof turn !== 'number') {
+      out.push(row)
+      continue
+    }
+    const result = out.findLastIndex((each) => each.type === 'feed.result' && turnOf(each) === turn)
+    const next =
+      result < 0
+        ? -1
+        : out.findIndex((each, index) => index > result && each.type === 'feed.request')
+    if (next < 0) out.push(row)
+    else out.splice(next, 0, row)
+  }
+  return out
+}
 
 /** «из 22 слайдов» — the genitive after «из». */
 const ofWords: Record<FeedFactsUnit, readonly [string, string]> = {

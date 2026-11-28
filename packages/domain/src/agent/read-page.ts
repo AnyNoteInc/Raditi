@@ -22,6 +22,11 @@ export const readPageLimits = {
   redirects: 5,
   /** Reads one turn may make; then PAGE_TURN_LIMIT. */
   turnReads: 40,
+  /**
+   * Reads refused as «the reader is busy» (no slot within timeoutMs) that a turn gets back; past
+   * them a busy read counts toward turnReads, so a looping agent cannot retry for ever (plan 102, И2).
+   */
+  busyReturns: 3,
   /** The longest title kept. */
   titleChars: 300,
 } as const
@@ -71,7 +76,7 @@ export const readPageResultSchema = z.strictObject({
   page: z.number().int().min(1).max(readPageLimits.maxPages),
   pages: z.number().int().min(1).max(readPageLimits.maxPages),
   text: z.string().max(readPageLimits.pageChars + 200),
-  /** `wikipedia` — the article came from the REST API of Wikipedia, not its page. */
+  /** `wikipedia` — the article came from the REST API of Wikipedia (MediaWiki REST, `rest_v1` as the fallback), not its page. */
   source: z.enum(['page', 'wikipedia']),
 })
 export type ReadPageResult = z.infer<typeof readPageResultSchema>

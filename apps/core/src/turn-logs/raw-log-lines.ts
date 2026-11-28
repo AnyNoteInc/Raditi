@@ -38,6 +38,14 @@ export const RAW_LOG_TRUNCATED_TEXT = '\n[raditi: raw log truncated]\n'
  */
 export const RAW_LOG_STDERR_SKIPPED_TEXT = '\n[raditi: raw stderr line skipped: too long]\n'
 
+/**
+ * Where a runner dropped stderr at its report limit (runnerRawOutputSchema `stderrCut`,
+ * docs/plan/102-harness-eval.md, И5): the unfinished line held here is discarded, not flushed.
+ */
+export const RAW_LOG_STDERR_BATCH_CUT_TEXT = '\n[raditi: raw stderr skipped: batch limit]\n'
+/** In place of an unfinished stderr line held when the output ended without a clean exit. */
+export const RAW_LOG_STDERR_ENDED_TEXT = '\n[raditi: raw stderr line skipped: output ended]\n'
+
 const utf8 = (text: string) => Buffer.byteLength(text, 'utf8')
 
 /** A wrapper's draft row: `{"type":"raditi_draft", …}` and nothing else (the runner drops the same). */
@@ -137,6 +145,21 @@ export class RawLogBuffer {
     }
     this.#stderrTail = joined.slice(newline + 1)
     this.#pushStderr(joined.slice(0, newline + 1))
+  }
+
+  /**
+   * The stderr line in progress is cut (TurnRawOutput `stderrCut`): its held start is discarded —
+   * flushing it would store half a line, maybe half a secret no mask matches — and a marker takes
+   * its place. A runner's cut always dropped bytes; an ended output is marked only when a line was
+   * held. The next stderr starts a new line: a runner resumes past the end of the cut line.
+   */
+  cutStderr(reason: 'batch_limit' | 'ended'): void {
+    const held = this.#stderrTail.length > 0 || this.#stderrSkipping
+    this.#stderrTail = ''
+    this.#stderrSkipping = false
+    if (this.#truncated) return
+    if (reason === 'batch_limit') this.#pushStderrText(RAW_LOG_STDERR_BATCH_CUT_TEXT)
+    else if (held) this.#pushStderrText(RAW_LOG_STDERR_ENDED_TEXT)
   }
 
   /** The segment so far, and an empty one in its place; `final` takes stderr's unfinished tail. */

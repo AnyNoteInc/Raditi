@@ -316,6 +316,22 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     expect(await db.webSearchCall.count({ where: { taskId: turn.taskId } })).toBe(0)
   })
 
+  it('gives the place of a call the queue refused back to the turn (plan 102, И6)', async () => {
+    const turn = await liveTurn()
+    const limits = { ...wide, turn: 1 }
+    const first = await store.reserve(turn, limits)
+    if (!first.reserved) throw new Error('not reserved')
+    await store.refuseBusy(first.id)
+    // Once: a finished row is not turned into a refusal.
+    await store.finish(first.id, 'ok', 5)
+    const row = await db.webSearchCall.findUniqueOrThrow({ where: { id: first.id } })
+    expect(row).toMatchObject({ status: 'refused_busy', latencyMs: 0 })
+    await expect(store.reserve(turn, limits)).resolves.toMatchObject({
+      reserved: true,
+      usage: { turn: 0 },
+    })
+  })
+
   it('records how a call ended once, with its latency and no query', async () => {
     const turn = await liveTurn()
     const result = await store.reserve(turn, wide)

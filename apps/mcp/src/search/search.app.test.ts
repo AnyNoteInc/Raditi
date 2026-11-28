@@ -91,6 +91,7 @@ function fakeService(outcomeStatus: 'ok' | 'quota_exhausted' = 'ok') {
       usage: { turn: 0, workspaceMonth: 0, serviceMonth: 0 },
     })),
     finish: vi.fn(async () => undefined),
+    refuseBusy: vi.fn(async () => undefined),
   }
   const search = vi.fn(async () =>
     outcomeStatus === 'ok'
@@ -190,7 +191,9 @@ describe('search_web through the gateway', () => {
     const res = await post(server, callSearch('wordpress register_post_type'))
     expect(res.status).toBe(200)
     expect(res.body.result.isError).toBe(true)
+    // The platform's refusal body, as the other families word it: the driver reads its code.
     expect(JSON.parse(res.body.result.content[0].text)).toMatchObject({
+      ok: false,
       code: 'SEARCH_QUOTA_EXHAUSTED',
     })
   })

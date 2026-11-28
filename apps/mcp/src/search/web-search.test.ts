@@ -30,6 +30,7 @@ function service(
   const store: WebSearchStore = {
     reserve: vi.fn(async () => reservation),
     finish: vi.fn(async () => undefined),
+    refuseBusy: vi.fn(async () => undefined),
   }
   const search = vi.fn(async () => outcome ?? { status: 'ok' as const, results: [] })
   const log = vi.fn<(line: string) => void>()
@@ -146,8 +147,8 @@ describe('McpWebSearchService', () => {
       expect(answer.ok || answer.message).toContain('an address you only remember gets one try')
   })
 
-  it('refuses as busy, without a request, a call that gets no turn of the quota in time', async () => {
-    const { web, search, store } = service(
+  it('refuses as busy, without a request and without spending a search, a call that gets no turn of the quota in time', async () => {
+    const { web, search, store, log } = service(
       { reserved: true, id: 'call-1', usage },
       undefined,
       credentials,
@@ -158,7 +159,36 @@ describe('McpWebSearchService', () => {
       code: 'SEARCH_RATE_LIMITED',
     })
     expect(search).not.toHaveBeenCalled()
+    // The reserved row becomes a refusal that no limit counts (plan 102, И6; ВЯ3).
+    expect(store.refuseBusy).toHaveBeenCalledWith('call-1')
+    expect(store.finish).not.toHaveBeenCalled()
+    expect(log).toHaveBeenCalledWith(
+      `web_search status=refused reason=busy latency_ms=120 turn_calls=${usage.turn} workspace_month=${usage.workspaceMonth} service_month=${usage.serviceMonth}`,
+    )
+  })
+
+  it('still answers busy when the busy refusal cannot be written', async () => {
+    const { web, store } = service(
+      { reserved: true, id: 'call-1', usage },
+      undefined,
+      credentials,
+      false,
+    )
+    vi.mocked(store.refuseBusy).mockRejectedValueOnce(new Error('database is out'))
+    await expect(web.search(scope, query)).resolves.toMatchObject({
+      ok: false,
+      code: 'SEARCH_RATE_LIMITED',
+    })
+  })
+
+  it('counts a rate_limited answer of the service itself: that request left', async () => {
+    const { web, store } = service(
+      { reserved: true, id: 'call-1', usage },
+      { status: 'rate_limited', httpStatus: 429 },
+    )
+    await web.search(scope, query)
     expect(store.finish).toHaveBeenCalledWith('call-1', 'rate_limited', 120)
+    expect(store.refuseBusy).not.toHaveBeenCalled()
   })
 
   it('logs neither the phrase, nor the results, nor the key', async () => {

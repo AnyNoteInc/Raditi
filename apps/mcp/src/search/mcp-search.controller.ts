@@ -49,10 +49,14 @@ export class McpSearchController {
       return { isError: true, content: [{ type: 'text', text: 'MCP authorization is required' }] }
     const answer = await this.search.search(scope, args.query)
     if (!answer.ok)
+      // The platform's refusal (`mcpToolRefusalBody`): `ok: false` tells the driver its code.
       return {
         isError: true,
         content: [
-          { type: 'text', text: JSON.stringify({ code: answer.code, message: answer.message }) },
+          {
+            type: 'text',
+            text: JSON.stringify({ ok: false, code: answer.code, message: answer.message }),
+          },
         ],
       }
     return {

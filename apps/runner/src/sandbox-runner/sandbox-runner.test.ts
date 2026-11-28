@@ -561,6 +561,43 @@ describe('SandboxRunner commands', () => {
     ])
   })
 
+  it('carries the raw tail read after the last batch with a failed exec (plan 102, И5)', async () => {
+    const side = sandboxSide()
+    const core = scriptedCore()
+    const stdout = Buffer.from(events.map((event) => JSON.stringify(event) + '\n').join(''))
+    const agent: ExecHandle = {
+      id: 'exec1',
+      output: async function* () {
+        yield { stream: 'stdout' as const, offset: 0, data: stdout }
+        yield { stream: 'stderr' as const, offset: 0, data: Buffer.from('panic: lost\nTOKEN=par') }
+        throw new Error('stream broke')
+      },
+      wait: async () => ({ code: null, reason: 'lost' as const }),
+      kill: vi.fn(async () => {}),
+    }
+    const exec = vi.mocked(side.sandbox.exec)
+    const platform = exec.getMockImplementation()!
+    exec.mockImplementation(async (spec) => {
+      const handle = await platform(spec)
+      return handle.id === 'exec1' ? agent : handle
+    })
+    startRunner(core.transport, side.executor)
+    await core.send(prepareCommand())
+    await vi.waitFor(() => expect(core.types()).toEqual(['created', 'prepared']))
+    await core.send(command('launch', { timeoutMs: 60_000 }))
+    await vi.waitFor(() => expect(core.types().at(-1)).toBe('failed'))
+
+    const failed = core.reports.at(-1)!
+    expect(runnerReportSchema.safeParse(failed).success).toBe(true)
+    // Unmasked and with the unfinished line: core masks it and drops that line.
+    expect(failed).toMatchObject({
+      type: 'failed',
+      code: 'EXEC_LOST',
+      raw: { stderr: 'panic: lost\nTOKEN=par' },
+    })
+    expect(failed).not.toHaveProperty('commandId')
+  })
+
   it('reads the output again from where core stands after a gap', async () => {
     const side = sandboxSide()
     side.finish()

@@ -566,20 +566,44 @@ export const runnerFailureCodes = [
 export type RunnerFailureCode = (typeof runnerFailureCodes)[number]
 
 /**
- * The raw output of the agent's CLI an output or exit report carries for core's sealed log
- * (TurnRawOutput, docs/plan/101-harness-reliability.md, К2): complete stdout lines without the
- * wrapper's draft rows, and stderr text, as the runner read them since its previous report —
- * unmasked, as a local executor hands them over; core masks them before they are stored. Optional:
- * an older runner sends none, and core then logs nothing of that exec.
+ * The raw output of the agent's CLI an output, exit or failure report carries for core's sealed log
+ * (TurnRawOutput, docs/plan/101-harness-reliability.md, К2; docs/plan/102-harness-eval.md, И5):
+ * complete stdout lines without the wrapper's draft rows, and stderr text as read — an unfinished
+ * last line included — since the runner's previous report; unmasked, as a local executor hands
+ * them over; core masks them before they are stored. Optional: an older runner sends none, and
+ * core then logs nothing of that exec.
+ *
+ * `stderrCut`: the runner dropped stderr at the batch limit, so the stderr line in progress there
+ * is cut. Core masks stderr by whole lines and holds an unfinished line until its newline; on this
+ * signal it discards that line — never flushes its start, which may be half of a secret no mask
+ * matches — and marks the drop itself. The next stderr the runner sends starts a new line.
+ * `skipped`: what the runner dropped at the batch limit, for core's metric. Both optional (И5): an
+ * older runner sends neither, and an older core refuses them (deploy core first).
  */
 export const runnerRawOutputSchema = z
   .object({
     stdout: z.array(z.string()).min(1).max(runnerLimits.rawLines).optional(),
     stderr: z.string().min(1).optional(),
+    stderrCut: z.literal(true).optional(),
+    skipped: z
+      .object({
+        stdoutLines: z.number().int().positive().optional(),
+        stderrBytes: z.number().int().positive().optional(),
+      })
+      .strict()
+      .refine((value) => value.stdoutLines !== undefined || value.stderrBytes !== undefined, {
+        message: 'skipped names nothing',
+      })
+      .optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
-    if (value.stdout === undefined && value.stderr === undefined)
+    if (
+      value.stdout === undefined &&
+      value.stderr === undefined &&
+      value.stderrCut === undefined &&
+      value.skipped === undefined
+    )
       ctx.addIssue({ code: 'custom', message: 'raw output carries nothing' })
     if (new TextEncoder().encode(JSON.stringify(value)).byteLength > runnerLimits.rawBatchBytes)
       ctx.addIssue({ code: 'custom', message: 'raw output exceeds its limit' })
@@ -653,6 +677,12 @@ export const runnerReportSchema = z
       commandId: uuid.optional(),
       code: z.enum(runnerFailureCodes),
       /**
+       * A failed exec (no command): the raw output read after the last accepted output batch
+       * (docs/plan/102-harness-eval.md, И5); core masks it, and drops the unfinished last stderr
+       * line, as the output ended without it.
+       */
+      raw: runnerRawOutputSchema.optional(),
+      /**
        * Answers a prepare: it created no container, or its provider removed the one it created.
        * Core may then free the site at once (spec §8).
        */
@@ -667,6 +697,8 @@ export const runnerReportSchema = z
       ctx.addIssue({ code: 'custom', message: 'expected both candidate parts or neither' })
     if (value.type === 'failed' && value.absent && value.commandId === undefined)
       ctx.addIssue({ code: 'custom', message: 'only the answer to a prepare can be absent' })
+    if (value.type === 'failed' && value.raw !== undefined && value.commandId !== undefined)
+      ctx.addIssue({ code: 'custom', message: 'only a failed exec carries raw output' })
     if (value.type !== 'output') return
     if (value.to.stdout < value.from.stdout || value.to.stderr < value.from.stderr)
       ctx.addIssue({ code: 'custom', message: 'the output cursor moved backwards' })

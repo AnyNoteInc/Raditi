@@ -185,6 +185,8 @@ describe('ClaimsAudit', () => {
         { kind: 'scope', quote: '29,6 ГВт' },
         { kind: 'unsourced', quote: 'со 100 до 160 тысяч рублей' },
       ],
+      // The turn it tells of: the feed shows the row in it (plan 102, И4).
+      turn: 3,
     })
     // The evidence of the model never reaches the client's row.
     expect(JSON.stringify(created[0]!.payload)).not.toContain('evidence')

@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from '@repo/db'
 import {
   effortOfModelClass,
+  factsInTheirTurns,
   FEED_CURSOR_OPEN_TRANSACTIONS,
   feedCursorParts,
   feedFileName,
@@ -298,7 +299,13 @@ export async function readDialogExport(
       }
       return {
         fileName: feedFileName(task.title),
-        markdown: feedMarkdown({ title: task.title, rows, withSite: false }),
+        // A line of the platform written after the client's next words stands in its own turn,
+        // as the screen shows it (plan 102, И4).
+        markdown: feedMarkdown({
+          title: task.title,
+          rows: factsInTheirTurns(rows),
+          withSite: false,
+        }),
       }
     },
     { isolationLevel: 'RepeatableRead', timeout: EXPORT_TIMEOUT_MS },

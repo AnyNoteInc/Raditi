@@ -68,16 +68,19 @@ const page = (title: string, body: string) =>
     '<footer class="bottom">[Телефон] · [Адрес]</footer>',
   ].join('\n')
 
+// A fresh canvas passes `artifact_layout` with no finding (plan 102, И7): the button's words stand
+// on the dark colour (white on the accent was 3:1, below the 4.5:1 of normal text), and every link
+// of the header is at least 24 px high on a phone (the size `artifact_layout` asks of a touch target).
 const SITE_STYLE = [
   TEMPLATE_COLORS,
   "body{margin:0;font-family:'Golos Text',Arial,sans-serif;color:var(--text);background:var(--background)}",
   'h1,h2{color:var(--primary);line-height:1.2}',
-  '.top{display:flex;flex-wrap:wrap;gap:16px;justify-content:space-between;align-items:center;padding:16px 24px;background:var(--surface)}',
-  '.top nav{display:flex;flex-wrap:wrap;gap:16px}.top a{color:inherit;text-decoration:none}.logo{font-weight:700}',
+  '.top{display:flex;flex-wrap:wrap;gap:8px 16px;justify-content:space-between;align-items:center;padding:8px 24px;background:var(--surface)}',
+  '.top nav{display:flex;flex-wrap:wrap;gap:4px 16px}.top a{display:inline-flex;align-items:center;min-height:40px;color:inherit;text-decoration:none}.logo{font-weight:700}',
   '.page{max-width:1040px;margin:0 auto;padding:48px 24px}.page p{font-size:18px;line-height:1.6;max-width:680px}',
   '.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:16px;margin:24px 0}',
   '.card{padding:20px;border-radius:var(--radius);background:var(--surface)}',
-  '.button{display:inline-block;padding:14px 24px;border-radius:var(--radius);background:var(--accent);color:#fff;text-decoration:none;font-weight:600}',
+  '.button{display:inline-block;padding:14px 24px;border-radius:var(--radius);background:var(--primary);color:#fff;text-decoration:none;font-weight:600}',
   '.bottom{padding:24px;text-align:center;color:var(--muted)}',
 ].join('\n')
 

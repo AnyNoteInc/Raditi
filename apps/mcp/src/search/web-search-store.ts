@@ -24,7 +24,16 @@ export const webSearchRefusalStatuses = {
   no_credits: 'refused_credits',
 } as const satisfies Partial<Record<WebSearchRefusal, string>>
 type RecordedRefusal = keyof typeof webSearchRefusalStatuses
-const refusedStatuses: string[] = Object.values(webSearchRefusalStatuses)
+/**
+ * A reserved call the queue of this process refused before it left (RequestPacer: no turn within
+ * the wait; docs/plan/102-harness-eval.md, И6; plan 101, ВЯ3): a refusal, counted toward no limit.
+ * A `rate_limited` answer of the service itself left and stays a call.
+ */
+export const WEB_SEARCH_BUSY_STATUS = 'refused_busy'
+const refusedStatuses: string[] = [
+  ...Object.values(webSearchRefusalStatuses),
+  WEB_SEARCH_BUSY_STATUS,
+]
 
 /**
  * What the calls before this one used, as the reservation counted them (this one and refusals not
@@ -49,6 +58,11 @@ export interface WebSearchStore {
   reserve(scope: McpTurnAccess, limits: McpWebSearchConfig['limits']): Promise<WebSearchReservation>
   /** How the reserved call ended; a failure to write it is the caller's to log, not the agent's. */
   finish(id: string, status: WebSearchStatus, latencyMs: number): Promise<void>
+  /**
+   * The reserved call never left (the queue of this process refused it): its row becomes a refusal
+   * (`refused_busy`) and gives its place back to every limit. A failure is the caller's to log.
+   */
+  refuseBusy(id: string): Promise<void>
 }
 
 /**
@@ -155,6 +169,13 @@ export class PostgresWebSearchStore implements WebSearchStore {
     } catch {
       // Best effort: the journal line of the refusal still counts it.
     }
+  }
+
+  async refuseBusy(id: string): Promise<void> {
+    await this.db.webSearchCall.updateMany({
+      where: { id, status: null },
+      data: { status: WEB_SEARCH_BUSY_STATUS, latencyMs: 0, finishedAt: new Date() },
+    })
   }
 
   async finish(id: string, status: WebSearchStatus, latencyMs: number): Promise<void> {

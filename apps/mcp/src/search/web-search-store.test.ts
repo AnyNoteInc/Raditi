@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
-import { PostgresWebSearchStore, webSearchRefusalStatuses } from './web-search-store.ts'
+import {
+  PostgresWebSearchStore,
+  WEB_SEARCH_BUSY_STATUS,
+  webSearchRefusalStatuses,
+} from './web-search-store.ts'
 
 const scope = {
   keyId: '01960000-0000-7000-8000-000000000001',
@@ -44,7 +48,8 @@ function fakeDb({
     created.push(data)
     return { id: `call-${created.length}` }
   })
-  const webSearchCall = { create, updateMany: vi.fn() }
+  const updateMany = vi.fn(async (_args: unknown) => ({ count: 1 }))
+  const webSearchCall = { create, updateMany }
   const db = {
     webSearchCall,
     $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => {
@@ -58,6 +63,7 @@ function fakeDb({
     ),
     created,
     queries,
+    updateMany,
   }
 }
 
@@ -136,7 +142,21 @@ describe('PostgresWebSearchStore', () => {
     const lists = counts.values.filter(Array.isArray)
     expect(lists).toHaveLength(3)
     for (const list of lists) {
-      expect([...list].sort()).toEqual(['refused_credits', 'refused_service', 'refused_turn'])
+      expect([...list].sort()).toEqual([
+        'refused_busy',
+        'refused_credits',
+        'refused_service',
+        'refused_turn',
+      ])
     }
+  })
+
+  it('turns a reserved call the queue refused into a refusal with no latency', async () => {
+    const { store, updateMany } = fakeDb()
+    await store.refuseBusy('call-1')
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'call-1', status: null },
+      data: { status: WEB_SEARCH_BUSY_STATUS, latencyMs: 0, finishedAt: expect.any(Date) },
+    })
   })
 })

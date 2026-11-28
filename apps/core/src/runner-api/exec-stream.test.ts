@@ -197,6 +197,46 @@ describe('ExecStream', () => {
     expect(told).toEqual([{ stderr: 'tail\n' }])
   })
 
+  it('passes on a runner’s line cut and counts, and on failure its tail, then the end (plan 102, И5)', async () => {
+    const stream = new ExecStream(start, [])
+    const told: TurnRawOutput[] = []
+    const ended = stream.consume(
+      async () => {},
+      (output) => told.push(output),
+    )
+    await stream.deliver({
+      ...batch(0, 10),
+      raw: { stderr: 'whole\n', stderrCut: true, skipped: { stdoutLines: 2, stderrBytes: 9 } },
+    })
+    stream.fail(new Error('exec lost'), { stderr: 'last\nunfinished' })
+    // A failure told once: a later one, or an exit, tells nothing.
+    stream.fail(new Error('again'), { stderr: 'more' })
+    await stream.exited({ code: 0, reason: 'exited' }, { stderr: 'late' })
+    await expect(ended).rejects.toThrow('exec lost')
+    expect(told).toEqual([
+      { stderr: 'whole\n', stderrCut: 'batch_limit', skipped: { stdoutLines: 2, stderrBytes: 9 } },
+      { stderr: 'last\nunfinished' },
+      { stderrCut: 'ended' },
+    ])
+  })
+
+  it('tells the end of a refused output, but not the refused batch', async () => {
+    const stream = new ExecStream(start, ['synthetic-llm-secret'])
+    const told: TurnRawOutput[] = []
+    const ended = stream.consume(
+      async () => {},
+      (output) => told.push(output),
+    )
+    ended.catch(() => {})
+    await refusal(
+      stream.deliver({
+        ...batch(0, 10, [message('synthetic-llm-secret')]),
+        raw: { stderr: 'synthetic-llm-secret\n' },
+      }),
+    )
+    expect(told).toEqual([{ stderrCut: 'ended' }])
+  })
+
   it('goes on when the raw receiver throws or none is given', async () => {
     const stream = new ExecStream(start, [])
     const record = vi.fn(async () => {})

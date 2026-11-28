@@ -278,6 +278,14 @@ export interface TurnOutputBatch {
 export interface TurnRawOutput {
   stdout?: readonly string[]
   stderr?: string
+  /**
+   * The stderr line in progress is cut (docs/plan/102-harness-eval.md, И5): its unfinished start
+   * must be discarded, not flushed — `batch_limit`: a runner dropped stderr at its report limit;
+   * `ended`: the output ended without a clean exit.
+   */
+  stderrCut?: 'batch_limit' | 'ended'
+  /** What a runner dropped at its report limit (runnerRawOutputSchema), for a metric. */
+  skipped?: { stdoutLines?: number; stderrBytes?: number }
 }
 
 /**

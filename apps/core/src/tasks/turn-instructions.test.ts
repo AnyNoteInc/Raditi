@@ -555,6 +555,10 @@ describe('research and the honesty of a turn (docs/plan/101-harness-reliability.
       expect(answering).toContain('«проверил вёрстку 20 слайдов из 22», not «вёрстку проверил»')
       expect(answering).toContain('a\n  site that refused you is one you could not check')
       expect(answering).toContain('When the request is bigger than one turn allows')
+      // The line of the platform below the answer (plan 102, И3): the answer never contradicts it.
+      expect(answering).toContain(
+        'Under your answer the platform itself shows what stayed unchecked',
+      )
       expect(text).toContain('An item\n  done only in part: rename it to what was done')
       // Actions on sites keep their own line.
     }

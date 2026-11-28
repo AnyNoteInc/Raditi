@@ -68,6 +68,8 @@ export interface RawTurnLogsDependencies {
   secrets: Pick<SecretStore, 'transitDataKey'>
   logger: { warn(message: string): void }
   onSegment?: (outcome: RawLogOutcome) => void
+  /** What a runner dropped at its report limit (TurnRawOutput `skipped`, plan 102, И5). */
+  onBatchSkipped?: (skipped: { stdoutLines: number; stderrBytes: number }) => void
 }
 
 export class RawTurnLogs {
@@ -101,6 +103,12 @@ export class RawTurnLog {
     try {
       if (output.stdout?.length) this.#buffer.appendStdout(output.stdout)
       if (output.stderr) this.#buffer.appendStderr(output.stderr)
+      if (output.stderrCut) this.#buffer.cutStderr(output.stderrCut)
+      if (output.skipped)
+        this.deps.onBatchSkipped?.({
+          stdoutLines: output.skipped.stdoutLines ?? 0,
+          stderrBytes: output.skipped.stderrBytes ?? 0,
+        })
       if (this.#buffer.bytes >= RAW_LOG_SEGMENT_BYTES) this.#flush(false)
     } catch {
       this.deps.logger.warn(`turn_raw_log_failed task=${this.ref.taskId} stage=append`)

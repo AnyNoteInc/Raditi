@@ -124,22 +124,36 @@ export class ExecStream {
     return next
   }
 
-  /** The output fails with `error`; the agent counts as lost. */
-  fail(error: unknown): void {
+  /**
+   * The output fails with `error`; the agent counts as lost. `raw`: what a runner's `failed`
+   * carried — read after its last accepted batch (plan 102, И5). Then the sealed log drops the
+   * unfinished stderr line it holds (`ended`): the rest of that line never comes, and its start
+   * may be half of a secret no mask matches.
+   */
+  fail(error: unknown, raw?: RunnerRawOutput): void {
     if (this.#closed) return
     this.#closed = true
+    this.#tell(raw)
+    this.#tellRaw({ stderrCut: 'ended' })
     this.#ended.reject(error)
     this.#exit.resolve({ code: null, reason: 'lost' })
   }
 
   /** The sealed log is evidence for the operator, never a reason to refuse output. */
   #tell(raw: RunnerRawOutput | undefined): void {
-    if (!raw || !this.#raw) return
+    if (!raw) return
+    this.#tellRaw({
+      ...(raw.stdout && { stdout: raw.stdout }),
+      ...(raw.stderr !== undefined && { stderr: raw.stderr }),
+      ...(raw.stderrCut && { stderrCut: 'batch_limit' as const }),
+      ...(raw.skipped && { skipped: { ...raw.skipped } }),
+    })
+  }
+
+  #tellRaw(output: TurnRawOutput): void {
+    if (!this.#raw) return
     try {
-      this.#raw({
-        ...(raw.stdout && { stdout: raw.stdout }),
-        ...(raw.stderr !== undefined && { stderr: raw.stderr }),
-      })
+      this.#raw(output)
     } catch {
       // The receiver must not throw; if it does, the turn goes on without that part.
     }

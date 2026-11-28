@@ -19,8 +19,12 @@ import { mcpToolPrefix } from './opencode-mcp.ts'
  * - a failed call — `status: "error"` with `error`, the message of what the tool threw: webfetch's
  *   «Request timed out», the HTTP client's status error, the MCP client's error of a refused
  *   request (the platform answers a malformed call with HTTP 400 «Invalid MCP request»);
- * - an MCP result with `isError` is not an error for the CLI: the part is `completed`, and its
- *   `output` is the text of the result — on the platform's refusal, `{ ok: false, code, message }`;
+ * - an MCP result with `isError` is an error too: the CLI's MCP tool throws the text of the result
+ *   (its text items joined by new lines, «MCP tool returned an error» when there is none), and the
+ *   part is `error` with that text as `error` — on the platform's refusal, the JSON of
+ *   `{ ok: false, code, message }` (`mcpToolRefusalBody`) or of `{ code, message }` of the families
+ *   that answer without `ok` (artifacts, memory, pages…). Seen by `pnpm verify:turn-eval` (plan
+ *   102, И1) and in the 1.18.34 bundle; a `completed` part with such an output is read as well;
  * - a tool the model named and the CLI does not have, or arguments the tool's schema refused —
  *   the CLI's own `invalid` tool, `completed`, with the model's tool name and the error in `input`;
  * - `time.start` and `time.end` in milliseconds.
@@ -99,11 +103,17 @@ function failedCallCode(error: string, mcp: boolean): ToolCallCode | undefined {
   return undefined
 }
 
-/** The code of the platform's refusal (`mcpToolRefusalBody` in apps/mcp): `{ ok: false, code }`. */
-function refusalCode(output: unknown): string | undefined {
-  if (typeof output !== 'string' || output.length > REFUSAL_MAX) return undefined
-  const body = parseJsonObject(output.trim())
-  return body?.ok === false ? checkedCode(body.code) : undefined
+/**
+ * The code of the platform's refusal (`mcpToolRefusalBody` in apps/mcp): `{ ok: false, code }`.
+ * A successful answer may carry a field `code` of its own, so a completed call needs `ok: false`;
+ * the text of a failed call is the refusal itself, so there `ok` may be missing — but never `true`.
+ */
+function refusalCode(text: unknown, failed: boolean): string | undefined {
+  if (typeof text !== 'string' || text.length > REFUSAL_MAX) return undefined
+  const body = parseJsonObject(text.trim())
+  if (body === undefined) return undefined
+  if (body.ok === false || (failed && body.ok === undefined)) return checkedCode(body.code)
+  return undefined
 }
 
 function fetchedPageCode(output: unknown): ToolCallCode | undefined {
@@ -122,9 +132,11 @@ function codeOf(tool: string, state: JsonObject): string | undefined {
       : undefined
   }
   const mcp = tool.startsWith(mcpToolPrefix)
-  if (state.status === 'error')
-    return typeof state.error === 'string' ? failedCallCode(state.error, mcp) : undefined
-  if (mcp) return refusalCode(state.output)
+  if (state.status === 'error') {
+    if (typeof state.error !== 'string') return undefined
+    return (mcp ? refusalCode(state.error, true) : undefined) ?? failedCallCode(state.error, mcp)
+  }
+  if (mcp) return refusalCode(state.output, false)
   if (tool === 'webfetch') return fetchedPageCode(state.output)
   return undefined
 }

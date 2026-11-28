@@ -156,7 +156,7 @@ describe('the code of a call', () => {
     expect(fetched(`${'text '.repeat(2000)}Just a moment...`)).not.toHaveProperty('code')
   })
 
-  it("takes the code of the platform's refusal, which 1.18.34 prints as a completed call", () => {
+  it("takes the code of the platform's refusal from a completed call too", () => {
     expect(
       only('raditi_search_web', {
         status: 'completed',
@@ -186,6 +186,73 @@ describe('the code of a call', () => {
     ).not.toHaveProperty('code')
     expect(
       only('read', { status: 'completed', output: refusal('SEARCH_TURN_LIMIT') }),
+    ).not.toHaveProperty('code')
+  })
+
+  // What 1.18.34 really prints for an MCP result with isError (plan 102, И1): the part is `error`,
+  // and `error` is the text of the result — the CLI's MCP tool throws it. The rows of
+  // opencode-turns.json (`platform-refusals`) have the shape pnpm verify:turn-eval saw.
+  it("takes the code of the platform's refusal that 1.18.34 prints as a failed call", () => {
+    const turns = JSON.parse(
+      readFileSync(new URL('./fixtures/opencode-turns.json', import.meta.url), 'utf8'),
+    ) as Record<string, unknown[]>
+    const calls = turns['platform-refusals']!.flatMap((row) =>
+      opencode.parseEvent(JSON.stringify(row)),
+    ).filter((event) => event.type === 'tool_call')
+    expect(calls).toEqual([
+      {
+        type: 'tool_call',
+        tool: 'read_page',
+        ok: false,
+        code: 'PAGE_NOT_FOUND',
+        durationMs: 412,
+        host: 'example.ru',
+      },
+      {
+        type: 'tool_call',
+        tool: 'search_web',
+        ok: false,
+        code: 'SEARCH_TURN_LIMIT',
+        durationMs: 37,
+      },
+      {
+        type: 'tool_call',
+        tool: 'artifact_layout',
+        ok: false,
+        code: 'ARTIFACT_NOT_FOUND',
+        durationMs: 21,
+      },
+    ])
+  })
+
+  it('reads the code of a failed platform call from its refusal body alone', () => {
+    const failed = (tool: string, error: string) => only(tool, { status: 'error', error, time })
+    // The families that answer without `ok` (search before plan 102, artifacts, memory).
+    expect(
+      failed('raditi_artifact_edit', JSON.stringify({ code: 'ARTIFACT_OP_INVALID', message: 'x' })),
+    ).toMatchObject({ ok: false, code: 'ARTIFACT_OP_INVALID' })
+    // The refusal's words never make an HTTP status or a timeout of it.
+    expect(
+      failed(
+        'raditi_read_page',
+        JSON.stringify({
+          ok: false,
+          code: 'PAGE_UNAVAILABLE',
+          message: 'The page timed out (HTTP 404).',
+        }),
+      ),
+    ).toMatchObject({ code: 'PAGE_UNAVAILABLE' })
+    // No code of the platform's shape, `ok: true`, a body too long, a tool of the CLI itself.
+    for (const error of [
+      JSON.stringify({ ok: false, code: 'page_not_found' }),
+      JSON.stringify({ ok: true, code: 'PAGE_NOT_FOUND' }),
+      JSON.stringify({ code: 'PAGE_NOT_FOUND', message: 'x'.repeat(5000) }),
+      'PAGE_NOT_FOUND',
+      'MCP tool returned an error',
+    ])
+      expect(failed('raditi_read_page', error)).not.toHaveProperty('code')
+    expect(
+      failed('bash', JSON.stringify({ ok: false, code: 'PAGE_NOT_FOUND' })),
     ).not.toHaveProperty('code')
   })
 

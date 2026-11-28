@@ -18,7 +18,8 @@ import {
 // What the platform cannot know it does not claim: the cloud browser stores no address (spec §8),
 // so a turn that opened pages there says nothing of its links; a turn that searched the web with
 // the platform's search names its unopened links «known from the results» — the results are not
-// stored either (ВП4), so it is the turn, not the link, that searched.
+// stored either (ВП4), so it is the turn, not the link, that searched. An address the client gave
+// in a request of the chat is the client's own source: it is never told as unopened (plan 102, И3).
 
 /** The platform's tools whose pages are seen in the cloud browser: their addresses are never kept. */
 const BROWSER_TOOLS: ReadonlySet<string> = new Set(['web_open', 'web_observe'])
@@ -43,6 +44,11 @@ export interface ChangedFrame {
 export interface SourceEvidence {
   /** Links of the answer and of the blocks of the turn: distinct addresses, see `sourceUrlsOf`. */
   urls: readonly string[]
+  /**
+   * Addresses the client gave in the requests of this chat (`sourceUrlsOf` form): the client's
+   * own, never counted as unopened (plan 102, И3).
+   */
+  given?: ReadonlySet<string>
   /** Hosts the agent opened in this chat (`hostOf` form). */
   opened: ReadonlySet<string>
   /** The turn used the platform's web search with a result. */
@@ -138,6 +144,7 @@ export function turnFactsOf(input: {
   if (evidence !== null && !evidence.browsed) {
     const unopened = Math.min(
       evidence.urls.filter((url) => {
+        if (evidence.given?.has(url) === true) return false
         const host = hostOf(url)
         return host !== null && !evidence.opened.has(host)
       }).length,
@@ -194,7 +201,8 @@ export class TurnFacts {
       await insertFeedEvent(db, {
         taskId,
         turnId: turnRow.id,
-        row: { type: 'feed.facts', payload },
+        // The turn it tells of: the feed shows the row in it (plan 102, И4).
+        row: { type: 'feed.facts', payload: { ...payload, turn } },
       })
     } catch (error) {
       this.#deps.logger?.warn(
@@ -267,7 +275,7 @@ export class TurnFacts {
 
   async #sources(taskId: string, turn: number, turnId: string): Promise<SourceEvidence | null> {
     const { db } = this.#deps
-    const [messages, blocks, calls, opened, commands] = await Promise.all([
+    const [messages, blocks, calls, opened, commands, requests] = await Promise.all([
       db.$queryRaw<{ message: string | null }[]>`
         SELECT payload->>'message' AS message FROM task_events
         WHERE task_id = ${taskId}::uuid AND type = 'feed.result'
@@ -315,6 +323,18 @@ export class TurnFacts {
           AND o.ev->>'type' = 'command' AND o.ev->'exitCode' = '0'::jsonb
           AND o.ev->>'command' ~* 'https?://'
         LIMIT ${OPENED_MAX}`,
+      // The words of the client's requests in this chat that name an address (И3). The first
+      // request of a run of a scheduled task is its instruction, which an agent may have written
+      // (`raditi_schedule_create`): not the client's words.
+      db.$queryRaw<{ text: string | null }[]>`
+        SELECT e.payload->>'text' AS text FROM task_events e
+        WHERE e.task_id = ${taskId}::uuid AND e.type = 'feed.request'
+          AND e.payload->>'text' ~* 'https?://'
+          AND NOT (EXISTS (SELECT 1 FROM scheduled_runs r WHERE r.task_id = e.task_id)
+            AND e.id = (SELECT min(f.id) FROM task_events f
+              WHERE f.task_id = e.task_id AND f.type = 'feed.request'))
+        ORDER BY e.id DESC
+        LIMIT ${BLOCKS_MAX}`,
     ])
     const own = this.#deps.ownHosts ?? []
     const texts = [
@@ -346,6 +366,12 @@ export class TurnFacts {
     }
     return {
       urls,
+      given: new Set(
+        sourceUrlsOf(
+          requests.map((row) => row.text ?? ''),
+          own,
+        ),
+      ),
       opened: hosts,
       searched: named(SEARCH_TOOLS, true),
       browsed: named(BROWSER_TOOLS, false),

@@ -119,6 +119,8 @@ const ANSWERING = `## Answering the client
   данным Stanford». Call a figure «из первоисточника» only when you read it in this turn on the
   page of whoever published it; name as a source only an address you opened and that answered; a
   site that refused you is one you could not check.
+- Under your answer the platform itself shows what stayed unchecked (frames whose layout was not
+  checked, links you did not open): \`client_message\` must never claim more than that line.
 - When the request is bigger than one turn allows (searches, checks, slides), do the most
   important part, say what is left and offer to go on in the next message.
 

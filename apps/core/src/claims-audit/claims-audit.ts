@@ -233,7 +233,15 @@ export class ClaimsAudit {
     if (!parsed.ok) return { outcome: 'failed', told: 0 }
     const claims = claimsOf(parsed.findings, [input.answer, ...boundedBlocks(input.blocks)])
     if (claims.length === 0) return { outcome: 'clean', told: 0 }
-    const payload = feedFactsPayloadSchema.parse({ v: 1, layout: null, sources: null, claims })
+    // The audit comes up to 30 s after the answer and the client may have written again by then:
+    // the row names its turn, and the feed shows it there (plan 102, И4).
+    const payload = feedFactsPayloadSchema.parse({
+      v: 1,
+      layout: null,
+      sources: null,
+      claims,
+      turn,
+    })
     await insertFeedEvent(db, { taskId, turnId: task.turnId, row: { type: 'feed.facts', payload } })
     return { outcome: 'told', told: claims.length }
   }

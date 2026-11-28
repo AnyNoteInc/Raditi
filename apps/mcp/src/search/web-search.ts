@@ -111,11 +111,21 @@ export class McpWebSearchService {
     }
     const started = this.#now()
     // The wait for a turn counts toward the time of the call; one that cannot get a turn in time is
-    // refused as busy, the way the service would refuse it
+    // refused as busy, the way the service would refuse it — but it never left, so it spends no
+    // search of the turn or of the month (plan 102, И6; plan 101, ВЯ3)
     const turn = await this.#pacer.wait(config.timeoutMs / 2)
-    const outcome: WebSearchOutcome = turn
-      ? await this.#search(query, { credentials, timeoutMs: config.timeoutMs })
-      : { status: 'rate_limited' }
+    if (!turn) {
+      try {
+        await store.refuseBusy(reservation.id)
+      } catch (error) {
+        this.#logger.warn(`web_search busy refusal was not recorded: ${errorMessage(error)}`)
+      }
+      this.#log(
+        `web_search status=refused reason=busy latency_ms=${Math.round(this.#now() - started)}${counts(reservation.usage)}`,
+      )
+      return this.#refusal('SEARCH_RATE_LIMITED')
+    }
+    const outcome = await this.#search(query, { credentials, timeoutMs: config.timeoutMs })
     const latencyMs = Math.round(this.#now() - started)
     try {
       await store.finish(reservation.id, outcome.status, latencyMs)

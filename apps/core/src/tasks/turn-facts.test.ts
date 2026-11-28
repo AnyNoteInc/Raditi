@@ -13,8 +13,12 @@ const frame = (patch: Partial<ChangedFrame> = {}): ChangedFrame => ({
   problems: 0,
   ...patch,
 })
-const evidence = (urls: string[], patch: { opened?: string[]; searched?: boolean } = {}) => ({
+const evidence = (
+  urls: string[],
+  patch: { opened?: string[]; searched?: boolean; given?: string[] } = {},
+) => ({
   urls,
+  given: new Set(patch.given ?? []),
   opened: new Set(patch.opened ?? []),
   searched: patch.searched ?? false,
   browsed: false,
@@ -115,6 +119,35 @@ describe('turnFactsOf', () => {
     ).toEqual({ v: 1, layout: null, sources: { unopened: 0, snippet: 1 } })
   })
 
+  it('never counts an address the client gave in a request as unopened (plan 102, И3)', () => {
+    expect(
+      turnFactsOf({
+        frames: [],
+        sources: evidence(['https://kofe.example.ru/menu', 'https://wef.org/a'], {
+          given: ['https://kofe.example.ru/menu'],
+        }),
+      }),
+    ).toEqual({ v: 1, layout: null, sources: { unopened: 1, snippet: 0 } })
+    // Only the address itself: another page of the same site is the agent's own source.
+    expect(
+      turnFactsOf({
+        frames: [],
+        sources: evidence(['https://kofe.example.ru/menu'], {
+          given: ['https://kofe.example.ru/menu'],
+          searched: true,
+        }),
+      }),
+    ).toBeNull()
+    expect(
+      turnFactsOf({
+        frames: [],
+        sources: evidence(['https://kofe.example.ru/prices'], {
+          given: ['https://kofe.example.ru/menu'],
+        }),
+      }),
+    ).toEqual({ v: 1, layout: null, sources: { unopened: 1, snippet: 0 } })
+  })
+
   it('tells nothing of the links of a turn that opened pages in the cloud browser', () => {
     expect(
       turnFactsOf({
@@ -134,6 +167,7 @@ describe('TurnFacts', () => {
     calls?: unknown[]
     hosts?: string[]
     commands?: string[]
+    requests?: string[]
     told?: boolean
     audited?: boolean
   }) {
@@ -153,6 +187,8 @@ describe('TurnFacts', () => {
       $queryRaw: vi.fn(async (strings: TemplateStringsArray) => {
         const sql = strings.join('?')
         if (sql.includes('WITH RECURSIVE')) return answers.frames ?? []
+        if (sql.includes("'feed.request'"))
+          return (answers.requests ?? []).map((text) => ({ text }))
         if (sql.includes("'feed.result'"))
           return answers.message === undefined ? [] : [{ message: answers.message }]
         if (sql.includes('chat_document_sections s'))
@@ -190,6 +226,7 @@ describe('TurnFacts', () => {
             v: 1,
             layout: { unit: 'slide', changed: 2, checked: 1, flagged: 0 },
             sources: { unopened: 1, snippet: 0 },
+            turn: 3,
           },
           clientVisible: true,
         },
@@ -224,6 +261,23 @@ describe('TurnFacts', () => {
     })
     await new TurnFacts({ db: browsed.db as never }).tell('task-1', 2)
     expect(browsed.created).toEqual([])
+  })
+
+  it('leaves out the addresses the client gave in the requests of the chat (И3)', async () => {
+    const { db, created } = database({
+      message: 'По вашей ссылке https://kofe.example.ru/menu/ и по https://wef.org/r.',
+      requests: ['Посмотрите меню: https://kofe.example.ru/menu/, сделайте карточки.'],
+    })
+    await new TurnFacts({ db: db as never }).tell('task-1', 2)
+    expect(created).toMatchObject([
+      { data: { payload: { v: 1, layout: null, sources: { unopened: 1, snippet: 0 } } } },
+    ])
+    const only = database({
+      message: 'Сделал по https://kofe.example.ru/menu/.',
+      requests: ['Вот меню https://kofe.example.ru/menu/'],
+    })
+    await new TurnFacts({ db: only.db as never }).tell('task-1', 2)
+    expect(only.created).toEqual([])
   })
 
   it('writes nothing when all is checked, or when the turn has its row already', async () => {
