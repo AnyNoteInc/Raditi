@@ -314,13 +314,16 @@ const WEB_SEARCH =
 /**
  * The platform's page reader (`raditi_read_page`, docs/plan/101-harness-reliability.md, К1, ОН18):
  * the main text of a page, Wikipedia through its API, a code and the next step when a site refuses.
- * The fetch tool stays open as the fallback (ОН18); the words name the reader for when it is there.
+ * The fetch tool stays open as the fallback (ОН18), never a retry of an address the reader refused
+ * (plan 102, finding A); the words name the reader for when it is there.
  */
 const READ_PAGE =
   '- When `raditi_read_page` is among your tools, read a page with it: it gives the main text in ' +
   'parts (page 2 and on only when you need them) and, when a site refuses, a code with what to do ' +
-  'next — follow it rather than retrying the same address. Use the fetch tool (webfetch) only for an ' +
-  'address the reader cannot read.\n'
+  'next — follow it rather than retrying the same address. An address the reader could not read ' +
+  '(not found, blocked, unreachable) is not opened again with the fetch tool (webfetch) or curl: ' +
+  'use the fetch tool only for a page the reader says needs scripts, or when the reader is ' +
+  'unavailable.\n'
 
 /**
  * How the agent researches (docs/plan/101-harness-reliability.md, Б3, ОН3): a turn of 22.11.2026
@@ -337,7 +340,8 @@ const RESEARCH =
   'retelling, or find the original.\n' +
   '- Two failed tries for one fact (two addresses or two ways: a 403, 404, 429, a CAPTCHA, a ' +
   'timeout, a wrong document) — stop: leave it out, or keep it marked «не проверено». Never wait ' +
-  'with sleep for a site that refused you.\n' +
+  'with sleep for a site that refused you. The same address through another tool is not a new ' +
+  'try: a page the page reader could not read is not opened again with the fetch tool.\n' +
   '- When `raditi_search_web` is among your tools, its searches are the budget of the turn: never ' +
   'get around it by opening the result pages of a search engine with the page reader, the fetch ' +
   'tool or the browser.\n' +

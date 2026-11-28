@@ -72,8 +72,13 @@ describe('the web search in the instructions (spec §20, «Веб-поиск а�
     expect(line).toBeDefined()
     expect(line).toContain('read a page with it')
     expect(line).toContain('follow it rather than retrying the same address')
+    // A page the reader refused is not retried with the fetch tool (plan 102, finding A).
     expect(line).toContain(
-      'Use the fetch tool (webfetch) only for an address the reader cannot read',
+      'An address the reader could not read (not found, blocked, unreachable) is not opened again with the fetch tool (webfetch) or curl',
+    )
+    expect(line).toContain('use the fetch tool only for a page the reader says needs scripts')
+    expect(text).toContain(
+      'a page the page reader could not read is not opened again with the fetch tool',
     )
     expect(text.indexOf(line!)).toBeGreaterThan(text.indexOf('## The internet'))
     expect(text.indexOf(line!)).toBeLessThan(text.indexOf('## Research'))

@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { hostOf, sourceUrlsOf, TurnFacts, turnFactsOf, type ChangedFrame } from './turn-facts.ts'
+import {
+  hostOf,
+  sourceUrlsOf,
+  TurnFacts,
+  turnFactsOf,
+  webSearchResultHash,
+  type ChangedFrame,
+} from './turn-facts.ts'
 
 // The facts of the platform below an answer (docs/plan/101-harness-reliability.md, С2, ОН13): the
 // comparison is pure; the writer reads the database and never throws.
@@ -15,12 +22,13 @@ const frame = (patch: Partial<ChangedFrame> = {}): ChangedFrame => ({
 })
 const evidence = (
   urls: string[],
-  patch: { opened?: string[]; searched?: boolean; given?: string[] } = {},
+  patch: { opened?: string[]; found?: string[]; given?: string[] } = {},
 ) => ({
   urls,
   given: new Set(patch.given ?? []),
   opened: new Set(patch.opened ?? []),
-  searched: patch.searched ?? false,
+  // The result addresses this turn's search found, hashed as mcp keeps them (finding B).
+  found: new Set((patch.found ?? []).map((url) => webSearchResultHash(url)!)),
   browsed: false,
 })
 
@@ -110,13 +118,22 @@ describe('turnFactsOf', () => {
     ).toEqual({ v: 1, layout: null, sources: { unopened: 3, snippet: 0 } })
   })
 
-  it('in a turn that searched, tells the unopened links as known from the results', () => {
+  it('tells an unopened link known from the results only when this turn found that address (plan 102, finding B)', () => {
     expect(
       turnFactsOf({
         frames: [],
-        sources: evidence(['https://wef.org/a'], { searched: true }),
+        sources: evidence(['https://wef.org/a'], { found: ['https://www.wef.org/a/'] }),
       }),
     ).toEqual({ v: 1, layout: null, sources: { unopened: 0, snippet: 1 } })
+    // A search with results does not make every link a snippet: a guessed address stays unopened.
+    expect(
+      turnFactsOf({
+        frames: [],
+        sources: evidence(['https://wef.org/a', 'https://wef.org/guessed', 'https://ria.ru/c'], {
+          found: ['https://wef.org/a', 'https://ria.ru/other'],
+        }),
+      }),
+    ).toEqual({ v: 1, layout: null, sources: { unopened: 2, snippet: 1 } })
   })
 
   it('never counts an address the client gave in a request as unopened (plan 102, И3)', () => {
@@ -134,7 +151,7 @@ describe('turnFactsOf', () => {
         frames: [],
         sources: evidence(['https://kofe.example.ru/menu'], {
           given: ['https://kofe.example.ru/menu'],
-          searched: true,
+          found: ['https://kofe.example.ru/menu'],
         }),
       }),
     ).toBeNull()
@@ -168,6 +185,7 @@ describe('TurnFacts', () => {
     hosts?: string[]
     commands?: string[]
     requests?: string[]
+    found?: string[]
     told?: boolean
     audited?: boolean
   }) {
@@ -196,6 +214,8 @@ describe('TurnFacts', () => {
         if (sql.includes("'command'"))
           return (answers.commands ?? []).map((command) => ({ command }))
         if (sql.includes("o.ev ? 'host'")) return (answers.hosts ?? []).map((host) => ({ host }))
+        if (sql.includes('web_search_calls'))
+          return (answers.found ?? []).map((url) => ({ hash: webSearchResultHash(url) }))
         return answers.calls ?? []
       }),
     }
@@ -212,7 +232,7 @@ describe('TurnFacts', () => {
       blocks: ['curl https://ria.ru/x'],
       hosts: ['iea.org'],
       commands: ['curl -s https://ria.ru/x'],
-      calls: [{ tool: 'search_web', ok: false, code: null }],
+      found: ['https://ria.ru/other'],
     })
     const facts = new TurnFacts({ db: db as never, ownHosts: ['raditi.ru'] })
     await facts.tell('task-1', 3)
@@ -236,20 +256,17 @@ describe('TurnFacts', () => {
     expect(JSON.stringify(created)).not.toContain('wef')
   })
 
-  it('names links of a turn that searched as snippets; says nothing of links after the cloud browser', async () => {
+  it('names a link the search of this turn found as a snippet, others as unopened; says nothing after the cloud browser', async () => {
     const searched = database({
-      message: 'Источник: https://wef.org/r.',
-      calls: [{ tool: 'search_web', ok: true, code: null, turn: true }],
+      message: 'Источники: https://wef.org/r и https://wef.org/guessed.',
+      found: ['https://www.wef.org/r'],
     })
     await new TurnFacts({ db: searched.db as never }).tell('task-1', 2)
     expect(searched.created).toMatchObject([
-      { data: { payload: { v: 1, layout: null, sources: { unopened: 0, snippet: 1 } } } },
+      { data: { payload: { v: 1, layout: null, sources: { unopened: 1, snippet: 1 } } } },
     ])
-    // A search of an earlier turn says nothing of this one: the link is just not opened.
-    const earlier = database({
-      message: 'Источник: https://wef.org/r.',
-      calls: [{ tool: 'search_web', ok: true, code: null, turn: false }],
-    })
+    // No result of this turn names it (the query reads this turn's rows): just not opened.
+    const earlier = database({ message: 'Источник: https://wef.org/r.' })
     await new TurnFacts({ db: earlier.db as never }).tell('task-1', 2)
     expect(earlier.created).toMatchObject([
       { data: { payload: { sources: { unopened: 1, snippet: 0 } } } },
@@ -257,7 +274,7 @@ describe('TurnFacts', () => {
     // The cloud browser of an earlier turn may have opened it: no addresses are kept, no claim.
     const browsed = database({
       message: 'Источник: https://wef.org/r.',
-      calls: [{ tool: 'web_open', ok: true, code: null, turn: false }],
+      calls: [{ tool: 'web_open', ok: true, code: null }],
     })
     await new TurnFacts({ db: browsed.db as never }).tell('task-1', 2)
     expect(browsed.created).toEqual([])

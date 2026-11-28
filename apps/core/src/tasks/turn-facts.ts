@@ -1,8 +1,11 @@
+import { createHash } from 'node:crypto'
+
 import { insertFeedEvent, Prisma, type PrismaClient } from '@repo/db'
 import {
   feedFactsPayloadSchema,
   feedFactsShown,
   isDomainError,
+  webSearchResultKey,
   type FeedFactsPayload,
   type FeedFactsUnit,
 } from '@repo/domain'
@@ -16,20 +19,21 @@ import {
 // when something is unchecked. Read by the common events alone: no tool name of a shell here.
 //
 // What the platform cannot know it does not claim: the cloud browser stores no address (spec §8),
-// so a turn that opened pages there says nothing of its links; a turn that searched the web with
-// the platform's search names its unopened links «known from the results» — the results are not
-// stored either (ВП4), so it is the turn, not the link, that searched. An address the client gave
-// in a request of the chat is the client's own source: it is never told as unopened (plan 102, И3).
+// so a turn that opened pages there says nothing of its links. A link the platform's search of this
+// turn found is told «known from the results», any other unopened link as unopened: mcp keeps the
+// sha256 of each result address (`web_search_calls.result_url_hashes`, ВП4 as changed by default in
+// plan 102, finding B — never the phrase or the excerpts), and core hashes the links the same way
+// (`webSearchResultKey`). An address the client gave in a request of the chat is the client's own
+// source: it is never told as unopened (plan 102, И3).
 
 /** The platform's tools whose pages are seen in the cloud browser: their addresses are never kept. */
 const BROWSER_TOOLS: ReadonlySet<string> = new Set(['web_open', 'web_observe'])
-/** The platform's web search: its results come as snippets. */
-const SEARCH_TOOLS: ReadonlySet<string> = new Set(['search_web'])
 
 /** Bounds of what one turn reads: a long chat stays one query each. */
 const FRAMES_MAX = 2000
 const BLOCKS_MAX = 500
 const OPENED_MAX = 5000
+const FOUND_MAX = 5000
 const COUNT_MAX = 1000
 
 /** A top-level frame the turn changed, and its last layout check in the turn. */
@@ -51,8 +55,11 @@ export interface SourceEvidence {
   given?: ReadonlySet<string>
   /** Hosts the agent opened in this chat (`hostOf` form). */
   opened: ReadonlySet<string>
-  /** The turn used the platform's web search with a result. */
-  searched: boolean
+  /**
+   * The sha256 of the result addresses the platform's web search found in this turn
+   * (`webSearchResultHash` form): a link among them is known from the results, not unopened.
+   */
+  found: ReadonlySet<string>
   /** The turn opened a page in the cloud browser: its links are not told. */
   browsed: boolean
 }
@@ -67,6 +74,12 @@ const unitOf = (kinds: ReadonlySet<string>): FeedFactsUnit => {
       : kind === 'image'
         ? 'picture'
         : 'frame'
+}
+
+/** The hash of an address as mcp keeps the results of a search (`webSearchResultKey`); null — none. */
+export function webSearchResultHash(address: string): string | null {
+  const key = webSearchResultKey(address)
+  return key === null ? null : createHash('sha256').update(key).digest('hex')
 }
 
 /** A host as the comparison reads it: lower case, without `www.` and the final dot; null — none. */
@@ -142,15 +155,20 @@ export function turnFactsOf(input: {
   let sources: FeedFactsPayload['sources'] = null
   const evidence = input.sources
   if (evidence !== null && !evidence.browsed) {
-    const unopened = Math.min(
-      evidence.urls.filter((url) => {
-        if (evidence.given?.has(url) === true) return false
-        const host = hostOf(url)
-        return host !== null && !evidence.opened.has(host)
-      }).length,
-      COUNT_MAX,
-    )
-    sources = evidence.searched ? { unopened: 0, snippet: unopened } : { unopened, snippet: 0 }
+    const notOpened = evidence.urls.filter((url) => {
+      if (evidence.given?.has(url) === true) return false
+      const host = hostOf(url)
+      return host !== null && !evidence.opened.has(host)
+    })
+    // Known from the results only when this turn's search found that very address (finding B).
+    const snippet = notOpened.filter((url) => {
+      const hash = evidence.found.size > 0 ? webSearchResultHash(url) : null
+      return hash !== null && evidence.found.has(hash)
+    }).length
+    sources = {
+      unopened: Math.min(notOpened.length - snippet, COUNT_MAX),
+      snippet: Math.min(snippet, COUNT_MAX),
+    }
   }
   const facts = { layout, sources }
   if (!feedFactsShown(facts)) return null
@@ -164,7 +182,7 @@ export interface TurnFactsDependencies {
   logger?: { warn(message: string): void }
 }
 
-type CallRow = { tool: unknown; ok: unknown; code: unknown; turn: unknown }
+type CallRow = { tool: unknown; ok: unknown; code: unknown }
 
 export class TurnFacts {
   readonly #deps: TurnFactsDependencies
@@ -194,7 +212,7 @@ export class TurnFacts {
       if (rows.some((row) => !isClaimsRow(row.payload))) return
       const [frames, sources] = await Promise.all([
         this.#frames(taskId, turn),
-        this.#sources(taskId, turn, turnRow.id),
+        this.#sources(taskId, turn),
       ])
       const payload = turnFactsOf({ frames, sources })
       if (payload === null) return
@@ -273,9 +291,9 @@ export class TurnFacts {
     }))
   }
 
-  async #sources(taskId: string, turn: number, turnId: string): Promise<SourceEvidence | null> {
+  async #sources(taskId: string, turn: number): Promise<SourceEvidence | null> {
     const { db } = this.#deps
-    const [messages, blocks, calls, opened, commands, requests] = await Promise.all([
+    const [messages, blocks, calls, opened, commands, requests, found] = await Promise.all([
       db.$queryRaw<{ message: string | null }[]>`
         SELECT payload->>'message' AS message FROM task_events
         WHERE task_id = ${taskId}::uuid AND type = 'feed.result'
@@ -288,17 +306,16 @@ export class TurnFacts {
           AND s.written_turn = ${turn} AND s.written_by_user_id IS NULL
         LIMIT ${BLOCKS_MAX}`,
       // Only the tool, whether it went well and its code: no host, no text. The platform's
-      // tools of search and of the cloud browser, in any turn of the chat (`turn` — this one): a
-      // page the cloud browser opened in an earlier turn may be the source of this answer.
+      // tools of the cloud browser, in any turn of the chat: a page the cloud
+      // browser opened in an earlier turn may be the source of this answer.
       db.$queryRaw<CallRow[]>`
-        SELECT o.ev->>'tool' AS tool, o.ev->'ok' AS ok, o.ev->>'code' AS code,
-          (e.turn_id = ${turnId}::uuid) AS turn
+        SELECT o.ev->>'tool' AS tool, o.ev->'ok' AS ok, o.ev->>'code' AS code
         FROM task_events e
         CROSS JOIN LATERAL jsonb_array_elements(
           CASE WHEN jsonb_typeof(e.payload->'events') = 'array' THEN e.payload->'events'
           ELSE '[]'::jsonb END) AS o(ev)
         WHERE e.task_id = ${taskId}::uuid AND e.type = 'turn.output'
-          AND o.ev->>'type' = 'tool_call' AND o.ev->>'tool' IN (${Prisma.join([...SEARCH_TOOLS, ...BROWSER_TOOLS])})
+          AND o.ev->>'type' = 'tool_call' AND o.ev->>'tool' IN (${Prisma.join([...BROWSER_TOOLS])})
           AND o.ev->'ok' = 'true'::jsonb AND NOT (o.ev ? 'code')
         LIMIT ${OPENED_MAX}`,
       // The hosts of the chat's pages the shell fetched with a result (С1), in any of its turns.
@@ -335,6 +352,12 @@ export class TurnFacts {
               WHERE f.task_id = e.task_id AND f.type = 'feed.request'))
         ORDER BY e.id DESC
         LIMIT ${BLOCKS_MAX}`,
+      // The hashes of the result addresses the platform's search found in this turn (finding B).
+      db.$queryRaw<{ hash: string | null }[]>`
+        SELECT DISTINCT h.hash FROM web_search_calls c
+        CROSS JOIN LATERAL unnest(c.result_url_hashes) AS h(hash)
+        WHERE c.task_id = ${taskId}::uuid AND c.turn_no = ${turn} AND c.status = 'ok'
+        LIMIT ${FOUND_MAX}`,
     ])
     const own = this.#deps.ownHosts ?? []
     const texts = [
@@ -344,14 +367,8 @@ export class TurnFacts {
     const urls = sourceUrlsOf(texts, own)
     if (urls.length === 0) return null
     const good = (call: CallRow) => call.ok === true && call.code === null
-    const named = (tools: ReadonlySet<string>, thisTurn: boolean) =>
-      calls.some(
-        (call) =>
-          typeof call.tool === 'string' &&
-          tools.has(call.tool) &&
-          good(call) &&
-          (!thisTurn || call.turn === true),
-      )
+    const named = (tools: ReadonlySet<string>) =>
+      calls.some((call) => typeof call.tool === 'string' && tools.has(call.tool) && good(call))
     const hosts = new Set<string>()
     for (const row of opened) {
       const host = row.host === null ? null : hostOf(`https://${row.host}/`)
@@ -373,8 +390,8 @@ export class TurnFacts {
         ),
       ),
       opened: hosts,
-      searched: named(SEARCH_TOOLS, true),
-      browsed: named(BROWSER_TOOLS, false),
+      found: new Set(found.flatMap((row) => (row.hash === null ? [] : [row.hash]))),
+      browsed: named(BROWSER_TOOLS),
     }
   }
 }

@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { McpTurnAccess } from '../access/mcp-access.ts'
 import type { McpWebSearchConfig } from '../config/config.ts'
 import type { WebSearchOutcome } from './yandex-search.ts'
-import { McpWebSearchService } from './web-search.ts'
+import { McpWebSearchService, webSearchResultHashes } from './web-search.ts'
 import type { WebSearchReservation, WebSearchStore } from './web-search-store.ts'
 
 const scope = {
@@ -90,10 +90,25 @@ describe('McpWebSearchService', () => {
     await expect(web.search(scope, query)).resolves.toEqual({ ok: true, results, searchesLeft: 1 })
     expect(store.reserve).toHaveBeenCalledWith(scope, config.limits)
     expect(search).toHaveBeenCalledWith(query, { credentials, timeoutMs: 1000 })
-    expect(store.finish).toHaveBeenCalledWith('call-1', 'ok', 120)
+    // The sha256 of each result address, normalised (plan 102, finding B): no phrase, no excerpt.
+    expect(store.finish).toHaveBeenCalledWith('call-1', 'ok', 120, [
+      '6ef868b67b60343df5a734a4f519c7b9acb6329d88d41439abe2897c284c5707',
+    ])
     expect(log).toHaveBeenCalledWith(
       'web_search status=ok latency_ms=120 results=1 turn_calls=2 workspace_month=11 service_month=101',
     )
+  })
+
+  it('hashes each result address once in its normalised form, and nothing else (plan 102, finding B)', () => {
+    const hashes = webSearchResultHashes([
+      { url: 'https://www.example.ru/prices/' },
+      { url: 'http://example.ru/prices#top' },
+      { url: 'https://example.ru/contacts' },
+      { url: 'not an address' },
+    ])
+    expect(hashes).toHaveLength(2)
+    for (const hash of hashes) expect(hash).toMatch(/^[0-9a-f]{64}$/)
+    expect(hashes.join()).not.toContain('example')
   })
 
   it('never says fewer than none are left', async () => {
@@ -142,7 +157,7 @@ describe('McpWebSearchService', () => {
     const answer = await web.search(scope, query)
     expect(answer).toMatchObject({ ok: false, code })
     expect(answer.ok || answer.message).toMatch(/without|with what you have/)
-    expect(store.finish).toHaveBeenCalledWith('call-1', status, 120)
+    expect(store.finish).toHaveBeenCalledWith('call-1', status, 120, [])
     if (code === 'SEARCH_QUOTA_EXHAUSTED')
       expect(answer.ok || answer.message).toContain('an address you only remember gets one try')
   })
@@ -187,7 +202,7 @@ describe('McpWebSearchService', () => {
       { status: 'rate_limited', httpStatus: 429 },
     )
     await web.search(scope, query)
-    expect(store.finish).toHaveBeenCalledWith('call-1', 'rate_limited', 120)
+    expect(store.finish).toHaveBeenCalledWith('call-1', 'rate_limited', 120, [])
     expect(store.refuseBusy).not.toHaveBeenCalled()
   })
 

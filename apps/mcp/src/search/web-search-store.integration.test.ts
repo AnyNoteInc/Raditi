@@ -339,7 +339,7 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     await store.finish(result.id, 'quota_exhausted', 812.4)
     await store.finish(result.id, 'ok', 1)
     const row = await db.webSearchCall.findUniqueOrThrow({ where: { id: result.id } })
-    expect(row).toMatchObject({ status: 'quota_exhausted', latencyMs: 812 })
+    expect(row).toMatchObject({ status: 'quota_exhausted', latencyMs: 812, resultUrlHashes: [] })
     expect(row.finishedAt).toBeInstanceOf(Date)
     expect(Object.keys(row).sort()).toEqual(
       [
@@ -348,6 +348,7 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
         'firstEpoch',
         'id',
         'latencyMs',
+        'resultUrlHashes',
         'sessionId',
         'status',
         'taskId',
@@ -355,6 +356,16 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
         'workspaceId',
       ].sort(),
     )
+  })
+
+  it('keeps the hashes of the result addresses of a call, distinct and bounded (plan 102, finding B)', async () => {
+    const turn = await liveTurn()
+    const result = await store.reserve(turn, wide)
+    if (!result.reserved) throw new Error('not reserved')
+    const hashes = Array.from({ length: 60 }, (_, i) => i.toString(16).padStart(64, '0'))
+    await store.finish(result.id, 'ok', 3, [hashes[0]!, ...hashes])
+    const row = await db.webSearchCall.findUniqueOrThrow({ where: { id: result.id } })
+    expect(row.resultUrlHashes).toEqual(hashes.slice(0, 50))
   })
 
   it('refuses a status the platform does not know, and half a finish', async () => {

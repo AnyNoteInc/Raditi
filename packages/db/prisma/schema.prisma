@@ -2382,7 +2382,8 @@ model BrowserCheckpoint {
 /// service, so the limits of a turn and of the whole service hold for parallel calls; the calls
 /// of a workspace are counted, not limited (its credits are). A call refused by a limit or for
 /// want of credits is a row too (`refused_*`, plan 101 С5), which no limit counts. Neither the
-/// query nor what came back is kept: only who asked, when, how it ended and how long.
+/// query nor what came back is kept: only who asked, when, how it ended and how long, and the
+/// hashes of the result addresses (plan 102, finding B).
 model WebSearchCall {
   id          String    @id @default(uuid(7)) @db.Uuid
   workspaceId String    @map("workspace_id") @db.Uuid
@@ -2394,6 +2395,10 @@ model WebSearchCall {
   /// webSearchStatuses, webSearchRefusalStatuses or `refused_busy` (latency 0); NULL while out.
   status      String?   @db.VarChar(24)
   latencyMs   Int?      @map("latency_ms")
+  /// sha256 (hex) of each result address of an `ok` call, normalised (webSearchResultKey of
+  /// @repo/domain): core tells a link of the answer «known from the results» only when it is
+  /// among them (plan 102, finding B; ВП4). Never the phrase, the excerpts or a clear address.
+  resultUrlHashes String[] @default([]) @map("result_url_hashes")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   finishedAt  DateTime? @map("finished_at") @db.Timestamptz(6)
 

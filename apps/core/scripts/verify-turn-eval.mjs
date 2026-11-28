@@ -70,8 +70,8 @@ import {
   PROVIDER,
   readLedger,
   startLlmObserver,
+  fiveHourReport,
   takeProviderKey,
-  windowGrowth,
   windowStartRefusal,
 } from '../../../infra/dev/llm-verify/live.mjs'
 import { loadFixtures, startFixtureServer } from './verify-turn-eval/fixtures.mjs'
@@ -673,6 +673,51 @@ async function main(options, owned) {
     for (const line of turnLines(metrics)) report(line)
   }
 
+  // The summary is written right after the turns: a later stage that fails (a check, the secrecy
+  // pass) does not lose the measurements of a live run.
+  rt.setStage('summary')
+  const summary = {
+    stand: 'turn-eval',
+    version: SUMMARY_VERSION,
+    mode: options.live ? 'live' : 'rehearsal',
+    at: new Date().toISOString(),
+    tree: await treeOf(),
+    settings: {
+      steps: options.steps,
+      cap: options.cap,
+      audit: options.audit,
+      internet: options.internet,
+    },
+    providerRequests: readLedger(ledger).requests,
+    // The five-hour window of the account, null halves when the quota probe did not name it.
+    windows: options.live
+      ? fiveHourReport(
+          startWindows,
+          (await db.subscriptionAccount.findUniqueOrThrow({ where: { id: accountId } }))
+            .limitWindows,
+        )
+      : null,
+    turns,
+    totals: totals(turns, modules.db.Prisma.Decimal),
+  }
+  if (summary.windows) {
+    const pct = (value) => (value === null ? 'unknown' : `${value.toFixed(2)} %`)
+    report(
+      `five-hour window: at the start ${pct(summary.windows.startPct)}, at the end ${pct(summary.windows.endPct)}, grew by ${summary.windows.grownPct === null ? 'unknown' : `${summary.windows.grownPct.toFixed(2)} points`}`,
+    )
+  }
+  const text = `${JSON.stringify(summary, null, 2)}\n`
+  check(!key.foundIn(Buffer.from(text)), 'the summary holds no key')
+  const file =
+    options.summary ?? join(tmpdir(), `raditi-turn-eval-${summary.mode}-${names.run}.json`)
+  await writeFile(file, text, { mode: 0o600 })
+  console.log(`SUMMARY ${file}`)
+  for (const line of shares(turns, REQUESTS)) report(`share: ${line}`)
+  const t = summary.totals
+  report(
+    `totals: ${t.turns} turns, ${t.seconds} s, ${t.steps} model steps, ${t.toolCalls} tool calls (${t.toolFailures} failed), ${t.guessed} guessed addresses, ${t.costRub} ₽; ${summary.providerRequests} provider requests`,
+  )
+
   rt.setStage('checks')
   check(turns.length > 0, 'at least one turn ran')
   for (const turn of turns) {
@@ -744,40 +789,6 @@ async function main(options, owned) {
     leaks.map(([name]) => name),
   )
 
-  const summary = {
-    stand: 'turn-eval',
-    version: SUMMARY_VERSION,
-    mode: options.live ? 'live' : 'rehearsal',
-    at: new Date().toISOString(),
-    tree: await treeOf(),
-    settings: {
-      steps: options.steps,
-      cap: options.cap,
-      audit: options.audit,
-      internet: options.internet,
-    },
-    providerRequests: held.requests,
-    windows: options.live
-      ? windowGrowth(
-          startWindows,
-          (await db.subscriptionAccount.findUniqueOrThrow({ where: { id: accountId } }))
-            .limitWindows,
-        )
-      : null,
-    turns,
-    totals: totals(turns, modules.db.Prisma.Decimal),
-  }
-  for (const line of shares(turns, REQUESTS)) report(`share: ${line}`)
-  const t = summary.totals
-  report(
-    `totals: ${t.turns} turns, ${t.seconds} s, ${t.steps} model steps, ${t.toolCalls} tool calls (${t.toolFailures} failed), ${t.guessed} guessed addresses, ${t.costRub} ₽; ${held.requests} provider requests`,
-  )
-  const text = `${JSON.stringify(summary, null, 2)}\n`
-  check(!key.foundIn(Buffer.from(text)), 'the summary holds no key')
-  const file =
-    options.summary ?? join(tmpdir(), `raditi-turn-eval-${summary.mode}-${names.run}.json`)
-  await writeFile(file, text, { mode: 0o600 })
-  console.log(`SUMMARY ${file}`)
   if (options.compare)
     for (const line of compareLines(await readSummary(options.compare), summary)) report(line)
   if (options.keep) {

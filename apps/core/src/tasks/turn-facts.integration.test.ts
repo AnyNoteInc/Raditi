@@ -4,7 +4,7 @@ import { applyArtifactOps, createArtifact, createPrismaClient, type PrismaClient
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { sampleDriverId } from '../testing/ids.ts'
-import { TurnFacts } from './turn-facts.ts'
+import { TurnFacts, webSearchResultHash } from './turn-facts.ts'
 
 // The facts of the platform below an answer on PostgreSQL (docs/plan/101-harness-reliability.md,
 // С2): the frames the agent changed in its turn against the checks of `artifact_layout`, the links
@@ -166,6 +166,24 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
         },
       },
     })
+    // The search of this turn found wef.org/y (as its hash, plan 102, finding B); the search of
+    // another turn found source-b: it says nothing of this one.
+    const search = (turnNo: number, url: string) =>
+      db.webSearchCall.create({
+        data: {
+          workspaceId,
+          taskId: task.id,
+          sessionId: 'synthetic',
+          turnNo,
+          firstEpoch: 1,
+          status: 'ok',
+          latencyMs: 5,
+          finishedAt: new Date(),
+          resultUrlHashes: [webSearchResultHash(url)!],
+        },
+      })
+    await search(1, 'https://wef.org/y/')
+    await search(2, 'https://source-b.example.org/r')
 
     const warn = vi.fn()
     const facts = new TurnFacts({ db, ownHosts: ['raditi.ru'], logger: { warn } })
@@ -176,7 +194,8 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
       where: { taskId: task.id, type: 'feed.facts' },
       select: { turnId: true, payload: true, clientVisible: true },
     })
-    // Links not opened: wef.org (its fetch met a CAPTCHA) and source-b of the block b; iea.org was
+    // Links not opened: wef.org (its fetch met a CAPTCHA, but the search of the turn found it: a
+    // snippet) and source-b of the block b (found only by another turn's search); iea.org was
     // fetched, source-a downloaded, kofe.example.ru the client gave, the pictures are no sources, d
     // and its link were not written.
     expect(rows).toEqual([
@@ -186,11 +205,12 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
         payload: {
           v: 1,
           layout: { unit: 'slide', changed: 3, checked: 1, flagged: 1 },
-          sources: { unopened: 2, snippet: 0 },
+          sources: { unopened: 1, snippet: 1 },
           turn: 1,
         },
       },
     ])
     await db.artifactLayoutCheck.deleteMany({ where: { taskId: task.id } })
+    await db.webSearchCall.deleteMany({ where: { taskId: task.id } })
   })
 })

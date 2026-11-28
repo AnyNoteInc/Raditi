@@ -19,20 +19,26 @@ import { WIKIPEDIA_FALLBACK_STATUSES, wikipediaArticle } from './wikipedia.ts'
  * the bytes, the code and the time — never the path, the query or the text.
  */
 
+/**
+ * A page the reader could not read is not opened again with the fetch tool (webfetch), curl or
+ * the like: a live turn of 28.11.2026 read six 404 addresses with the reader and then the same six
+ * with webfetch (docs/plan/102-harness-eval.md, finding A). PAGE_EMPTY (a page of scripts) and a
+ * busy reader are the exceptions, and their texts say what to use instead.
+ */
+const noOtherTool = 'Do not open this address with another tool (webfetch, curl).'
 /** What the agent does after a refusal: a fixed text a code, never words of the page. */
 const leaveIt =
   'A fact you could not read at its source: leave it out or mark it «не проверено», and say so in client_message.'
 export const readPageRefusals: Readonly<Record<ReadPageCode, string>> = {
-  PAGE_NOT_FOUND: `The site has no page at this address (404). Never guess another address on this site; open a link from search results or from a page you read. ${leaveIt}`,
-  PAGE_BLOCKED:
-    'The site refused the reader (an anti-bot check, 401, 403, 429 or 451). Do not retry it with webfetch or wait for it: find the fact on another source, or open the page in the cloud browser (web_open) when you have it.',
+  PAGE_NOT_FOUND: `The site has no page at this address (404). Never guess another address on this site; open a link from search results or from a page you read. ${noOtherTool} ${leaveIt}`,
+  PAGE_BLOCKED: `The site refused the reader (an anti-bot check, 401, 403, 429 or 451). ${noOtherTool} Do not wait for it: find the fact on another source, or open the page in the cloud browser (web_open) when you have it.`,
   PAGE_TIMEOUT: `The site did not answer within ${readPageLimits.timeoutMs / 1000} seconds. Try once more later in the turn at most, or use another source.`,
   PAGE_TOO_LARGE: `The page is larger than ${readPageLimits.bodyBytes / 1024 / 1024} MB. Look for a shorter page of the same source (a section, a summary, an HTML version of a document).`,
   PAGE_NOT_TEXT:
     'The address is not a page of text (a PDF, an image, a file). Look for an HTML version of it, or say the client where the file is.',
   PAGE_EMPTY:
     'The page shows its text with scripts, so the reader got none. Open it in the cloud browser (web_open) when you have it, or use another source.',
-  PAGE_UNREACHABLE: `The site could not be reached (no such name, a failed connection or a server error). Check the address once; do not try variants of it. ${leaveIt}`,
+  PAGE_UNREACHABLE: `The site could not be reached (no such name, a failed connection or a server error). Check the address once; do not try variants of it. ${noOtherTool} ${leaveIt}`,
   PAGE_ADDRESS_REFUSED:
     'Addresses of private networks, of this machine and of the platform are closed. Read the pages of the workspace with the platform tools.',
   PAGE_OUT_OF_RANGE:

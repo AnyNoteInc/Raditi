@@ -50,8 +50,9 @@ const sourcesSchema = z.strictObject({
   /** Links (distinct addresses) whose site the agent never opened in this chat. */
   unopened: count,
   /**
-   * The same, in a turn that searched the web: the agent knew them from the results of the
-   * search only (their snippets), not from the page.
+   * Of the links whose site the agent never opened, those the platform's search of this turn
+   * found (their hashes among its results, plan 102, finding B): the agent knew them from the
+   * snippets only, not from the page. Not counted in `unopened`.
    */
   snippet: count,
 })

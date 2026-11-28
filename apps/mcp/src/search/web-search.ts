@@ -1,4 +1,7 @@
+import { createHash } from 'node:crypto'
+
 import { Logger } from '@nestjs/common'
+import { webSearchResultKey } from '@repo/domain'
 import { errorMessage } from '@repo/observability'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
@@ -128,7 +131,12 @@ export class McpWebSearchService {
     const outcome = await this.#search(query, { credentials, timeoutMs: config.timeoutMs })
     const latencyMs = Math.round(this.#now() - started)
     try {
-      await store.finish(reservation.id, outcome.status, latencyMs)
+      await store.finish(
+        reservation.id,
+        outcome.status,
+        latencyMs,
+        outcome.status === 'ok' ? webSearchResultHashes(outcome.results) : [],
+      )
     } catch (error) {
       this.#logger.warn(`web_search finish was not recorded: ${errorMessage(error)}`)
     }
@@ -154,6 +162,20 @@ export class McpWebSearchService {
   #refusal(code: WebSearchRefusalCode): WebSearchAnswer {
     return { ok: false, code, message: webSearchRefusals[code](this.deps.config.limits.turn) }
   }
+}
+
+/**
+ * The sha256 (hex) of each result address in the form of `webSearchResultKey` (plan 102, finding
+ * B; spec ВП4 as changed by default in plan 102): core tells a link of the answer «known from the
+ * results» only when it is among them. Hashes of public addresses: no phrase, no excerpt.
+ */
+export function webSearchResultHashes(results: readonly Pick<WebSearchResult, 'url'>[]): string[] {
+  const hashes = new Set<string>()
+  for (const result of results) {
+    const key = webSearchResultKey(result.url)
+    if (key !== null) hashes.add(createHash('sha256').update(key).digest('hex'))
+  }
+  return [...hashes]
 }
 
 const counts = (usage?: { turn: number; workspaceMonth: number; serviceMonth: number }) =>

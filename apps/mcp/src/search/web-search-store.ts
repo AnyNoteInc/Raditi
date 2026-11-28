@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@repo/db'
-import { terminalTaskStatuses } from '@repo/domain'
+import { terminalTaskStatuses, WEB_SEARCH_RESULT_HASHES_MAX } from '@repo/domain'
 import { z } from 'zod'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
@@ -56,8 +56,16 @@ export interface WebSearchStore {
    * throws.
    */
   reserve(scope: McpTurnAccess, limits: McpWebSearchConfig['limits']): Promise<WebSearchReservation>
-  /** How the reserved call ended; a failure to write it is the caller's to log, not the agent's. */
-  finish(id: string, status: WebSearchStatus, latencyMs: number): Promise<void>
+  /**
+   * How the reserved call ended, with the sha256 of each result address (`webSearchResultHashes`;
+   * plan 102, finding B); a failure to write it is the caller's to log, not the agent's.
+   */
+  finish(
+    id: string,
+    status: WebSearchStatus,
+    latencyMs: number,
+    resultUrlHashes?: readonly string[],
+  ): Promise<void>
   /**
    * The reserved call never left (the queue of this process refused it): its row becomes a refusal
    * (`refused_busy`) and gives its place back to every limit. A failure is the caller's to log.
@@ -178,10 +186,20 @@ export class PostgresWebSearchStore implements WebSearchStore {
     })
   }
 
-  async finish(id: string, status: WebSearchStatus, latencyMs: number): Promise<void> {
+  async finish(
+    id: string,
+    status: WebSearchStatus,
+    latencyMs: number,
+    resultUrlHashes: readonly string[] = [],
+  ): Promise<void> {
     await this.db.webSearchCall.updateMany({
       where: { id, status: null },
-      data: { status, latencyMs: Math.max(0, Math.round(latencyMs)), finishedAt: new Date() },
+      data: {
+        status,
+        latencyMs: Math.max(0, Math.round(latencyMs)),
+        finishedAt: new Date(),
+        resultUrlHashes: [...new Set(resultUrlHashes)].slice(0, WEB_SEARCH_RESULT_HASHES_MAX),
+      },
     })
   }
 }

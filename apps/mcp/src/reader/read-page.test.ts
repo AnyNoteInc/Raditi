@@ -178,6 +178,12 @@ describe('McpPageReader', () => {
     expect(answer).toMatchObject({ ok: true, title: '' })
   })
 
+  it('forbids reopening a refused address with another tool, and not a page of scripts (plan 102, finding A)', () => {
+    for (const code of ['PAGE_NOT_FOUND', 'PAGE_BLOCKED', 'PAGE_UNREACHABLE'] as const)
+      expect(readPageRefusals[code]).toContain('Do not open this address with another tool')
+    expect(readPageRefusals.PAGE_EMPTY).not.toContain('another tool')
+  })
+
   it('tells the agent to leave a site after its second failure in the turn', async () => {
     const { reader } = readerOf(async () => page({ status: 404, body: Buffer.from('') }))
     const first = await reader.read(scope, 'https://site.example/1')

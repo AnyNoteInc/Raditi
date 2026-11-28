@@ -26,3 +26,26 @@ export interface WebSearchCredentials {
   apiKey: string
   folderId: string
 }
+
+/** The most result addresses one search call keeps as hashes (`web_search_calls`, CHECK). */
+export const WEB_SEARCH_RESULT_HASHES_MAX = 50
+
+/**
+ * The form of an address both sides hash (docs/plan/102-harness-eval.md, finding B; spec ВП4 as
+ * changed by default in plan 102): mcp stores the sha256 (hex) of this form for each result of a
+ * search, core hashes the links of an answer the same way to tell «known from the results» from
+ * unopened. The host in lower case without `www.` and the final dot, the path without its final
+ * slashes, the query as it is; no scheme, no user, no fragment. Null — not an http(s) address.
+ * Hashing stays with the callers (node:crypto): this package runs in the browser too.
+ */
+export function webSearchResultKey(address: string): string | null {
+  const url = URL.parse(address.trim())
+  if (url === null || (url.protocol !== 'http:' && url.protocol !== 'https:')) return null
+  const host = url.hostname
+    .toLowerCase()
+    .replace(/\.$/, '')
+    .replace(/^www\./, '')
+  if (host === '') return null
+  const path = url.pathname.replace(/\/+$/, '')
+  return `${host}${url.port ? `:${url.port}` : ''}${path}${url.search}`
+}
