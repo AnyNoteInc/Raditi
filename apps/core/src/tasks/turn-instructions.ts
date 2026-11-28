@@ -48,6 +48,9 @@ const DOCUMENTS_AND_PAGES = `
   which you get at once and give the client: a self-contained .html or .md file you wrote to
   ${SANDBOX_OUT} in this turn, or a document artifact by its id as \`docId\`. Publish only when the
   client asks for a page, a site or a link («опубликуйте», «дайте ссылку»).
+- A site, a landing or a page the client asks you to make without asking to publish it or for a
+  link is a canvas artifact (kind \`canvas\`, one frame a page), not a published page: make the
+  canvas and do not publish it. Publish only on those words.
 - A site is one address with pages at paths: \`raditi_page_publish\` without \`pageId\` and
   \`treeId\` makes a new site of one home page; with \`treeId\` and \`path\` (e.g. /uslugi, then
   /uslugi/remont) a new page of that site under a page it has, a site made in this turn too. One
