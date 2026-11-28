@@ -164,11 +164,12 @@ describe('the turn profile in a Z.ai request', () => {
       })
   })
 
-  it('bounds the output: 32 000 when the request names none, never more', () => {
-    expect(zaiMaxOutputTokens).toBe(32_000)
-    expect(sent(cli({ max_tokens: undefined })).max_tokens).toBe(32_000)
-    expect(sent(cli({ max_tokens: 131_072 })).max_tokens).toBe(32_000)
-    expect(sent(cli({ max_tokens: 32_001 })).max_tokens).toBe(32_000)
+  it('bounds the output: 65 536 when the request names none, never more', () => {
+    expect(zaiMaxOutputTokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: undefined })).max_tokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: 131_072 })).max_tokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: 65_537 })).max_tokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: 32_001 })).max_tokens).toBe(32_001)
     expect(sent(cli({ max_tokens: 64 })).max_tokens).toBe(64)
     expect(sent(cli({ max_tokens: 1 })).max_tokens).toBe(1)
     for (const max_tokens of [0, -1, 1.5, '64', null, 1e21])

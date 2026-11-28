@@ -324,6 +324,8 @@ describe('documents and pages (docs/plan/69-pages.md, Ст18, Ст20, Ст21)', 
       expect(text).not.toContain('raditi_doc_')
       expect(text).toContain('When `raditi_page_publish` is among your tools')
       expect(text).toContain('Publish only when the\n  client asks for a page, a site or a link')
+      // Live run of plan 102: a draft in thoughts took the whole output ceiling.
+      expect(text).toContain('Never compose code, a page, slides or the text of an artifact')
       // Owner, 28.11.2026 (plan 102): a site without «опубликуйте» is a canvas.
       expect(text).toContain('is a canvas artifact (kind `canvas`, one frame a page), not a published page')
       expect(text).toContain('close the page\n  with a password in the cabinet')

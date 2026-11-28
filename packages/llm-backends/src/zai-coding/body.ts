@@ -12,10 +12,13 @@ import { z } from 'zod'
 import { encodeJson } from '../shared.ts'
 
 /**
- * The output ceiling of one request: what the pinned CLI asks for itself. The profiles of this
- * backend reserve at least as much (packages/db/prisma/seed/data.ts, `reserveOutputTokens`).
+ * The output ceiling of one request. The provider counts reasoning in it: at 32 000 a heavy turn
+ * spent the whole ceiling on reasoning in one step and ended without a tool call (live run of
+ * plan 102, 28.11.2026), so the ceiling is twice that. The reserve of a profile stays what it is
+ * (packages/db/prisma/seed/data.ts, `reserveOutputTokens`): a longer output is the platform's
+ * overrun (spec §16), and a call of core's own is still capped at its reserve (bodyContext).
  */
-export const zaiMaxOutputTokens = 32_000
+export const zaiMaxOutputTokens = 65_536
 /** The levels of the plan's models; a profile of a turn names one of them. */
 export const zaiReasoningEfforts = ['low', 'high', 'max'] as const
 
