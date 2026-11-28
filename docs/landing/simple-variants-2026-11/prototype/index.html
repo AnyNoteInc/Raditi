@@ -3,33 +3,36 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#FFFDF9">
-  <title>Радити — 3 простых варианта главной страницы</title>
-  <meta name="description" content="Три облегчённых, понятных варианта дизайна главной страницы Радити для повседневных пользователей: 1 пример = 1 строго понятное действие.">
+  <meta name="theme-color" content="#FCF9F2">
+  <title>Радити — 6 простых вариантов дизайна (включая агрегационный F★)</title>
+  <meta name="description" content="Шесть минималистичных, понятных вариантов дизайна главной страницы Радити на базе референсов Claude, Manus, Lovable, Granola, Notion и Dia.">
   <link rel="stylesheet" href="./styles.css">
 </head>
-<body id="top" data-variant="a">
+<body id="top" data-variant="f">
   <a class="skip-link" href="#main-content">Перейти к содержанию</a>
 
   <!-- =========================================================================
-       DESIGN EXPLORER BAR (Compare Variants A / B / C in 1 Click)
+       LIVE 6-VARIANT DESIGN EXPLORER BAR (F★ Aggregated Default + A..E)
        ========================================================================= -->
   <div class="explorer-bar" role="region" aria-label="Переключатель вариантов дизайна">
     <div class="explorer-inner">
       <div class="explorer-label">
-        <span class="exp-badge">3 варианта</span>
-        <span class="exp-desc" id="variantDesc">Вариант A «Белый лист»: максимум воздуха, одно понятное поле чата по центру.</span>
+        <span class="exp-badge">6 вариантов</span>
+        <span class="exp-desc" id="variantDesc">F★ «Тихая мощь» (агрегационный): минимализм Claude + строка Manus + постепенное раскрытие всей мощи Радити.</span>
       </div>
       <div class="explorer-tabs" id="variantTabs" role="tablist">
-        <button type="button" class="exp-tab is-active" role="tab" aria-selected="true" data-set-variant="a">A · Белый лист</button>
-        <button type="button" class="exp-tab" role="tab" aria-selected="false" data-set-variant="b">B · Как в Telegram</button>
-        <button type="button" class="exp-tab" role="tab" aria-selected="false" data-set-variant="c">C · Было / Стало</button>
+        <button type="button" class="exp-tab exp-tab-star is-active" role="tab" aria-selected="true" data-set-variant="f">★ F · Синтез</button>
+        <button type="button" class="exp-tab" role="tab" aria-selected="false" data-set-variant="d">D · Claude-студия</button>
+        <button type="button" class="exp-tab" role="tab" aria-selected="false" data-set-variant="e">E · Блокнот</button>
+        <button type="button" class="exp-tab" role="tab" aria-selected="false" data-set-variant="a">A · Белый лист</button>
+        <button type="button" class="exp-tab" role="tab" aria-selected="false" data-set-variant="b">B · Telegram</button>
+        <button type="button" class="exp-tab" role="tab" aria-selected="false" data-set-variant="c">C · Было/Стало</button>
       </div>
     </div>
   </div>
 
   <!-- =========================================================================
-       CLEAN, LIGHT SITE HEADER
+       SERENE MINIMALIST SITE HEADER
        ========================================================================= -->
   <header class="site-header">
     <div class="wrap header-row">
@@ -42,6 +45,7 @@
       </a>
 
       <nav class="site-nav" aria-label="Навигация">
+        <a href="#power">Возможности</a>
         <a href="#examples">Примеры</a>
         <a href="#how">Контроль</a>
         <a href="#pricing">Тарифы</a>
@@ -58,9 +62,165 @@
 
   <main id="main-content">
     <!-- =======================================================================
-         VARIANT A HERO: «БЕЛЫЙ ЛИСТ И ОДНО ПОЛЕ» (Centered, Apple / Things 3)
+         VARIANT F★ (AGGREGATED MASTERPIECE): «ТИХАЯ МОЩЬ»
+         Synthesizes Claude Warm Minimalism + Manus Prompt Composer + Notion/Dia
+         Progressive Disclosure — effortless at first glance, powerful on click!
          ======================================================================= -->
-    <section class="hero-block hero-a" data-for-variant="a" aria-labelledby="title-a">
+    <section class="hero-block hero-f" data-for-variant="f" aria-labelledby="title-f">
+      <div class="wrap hero-f-wrap">
+        <div class="f-eyebrow">
+          <span class="f-live-dot" aria-hidden="true"></span>
+          <span>ИИ-помощник на каждый день · в браузере и в Telegram · без установки</span>
+        </div>
+
+        <h1 id="title-f" class="h1-clean h1-f">
+          Напишите обычными словами.<br>
+          <span class="mark-pill">Радити сделает.</span>
+        </h1>
+
+        <p class="lead-clean lead-f">
+          Сравнить цены в&nbsp;интернете, разобрать договор, написать письмо, собрать таблицу из&nbsp;счетов или&nbsp;опубликовать страницу по&nbsp;ссылке — в&nbsp;одном спокойном окне.
+        </p>
+
+        <!-- Layer 0 -> Layer 1: Manus / Perplexity Unified Composer + Claude Live Artifact -->
+        <div class="f-studio">
+          <!-- Interactive Real Input Bar (Click a preset OR type your own task!) -->
+          <form class="f-composer" id="fComposerForm">
+            <svg class="brand-star f-comp-star" id="fCompStar" viewBox="0 0 60 60" width="26" height="26" aria-hidden="true">
+              <circle cx="30" cy="30" r="30" fill="#FFC547"/>
+              <path class="star-rays" d="M30 17.5v25M19.175 23.75l21.65 12.5M19.175 36.25l21.65-12.5" fill="none" stroke="#241710" stroke-width="8.3" stroke-linecap="round"/>
+            </svg>
+            <input
+              type="text"
+              id="fComposerInput"
+              class="f-input"
+              value="Найди трёх поставщиков кофейного зерна и сравни цены за килограмм"
+              placeholder="Напишите свою задачу — например: «сравни цены» или «напиши письмо»…"
+              autocomplete="off"
+              aria-label="Напишите задачу для примера"
+            >
+            <button type="submit" class="f-run-btn">Показать →</button>
+          </form>
+
+          <!-- 5 Clear 1-Action Inspiration Pills -->
+          <div class="f-pills" role="tablist" aria-label="Простые примеры задач">
+            <button type="button" class="simple-chip is-active" data-ex="compare">Сравнить цены</button>
+            <button type="button" class="simple-chip" data-ex="page">Сделать страницу</button>
+            <button type="button" class="simple-chip" data-ex="contract">Проверить договор</button>
+            <button type="button" class="simple-chip" data-ex="letter">Написать письмо</button>
+            <button type="button" class="simple-chip" data-ex="expenses">Собрать расходы</button>
+          </div>
+
+          <!-- Dual-Pane Progressive Disclosure Stage (Left: Calm Steps, Right: 1 Clean Result) -->
+          <div class="f-panes" id="fPanes">
+            <div class="f-pane-left">
+              <div class="f-pane-kicker">Ход работы — всё на виду</div>
+              <ol class="f-steps" id="fStepsList" role="list"></ol>
+              <div class="f-control-foot">
+                <span class="f-safe-note" id="fSafeNote">Сначала покажу. Решаете вы.</span>
+                <button type="button" class="f-undo-link" id="fUndoBtn">Отменить просьбу</button>
+              </div>
+            </div>
+            <div class="f-pane-right" id="fArtifactPane" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="hero-cta-center">
+          <a href="#lead" class="btn-main">Начать бесплатно →</a>
+          <span class="cta-sub"><strong>50&nbsp;кредитов в&nbsp;подарок</strong> — хватит примерно на&nbsp;10&nbsp;небольших задач · Тариф выберете позже</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VARIANT D HERO: «ТЁПЛАЯ СТУДИЯ» (Claude.ai + Lovable.dev)
+         ======================================================================= -->
+    <section class="hero-block hero-d" data-for-variant="d" aria-labelledby="title-d" hidden>
+      <div class="wrap">
+        <div class="d-top-head">
+          <p class="eyebrow-soft">Тёплый минимализм · референс Claude.ai + Lovable</p>
+          <h1 id="title-d" class="h1-clean">
+            Спокойная студия для&nbsp;ваших дел.<br>
+            <span class="mark-pill">Написали — готово.</span>
+          </h1>
+          <p class="lead-clean">
+            Слева — короткий разговор обычными словами, справа — живой документ, таблица или&nbsp;готовая страница. Никакого шума.
+          </p>
+        </div>
+
+        <!-- Claude-style Warm Split Artifact Studio -->
+        <div class="d-studio-frame">
+          <div class="d-left-chat">
+            <span class="d-col-label">Чат с Радити</span>
+            <div class="d-user-msg" id="dUserMsg"></div>
+            <div class="d-bot-status" id="dBotStatus">✓ Готово. Посмотрите результат справа — если нужно, просто скажите, что поправить.</div>
+            <div class="d-chips" role="tablist">
+              <button type="button" class="simple-chip is-active" data-ex="compare">Сравнить цены</button>
+              <button type="button" class="simple-chip" data-ex="page">Страница меню</button>
+              <button type="button" class="simple-chip" data-ex="contract">Договор</button>
+              <button type="button" class="simple-chip" data-ex="letter">Письмо</button>
+            </div>
+          </div>
+          <div class="d-right-artifact">
+            <span class="d-col-label">Готовый артефакт</span>
+            <div id="dArtifactBody" aria-live="polite"></div>
+          </div>
+        </div>
+
+        <div class="hero-cta-center">
+          <a href="#lead" class="btn-main">Начать бесплатно →</a>
+          <span class="cta-sub">50&nbsp;кредитов в&nbsp;подарок · В&nbsp;браузере и&nbsp;в&nbsp;Telegram · Без установки</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VARIANT E HERO: «БЛОКНОТ ЖИЗНИ» (Granola.ai + Notion + Dia)
+         ======================================================================= -->
+    <section class="hero-block hero-e" data-for-variant="e" aria-labelledby="title-e" hidden>
+      <div class="wrap">
+        <div class="e-header-row">
+          <div>
+            <p class="eyebrow-soft">Анти-техно · референс Granola.ai + Notion + Dia</p>
+            <h1 id="title-e" class="h1-clean">
+              Помощник, который<br>
+              <span class="mark-pill">просто делает дело.</span>
+            </h1>
+          </div>
+          <div class="e-side-cta">
+            <p class="lead-clean" style="margin-top:0">Выберите повседневную задачу — посмотрите на&nbsp;чистый готовый лист, который Радити соберёт для&nbsp;вас за&nbsp;минуту.</p>
+            <a href="#lead" class="btn-main" style="margin-top:16px">Начать бесплатно →</a>
+          </div>
+        </div>
+
+        <!-- Granola / Notion Clean Life-Category Cards -> Pure Outcome Sheet -->
+        <div class="e-cat-grid" role="tablist">
+          <button type="button" class="e-cat is-active" data-ex="compare">
+            <strong>Покупки и&nbsp;цены</strong>
+            <span>Сравнить поставщиков</span>
+          </button>
+          <button type="button" class="e-cat" data-ex="letter">
+            <strong>Письма клиентам</strong>
+            <span>Вежливый готовый ответ</span>
+          </button>
+          <button type="button" class="e-cat" data-ex="page">
+            <strong>Страница в&nbsp;сети</strong>
+            <span>Меню или прайс по&nbsp;ссылке</span>
+          </button>
+          <button type="button" class="e-cat" data-ex="contract">
+            <strong>Документы и&nbsp;PDF</strong>
+            <span>Выжимка сроков и&nbsp;штрафов</span>
+          </button>
+        </div>
+
+        <div class="e-notebook-sheet" id="eSheetBody" aria-live="polite"></div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         VARIANT A HERO: «БЕЛЫЙ ЛИСТ И ОДНО ПОЛЕ»
+         ======================================================================= -->
+    <section class="hero-block hero-a" data-for-variant="a" aria-labelledby="title-a" hidden>
       <div class="wrap hero-a-wrap">
         <p class="eyebrow-soft">ИИ-помощник на каждый день · в браузере и в Telegram</p>
         <h1 id="title-a" class="h1-clean">
@@ -70,14 +230,12 @@
         <p class="lead-clean">
           Сравнить цены, написать письмо, разобрать договор или сделать страницу с&nbsp;прайсом. Просто напишите обычными словами — без сложных настроек.
         </p>
-
-        <!-- ONE Clean Interactive Chat Box: 1 click = 1 clear result -->
-        <div class="single-box" id="boxA">
+        <div class="single-box">
           <div class="sb-prompt-line">
             <span class="sb-dot" aria-hidden="true"></span>
-            <span class="sb-text" id="aPromptText">Найди трёх поставщиков кофейного зерна и сравни цены за килограмм</span>
+            <span id="aPromptText"></span>
           </div>
-          <div class="sb-chips" id="aChips" role="tablist" aria-label="Выберите простой пример">
+          <div class="sb-chips" role="tablist">
             <button type="button" class="simple-chip is-active" data-ex="compare">Сравнить цены</button>
             <button type="button" class="simple-chip" data-ex="letter">Написать письмо</button>
             <button type="button" class="simple-chip" data-ex="page">Сделать страницу</button>
@@ -85,7 +243,6 @@
           </div>
           <div class="sb-result" id="aResult" aria-live="polite"></div>
         </div>
-
         <div class="hero-cta-center">
           <a href="#lead" class="btn-main">Начать бесплатно →</a>
           <span class="cta-sub">50&nbsp;кредитов в&nbsp;подарок — около 10&nbsp;небольших задач · Без установки</span>
@@ -94,7 +251,7 @@
     </section>
 
     <!-- =======================================================================
-         VARIANT B HERO: «КАК В TELEGRAM» (Familiar Light Messenger Split)
+         VARIANT B HERO: «КАК В TELEGRAM»
          ======================================================================= -->
     <section class="hero-block hero-b" data-for-variant="b" aria-labelledby="title-b" hidden>
       <div class="wrap hero-split">
@@ -107,30 +264,23 @@
           <p class="lead-clean">
             Не&nbsp;нужно учить новые программы. Пишите в&nbsp;Telegram или браузере обычными словами — Радити сам найдёт, сравнит, напишет и&nbsp;пришлёт готовый результат.
           </p>
-          <div class="hero-cta-left">
-            <a href="#lead" class="btn-main">Начать бесплатно →</a>
-          </div>
+          <div class="hero-cta-left"><a href="#lead" class="btn-main">Начать бесплатно →</a></div>
           <ul class="clean-checks" role="list">
             <li>50&nbsp;кредитов в&nbsp;подарок при&nbsp;регистрации</li>
             <li>Работает в&nbsp;браузере и&nbsp;в&nbsp;Telegram</li>
             <li>Ничего не&nbsp;нужно устанавливать</li>
           </ul>
         </div>
-
-        <!-- ONE Clean Familiar Messenger Window -->
         <div class="tg-window">
           <div class="tg-head">
             <svg class="brand-star" viewBox="0 0 60 60" width="34" height="34" aria-hidden="true">
               <circle cx="30" cy="30" r="30" fill="#FFC547"/>
               <path class="star-rays" d="M30 17.5v25M19.175 23.75l21.65 12.5M19.175 36.25l21.65-12.5" fill="none" stroke="#241710" stroke-width="8.3" stroke-linecap="round"/>
             </svg>
-            <div>
-              <strong>Радити</strong>
-              <span>помощник онлайн</span>
-            </div>
+            <div><strong>Радити</strong><span>помощник онлайн</span></div>
           </div>
           <div class="tg-body" id="bChatBody" aria-live="polite"></div>
-          <div class="tg-switcher" id="bChips" role="tablist" aria-label="Попробовать другой пример">
+          <div class="tg-switcher" role="tablist">
             <button type="button" class="simple-chip is-active" data-ex="compare">Цены</button>
             <button type="button" class="simple-chip" data-ex="letter">Письмо</button>
             <button type="button" class="simple-chip" data-ex="page">Страница</button>
@@ -141,7 +291,7 @@
     </section>
 
     <!-- =======================================================================
-         VARIANT C HERO: «БЫЛО / СТАЛО» (Swiss Editorial Time-Saver Card)
+         VARIANT C HERO: «БЫЛО / СТАЛО»
          ======================================================================= -->
     <section class="hero-block hero-c" data-for-variant="c" aria-labelledby="title-c" hidden>
       <div class="wrap hero-split">
@@ -159,17 +309,13 @@
             <span class="cta-sub-inline">50&nbsp;кредитов в&nbsp;подарок · без установки</span>
           </div>
         </div>
-
-        <!-- ONE Tactile Before / After Toggle Card -->
         <div class="ba-card">
-          <div class="ba-top-switch" role="group" aria-label="Сравнение обычного способа и Радити">
+          <div class="ba-top-switch" role="group">
             <button type="button" class="ba-mode-btn" id="baBeforeBtn">Обычно: 2&nbsp;часа</button>
             <button type="button" class="ba-mode-btn is-active" id="baAfterBtn">С&nbsp;Радити: 1&nbsp;минута</button>
           </div>
-
           <div class="ba-content" id="cCardContent" aria-live="polite"></div>
-
-          <div class="ba-examples" id="cChips" role="tablist" aria-label="Примеры задач">
+          <div class="ba-examples" role="tablist">
             <button type="button" class="simple-chip is-active" data-ex="compare">1. Цены</button>
             <button type="button" class="simple-chip" data-ex="letter">2. Письмо</button>
             <button type="button" class="simple-chip" data-ex="page">3. Страница</button>
@@ -180,23 +326,43 @@
     </section>
 
     <!-- =======================================================================
-         EXAMPLES SECTION: 4 STRICT «1 EXAMPLE = 1 CLEAR ACTION» STORIES
-         (Layout adapts cleanly to Variant A / B / C!)
+         LAYER 2 PROGRESSIVE DISCLOSURE: «ВСЯ МОЩЬ — ПО ОДНОЙ ФУНКЦИИ ЗА РАЗ»
+         (Minimalist Single-Focus Spotlight — Apple / Notion / Dia pattern!)
+         ======================================================================= -->
+    <section class="sec sec-power" id="power" aria-labelledby="power-title">
+      <div class="wrap">
+        <div class="power-head">
+          <div>
+            <h2 id="power-title" class="h2-clean">Просто снаружи. Мощно внутри.</h2>
+            <p class="sec-sub">Показываем по&nbsp;одной возможности за&nbsp;раз — без перегруза и&nbsp;сложных панелей.</p>
+          </div>
+          <div class="power-tabs" id="powerTabs" role="tablist" aria-label="Главные возможности Радити">
+            <button type="button" class="p-tab is-active" role="tab" aria-selected="true" data-power="browser">Свой браузер</button>
+            <button type="button" class="p-tab" role="tab" aria-selected="false" data-power="artifacts">Документы и&nbsp;страницы</button>
+            <button type="button" class="p-tab" role="tab" aria-selected="false" data-power="telegram">Telegram + веб</button>
+            <button type="button" class="p-tab" role="tab" aria-selected="false" data-power="projects">Проекты и&nbsp;память</button>
+          </div>
+        </div>
+
+        <div class="power-stage" id="powerStage" aria-live="polite">
+          <!-- Clean single-focus interactive showcase renders here -->
+        </div>
+      </div>
+    </section>
+
+    <!-- =======================================================================
+         EXAMPLES: 4 STRICT «1 EXAMPLE = 1 CLEAR ACTION» CARDS
          ======================================================================= -->
     <section class="sec sec-examples" id="examples" aria-labelledby="ex-title">
       <div class="wrap">
         <div class="sec-head">
-          <h2 id="ex-title" class="h2-clean">Четыре простых дела на&nbsp;каждый день</h2>
-          <p class="sec-sub">Каждый пример — ровно одно понятное действие: написали фразу и&nbsp;сразу получили готовый результат.</p>
+          <h2 id="ex-title" class="h2-clean">Один пример — одно понятное действие</h2>
+          <p class="sec-sub">Написали обычную просьбу и&nbsp;сразу получили законченный результат, готовый к&nbsp;работе.</p>
         </div>
 
         <div class="stories-grid">
-          <!-- Story 1: Compare Prices -->
           <article class="story-card">
-            <div class="story-meta">
-              <span class="story-num">01</span>
-              <h3>Сравнить цены</h3>
-            </div>
+            <div class="story-meta"><span class="story-num">01</span><h3>Сравнить цены</h3></div>
             <p class="story-ask">«Найди трёх поставщиков зерна и&nbsp;сравни цены за&nbsp;килограмм»</p>
             <div class="story-out">
               <div class="out-row is-hl"><span>RoastLab · доставка завтра</span><strong>1&nbsp;390&nbsp;₽</strong></div>
@@ -205,24 +371,16 @@
             </div>
           </article>
 
-          <!-- Story 2: Write an Email -->
           <article class="story-card">
-            <div class="story-meta">
-              <span class="story-num">02</span>
-              <h3>Написать письмо</h3>
-            </div>
+            <div class="story-meta"><span class="story-num">02</span><h3>Написать письмо</h3></div>
             <p class="story-ask">«Ответь клиенту вежливо: заказ задержится на&nbsp;два дня»</p>
             <div class="story-out">
               <p class="out-letter">«Здравствуйте, Анна! Заранее предупреждаем: ваш заказ приедет в&nbsp;четверг вместо вторника. В&nbsp;подарок положим пачку свежего зерна.»</p>
             </div>
           </article>
 
-          <!-- Story 3: Publish a Page -->
           <article class="story-card">
-            <div class="story-meta">
-              <span class="story-num">03</span>
-              <h3>Сделать страницу с&nbsp;прайсом</h3>
-            </div>
+            <div class="story-meta"><span class="story-num">03</span><h3>Сделать страницу с&nbsp;прайсом</h3></div>
             <p class="story-ask">«Сделай страницу с&nbsp;нашим меню и&nbsp;дай ссылку для&nbsp;клиентов»</p>
             <div class="story-out">
               <div class="out-link-pill">kroshka.pages.raditi.ru</div>
@@ -231,12 +389,8 @@
             </div>
           </article>
 
-          <!-- Story 4: Check a Contract -->
           <article class="story-card">
-            <div class="story-meta">
-              <span class="story-num">04</span>
-              <h3>Разобраться в&nbsp;договоре</h3>
-            </div>
+            <div class="story-meta"><span class="story-num">04</span><h3>Разобраться в&nbsp;договоре</h3></div>
             <p class="story-ask">«Прочитай этот договор аренды и&nbsp;выпиши сроки и&nbsp;штрафы»</p>
             <div class="story-out">
               <div class="out-row is-hl"><span>Пеня за просрочку (п. 4.2)</span><strong>0,5% / день</strong></div>
@@ -246,20 +400,19 @@
           </article>
         </div>
 
-        <p class="demo-note">Примеры показаны на&nbsp;вымышленной кофейне «Крошка». Также Радити умеет собирать таблицы расходов из&nbsp;счетов и&nbsp;писать посты для&nbsp;соцсетей.</p>
+        <p class="demo-note">Примеры на&nbsp;вымышленной кофейне «Крошка». Также Радити собирает таблицы расходов из&nbsp;счетов и&nbsp;пишет посты для&nbsp;соцсетей.</p>
       </div>
     </section>
 
     <!-- =======================================================================
-         SIMPLE CONTROL & SAFETY (3 Calm Human Sentences)
+         SIMPLE CONTROL & SAFETY
          ======================================================================= -->
     <section class="sec sec-control" id="how" aria-labelledby="how-title">
       <div class="wrap">
         <div class="sec-head">
           <h2 id="how-title" class="h2-clean">Всё на&nbsp;виду и&nbsp;под вашим контролем</h2>
-          <p class="sec-sub">Никаких сюрпризов: вы&nbsp;видите, что делает Радити, и&nbsp;можете вмешаться в&nbsp;любую секунду.</p>
+          <p class="sec-sub">Никаких скрытых действий — вы&nbsp;видите каждый шаг и&nbsp;решаете, что сохранить.</p>
         </div>
-
         <div class="trust-3">
           <div class="trust-card">
             <span class="t-num">01</span>
@@ -268,7 +421,7 @@
           </div>
           <div class="trust-card">
             <span class="t-num">02</span>
-            <h3>Можно остановить и&nbsp;отменить</h3>
+            <h3>Остановить и&nbsp;вернуть</h3>
             <p>Остановите работу в&nbsp;любой момент или отмените последнюю просьбу — всё вернётся как было.</p>
           </div>
           <div class="trust-card">
@@ -281,7 +434,7 @@
     </section>
 
     <!-- =======================================================================
-         SIMPLE HONEST PRICING (3 Clean Cards, Exact Seeded Numbers)
+         CLEAN HONEST PRICING
          ======================================================================= -->
     <section class="sec sec-pricing" id="pricing" aria-labelledby="price-title">
       <div class="wrap">
@@ -304,10 +457,7 @@
           </article>
 
           <article class="plan is-best">
-            <div class="p-head">
-              <h3>Бизнес</h3>
-              <span class="p-tag">Для вас</span>
-            </div>
+            <div class="p-head"><h3>Бизнес</h3><span class="p-tag">Для вас</span></div>
             <p class="p-for">Когда задач становится больше</p>
             <p class="p-price"><strong>9&nbsp;990&nbsp;₽</strong><span>/ мес</span></p>
             <ul role="list">
@@ -339,7 +489,7 @@
     </section>
 
     <!-- =======================================================================
-         SIMPLE 2-FIELD LEAD CARD + 5 SHORT FAQ + CLEAN FOOTER
+         SIMPLE 2-FIELD LEAD + 5 FAQ + CLEAN FOOTER
          ======================================================================= -->
     <section class="sec sec-lead" id="lead" aria-labelledby="lead-title">
       <div class="wrap">
