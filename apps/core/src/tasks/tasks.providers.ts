@@ -77,15 +77,16 @@ export const taskProviders: Provider[] = [
     // The audit of the claims of a completed turn, paid by the platform (plan 101, К3, ОН20); a
     // provider of its own so that core's shutdown drains the audits under way (onModuleDestroy).
     provide: CLAIMS_AUDIT,
-    useFactory: (prisma: PrismaClient, config: CoreConfig) =>
+    useFactory: (prisma: PrismaClient, config: CoreConfig, registry: Registry) =>
       createClaimsAudit({
         db: prisma,
         enabled: config.claimsAudit,
         gatewayOrigin: config.llmControlUrl,
         backends: llmBackends,
         logger: new Logger('ClaimsAudit'),
+        registry,
       }),
-    inject: [PRISMA, CORE_CONFIG],
+    inject: [PRISMA, CORE_CONFIG, METRICS_REGISTRY],
   },
   {
     provide: PassSettlement,

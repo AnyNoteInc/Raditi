@@ -6,7 +6,13 @@ import {
 } from '@repo/db'
 import { withTimeout, type ObjectStorage, type SecretStore, type TurnRawOutput } from '@repo/domain'
 
-import { RAW_LOG_SEGMENT_BYTES, RawLogBuffer, type RawLogSegment } from './raw-log-lines.ts'
+import {
+  RAW_LOG_SEGMENT_BYTES,
+  RawLogBuffer,
+  rawLogDroppedLine,
+  type RawLogDropped,
+  type RawLogSegment,
+} from './raw-log-lines.ts'
 import { sealRawLog, storeRawLog } from './raw-log-seal.ts'
 
 // The writer of the raw output of turns (docs/plan/101-harness-reliability.md, К2, ОН19; P12):
@@ -17,7 +23,10 @@ import { sealRawLog, storeRawLog } from './raw-log-seal.ts'
 // close() waits a bounded time. A core that dies between segments loses the unsealed tail of the
 // attempt; the next attempt (a new epoch) starts its own segments from where its output resumes.
 
-/** Segments waiting for Vault and S3 at once; past it a new one is dropped and counted. */
+/**
+ * Segments waiting for Vault and S3 at once; past it a new one is dropped and counted, and the next
+ * segment stored starts with rawLogDroppedLine (at close, a segment of that line alone).
+ */
 export const RAW_LOG_PENDING_SEGMENTS = 3
 /** How long close() waits for the segments still being stored. */
 export const RAW_LOG_CLOSE_WAIT_MS = 30_000
@@ -76,6 +85,7 @@ export class RawTurnLog {
   #pending = 0
   #chain: Promise<void> = Promise.resolve()
   #closed = false
+  #dropped: RawLogDropped | null = null
 
   constructor(
     private readonly deps: RawTurnLogsDependencies,
@@ -114,12 +124,19 @@ export class RawTurnLog {
   }
 
   #flush(final: boolean): void {
-    const segment = this.#buffer.take(final)
-    if (!segment) return
-    if (this.#pending >= RAW_LOG_PENDING_SEGMENTS) {
-      this.deps.onSegment?.('dropped')
-      this.deps.logger.warn(`turn_raw_log_dropped task=${this.ref.taskId}`)
-      return
+    let segment = this.#buffer.take(final)
+    if (segment && this.#pending >= RAW_LOG_PENDING_SEGMENTS) {
+      this.#drop(segment)
+      segment = null
+    }
+    if (!segment) {
+      // The last word of the attempt names what was dropped: a few bytes past the bound.
+      if (!final || this.#dropped === null) return
+      segment = { stdout: [], stderr: '', bytes: 0 }
+    }
+    if (this.#dropped !== null) {
+      segment.stdout.unshift(rawLogDroppedLine(this.#dropped))
+      this.#dropped = null
     }
     const seq = this.#seq++
     const truncated = this.#buffer.truncated
@@ -144,6 +161,17 @@ export class RawTurnLog {
         segment.stdout.length = 0
       }
     })
+  }
+
+  #drop(segment: RawLogSegment): void {
+    const dropped = this.#dropped ?? { segments: 0, stdoutLines: 0, bytes: 0 }
+    dropped.segments += 1
+    dropped.stdoutLines += segment.stdout.length
+    dropped.bytes += segment.bytes
+    this.#dropped = dropped
+    segment.stdout.length = 0
+    this.deps.onSegment?.('dropped')
+    this.deps.logger.warn(`turn_raw_log_dropped task=${this.ref.taskId}`)
   }
 
   /**

@@ -39,6 +39,15 @@ export const readPageRefusals: Readonly<Record<ReadPageCode, string>> = {
   PAGE_TURN_LIMIT: `This turn has read ${readPageLimits.turnReads} pages, the limit. Write the answer from what you have, and name in client_message what is left unchecked.`,
 }
 
+/**
+ * PAGE_TIMEOUT before any fetch: every slot of the process stayed busy for the whole wait. Not the
+ * site's failure — the host is not counted and the read is given back to the turn.
+ */
+export const READER_BUSY_MESSAGE = `The reader stayed busy with other pages for ${readPageLimits.timeoutMs / 1000} seconds and did not open this one. Try once more later in the turn at most, or use another source.`
+
+/** A fetch that waited for a slot past its deadline (McpPageReaderDeps.queueWaitMs). */
+class ReaderBusy extends Error {}
+
 /** The second failure on one host says so: the agent leaves the site. */
 const LEAVE_HOST = ' This site failed twice in this turn: do not open it again in this turn.'
 
@@ -73,8 +82,10 @@ export interface McpPageReaderDeps {
   log?: (line: string) => void
   /** A turn untouched this long is forgotten. */
   turnTtlMs?: number
-  /** At most this many fetches of the process run at once; later ones wait. */
+  /** At most this many fetches of the process run at once; later ones wait up to queueWaitMs. */
   concurrency?: number
+  /** How long a fetch waits for a slot before PAGE_TIMEOUT; default readPageLimits.timeoutMs. */
+  queueWaitMs?: number
 }
 
 export class McpPageReader {
@@ -84,6 +95,7 @@ export class McpPageReader {
   readonly #turns = new Map<string, TurnReads>()
   readonly #ttlMs: number
   readonly #concurrency: number
+  readonly #queueWaitMs: number
   #running = 0
   readonly #waiting: (() => void)[] = []
 
@@ -92,6 +104,7 @@ export class McpPageReader {
     this.#now = deps.now ?? Date.now
     this.#ttlMs = deps.turnTtlMs ?? 6 * 60 * 60 * 1000
     this.#concurrency = deps.concurrency ?? 8
+    this.#queueWaitMs = deps.queueWaitMs ?? readPageLimits.timeoutMs
   }
 
   async read(scope: McpTurnAccess, address: string, page = 1): Promise<ReadPageAnswer> {
@@ -112,6 +125,11 @@ export class McpPageReader {
     try {
       fetched = await this.#limited(() => this.deps.fetch(article?.api ?? requested))
     } catch (error) {
+      if (error instanceof ReaderBusy) {
+        turn.reads -= 1
+        this.#journal(scope, host, 0, 0, 'PAGE_TIMEOUT', this.#now() - started, ' queue=full')
+        return { ok: false, code: 'PAGE_TIMEOUT', message: READER_BUSY_MESSAGE }
+      }
       const code = fetchCode(error)
       this.#journal(scope, host, 0, 0, code, this.#now() - started)
       return this.#failed(turn, host, code)
@@ -188,22 +206,43 @@ export class McpPageReader {
     bytes: number,
     code: string,
     ms: number,
+    note = '',
   ): void {
     this.#log(
-      `read_page task=${scope.taskId} turn=${scope.turn} host=${safeHost(host)} status=${status} bytes=${bytes} code=${code} ms=${Math.round(ms)}`,
+      `read_page task=${scope.taskId} turn=${scope.turn} host=${safeHost(host)} status=${status} bytes=${bytes} code=${code} ms=${Math.round(ms)}${note}`,
     )
   }
 
+  /**
+   * At most `concurrency` fetches at once. A waiter is woken with the slot handed over (the count
+   * stays), or leaves the queue at its deadline with ReaderBusy — never waits for ever.
+   */
   async #limited<T>(work: () => Promise<T>): Promise<T> {
-    if (this.#running >= this.#concurrency)
-      await new Promise<void>((resolve) => this.#waiting.push(resolve))
-    this.#running += 1
+    if (this.#running >= this.#concurrency) await this.#slot()
+    else this.#running += 1
     try {
       return await work()
     } finally {
-      this.#running -= 1
-      this.#waiting.shift()?.()
+      const next = this.#waiting.shift()
+      if (next) next()
+      else this.#running -= 1
     }
+  }
+
+  #slot(): Promise<void> {
+    return new Promise<void>((resolve, reject) => {
+      const wake = () => {
+        clearTimeout(timer)
+        resolve()
+      }
+      const timer = setTimeout(() => {
+        const index = this.#waiting.indexOf(wake)
+        if (index >= 0) this.#waiting.splice(index, 1)
+        reject(new ReaderBusy())
+      }, this.#queueWaitMs)
+      timer.unref?.()
+      this.#waiting.push(wake)
+    })
   }
 
   #turn(key: string): TurnReads {

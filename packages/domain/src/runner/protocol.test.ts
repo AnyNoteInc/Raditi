@@ -24,6 +24,7 @@ import {
   runnerLimits,
   runnerPollRequestSchema,
   runnerPollResponseSchema,
+  runnerRawOutputSchema,
   runnerReportSchema,
   runnerUnavailable,
 } from './protocol.ts'
@@ -532,6 +533,38 @@ describe('runner reports', () => {
       }).success,
     ).toBe(false)
     expect(runnerCandidatePath(ids.assignment, 'outbox')).toMatch(/\/candidate\/outbox$/)
+  })
+
+  it('carries optional raw output with a batch and the exit, within its limit (plan 101, К2)', () => {
+    const exited = {
+      ...base,
+      type: 'exited',
+      execId: 'exec-1',
+      exit: { code: 0, reason: 'exited' },
+    }
+    const raw = { stdout: ['{"type":"step_start"}'], stderr: 'warning\n' }
+    // An older runner sends none: nothing changes for it.
+    expect(runnerReportSchema.parse(output([]))).not.toHaveProperty('raw')
+    expect(runnerReportSchema.parse({ ...output([]), raw })).toMatchObject({ raw })
+    expect(runnerReportSchema.parse({ ...exited, raw: { stderr: 'x' } })).toMatchObject({
+      raw: { stderr: 'x' },
+    })
+    for (const bad of [
+      {},
+      { stdout: [] },
+      { stderr: '' },
+      { stdout: ['a'], extra: true },
+      { stdout: Array.from({ length: runnerLimits.rawLines + 1 }, () => 'a') },
+      { stderr: 'x'.repeat(runnerLimits.rawBatchBytes) },
+      { stdout: Array.from({ length: 5 }, () => 'y'.repeat(runnerLimits.rawBatchBytes / 4)) },
+    ]) {
+      expect(runnerRawOutputSchema.safeParse(bad).success).toBe(false)
+      expect(runnerReportSchema.safeParse({ ...exited, raw: bad }).success).toBe(false)
+    }
+    // A body holds a full batch of events and full raw output.
+    expect(runnerLimits.bodyBytes).toBeGreaterThan(
+      runnerLimits.outputBatchBytes + runnerLimits.rawBatchBytes,
+    )
   })
 
   it('refuses a cursor that moves backwards, an oversized batch and invalid events', () => {

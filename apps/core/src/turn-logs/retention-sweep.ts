@@ -4,6 +4,7 @@ import {
   deleteExpiredWebSearchCalls,
   deleteTurnRawLog,
   listExpiredTurnRawLogs,
+  listOrphanTurnRawLogs,
   type PrismaClient,
   type StoredTurnRawLog,
 } from '@repo/db'
@@ -15,7 +16,9 @@ import { rawLogObjectKeys } from './raw-log-seal.ts'
 // logs of turns leave raditi-logs after 180 days (spec §14) — objects first, then the row, so a
 // stop between the two only repeats the deletes (S3 deletes a missing key without an error) — and
 // the rows of `artifact_layout_checks` (180 days) and `web_search_calls` (400 days) are deleted
-// by age (@repo/db, usage-retention.ts). Hourly, in the process that runs the background jobs;
+// by age (@repo/db, usage-retention.ts). The raw logs of a deleted workspace (or task) go the same
+// way at once, whatever their age (`raw_log_orphan`, default of 28.11.2026): the rows keep no
+// foreign keys, so a deletion leaves them here. Hourly, in the process that runs the background jobs;
 // each kind is bounded per pass, and what is left waits for the next one.
 
 export const RETENTION_SWEEP_INTERVAL_MS = 60 * 60_000
@@ -26,9 +29,10 @@ export const ROW_SWEEP_BATCH = 5_000
 export const ROW_SWEEP_STATEMENTS = 20
 const OPERATION_TIMEOUT_MS = 30_000
 
-export type RetentionSweepKind = 'raw_log' | 'layout_check' | 'web_search'
+export type RetentionSweepKind = 'raw_log' | 'raw_log_orphan' | 'layout_check' | 'web_search'
 export const retentionSweepKinds: readonly RetentionSweepKind[] = [
   'raw_log',
+  'raw_log_orphan',
   'layout_check',
   'web_search',
 ]
@@ -36,6 +40,8 @@ export const retentionSweepKinds: readonly RetentionSweepKind[] = [
 /** The rows the sweep reads and deletes (@repo/db). */
 export interface RetentionRows {
   expiredRawLogs(limit: number): Promise<StoredTurnRawLog[]>
+  /** Segments whose workspace or task row is gone. */
+  orphanRawLogs(limit: number): Promise<StoredTurnRawLog[]>
   deleteRawLog(id: string): Promise<boolean>
   deleteLayoutChecks(limit: number): Promise<number>
   deleteWebSearchCalls(limit: number): Promise<number>
@@ -45,6 +51,7 @@ export const retentionRowsIn = (
   db: Pick<PrismaClient, '$queryRaw' | '$executeRaw'>,
 ): RetentionRows => ({
   expiredRawLogs: (limit) => listExpiredTurnRawLogs(db, { limit }),
+  orphanRawLogs: (limit) => listOrphanTurnRawLogs(db, { limit }),
   deleteRawLog: (id) => deleteTurnRawLog(db, { id }),
   deleteLayoutChecks: (limit) => deleteExpiredLayoutChecks(db, { limit }),
   deleteWebSearchCalls: (limit) => deleteExpiredWebSearchCalls(db, { limit }),
@@ -84,8 +91,9 @@ export class RetentionSweep {
   }
 
   async #sweep(): Promise<void> {
-    await this.#stage('raw_log', () => this.#rawLogs())
     const { rows } = this.deps
+    await this.#stage('raw_log', () => this.#rawLogs((limit) => rows.expiredRawLogs(limit)))
+    await this.#stage('raw_log_orphan', () => this.#rawLogs((limit) => rows.orphanRawLogs(limit)))
     await this.#stage('layout_check', () => this.#rows((limit) => rows.deleteLayoutChecks(limit)))
     await this.#stage('web_search', () => this.#rows((limit) => rows.deleteWebSearchCalls(limit)))
   }
@@ -100,10 +108,10 @@ export class RetentionSweep {
     }
   }
 
-  async #rawLogs(): Promise<number> {
+  async #rawLogs(list: (limit: number) => Promise<StoredTurnRawLog[]>): Promise<number> {
     const { rows, storage } = this.deps
     const expired = await withTimeout(
-      rows.expiredRawLogs(RAW_LOG_SWEEP_BATCH),
+      list(RAW_LOG_SWEEP_BATCH),
       OPERATION_TIMEOUT_MS,
       'Retention sweep list timeout',
     )

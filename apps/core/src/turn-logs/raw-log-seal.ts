@@ -1,5 +1,6 @@
 import { Buffer } from 'node:buffer'
-import { zstdCompressSync, zstdDecompressSync } from 'node:zlib'
+import { promisify } from 'node:util'
+import { zstdCompress, zstdDecompressSync } from 'node:zlib'
 
 import {
   badRequest,
@@ -22,6 +23,9 @@ import type { RawLogSegment } from './raw-log-lines.ts'
 // with its manifest.
 
 export const RAW_LOG_SCHEMA_VERSION = 1
+
+/** On the thread pool: a segment of 4 MiB never blocks the event loop of core. */
+const compress = promisify(zstdCompress)
 export const rawLogPartNames = ['stdout', 'stderr'] as const
 export type RawLogPartName = (typeof rawLogPartNames)[number]
 
@@ -127,7 +131,7 @@ export async function sealRawLog(
     const bodies = {} as Record<RawLogPartName, Uint8Array>
     const parts = {} as RawLogManifest['parts']
     for (const name of rawLogPartNames) {
-      const compressed = zstdCompressSync(plain[name])
+      const compressed = await compress(plain[name])
       const sealed = encryptPart(compressed, issued.plaintext, rawLogAad(identity, name))
       bodies[name] = sealed.body
       parts[name] = {

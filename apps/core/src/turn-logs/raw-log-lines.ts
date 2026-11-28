@@ -1,6 +1,6 @@
 import { Buffer } from 'node:buffer'
 
-import { maskEnvValues, maskEnvValuesDeep } from '@repo/domain'
+import { isRawDraftLine, maskEnvValues, maskEnvValuesDeep } from '@repo/domain'
 
 // What of the raw output of a turn's CLI goes to raditi-logs (docs/plan/101-harness-reliability.md,
 // К2, ОН19): every stdout line but the wrapper's `raditi_draft` rows (the text the client watched
@@ -18,27 +18,30 @@ export const RAW_LOG_ATTEMPT_BYTES = 40 * 1024 * 1024
 /** In place of a stdout line longer than RAW_LOG_LINE_BYTES: JSON, so the part stays JSONL. */
 export const rawLogSkippedLine = (bytes: number): string =>
   JSON.stringify({ type: 'raditi_raw_log', skipped: 'line_too_long', bytes })
+/**
+ * The first stdout line of the next segment stored after segments were dropped (the queue of the
+ * writer was full): what is missing, so a reader never takes the log for whole.
+ */
+export const rawLogDroppedLine = (dropped: RawLogDropped): string =>
+  JSON.stringify({ type: 'raditi_raw_log', skipped: 'segments_dropped', ...dropped })
+export interface RawLogDropped {
+  segments: number
+  stdoutLines: number
+  bytes: number
+}
 /** The last line of a part whose attempt reached RAW_LOG_ATTEMPT_BYTES. */
 export const RAW_LOG_TRUNCATED_LINE = JSON.stringify({ type: 'raditi_raw_log', truncated: true })
 export const RAW_LOG_TRUNCATED_TEXT = '\n[raditi: raw log truncated]\n'
+/**
+ * In place of a stderr line longer than RAW_LOG_LINE_BYTES. The line is dropped, not cut: stderr is
+ * masked by whole lines, and a cut could keep half of a value no mask matches.
+ */
+export const RAW_LOG_STDERR_SKIPPED_TEXT = '\n[raditi: raw stderr line skipped: too long]\n'
 
 const utf8 = (text: string) => Buffer.byteLength(text, 'utf8')
 
-/** A wrapper's draft row: `{"type":"raditi_draft", …}` and nothing else. */
-export function isDraftLine(line: string): boolean {
-  if (!line.includes('raditi_draft')) return false
-  try {
-    const row: unknown = JSON.parse(line)
-    return (
-      row !== null &&
-      typeof row === 'object' &&
-      !Array.isArray(row) &&
-      (row as { type?: unknown }).type === 'raditi_draft'
-    )
-  } catch {
-    return false
-  }
-}
+/** A wrapper's draft row: `{"type":"raditi_draft", …}` and nothing else (the runner drops the same). */
+export const isDraftLine = isRawDraftLine
 
 /**
  * A line with every value masked: JSON string by string (a value with a quote in it may spell the
@@ -81,6 +84,8 @@ export class RawLogBuffer {
   #stdout: string[] = []
   #stderr = ''
   #stderrTail = ''
+  /** A too long stderr line was dropped: the rest of it, up to its newline, is dropped too. */
+  #stderrSkipping = false
   #bytes = 0
   #total = 0
   #truncated = false
@@ -111,16 +116,23 @@ export class RawLogBuffer {
 
   appendStderr(text: string): void {
     if (this.#truncated || text.length === 0) return
-    const joined = this.#stderrTail + text
+    let joined = this.#stderrTail + text
+    if (this.#stderrSkipping) {
+      const end = joined.indexOf('\n')
+      if (end < 0) return
+      this.#stderrSkipping = false
+      joined = joined.slice(end + 1)
+    }
     const newline = joined.lastIndexOf('\n')
     if (newline < 0) {
-      // A line without an end is kept whole up to the limit of a line, then taken as it is.
+      // A line without an end waits whole up to the limit of a line; past it the line is dropped.
       if (utf8(joined) <= RAW_LOG_LINE_BYTES) {
         this.#stderrTail = joined
         return
       }
       this.#stderrTail = ''
-      this.#pushStderr(joined)
+      this.#stderrSkipping = true
+      this.#pushStderrText(RAW_LOG_STDERR_SKIPPED_TEXT)
       return
     }
     this.#stderrTail = joined.slice(newline + 1)
@@ -143,7 +155,10 @@ export class RawLogBuffer {
   }
 
   #pushStderr(text: string): void {
-    const masked = maskEnvValues(text, this.values)
+    this.#pushStderrText(maskEnvValues(text, this.values))
+  }
+
+  #pushStderrText(masked: string): void {
     if (!this.#admit(utf8(masked))) {
       this.#stderr += RAW_LOG_TRUNCATED_TEXT
       return

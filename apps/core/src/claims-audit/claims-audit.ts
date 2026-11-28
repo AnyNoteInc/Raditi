@@ -1,3 +1,4 @@
+import { Counter, type Registry } from '@prometheus-io/client'
 import { insertFeedEvent, type PrismaClient } from '@repo/db'
 import {
   feedFactsPayloadSchema,
@@ -31,9 +32,45 @@ import {
 // own, only when something is found. The platform pays (the key's task is not billable). Nothing
 // here ever touches the turn's result: every failure is a line of the log with ids only.
 
-/** How an audit ended, for the log. */
+/** How an audit ended, for the log and the metric. */
 export type ClaimsAuditOutcome =
   'told' | 'clean' | 'skipped' | 'audited' | 'off' | 'refused' | 'timeout' | 'failed'
+export const claimsAuditOutcomes: readonly ClaimsAuditOutcome[] = [
+  'told',
+  'clean',
+  'skipped',
+  'audited',
+  'off',
+  'refused',
+  'timeout',
+  'failed',
+]
+
+/**
+ * `raditi_claims_audit_total{outcome}` — every audit, `told` (something found and shown), `clean`
+ * (nothing found) and the rest of the closed set — and `raditi_claims_audit_claims_total`, the
+ * claims shown. No ids in a label (CLAUDE.md); the ids stay in the log line.
+ */
+export function claimsAuditMetrics(
+  registry: Registry,
+): (outcome: ClaimsAuditOutcome, told: number) => void {
+  const audits = new Counter({
+    name: 'raditi_claims_audit_total',
+    help: 'Audits of the claims of completed turns, by outcome',
+    labelNames: ['outcome'],
+    registers: [registry],
+  })
+  const claims = new Counter({
+    name: 'raditi_claims_audit_claims_total',
+    help: 'Claims the audit of completed turns showed below the answer',
+    registers: [registry],
+  })
+  for (const outcome of claimsAuditOutcomes) audits.inc({ outcome }, 0)
+  return (outcome, told) => {
+    audits.inc({ outcome })
+    if (told > 0) claims.inc(told)
+  }
+}
 
 export interface ClaimsAuditKeys {
   issue: typeof issueClaimsAuditKey
@@ -49,6 +86,8 @@ export interface ClaimsAuditDependencies {
   /** The backends of the gateway; only those that declare the platform's own calls are used. */
   backends: readonly LlmBackend[]
   logger?: { log(message: string): void; warn(message: string): void }
+  /** Every audit that ran, with the claims it showed (claimsAuditMetrics). */
+  onOutcome?: (outcome: ClaimsAuditOutcome, told: number) => void
   fetch?: typeof fetch
   /** The keys; the real ones by default (a test passes fakes). */
   keys?: ClaimsAuditKeys
@@ -121,6 +160,11 @@ export class ClaimsAudit {
     this.#deps.logger?.log(
       `claims_audit task=${taskId} turn=${turn} outcome=${outcome} told=${told} ms=${Date.now() - started}`,
     )
+    try {
+      this.#deps.onOutcome?.(outcome, told)
+    } catch {
+      // A metric never fails an audit.
+    }
     return outcome
   }
 
@@ -263,6 +307,8 @@ export function createClaimsAudit(input: {
   gatewayOrigin: string | undefined
   backends: readonly LlmBackend[]
   logger?: ClaimsAuditDependencies['logger']
+  /** core's registry: the audit's metrics (claimsAuditMetrics). */
+  registry?: Registry
 }): ClaimsAudit {
   return new ClaimsAudit({
     db: input.db,
@@ -270,5 +316,6 @@ export function createClaimsAudit(input: {
     gatewayOrigin: input.gatewayOrigin ?? null,
     backends: input.backends,
     ...(input.logger ? { logger: input.logger } : {}),
+    ...(input.registry ? { onOutcome: claimsAuditMetrics(input.registry) } : {}),
   })
 }

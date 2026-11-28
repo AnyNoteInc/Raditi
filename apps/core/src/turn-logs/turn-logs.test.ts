@@ -5,9 +5,11 @@ import { describe, expect, it, vi } from 'vitest'
 
 import {
   RAW_LOG_LINE_BYTES,
+  RAW_LOG_STDERR_SKIPPED_TEXT,
   RAW_LOG_SEGMENT_BYTES,
   RawLogBuffer,
   isDraftLine,
+  rawLogDroppedLine,
   rawStdoutLine,
 } from './raw-log-lines.ts'
 import { openRawLog, rawLogObjectKeys, sealRawLog, storeRawLog } from './raw-log-seal.ts'
@@ -124,6 +126,18 @@ describe('raw log lines', () => {
     const segment = buffer.take(true)!
     expect(segment.stderr).toBe(`error: ${ENV_VALUE_MASK} failed\nnext`)
     expect(buffer.take(true)).toBeNull()
+  })
+
+  it('drops a stderr line past the line limit to its newline instead of cutting a value in two', () => {
+    const buffer = new RawLogBuffer([SECRET])
+    buffer.appendStderr('ok\n')
+    buffer.appendStderr(`${'x'.repeat(RAW_LOG_LINE_BYTES - 3)}KEY=${SECRET.slice(0, 7)}`)
+    buffer.appendStderr(`${SECRET.slice(7)} still the same line`)
+    buffer.appendStderr(' and more\nafter\n')
+    const segment = buffer.take(true)!
+    expect(segment.stderr).toBe(`ok\n${RAW_LOG_STDERR_SKIPPED_TEXT}after\n`)
+    expect(segment.stderr).not.toContain(SECRET.slice(0, 7))
+    expect(segment.stderr).not.toContain(SECRET.slice(7))
   })
 })
 
@@ -249,6 +263,66 @@ describe('RawTurnLogs', () => {
     expect(rows).toHaveLength(1)
   })
 
+  describe('a full queue', () => {
+    const LINE = 'q'.repeat(200_000)
+    const PER_SEGMENT = Math.ceil(RAW_LOG_SEGMENT_BYTES / (LINE.length + 1))
+    const fill = (log: ReturnType<RawTurnLogs['open']>) => {
+      for (let index = 0; index < PER_SEGMENT; index++) log.append({ stdout: [LINE] })
+    }
+    function gated() {
+      const secrets = fakeTransit()
+      let open!: () => void
+      const gate = new Promise<void>((resolve) => (open = resolve))
+      const issue = secrets.transitDataKey.getMockImplementation()!
+      secrets.transitDataKey.mockImplementation(async (key: string) => {
+        await gate
+        return issue(key)
+      })
+      const { storage } = fakeStorage()
+      const { store, rows } = fakeRows()
+      const onSegment = vi.fn()
+      const log = new RawTurnLogs({ rows: store, storage, secrets, logger: quiet, onSegment }).open(
+        ref,
+        { envValues: [], credentials: [] },
+      )
+      const read = (index: number) =>
+        openRawLog(storage, secrets, rows[index]!.prefix, {
+          ...ref,
+          seq: rows[index]!.seq,
+          logId: rows[index]!.id,
+        })
+      return { log, rows, onSegment, open, read }
+    }
+    const marker = (segments: number) =>
+      rawLogDroppedLine({
+        segments,
+        stdoutLines: segments * PER_SEGMENT,
+        bytes: segments * PER_SEGMENT * (LINE.length + 1),
+      })
+
+    it('starts the next stored segment with a line naming what was dropped', async () => {
+      const { log, rows, onSegment, open, read } = gated()
+      for (let segment = 0; segment < 5; segment++) fill(log)
+      expect(onSegment.mock.calls.filter(([outcome]) => outcome === 'dropped')).toHaveLength(2)
+      open()
+      await vi.waitFor(() => expect(rows.filter((row) => row.written)).toHaveLength(3))
+      log.append({ stdout: ['tail'] })
+      await log.close()
+      expect(rows).toHaveLength(4)
+      expect((await read(3)).stdout).toBe(`${marker(2)}\ntail\n`)
+    })
+
+    it('stores the line alone at close when the last segments were dropped', async () => {
+      const { log, rows, open, read } = gated()
+      for (let segment = 0; segment < 4; segment++) fill(log)
+      const closing = log.close()
+      open()
+      await closing
+      expect(rows).toHaveLength(4)
+      expect((await read(3)).stdout).toBe(`${marker(1)}\n`)
+    })
+  })
+
   it('writes nothing for an attempt without output', async () => {
     const { store, rows } = fakeRows()
     const log = new RawTurnLogs({
@@ -264,9 +338,22 @@ describe('RawTurnLogs', () => {
 })
 
 describe('RetentionSweep', () => {
-  function rowsOf(expired: string[], layout: number[], searches: number[]) {
+  const segmentsOf = (ids: string[]) =>
+    ids.map((id, seq) => ({
+      id,
+      workspaceId: ref.workspaceId,
+      taskId: ref.taskId,
+      turnNo: 1,
+      epoch: 1,
+      seq,
+      prefix: `tasks/${ref.taskId}/turns/1/${id}/`,
+      createdAt: new Date(0),
+    }))
+
+  function rowsOf(expired: string[], layout: number[], searches: number[], orphans: string[] = []) {
     const deleted: string[] = []
     const rows: RetentionRows = {
+      orphanRawLogs: vi.fn(async () => segmentsOf(orphans)),
       expiredRawLogs: vi.fn(async () =>
         expired.map((id, seq) => ({
           id,
@@ -305,6 +392,18 @@ describe('RetentionSweep', () => {
       ['layout_check', 5_012],
       ['web_search', 3],
     ])
+  })
+
+  it('deletes the segments of a deleted workspace whatever their age', async () => {
+    const { storage } = fakeStorage()
+    const { rows, deleted } = rowsOf([], [], [], ['gone'])
+    const onSwept = vi.fn()
+    await new RetentionSweep({ rows, storage, logger: quiet, onSwept }).tick()
+    expect(storage.delete.mock.calls.map(([, key]) => key)).toEqual(
+      rawLogObjectKeys(`tasks/${ref.taskId}/turns/1/gone/`),
+    )
+    expect(deleted).toEqual(['gone'])
+    expect(onSwept.mock.calls).toEqual([['raw_log_orphan', 1]])
   })
 
   it('keeps the row of a segment whose object could not be deleted, and goes on', async () => {

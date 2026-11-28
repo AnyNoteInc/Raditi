@@ -12,6 +12,8 @@ import {
   turnSnapshotPrefix,
   TURN_PUBLICATION_GRACE_MS,
   workspaceTransitKey,
+  runnerReportSchema,
+  type ExecHandle,
   type Sandbox,
   type SandboxSpec,
   type SnapshotPartName,
@@ -522,6 +524,41 @@ describe('SandboxRunner commands', () => {
     expect(lines).toContain(
       'A turn lost its site lease: its agent is stopped and its container removed',
     )
+  })
+
+  it('carries the raw output with its batches and the exit, valid for core (plan 101, К2)', async () => {
+    const side = sandboxSide()
+    const core = scriptedCore()
+    const stdout = Buffer.from(events.map((event) => JSON.stringify(event) + '\n').join(''))
+    const agent: ExecHandle = {
+      id: 'exec1',
+      output: async function* () {
+        yield { stream: 'stderr' as const, offset: 0, data: Buffer.from('warning\n') }
+        yield { stream: 'stdout' as const, offset: 0, data: stdout }
+        yield { stream: 'stderr' as const, offset: 8, data: Buffer.from('bye\n') }
+      },
+      wait: async () => ({ code: 0, reason: 'exited' as const }),
+      kill: vi.fn(async () => {}),
+    }
+    const exec = vi.mocked(side.sandbox.exec)
+    const platform = exec.getMockImplementation()!
+    exec.mockImplementation(async (spec) => {
+      const handle = await platform(spec)
+      return handle.id === 'exec1' ? agent : handle
+    })
+    startRunner(core.transport, side.executor)
+    await core.send(prepareCommand())
+    await vi.waitFor(() => expect(core.types()).toEqual(['created', 'prepared']))
+    await core.send(command('launch', { timeoutMs: 60_000 }))
+    await vi.waitFor(() => expect(core.types().at(-1)).toBe('exited'))
+
+    const sent = core.reports.filter((report) => ['output', 'exited'].includes(report.type))
+    for (const report of sent) expect(runnerReportSchema.safeParse(report).success).toBe(true)
+    // stderr read before the batch rides with it; what came after the last batch, with the exit.
+    expect(sent.map((report) => [report.type, 'raw' in report ? report.raw : undefined])).toEqual([
+      ['output', { stdout: events.map((event) => JSON.stringify(event)), stderr: 'warning\n' }],
+      ['exited', { stderr: 'bye\n' }],
+    ])
   })
 
   it('reads the output again from where core stands after a gap', async () => {

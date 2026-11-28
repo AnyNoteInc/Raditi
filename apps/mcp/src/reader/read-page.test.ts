@@ -4,11 +4,11 @@ import {
   readPageResultSchema,
   toolCallCodeSchema,
 } from '@repo/domain'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
 import { PageFetchError, type FetchedPage } from './page-fetch.ts'
-import { McpPageReader, readPageRefusals } from './read-page.ts'
+import { McpPageReader, READER_BUSY_MESSAGE, readPageRefusals } from './read-page.ts'
 import { wikipediaArticle } from './wikipedia.ts'
 
 const scope = {
@@ -221,6 +221,48 @@ describe('McpPageReader', () => {
       ok: true,
       source: 'wikipedia',
       url: 'https://ru.wikipedia.org/wiki/%D0%9C%D0%B0%D0%BB%D1%8B%D0%B9_%D0%B1%D0%B8%D0%B7%D0%BD%D0%B5%D1%81',
+    })
+  })
+
+  describe('the wait for a slot', () => {
+    function busyReader(queueWaitMs: number) {
+      const lines: string[] = []
+      const releases: Array<() => void> = []
+      const reader = new McpPageReader({
+        concurrency: 1,
+        queueWaitMs,
+        log: (line) => lines.push(line),
+        fetch: () => new Promise<FetchedPage>((resolve) => releases.push(() => resolve(page()))),
+      })
+      return { reader, lines, releases }
+    }
+
+    it('refuses with PAGE_TIMEOUT at its deadline, gives the read back and keeps the slot', async () => {
+      const { reader, lines, releases } = busyReader(20)
+      const first = reader.read(scope, 'https://slow.example/a')
+      const waited = await reader.read(scope, 'https://site.example/b')
+      expect(waited).toEqual({ ok: false, code: 'PAGE_TIMEOUT', message: READER_BUSY_MESSAGE })
+      expect(lines.at(-1)).toMatch(/host=site\.example status=0 .*code=PAGE_TIMEOUT .*queue=full$/)
+      expect(releases).toHaveLength(1)
+      releases[0]!()
+      expect((await first).ok).toBe(true)
+      // The slot is free again; the host of the refused read is not counted as failing.
+      const third = reader.read(scope, 'https://site.example/b')
+      await vi.waitFor(() => expect(releases).toHaveLength(2))
+      releases[1]!()
+      expect((await third).ok).toBe(true)
+    })
+
+    it('hands the slot over in order and never runs more than the limit', async () => {
+      const { reader, releases } = busyReader(10_000)
+      const answers = [1, 2, 3].map((n) => reader.read(scope, `https://site.example/${n}`))
+      await vi.waitFor(() => expect(releases).toHaveLength(1))
+      releases[0]!()
+      await vi.waitFor(() => expect(releases).toHaveLength(2))
+      releases[1]!()
+      await vi.waitFor(() => expect(releases).toHaveLength(3))
+      releases[2]!()
+      expect((await Promise.all(answers)).every((answer) => answer.ok)).toBe(true)
     })
   })
 

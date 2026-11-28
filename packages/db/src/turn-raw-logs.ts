@@ -134,6 +134,27 @@ export async function listExpiredTurnRawLogs(
   return rows.map(stored)
 }
 
+/**
+ * Segments whose workspace or task row is gone, oldest first (docs/plan/101-harness-reliability.md,
+ * К2, default of 28.11.2026): the raw logs of a deleted workspace leave with it. The rows keep no
+ * foreign keys, so a deletion of the workspace (its tasks go with it) leaves them for the sweep,
+ * which deletes the objects and then the row, as it does past the retention.
+ */
+export async function listOrphanTurnRawLogs(
+  db: RawDb,
+  input: { limit: number },
+): Promise<StoredTurnRawLog[]> {
+  const limit = z.number().int().min(1).max(1_000).parse(input.limit)
+  const rows = await db.$queryRaw<StoredRow[]>`
+    SELECT l.id, l.workspace_id, l.task_id, l.turn_no, l.epoch, l.seq, l.prefix, l.created_at
+      FROM turn_raw_logs l
+     WHERE NOT EXISTS (SELECT 1 FROM workspaces w WHERE w.id = l.workspace_id)
+        OR NOT EXISTS (SELECT 1 FROM tasks t WHERE t.id = l.task_id)
+     ORDER BY l.created_at, l.id
+     LIMIT ${limit}::int`
+  return rows.map(stored)
+}
+
 /** The objects of the segment are gone: its row goes too. */
 export async function deleteTurnRawLog(db: RawDb, input: { id: string }): Promise<boolean> {
   const id = uuid.parse(input.id)

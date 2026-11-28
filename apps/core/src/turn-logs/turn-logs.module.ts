@@ -53,7 +53,7 @@ const segmentOutcomes: readonly RawLogOutcome[] = ['written', 'failed', 'dropped
       useFactory: (db: PrismaClient, storage: ObjectStorage, registry: Registry) => {
         const swept = new Counter({
           name: 'raditi_retention_swept_total',
-          help: 'Raw turn log segments and fact rows of turns removed by age',
+          help: 'Raw turn log segments and fact rows of turns removed by age, or with their workspace or task',
           labelNames: ['kind'],
           registers: [registry],
         })

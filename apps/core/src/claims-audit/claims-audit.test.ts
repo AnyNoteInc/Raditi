@@ -1,7 +1,13 @@
+import { Registry } from '@prometheus-io/client'
 import { DomainError, readFeedRow, type LlmBackend } from '@repo/domain'
 import { describe, expect, it, vi } from 'vitest'
 
-import { ClaimsAudit, type ClaimsAuditKeys } from './claims-audit.ts'
+import {
+  ClaimsAudit,
+  claimsAuditMetrics,
+  type ClaimsAuditKeys,
+  type ClaimsAuditOutcome,
+} from './claims-audit.ts'
 import { CLAIMS_AUDIT_TOOL } from './audit-request.ts'
 
 // The audit of the claims of a completed turn (docs/plan/101-harness-reliability.md, К3, ОН20)
@@ -114,7 +120,12 @@ function audit(
   db: ReturnType<typeof fakeDb>['db'],
   keys: ClaimsAuditKeys,
   gateway: ReturnType<typeof fakeGateway>,
-  patch: { enabled?: boolean; callMs?: number; gatewayOrigin?: string | null } = {},
+  patch: {
+    enabled?: boolean
+    callMs?: number
+    gatewayOrigin?: string | null
+    onOutcome?: (outcome: ClaimsAuditOutcome, told: number) => void
+  } = {},
 ) {
   const logger = { log: vi.fn(), warn: vi.fn() }
   const service = new ClaimsAudit({
@@ -127,6 +138,7 @@ function audit(
     keys,
     logger,
     ...(patch.callMs ? { callMs: patch.callMs } : {}),
+    ...(patch.onOutcome ? { onOutcome: patch.onOutcome } : {}),
   })
   return { service, logger }
 }
@@ -268,6 +280,30 @@ describe('ClaimsAudit', () => {
     service.schedule(taskId, 2)
     await service.drain()
     expect(gateway.calls).toHaveBeenCalledTimes(1)
+  })
+
+  it('counts every audit by outcome and the claims shown, with no id in a label', async () => {
+    const registry = new Registry()
+    const onOutcome = claimsAuditMetrics(registry)
+    const run = (gateway: ReturnType<typeof fakeGateway>, state: FakeState = {}) =>
+      audit(fakeDb(state).db, fakeKeys(), gateway, { onOutcome }).service.audit(taskId, 1)
+    await run(
+      fakeGateway([
+        { kind: 'arithmetic', quote: 'выросла вдвое', evidence: 'x' },
+        { kind: 'unsourced', quote: 'со 100 до 160 тысяч рублей', evidence: 'y' },
+      ]),
+    )
+    await run(fakeGateway([]))
+    await run(fakeGateway('not a list'))
+    await run(fakeGateway([]), { answer: null })
+    const text = await registry.metrics()
+    expect(text).toContain('raditi_claims_audit_total{outcome="told"} 1')
+    expect(text).toContain('raditi_claims_audit_total{outcome="clean"} 1')
+    expect(text).toContain('raditi_claims_audit_total{outcome="failed"} 1')
+    expect(text).toContain('raditi_claims_audit_total{outcome="skipped"} 1')
+    expect(text).toContain('raditi_claims_audit_total{outcome="timeout"} 0')
+    expect(text).toContain('raditi_claims_audit_claims_total 2')
+    expect(text).not.toContain(taskId)
   })
 
   it('logs ids and counts only, never the texts of the turn', async () => {

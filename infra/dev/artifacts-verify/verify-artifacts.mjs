@@ -44,7 +44,8 @@ const { values } = parseArgs({
     seconds: { type: 'string', default: '20' },
     // `canvas` — only the canvas and the renderer (88.15–88.15в), after the migrations;
     // `diagrams` — only the renderer of diagrams for chat answers (88.24г, plan 91); `slides` —
-    // only «Презентация» (88.25г); `images` — only «Изображение» (88.26в).
+    // only «Презентация» (88.25г); `images` — only «Изображение» (88.26в); `layout` — only
+    // `artifact_layout` with a batch of frames on a deck of 22 slides (plan 101, С7).
     only: { type: 'string' },
   },
 })
@@ -171,6 +172,11 @@ try {
     if (only('slides')) {
       const { slidesOnChromium } = await import('./slides.mjs')
       await slidesOnChromium({ root, databaseUrl, check })
+    }
+    // Plan 101, С7: `artifact_layout` with a batch of frames on a deck of 22 slides.
+    if (only('layout')) {
+      const { layoutBatchOnChromium } = await import('./layout-batch.mjs')
+      await layoutBatchOnChromium({ root, databaseUrl, check })
     }
     // 88.26в: «Изображение» — pictures in their sizes, their thumbnails and their PNG.
     if (only('images')) {

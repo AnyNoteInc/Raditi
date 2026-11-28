@@ -280,13 +280,34 @@ export interface TurnRawOutput {
   stderr?: string
 }
 
+/**
+ * A wrapper's draft row of the raw output — `{"type":"raditi_draft", …}` and nothing else: the
+ * text the client watched grow, repeated in the finished events. The sealed log keeps none, and a
+ * runner does not carry them to core.
+ */
+export function isRawDraftLine(line: string): boolean {
+  if (!line.includes('raditi_draft')) return false
+  try {
+    const row: unknown = JSON.parse(line)
+    return (
+      row !== null &&
+      typeof row === 'object' &&
+      !Array.isArray(row) &&
+      (row as { type?: unknown }).type === 'raditi_draft'
+    )
+  } catch {
+    return false
+  }
+}
+
 export interface TurnAgentExec {
   readonly execId: string
   /**
    * Resolves once the output ended. The next batch is read only after `record` resolved, so a
    * durable cursor never runs ahead of the journal; a rejection stops reading. `raw`, when given,
-   * receives the raw output for the sealed log; it must never throw, and an executor that cannot
-   * deliver it (the runner, for now) ignores it.
+   * receives the raw output for the sealed log; it must never throw. A remote executor passes on
+   * what its runner carried with each accepted batch and with the exit (runnerRawOutputSchema):
+   * nothing from an older runner.
    */
   output(
     record: (batch: TurnOutputBatch) => Promise<void>,

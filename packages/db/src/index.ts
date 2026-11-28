@@ -629,6 +629,7 @@ export {
   TURN_RAW_LOG_RETENTION_DAYS,
   deleteTurnRawLog,
   listExpiredTurnRawLogs,
+  listOrphanTurnRawLogs,
   listTurnRawLogs,
   markTurnRawLogWritten,
   openTurnRawLog,

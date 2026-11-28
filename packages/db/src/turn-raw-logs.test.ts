@@ -11,6 +11,7 @@ import type { PrismaClient } from './generated/prisma/client.ts'
 import {
   deleteTurnRawLog,
   listExpiredTurnRawLogs,
+  listOrphanTurnRawLogs,
   listTurnRawLogs,
   markTurnRawLogWritten,
   openTurnRawLog,
@@ -74,6 +75,27 @@ describe.skipIf(!databaseUrl)('PostgreSQL: raw logs of turns and the retention o
     expect(expired.map((row) => row.id)).not.toContain(fresh.id)
     expect(await deleteTurnRawLog(db, { id: old.id })).toBe(true)
     expect(await deleteTurnRawLog(db, { id: old.id })).toBe(false)
+  })
+
+  it('finds the segments of a deleted workspace, and only those', async () => {
+    const workspace = await db.workspace.create({
+      data: { name: 'Synthetic raw log verification', dataClass: 'synthetic' },
+    })
+    const task = await db.task.create({
+      data: { workspaceId: workspace.id, status: 'running', modelClass: 'standard' },
+    })
+    const ref = { workspaceId: workspace.id, taskId: task.id, turnNo: 1, epoch: 1 }
+    const live = await openTurnRawLog(db, { ...ref, seq: 0 })
+    const ofMissingTask = await openTurnRawLog(db, { ...ref, taskId: randomUUID(), seq: 0 })
+    const ids = async () => (await listOrphanTurnRawLogs(db, { limit: 1_000 })).map((r) => r.id)
+    expect(await ids()).not.toContain(live.id)
+    expect(await ids()).toContain(ofMissingTask.id)
+
+    await db.task.delete({ where: { id: task.id } })
+    await db.workspace.delete({ where: { id: workspace.id } })
+    expect(await ids()).toContain(live.id)
+    expect(await deleteTurnRawLog(db, { id: live.id })).toBe(true)
+    expect(await deleteTurnRawLog(db, { id: ofMissingTask.id })).toBe(true)
   })
 
   it('deletes layout checks and searches past their retention in batches', async () => {

@@ -1484,8 +1484,10 @@ describe.each(executorKinds)('PoC TurnSupervisor (%s executor)', (kind) => {
         stdout: nativeEvents.map((event) => JSON.stringify(event)),
       })
     } else {
-      // The runner protocol does not carry the raw output yet (plan 101, К2, not done).
-      expect(appended).toEqual([])
+      // The runner carries what it read before a batch with that batch: stderr and stdout at once.
+      expect(appended).toEqual([
+        { stdout: nativeEvents.map((event) => JSON.stringify(event)), stderr: 'warning\n' },
+      ])
     }
     expect(close).toHaveBeenCalledOnce()
   })

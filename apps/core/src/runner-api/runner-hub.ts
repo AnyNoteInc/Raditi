@@ -723,7 +723,7 @@ export class RunnerHub implements OnApplicationShutdown {
         const exec = live.exec
         if (!exec || exec.execId !== report.execId) throw RunnerApiError.of('COMMAND_CLOSED')
         if (report.type === 'output') await exec.deliver(report)
-        else await exec.exited(report.exit)
+        else await exec.exited(report.exit, report.raw)
         return
       }
       case 'quiesced':
