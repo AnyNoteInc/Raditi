@@ -1,0 +1,630 @@
+/* The studio of the first screen, the possibilities one at a time and the cards of the examples
+   (F★ «Тихая мощь», docs/plan/103). The colours of F★ are variables of the page; the times are
+   those of the theme and of the page. */
+.studio {
+  /* A turn of the sign of the line while the first step is at work. */
+  --ease-linear: linear;
+  width: 100%;
+  max-width: 960px;
+  margin: 32px auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: left;
+}
+
+/* The line of a request: the sign, the words, the button. */
+.composer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 8px 8px 16px;
+  border: 1.5px solid var(--f-border);
+  border-radius: var(--raditi-radius-pill);
+  background: var(--f-surface);
+  box-shadow: var(--f-shadow);
+  transition:
+    border-color var(--raditi-motion-fast) var(--raditi-ease-out),
+    box-shadow var(--raditi-motion-fast) var(--raditi-ease-out);
+}
+.composer:focus-within {
+  border-color: var(--raditi-accent);
+  box-shadow:
+    0 0 0 4px var(--raditi-accent-border-soft),
+    var(--f-shadow);
+}
+.composerSign {
+  display: flex;
+  flex: none;
+}
+.input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  border: 0;
+  background: transparent;
+  color: var(--raditi-ink);
+  font-size: 16px;
+  font-weight: 500;
+}
+/* The line itself shows the focus: the outline of the input would stand inside the pill. */
+.input:focus-visible {
+  outline: none;
+}
+.input::placeholder {
+  color: var(--raditi-graphite);
+}
+.run {
+  flex: none;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: var(--raditi-radius-pill);
+  background: var(--raditi-ink);
+  color: var(--raditi-paper);
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background var(--raditi-motion-fast) var(--raditi-ease-out),
+    color var(--raditi-motion-fast) var(--raditi-ease-out),
+    transform var(--raditi-motion-fast) var(--raditi-ease-out);
+}
+
+/* Five examples, each one request. */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.chip {
+  min-height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--f-border);
+  border-radius: var(--raditi-radius-pill);
+  background: var(--f-surface);
+  color: var(--raditi-ink);
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background var(--raditi-motion-fast) var(--raditi-ease-out),
+    color var(--raditi-motion-fast) var(--raditi-ease-out),
+    border-color var(--raditi-motion-fast) var(--raditi-ease-out),
+    transform var(--raditi-motion-fast) var(--raditi-ease-out);
+}
+.chip[aria-pressed='true'] {
+  border-color: var(--raditi-ink);
+  background: var(--raditi-ink);
+  color: var(--raditi-paper);
+  font-weight: 600;
+}
+
+/* The card of the work: the steps on the left, the result on the right. */
+.panes {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
+  gap: 20px;
+  padding: 22px;
+  border: 1px solid var(--f-border);
+  border-radius: var(--f-radius);
+  background: var(--f-surface);
+  box-shadow: var(--f-shadow);
+}
+.paneResult {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  transition: opacity var(--raditi-motion-base) var(--raditi-ease-out);
+}
+.panes[data-busy] .paneResult {
+  opacity: 0.35;
+}
+.paneSteps {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding-right: 20px;
+  border-right: 1px solid var(--f-border);
+}
+.kicker {
+  color: var(--raditi-graphite);
+  font-size: 13px;
+  font-weight: 600;
+}
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--f-bg);
+  color: var(--raditi-graphite);
+  font-size: 14px;
+  line-height: 1.4;
+  transition:
+    background var(--raditi-motion-base) var(--raditi-ease-out),
+    color var(--raditi-motion-base) var(--raditi-ease-out);
+}
+.step[data-state='done'] {
+  background: var(--f-done);
+  color: var(--raditi-ink);
+}
+.step[data-state='now'] {
+  background: var(--f-now);
+  color: var(--raditi-ink);
+  font-weight: 600;
+}
+.stepSign {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  color: var(--f-live);
+}
+.stepSign i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.step[data-state='now'] .stepSign {
+  color: var(--raditi-accent-text);
+}
+.step[data-state='wait'] .stepSign {
+  color: var(--raditi-graphite);
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--f-border);
+  font-size: 13px;
+}
+.safeNote {
+  color: var(--raditi-graphite);
+}
+.undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--raditi-accent-text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background var(--raditi-motion-fast) var(--raditi-ease-out),
+    border-color var(--raditi-motion-fast) var(--raditi-ease-out),
+    transform var(--raditi-motion-fast) var(--raditi-ease-out);
+}
+.undo:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* A result: its title, the request of the visitor, the rows, a page, a letter. */
+.resultTitle {
+  margin-bottom: 10px;
+  color: var(--raditi-accent-text);
+  font-size: 14px;
+  font-weight: 700;
+}
+.ownRequest {
+  margin-bottom: 10px;
+  color: var(--raditi-graphite);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--f-border);
+  border-radius: 10px;
+  background: var(--f-surface);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.row > * {
+  min-width: 0;
+}
+.row[data-marked] {
+  border-color: var(--f-marked-border);
+  background: var(--f-marked);
+  font-weight: 600;
+}
+.row strong {
+  flex: none;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.letter {
+  font-size: 15px;
+  line-height: 1.55;
+}
+.link {
+  align-self: flex-start;
+  max-width: 100%;
+  margin-bottom: 8px;
+  padding: 6px 12px;
+  border-radius: var(--raditi-radius-pill);
+  background: var(--raditi-marker);
+  color: var(--raditi-ink);
+  font-family: var(--font-jetbrains), monospace;
+  font-size: 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* An address of the pages: its dots must not break the line. */
+.nowrap {
+  white-space: nowrap;
+}
+
+/* «Просто снаружи. Мощно внутри.»: the heading and the tabs in one row, the stage under them. */
+.powerHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px 32px;
+  margin-bottom: 28px;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tab {
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--f-border);
+  border-radius: var(--raditi-radius-pill);
+  background: var(--f-surface);
+  color: var(--raditi-ink);
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+  transition:
+    background var(--raditi-motion-fast) var(--raditi-ease-out),
+    color var(--raditi-motion-fast) var(--raditi-ease-out),
+    border-color var(--raditi-motion-fast) var(--raditi-ease-out),
+    transform var(--raditi-motion-fast) var(--raditi-ease-out);
+}
+.tab[aria-selected='true'] {
+  border-color: var(--raditi-ink);
+  background: var(--raditi-ink);
+  color: var(--raditi-marker);
+}
+.stage {
+  display: grid;
+  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+  align-items: center;
+  gap: clamp(20px, 3.5vw, 44px);
+  padding: clamp(22px, 3vw, 34px);
+  border: 1px solid var(--f-border);
+  border-radius: var(--f-radius);
+  background: var(--f-surface);
+  box-shadow: var(--f-shadow);
+}
+.stage > * {
+  min-width: 0;
+}
+.copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.copy h3 {
+  font-family: var(--font-unbounded), sans-serif;
+  font-size: clamp(20px, 2vw, 25px);
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+.copy p {
+  color: var(--raditi-graphite);
+  font-size: 16px;
+  line-height: 1.6;
+}
+.visual {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--f-border);
+  border-radius: 16px;
+  background: var(--f-bg);
+}
+.bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--f-border);
+}
+.barStatus {
+  min-width: 0;
+  color: var(--raditi-graphite);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.takeover {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--raditi-ink);
+  border-radius: var(--raditi-radius-pill);
+  background: var(--raditi-marker);
+  color: var(--raditi-ink);
+  font-size: 13px;
+  font-weight: 700;
+  transition:
+    background var(--raditi-motion-fast) var(--raditi-ease-out),
+    color var(--raditi-motion-fast) var(--raditi-ease-out),
+    transform var(--raditi-motion-fast) var(--raditi-ease-out);
+}
+.takeover[data-on] {
+  background: var(--raditi-ink);
+  color: var(--raditi-marker);
+}
+.sites {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.site {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 11px 12px;
+  border: 1px solid var(--f-border);
+  border-radius: 12px;
+  background: var(--f-surface);
+  color: var(--raditi-ink);
+  text-align: left;
+  transition:
+    background var(--raditi-motion-fast) var(--raditi-ease-out),
+    border-color var(--raditi-motion-fast) var(--raditi-ease-out),
+    transform var(--raditi-motion-fast) var(--raditi-ease-out);
+}
+.site[aria-pressed='true'] {
+  border-color: var(--raditi-accent);
+  background: var(--f-now);
+}
+.siteName,
+.siteNote {
+  color: var(--raditi-graphite);
+  font-size: 12px;
+}
+.sitePrice {
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.log {
+  color: var(--raditi-accent-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+/* «Один пример — одно понятное действие»: four cards in two columns. */
+.stories {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.story {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 24px;
+  border: 1px solid var(--f-border);
+  border-radius: var(--f-radius);
+  background: var(--f-surface);
+  box-shadow: var(--f-shadow);
+  transition:
+    border-color var(--raditi-motion-fast) var(--raditi-ease-out),
+    transform var(--raditi-motion-base) var(--raditi-ease-out);
+}
+.storyMeta {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.storyMeta h3 {
+  font-family: var(--font-unbounded), sans-serif;
+  font-size: 18px;
+  font-weight: 500;
+}
+.storyNumber {
+  font-family: var(--font-jetbrains), monospace;
+  color: var(--raditi-accent-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+.storyRequest {
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--f-bg-alt);
+  font-size: 15px;
+}
+.storyOut {
+  display: flex;
+  flex-direction: column;
+}
+.storyNote {
+  margin-top: 20px;
+  color: var(--raditi-graphite);
+  font-size: 14px;
+}
+
+/* States. A press looks as the hover does: the tap highlight is off, and nothing hovers on a
+   touch screen. */
+.run:active,
+.chip:active {
+  background: var(--raditi-accent);
+  border-color: var(--raditi-accent);
+  color: var(--raditi-on-accent);
+}
+.tab:active,
+.site:active {
+  border-color: var(--raditi-ink);
+}
+.undo:not(:disabled):active {
+  background: var(--f-bg-alt);
+  border-color: var(--f-border);
+}
+.takeover:active {
+  background: var(--raditi-ink);
+  color: var(--raditi-marker);
+}
+@media (hover: hover) {
+  .run:hover {
+    background: var(--raditi-accent);
+    color: var(--raditi-on-accent);
+  }
+  .chip:hover,
+  .tab:hover,
+  .site:hover {
+    border-color: var(--raditi-ink);
+  }
+  .undo:not(:disabled):hover {
+    background: var(--f-bg-alt);
+  }
+  .takeover:hover {
+    background: var(--raditi-ink);
+    color: var(--raditi-marker);
+  }
+  .story:hover {
+    border-color: var(--raditi-accent);
+  }
+}
+/* What moves is declared only where motion is welcome: the block of reduced motion of the page
+   takes away transitions, not a transform. */
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .story:hover {
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .run:active,
+  .chip:active,
+  .tab:active,
+  .site:active,
+  .undo:not(:disabled):active,
+  .takeover:active {
+    transform: scale(0.98);
+    transition-duration: var(--raditi-motion-press);
+  }
+  /* The sign of the line turns while the first step is at work. */
+  .composerSign[data-busy] {
+    animation: signTurn var(--motion-move) var(--ease-linear) infinite;
+  }
+  /* A tab brings its possibility in from a little below. */
+  .stage {
+    animation: stageIn var(--motion-swap) var(--raditi-ease-out);
+  }
+}
+@keyframes signTurn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes stageIn {
+  from {
+    opacity: 0.4;
+    transform: translateY(8px);
+  }
+}
+
+@media (max-width: 900px) {
+  .panes,
+  .stage,
+  .stories {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .paneSteps {
+    padding-right: 0;
+    padding-bottom: 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--f-border);
+  }
+  .sites {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+/* A narrow card: the value goes under its label, and a long value wraps. */
+@media (max-width: 640px) {
+  .visual .row,
+  .paneResult .row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+  }
+  .visual .row strong,
+  .paneResult .row strong {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .panes {
+    padding: 16px;
+  }
+  .story {
+    padding: 20px;
+  }
+  .tabs {
+    width: 100%;
+  }
+}
+@media (max-width: 540px) {
+  .composer {
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: 18px;
+  }
+  .run {
+    width: 100%;
+  }
+}
