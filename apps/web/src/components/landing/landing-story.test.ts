@@ -1,39 +1,69 @@
 import { describe, expect, it } from 'vitest'
 
-import { cafe, scenarioIds, scenarios } from './landing-story'
-import { plain } from './testing'
+import {
+  browserSites,
+  exampleFor,
+  exampleIds,
+  generalExample,
+  heroExamples,
+  PAGE_ADDRESS,
+  stories,
+} from './landing-story'
 
-const NBSP = '\u00a0'
+const everyText = () =>
+  [
+    ...exampleIds.flatMap((id) => {
+      const { label, request, steps, title, ...result } = heroExamples[id]
+      return [label, request, ...steps, title, JSON.stringify(result)]
+    }),
+    JSON.stringify(generalExample),
+    JSON.stringify(stories),
+    JSON.stringify(browserSites),
+  ].join('\n')
 
 describe('landing story', () => {
-  it('lists the requests of the demo in the order of their buttons', () => {
-    expect(scenarioIds).toEqual(['compare', 'letter', 'page'])
-    expect(Object.keys(scenarios)).toEqual(scenarioIds)
+  it('offers the five requests of the first screen in the order of their chips', () => {
+    expect(exampleIds.map((id) => heroExamples[id].label)).toEqual([
+      'Сравнить цены',
+      'Сделать страницу',
+      'Проверить договор',
+      'Написать письмо',
+      'Собрать расходы',
+    ])
   })
 
-  it('keeps a number with its unit in the visible text and types the labels plainly', () => {
-    for (const id of scenarioIds) {
-      const { label, ...visible } = scenarios[id]
-      expect(label).not.toContain(NBSP)
-      for (const text of Object.values(visible)) expect(text).not.toMatch(/\d [₽\p{L}]/u)
+  it('shows three steps and a result for every request', () => {
+    for (const id of exampleIds) {
+      const example = heroExamples[id]
+      expect(example.steps).toHaveLength(3)
+      expect('rows' in example || 'letter' in example).toBe(true)
     }
-    expect(scenarios.compare.after).toContain(NBSP)
   })
 
-  it('publishes the page of the third request at an address of the pages', () => {
-    expect(plain(scenarios.page.after)).toMatch(/\.pages\.raditi\.ru$/)
-    // The window itself is the fictional cafe's.
-    expect(cafe.address).toMatch(/\.example$/)
+  it('takes a request of the visitor for the example its words are closest to', () => {
+    expect(exampleFor('Ответь на письмо клиента')).toBe('letter')
+    expect(exampleFor('Сделай сайт-визитку')).toBe('page')
+    expect(exampleFor('Посмотри договор поставки')).toBe('contract')
+    expect(exampleFor('Посчитай расходы за месяц')).toBe('expenses')
+    expect(exampleFor('Сравни цены на молоко')).toBe('compare')
+    expect(exampleFor('Придумай название кофейни')).toBeNull()
   })
 
-  it('tells of no site of the client: the requests are everyday tasks', () => {
-    for (const id of scenarioIds)
-      for (const text of Object.values(scenarios[id]))
-        expect(text).not.toMatch(/(?<![а-яё])(сайт|правк)/i)
+  it('publishes a page at an address of the pages', () => {
+    expect(PAGE_ADDRESS).toMatch(/^[a-z0-9-]+\.pages\.raditi\.ru$/)
+    expect(heroExamples.page.link).toBe(PAGE_ADDRESS)
   })
 
-  it('changes something in every request', () => {
-    for (const id of scenarioIds) expect(scenarios[id].before).not.toBe(scenarios[id].after)
-    expect(cafe.banner.before).not.toBe(cafe.banner.after)
+  it('shows four examples, each with a result', () => {
+    expect(stories).toHaveLength(4)
+    for (const story of stories) expect('rows' in story || 'letter' in story).toBe(true)
+  })
+
+  it('types plain spaces: the components set the non-breaking ones', () => {
+    expect(everyText()).not.toContain('\u00a0')
+  })
+
+  it('speaks to the client without the words of the kitchen', () => {
+    expect(everyText()).not.toMatch(/агент|подключ|CMS|WordPress/i)
   })
 })

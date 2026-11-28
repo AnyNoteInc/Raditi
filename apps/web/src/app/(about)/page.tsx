@@ -1,5 +1,4 @@
 import { signupGiftCredits } from '@repo/domain/billing/credit-numbers'
-import { brandColors } from '@repo/ui/theme/tokens'
 import type { Metadata, Viewport } from 'next'
 
 import { Landing, questions } from '@/components/landing/landing'
@@ -27,8 +26,10 @@ export const metadata: Metadata = {
 }
 
 // The landing is light in every theme, so the browser chrome around it takes the colour of its
-// paper; the other routes set no theme colour and follow the theme of the visitor.
-export const viewport: Viewport = { themeColor: brandColors.paper }
+// paper — the warm paper of F★ (`--f-bg` of landing.module.css, docs/plan/103); the other routes
+// set no theme colour and follow the theme of the visitor.
+const LANDING_PAPER = '#FAF7F2'
+export const viewport: Viewport = { themeColor: LANDING_PAPER }
 
 export default async function HomePage() {
   // The plans come with the page, not after it: an anchor of the address stands where the
