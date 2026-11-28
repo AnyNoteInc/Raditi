@@ -110,7 +110,11 @@ const together = (args: { observation?: string; ref?: string }) =>
 const togetherMessage = { message: 'expected an observation and a reference together' }
 
 const shapes = {
-  web_open: { url: address },
+  /**
+   * `observe` — the answer also holds what `web_observe` would answer right after the page loaded
+   * (plan 101, Б9): one call instead of two.
+   */
+  web_open: { url: address, observe: z.boolean().optional() },
   web_observe: {
     maxChars: z
       .number()
@@ -246,6 +250,21 @@ const outcome = {
   checkpoint: browserObservedCheckpointSchema.optional(),
 }
 
+/** What `web_open` with `observe` adds: the fields of an observation beyond the outcome. */
+const openObservation = {
+  observation: browserObservationSchema.shape.observation.optional(),
+  tabs: browserObservationSchema.shape.tabs.optional(),
+  controller: browserObservationSchema.shape.controller.optional(),
+  tree: browserObservationSchema.shape.tree.optional(),
+  truncated: browserObservationSchema.shape.truncated.optional(),
+}
+const openObservedFields = ['observation', 'tabs', 'controller', 'tree', 'truncated'] as const
+const openObserved = (result: Partial<Record<(typeof openObservedFields)[number], unknown>>) => {
+  const present = openObservedFields.filter((field) => result[field] !== undefined).length
+  return present === 0 || present === openObservedFields.length
+}
+const openObservedMessage = { message: 'expected every field of the observation or none' }
+
 /** An object of the task as `web_verify` found it on the site. */
 export const browserVerifiedCheckpointSchema = z.strictObject({
   kind: z.enum(browserCheckpointKinds),
@@ -257,7 +276,10 @@ export type BrowserVerifiedCheckpoint = z.infer<typeof browserVerifiedCheckpoint
 
 /** What the worker answers each tool with; `apps/mcp` drops secrets of addresses in it. */
 export const browserToolResultSchema = z.discriminatedUnion('tool', [
-  z.strictObject({ tool: z.literal('web_open'), ...outcome }),
+  /** With `observe`, also the observation of the page it landed on (all its fields, or none). */
+  z
+    .strictObject({ tool: z.literal('web_open'), ...outcome, ...openObservation })
+    .refine(openObserved, openObservedMessage),
   z.strictObject({ tool: z.literal('web_observe'), ...browserObservationSchema.shape }),
   z.strictObject({ tool: z.literal('web_click'), ...outcome }),
   z.strictObject({ tool: z.literal('web_fill'), ...outcome }),

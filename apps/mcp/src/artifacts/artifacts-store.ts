@@ -3,6 +3,7 @@ import {
   artifactAddressees,
   artifactNamedByRun,
   admitInWindow,
+  countInWindow,
   markArtifactReadOther,
   applyArtifactOps,
   artifactBlocksChangedSince,
@@ -126,6 +127,7 @@ export function postgresArtifactsStore(
       (await db.artifact.findUnique({ where: { id: artifactId }, select: { kind: true } }))?.kind ??
       null,
     admit: (key, limit) => admitInWindow(db, { key, limit, windowMs: DAY_MS, now: now() }),
+    take: (key, limit) => countInWindow(db, { key, limit, windowMs: DAY_MS, now: now() }),
     feed: async (taskId, turnNo, row) => {
       const turn = await db.taskTurn.findFirst({ where: { taskId, turnNo }, select: { id: true } })
       await insertFeedEvent(db, { taskId, turnId: turn?.id ?? null, row })

@@ -177,6 +177,28 @@ describe('the web tools of a chat without a site (plan 61, §5.3, §5.5)', () =>
       { tool: 'web_open', url: 'https://other.example.test/' },
     ])
   })
+
+  it('passes observe on with the address, and masks the tree of the open answer', async () => {
+    const { scope, service, worker } = fixture({ scope: chat() })
+    const landed = 'https://other.example.test/reset?key=AbC123'
+    worker.action.mockResolvedValueOnce({
+      tool: 'web_open',
+      observation: 'o1',
+      page: { pageId: 1, url: landed, title: 'Сброс' },
+      tabs: [{ pageId: 1, url: landed, title: 'Сброс' }],
+      controller: 'agent',
+      tree: '- link "Удалить" [ref=e7]:\n  - /url: delete?_wpnonce=0a1b2c',
+      truncated: false,
+    })
+    const answer = await service.call(scope, 'web_open', { url: landed, observe: true })
+    expect(worker.action.mock.calls.at(-1)?.[1].action).toEqual({
+      tool: 'web_open',
+      url: landed,
+      observe: true,
+    })
+    expect(answer).toMatchObject({ tool: 'web_open', observation: 'o1', truncated: false })
+    expect(JSON.stringify(answer)).not.toMatch(/AbC123|0a1b2c/)
+  })
 })
 
 describe('the web tools of a browser task', () => {

@@ -364,6 +364,7 @@ export {
 } from './scheduled-tasks.ts'
 export {
   admitInWindow,
+  countInWindow,
   hashPagePassword,
   pagePasswordProblem,
   verifyPagePassword,

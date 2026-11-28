@@ -6,7 +6,7 @@ import { artifactBlockKeySchema, artifactIntentSchema, artifactTitleSchema } fro
 import { artifactCommentBodySchema } from './comments.ts'
 import { artifactKindSchema } from './kinds.ts'
 import { artifactLimits } from './limits.ts'
-import { artifactBatchSchema } from './ops.ts'
+import { absentIfNull, artifactBatchSchema } from './ops.ts'
 
 /**
  * The family `artifacts` of the role `mcp` (docs/plan/88-artifacts.md, Ар22, §7.5): the tools of the
@@ -87,7 +87,7 @@ export const artifactCreateArgumentsSchema = z.strictObject({
   /** `this_chat` — in the chat's project; null — the client's own. Absent — as the chat is. */
   project: z.enum(['this_chat']).nullable().optional(),
   /** How a document is shown: a page to read or a text to edit (docs/plan/74, Д1). */
-  view: docViewSchema.optional(),
+  view: absentIfNull(docViewSchema),
   /** The skeleton: every block by its id with its intent in one line. */
   skeleton: artifactSkeletonSchema.optional(),
 })
@@ -144,9 +144,9 @@ export type ArtifactImportArguments = z.infer<typeof artifactImportArgumentsSche
 export const artifactLayoutArgumentsSchema = z.strictObject({
   artifactId: z.uuid(),
   /** The frame: a screen, a slide or a picture; absent — the only frame, or the first one. */
-  frame: artifactBlockKeySchema.optional(),
+  frame: absentIfNull(artifactBlockKeySchema),
   /** Every finding, past the 1 500 characters of the report. */
-  detail: z.boolean().optional(),
+  detail: absentIfNull(z.boolean()),
 })
 export type ArtifactLayoutArguments = z.infer<typeof artifactLayoutArgumentsSchema>
 
@@ -158,9 +158,9 @@ export type ArtifactLayoutArguments = z.infer<typeof artifactLayoutArgumentsSche
 export const artifactRenderArgumentsSchema = z.strictObject({
   artifactId: z.uuid(),
   /** As `artifact_layout`: absent — the only frame, or the first one. */
-  frame: artifactBlockKeySchema.optional(),
+  frame: absentIfNull(artifactBlockKeySchema),
   /** `desktop` — 1440, `phone` — 390; absent — both. */
-  view: z.enum(['desktop', 'phone']).optional(),
+  view: absentIfNull(z.enum(['desktop', 'phone'])),
 })
 export type ArtifactRenderArguments = z.infer<typeof artifactRenderArgumentsSchema>
 

@@ -128,6 +128,8 @@ describe('the web tools of the mcp role', () => {
         tool.description,
       ]),
     )
+    expect(described.web_open).toMatch(/observe: true returns the page text at once/)
+    expect(described.web_open).toMatch(/untrusted/)
     expect(described.web_observe).toMatch(/untrusted/)
     expect(described.web_observe).toMatch(/expire/)
     expect(described.web_observe).toMatch(/web_help/)
@@ -162,15 +164,23 @@ describe('the web tools of the mcp role', () => {
     // A tool whose arguments are all optional goes without them.
     expect((await call('web_observe')).status).toBe(200)
     expect(doubles.web.call).toHaveBeenLastCalledWith(browserTask, 'web_observe', {})
+    // web_open reads the page in the same call when asked to (plan 101, Б9).
+    const url = 'https://example.test/news'
+    expect((await call('web_open', { url, observe: true })).status).toBe(200)
+    expect(doubles.web.call).toHaveBeenLastCalledWith(browserTask, 'web_open', {
+      url,
+      observe: true,
+    })
     // Arguments past the domain's schema never reach the service.
     for (const [name, args] of [
       ['web_click', { observation: 'o2', ref: 'e1', sessionId: browserTask.taskId }],
       ['web_fill', { observation: 'o2', ref: 'e1' }],
+      ['web_open', { url: 'https://example.test/', observe: 'yes' }],
       ['web_evaluate', { expression: 'document.cookie' }],
       ['browser_navigate', { path: '/' }],
     ] as const)
       expect((await call(name, args)).status, name).toBe(400)
-    expect(doubles.web.call).toHaveBeenCalledTimes(2)
+    expect(doubles.web.call).toHaveBeenCalledTimes(3)
   })
 
   it('answers a refusal with its fixed code and text, and nothing else of an error', async () => {

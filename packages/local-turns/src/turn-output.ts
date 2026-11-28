@@ -31,6 +31,30 @@ export interface TurnOutputStart {
   eventCount: number
 }
 
+/** The finished event of a draft's kind: a draft is never superseded across it. */
+const FINISHED_KIND = { text: 'message', reasoning: 'reasoning' } as const
+
+/**
+ * A batch without the drafts the next draft of the same part has superseded (plan 101, Б8): a
+ * draft carries the whole text of its part from the start, so the last one of a part in a batch
+ * stands for those before it. A draft is superseded only by the next draft of its kind, before
+ * that kind's finished event, and only when that draft continues its text — the next part may
+ * begin another text. The last draft of each part stays: a viewer of a running turn sees it, and
+ * a failed turn keeps it as its only trace. Drafts in different batches are not compared: each
+ * batch is journaled before the next chunk is read.
+ */
+export function withLatestDrafts(batch: readonly AgentEvent[]): AgentEvent[] {
+  return batch.filter((event, index) => {
+    if (event.type !== 'draft') return true
+    for (let at = index + 1; at < batch.length; at++) {
+      const next = batch[at]!
+      if (next.type === FINISHED_KIND[event.kind]) return true
+      if (next.type === 'draft' && next.kind === event.kind) return !next.text.startsWith(event.text)
+    }
+    return true
+  })
+}
+
 /**
  * A line of the agent's output with every value of the client's variables masked before the
  * driver parses it (docs/plan/53-chat-preview-release.md, Р13): the parser clips long text,
@@ -72,11 +96,13 @@ export async function readTurnOutput(
   let lineBytes = 0
   let skipping = false
   let chunks = 0
+  /** Counted as journaled: superseded drafts are gone before the per-turn limit is checked. */
   const accept = (parsed: AgentEvent[]): AgentEvent[] => {
-    if (start.eventCount + events.length + parsed.length > agentOutputLimits.turnEvents)
+    const kept = withLatestDrafts(parsed)
+    if (start.eventCount + events.length + kept.length > agentOutputLimits.turnEvents)
       throw turnOutputTooLarge('Agent event limit exceeded')
-    events.push(...parsed)
-    return parsed
+    events.push(...kept)
+    return kept
   }
   const decode = (line: Uint8Array): AgentEvent[] => {
     let text: string
@@ -100,9 +126,9 @@ export async function readTurnOutput(
       return checked.data
     })
     if (containsSecret(parsed)) throw turnOutputRejected('Agent output contains a turn credential')
-    return accept(parsed)
+    return parsed
   }
-  const skipped = (): AgentEvent[] => accept([{ type: 'message', text: SKIPPED_LINE_MESSAGE }])
+  const skipped = (): AgentEvent[] => [{ type: 'message', text: SKIPPED_LINE_MESSAGE }]
   for await (const chunk of handle.output()) {
     assertActive()
     if (++chunks > MAX_CHUNKS) throw turnOutputTooLarge('Agent output chunk limit exceeded')
@@ -140,9 +166,10 @@ export async function readTurnOutput(
     // A durable stdout cursor only acknowledges complete lines. On reconnect the
     // trailing partial line is replayed in full instead of losing its prefix; replaying stderr
     // and lines without events is idempotent, so only chunks that yield events are journaled.
-    if (batch.length > 0) await record({ ...cursor, stdout: cursor.stdout - lineBytes }, batch)
+    const kept = accept(batch)
+    if (kept.length > 0) await record({ ...cursor, stdout: cursor.stdout - lineBytes }, kept)
   }
-  if (skipping) await record({ ...cursor }, skipped())
-  else if (pending.length > 0) await record({ ...cursor }, decode(pending))
+  if (skipping) await record({ ...cursor }, accept(skipped()))
+  else if (pending.length > 0) await record({ ...cursor }, accept(decode(pending)))
   return { events, cursor }
 }

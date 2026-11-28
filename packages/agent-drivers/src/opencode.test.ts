@@ -187,10 +187,23 @@ describe('OpenCode driver: prepared files and argv', () => {
     })
     expect(value.permission.task).toEqual({ '*': 'deny', look: 'allow' })
     expect(value.permission.raditi_artifact_render).toBe('deny')
-    // Without it: no helper, no task, no second model.
+    // The agent is told of the helper by the driver alone (plan 101, Б10).
+    expect(value.agent.raditi!.prompt).toContain('call the helper `look` with the task tool')
+    // Without it: no helper, no task, no second model, no word of it.
     const plain = config(await driver.prepare(context))
     expect(Object.keys(plain.agent)).toEqual(['raditi'])
     expect(plain.permission.task).toBe('deny')
+    expect(plain.agent.raditi!.prompt).not.toMatch(/look|task tool/)
+  })
+
+  it('names the agent a chat agent of a small business, not a website agent (plan 101, Б10)', async () => {
+    const value = config(await driver.prepare(context))
+    const raditi = value.agent.raditi as { prompt: string; description?: string }
+    expect(raditi.prompt).toMatch(
+      /^You are the Raditi agent: you help a small business owner in a chat\. /,
+    )
+    expect(raditi.prompt).not.toContain('website')
+    expect(raditi.description).toBe('Raditi chat agent')
   })
 
   it('switches off what would reach the network and allows or denies every tool outright', async () => {

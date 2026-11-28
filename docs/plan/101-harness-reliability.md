@@ -10,7 +10,7 @@
 
 Решения без слов владельца помечены «По умолчанию» — по его указанию от 09.10.2026 («принимай все решения по умолчанию»).
 
-**Статус.** План оформлен; этапы — §3, отчёт — §5. Ветка `fix/harness-reliability` (от `fix/artifacts-on-demand`, P39: правки пересекаются в `section.ts`, `turn-instructions.ts`, `mcp-artifacts.controller.ts`).
+**Статус.** Этап 1 (P40) сделан в коде 28.11.2026, проверки пакетов зелёные, живого хода OpenCode не было, не закоммичено; этапы 2–3 впереди. Этапы — §2, отчёт — §5. Ветка `fix/harness-reliability` (от `fix/artifacts-on-demand`, P39: правки пересекаются в `section.ts`, `turn-instructions.ts`, `mcp-artifacts.controller.ts`).
 
 ---
 
@@ -74,7 +74,35 @@
 
 ## 5. Отчёт
 
-Пишется по ходу этапов.
+### Этап 1 (P40) — 28.11.2026
+
+Сделано (по умолчанию, кроме Б5 — решение владельца по ВП4, принято значение по умолчанию):
+- **Б1 (ОН5).** `frame-renderer.ts` — без `serviceWorkers: 'block'` (комментарий почему); `layout-report.ts` — `scriptError`: разобранная ошибка Chromium до 96 знаков (`layoutErrorQuoteChars`), подсказка о песочнице — только для `localStorage`, `sessionStorage`, `cookie`, `indexedDB`; строки ошибок не склеиваются по разным свойствам. `agentLayoutsPerTurn` удалён из `limits.ts`. Тесты: `frame-renderer.test.ts` (настоящий Chromium; с возвращённым флагом оба падают), `layout-report.test.ts`; `verify:artifacts` проверяет `problems === 0` у чистого слайда и чистого экрана холста.
+- **Б2 (ОН1, ОН2).** `search_web`: число поисков на ход в описании (`webSearchDescription`), «не больше 3 разом», ответ `{ results, searchesLeft }`; один текст отказа для `SEARCH_TURN_LIMIT` / `SEARCH_SERVICE_LIMIT` / `SEARCH_QUOTA_EXHAUSTED` (адреса — из выдачи, от клиента или прочитанных страниц, адрес по памяти — одна попытка, поисковики не открывать, «не проверено» в `client_message`), у `SEARCH_TURN_LIMIT` — число и «продолжим следующим сообщением». `WEB_SEARCH` в `turn-instructions.ts` — без «known address», с одной попыткой.
+- **Б3 (ОН3).** Раздел `## Research` после «The internet» (строка о поисковиках — только при `raditi_search_web`; год у цифры, 12 месяцев); `OPEN_BROWSER` — браузер не для поиска, CAPTCHA поисковика оставить; из навыка Playwright убрано «a search engine included»; то же сужение CAPTCHA — в описании `web_observe`.
+- **Б4 (ОН6).** `artifact_layout` отвечает `checksLeft`, отказ `artifactLayoutsUsed(n)` с числом; описание называет число; в `section.ts` одно правило с числом из `artifactRenderLimits.layoutsPerTurn`, «check every slide/picture» удалены; лишняя строка о проверке в `forAgent` холста (`kinds.ts`) снята.
+- **Б5 (ОН4).** `webSearchDefaults.turn` 3 → 10, `.env.example` — `WEB_SEARCH_TURN_LIMIT=10`. На проде переменная не передаётся — нужна выкладка `mcp`.
+- **Б6 (ОН7).** `absentIfNull` в `ops.ts`/`tools.ts` (JSON-схема для модели без null; `after`, `project` не тронуты; `.max(50)` не добавлен); описание `artifact_edit` — до 50 операций и рецепт кадров; `artifactSkeletonRefused` — отказ каркаса без «The batch is invalid», с примером; ответ `artifact_create` — `next`, документ `blocks: [{id, rev: 1}]`, слайды `theme`.
+- **Б7 (ОН8).** ANSWERING — масштаб утверждений и запрос больше хода; TODO_LIST — частично сделанный пункт переименовать; `section.ts` — у цифры адрес или «не проверено», одна цифра на всех слайдах.
+- **Б8 (ОН9).** `jsonl.ts` — мысль режется ¾ головы + ¼ хвоста с `COMMAND_OUTPUT_GAP`, по целым символам; `turn-output.ts` — `withLatestDrafts` в пакете до счёта событий и записи. Замер на записанном ходе: −16 КБ из 7,8 МБ (0,2%) — черновик приходит раз в 400 мс по одному в куске stdout. Тест журнала `turn-journal.test.ts` переведён на пару суррогатов у разреза головы.
+- **Б9 (ОН10).** `web_open` с `observe: true`: схема домена (поля наблюдения — все или ни одного), общий `#observe` в worker (номер `oN`, эпоха, скрытие адресов), флаг снимается до адаптера (`CloudBrowserAction` — `Omit<…, 'observe'>`), описание с предупреждением о недоверенной странице.
+- **Б10 (ОН11).** Строку о `look` выводит только драйвер OpenCode при `visionOf(llm)`; агент — «You are the Raditi agent: you help a small business owner in a chat.», описание — «Raditi chat agent»; из `section.ts` строка о `look` убрана; ожидание стенда `verify-opencode.mjs` обновлено.
+
+Проверки (28.11.2026):
+- `pnpm turbo run typecheck lint` для core, mcp, browser, web, `@repo/domain`, `@repo/agent-drivers`, `@repo/browser-providers`, `@repo/local-turns`, `@repo/trpc` — 19/19 успешно.
+- `pnpm turbo run test` для тех же (без web) — 9/9; web и `@repo/db` — 3/3.
+- `pnpm check-architecture` — нарушений нет; `pnpm check-env` — ok.
+- Снимок `turn-planner.test.ts.snap` обновлён с `-u`: Research, WEB_SEARCH, правило вёрстки, проверка цифр, `forAgent` холста — изменения намеренные.
+- `verify:artifacts --only slides|canvas|images` — 13, 26, 7 проверок (на этапе дорожки B).
+
+Не сделано:
+- Живого хода OpenCode с GLM не было (ни `verify:opencode`, ни прод); эффект на метриках §3 не измерен. `turn-journal.test.ts` (с базой, `pnpm verify:db`) не запускался — разрез проверен юнит-прогоном.
+- Б8: цель «≈0,2 МБ» достижима только дельтами черновиков (домен, обёртка, `activity.ts`, web) или придержкой пакетов (замедлит живой показ) — нужен выбор.
+- Потолок «3 разом» — только правило в описании; `RequestPacer` и счёт `rate_limited` (ВЯ3) не менялись.
+- Подсказка webfetch о `timeout` и `format: text` (§А.8) — не добавлена; `.describe()` полей MCP — в С3; проверка пакетом кадров — С7.
+- Шаблон «new-site» (`templates.ts`) даёт 2 замечания вёрстки на свежем холсте (контраст кнопки 3:1, цели касания < 24 px) — вне плана.
+- Синтетические фикстуры с «Raditi website agent» (`opencode-runner-fixture.test.mjs`, запись `81-g6-live-content`) не трогали — ничего не проверяют.
+- Коммита нет; выкладка `mcp` нужна для лимита 10.
 
 ---
 
@@ -300,7 +328,7 @@
 | С3 | Сторож `artifact_*` проверяет форму, инструмент отвечает путём к полю | 3.4 | исправление с первого раза | M | нет (ревью безопасности) |
 | С4 | Потолок выдачи инструментов в контексте | 3.6 | −13…−17% на таком ходе | S–M | нет |
 | С5 | Отказы поиска строками `web_search_calls` | 3.2 | видно, сколько поиска на самом деле нужно | S | сообщить (формулировка ВП4) |
-| Б8 | Мысли «голова + хвост», не хранить перекрытые черновики | 3.2, 3.8 | журнал хода с 7,8 до ≈0,2 МБ | S–M | нет (правка РА6 по умолчанию) |
+| Б8 | Мысли «голова + хвост», не хранить перекрытые черновики | 3.2, 3.8 | пакетный вариант — −0,2% (один черновик в пакете, замер §5); ≈0,26 МБ — только дельты черновиков (РА6) | S–M | нет (правка РА6 по умолчанию) |
 | Б9 | `web_open` с `observe: true` (параметра нет в схеме домена: tools.ts:113, :189 — правка домена, worker, mcp) | 3.6 | ≈−15 ₽ на этом ходе, но большую часть таких вызовов уберёт Б3 | S–M | нет |
 | Б10 | Строку о `look` выводит драйвер при наличии зрения; убрать «website agent» | 3.7 | без путаницы task/todo | S | включение зрения — **да** |
 | С6 | Метрики хода `turn.audit` и скрипт разбора хода | 3.2 | цели для всего остального | M | режим вскрытия снимка — **да** |

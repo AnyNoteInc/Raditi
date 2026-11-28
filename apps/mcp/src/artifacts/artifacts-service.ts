@@ -21,11 +21,13 @@ import {
   artifactKindCreatable,
   artifactKindRefused,
   artifactKindSpecs,
+  artifactLayoutsUsed,
   artifactLimit,
   artifactLimits,
   artifactNotFound,
   artifactOpInvalid,
   artifactRenderLimits,
+  artifactSkeletonRefused,
   slidesThemeBlock,
   type ArtifactBatch,
   type ArtifactLayoutArguments,
@@ -169,6 +171,11 @@ export interface McpArtifactsStore {
   kindOf(artifactId: string): Promise<string | null>
   /** One more of a counted thing of this turn: false — its limit is reached. */
   admit(key: string, limit: number): Promise<boolean>
+  /**
+   * `admit` that returns this attempt's number from the same statement (above `limit` — refused),
+   * so parallel calls each learn their own place in the count.
+   */
+  take(key: string, limit: number): Promise<number>
   feed(taskId: string, turnNo: number, row: FeedRow): Promise<void>
   /**
    * Ар25 (88.17): that this turn read text of other people; marked once one is read.
@@ -298,6 +305,26 @@ const docSectionRefused = (issues: readonly { path: PropertyKey[]; message: stri
  */
 export type McpFrameRenderer = (request: ArtifactRenderRequest) => Promise<ArtifactRenderResponse>
 
+/**
+ * The refusal of a skeleton for a kind of frames (plan 101, Б6): what to do instead, with the
+ * insert of the first frame as the agent writes it.
+ */
+function skeletonRefusal(kind: string): string {
+  if (kind === 'slides')
+    return `slides take no skeleton: call artifact_create without it, then add each slide by artifact_edit — {op:'insert', block:'s1', after:'${slidesThemeBlock.key}', kind:'frame', props:{name:'…'}}`
+  const [what, each] = kind === 'image' ? ['an image', 'picture'] : [`a ${kind}`, 'screen']
+  return `${what} takes no skeleton: call artifact_create without it, then add each ${each} by artifact_edit — {op:'insert', block:'${each}-1', after:null, kind:'frame', props:{name:'…'}}`
+}
+
+/** What the agent does right after `artifact_create` (plan 101, Б6). */
+function nextAfterCreate(kind: ArtifactCreateArguments['kind']): string {
+  if (kind === 'slides')
+    return `Add each slide by artifact_edit: a frame after ${slidesThemeBlock.key} (then after the previous slide), its html and note inside with parent: the frame. The client sees them once the platform checked them.`
+  if (artifactKindSpecs[kind].blocks.includes('section'))
+    return 'Write each block by artifact_edit: replace with ifRev its rev. The client sees the title and the intents once the platform checked them.'
+  return 'Add each frame by artifact_edit, its parts inside with parent: the frame. The client sees them once the platform checked them.'
+}
+
 /** A picture of a frame as the result of a tool gives it (MCP `type: "image"`). */
 export interface McpArtifactPicture {
   data: string
@@ -357,13 +384,12 @@ export class McpArtifactsService {
       await this.#open(scope, args.artifactId, false)
       // The frame first: a refusal for an artifact with no screen spends no slot of the turn.
       const frame = await this.#frameOf(scope, args.artifactId, args.frame)
-      if (
-        !(await this.#store.admit(
-          `artifact-layout:${scope.taskId}:${scope.turn}`,
-          artifactRenderLimits.layoutsPerTurn,
-        ))
-      )
-        throw artifactLimit('layoutsPerTurn')
+      const key = `artifact-layout:${scope.taskId}:${scope.turn}`
+      const checks = artifactRenderLimits.layoutsPerTurn
+      const taken = await this.#store.take(key, checks)
+      if (taken > checks) throw artifactLayoutsUsed(checks)
+      // What is left after this check (plan 101, Б4): the agent plans the rest of a deck by it.
+      const checksLeft = checks - taken
       const answer = await this.#draw({
         artifactId: args.artifactId,
         frame,
@@ -371,7 +397,12 @@ export class McpArtifactsService {
         output: 'layout',
         ...(args.detail ? { detail: true } : {}),
       })
-      return { report: answer.report, problems: answer.problems, heights: answer.heights }
+      return {
+        report: answer.report,
+        problems: answer.problems,
+        heights: answer.heights,
+        checksLeft,
+      }
     })
   }
 
@@ -566,7 +597,7 @@ export class McpArtifactsService {
       args.skeleton.length > 0 &&
       !artifactKindSpecs[args.kind].blocks.includes('section')
     )
-      throw artifactOpInvalid('this kind has no skeleton: write its blocks with artifact_edit')
+      throw artifactSkeletonRefused(skeletonRefusal(args.kind))
     // A new artifact of a chat of a project goes to the project (Ар42); a pass without its client
     // makes the client's own (Ар24).
     const chatProject = await this.#store.projectOf(scope.taskId)
@@ -620,12 +651,15 @@ export class McpArtifactsService {
       type: 'feed.doc_touch',
       payload: { v: 1, docId: created.id, revision: await this.#store.revision(created.id) },
     })
+    // The next step in the answer (plan 101, Б6): no artifact_read before the first write.
     return {
       artifactId: created.id,
       kind: args.kind,
-      ...(blocks.length > 0 ? { blocks } : {}),
+      // A block the skeleton inserted is new: its first revision is 1 (`replace` takes it as ifRev).
+      ...(blocks.length > 0 ? { blocks: blocks.map((id) => ({ id, rev: 1 })) } : {}),
+      ...(args.kind === 'slides' ? { theme: slidesThemeBlock.key } : {}),
       projectId,
-      note: 'The client sees the title and the intents once the platform checked them. Write each block with artifact_edit.',
+      next: nextAfterCreate(args.kind),
     }
   }
 

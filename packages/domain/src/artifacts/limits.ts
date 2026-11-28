@@ -43,7 +43,6 @@ export const artifactLimits = Object.freeze({
   agentTrashPerTurn: 20,
   agentVersionsPerTurn: 10,
   agentImportsPerTurn: 5,
-  agentLayoutsPerTurn: 20,
   /** Artifacts of other people one turn reads. */
   foreignReadsPerTurn: 20,
   /** `artifact_read`: the outline by pages, the blocks by parts. */
@@ -120,6 +119,11 @@ export const artifactRenderLimits = Object.freeze({
   layoutReportChars: 1500,
   /** Quotes of the frame's text the report may carry. */
   layoutQuoteChars: 32,
+  /**
+   * A script error Chromium names a property in (`Failed to read the 'x' property from 'Y'`): quoted
+   * whole enough to show the property, so the model tells its own error from the platform's (plan 101, Б1).
+   */
+  layoutErrorQuoteChars: 96,
   /** A slide of «Презентация» is one view of 1280×720 (16:9, 88.25). */
   viewportWidths: { desktop: 1440, phone: 390, slide: 1280 },
   viewportHeights: { desktop: 900, phone: 844, slide: 720 },

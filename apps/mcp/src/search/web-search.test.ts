@@ -85,7 +85,8 @@ describe('McpWebSearchService', () => {
       { reserved: true, id: 'call-1', usage },
       { status: 'ok', results },
     )
-    await expect(web.search(scope, query)).resolves.toEqual({ ok: true, results })
+    // usage counts the calls before this one: 1 before, this is the 2nd of 3.
+    await expect(web.search(scope, query)).resolves.toEqual({ ok: true, results, searchesLeft: 1 })
     expect(store.reserve).toHaveBeenCalledWith(scope, config.limits)
     expect(search).toHaveBeenCalledWith(query, { credentials, timeoutMs: 1000 })
     expect(store.finish).toHaveBeenCalledWith('call-1', 'ok', 120)
@@ -93,6 +94,37 @@ describe('McpWebSearchService', () => {
       'web_search status=ok latency_ms=120 results=1 turn_calls=2 workspace_month=11 service_month=101',
     )
   })
+
+  it('never says fewer than none are left', async () => {
+    const { web } = service(
+      { reserved: true, id: 'call-1', usage: { ...usage, turn: 5 } },
+      { status: 'ok', results: [] },
+    )
+    await expect(web.search(scope, query)).resolves.toMatchObject({ searchesLeft: 0 })
+  })
+
+  it('names the limit of the turn when it is used and never sends the agent to guess', async () => {
+    const { web } = service({ reserved: false, refusal: 'turn_limit', usage })
+    const answer = await web.search(scope, query)
+    if (answer.ok) throw new Error('expected a refusal')
+    expect(answer.message).toContain('All 3 searches of this turn are used.')
+    expect(answer.message).toContain('in the next message, which has 3 new searches')
+    expect(answer.message).not.toContain('known address')
+  })
+
+  it.each([['turn_limit'], ['service_limit']] as const)(
+    'tells the agent what to do without searches when the store says %s',
+    async (refusal) => {
+      const { web } = service({ reserved: false, refusal, usage })
+      const answer = await web.search(scope, query)
+      if (answer.ok) throw new Error('expected a refusal')
+      expect(answer.message).toContain('from the results, from the client or from pages you read')
+      expect(answer.message).toContain('an address you only remember gets one try')
+      expect(answer.message).toMatch(/Never open a search engine .* with webfetch or the browser/)
+      expect(answer.message).toContain('«не проверено»')
+      expect(answer.message).toContain('client_message')
+    },
+  )
 
   it.each([
     ['timeout', 'SEARCH_TIMEOUT'],
@@ -106,8 +138,10 @@ describe('McpWebSearchService', () => {
     )
     const answer = await web.search(scope, query)
     expect(answer).toMatchObject({ ok: false, code })
-    expect(answer.ok || answer.message).toMatch(/without/)
+    expect(answer.ok || answer.message).toMatch(/without|with what you have/)
     expect(store.finish).toHaveBeenCalledWith('call-1', status, 120)
+    if (code === 'SEARCH_QUOTA_EXHAUSTED')
+      expect(answer.ok || answer.message).toContain('an address you only remember gets one try')
   })
 
   it('refuses as busy, without a request, a call that gets no turn of the quota in time', async () => {

@@ -352,6 +352,44 @@ describe('the browser of a chat without a site (plan 61, К12)', () => {
     expect(manager.size).toBe(1)
   })
 
+  it('answers web_open with observe with the observation of the page it landed on', async () => {
+    const { ensuredWithoutSite, act } = setup()
+    const { row, browser } = await ensuredWithoutSite()
+    browser.onAct = async () => {
+      browser.go('https://example.com/news?token=abc')
+    }
+    const opened = await act(row, {
+      tool: 'web_open',
+      url: 'https://example.com/news?token=abc',
+      observe: true,
+    })
+    expect(opened).toMatchObject({
+      tool: 'web_open',
+      observation: 'o1',
+      controller: 'agent',
+      truncated: false,
+      tree: browser.tree,
+    })
+    expect((opened as { page: { url: string } }).page.url).not.toContain('abc')
+    // The browser never sees the flag; the references of the observation are kept.
+    expect(browser.acted.at(-1)).toEqual({
+      tool: 'web_open',
+      url: 'https://example.com/news?token=abc',
+    })
+    await act(row, { tool: 'web_click', observation: 'o1', ref: 'e5' })
+    expect(await act(row, { tool: 'web_observe' })).toMatchObject({ observation: 'o2' })
+
+    // Without the flag, or when the read fails, the answer only says where the page landed.
+    const plain = await act(row, { tool: 'web_open', url: 'https://example.com/' })
+    expect(plain).not.toHaveProperty('tree')
+    browser.onObserve = async () => {
+      throw new Error('read failed')
+    }
+    const unread = await act(row, { tool: 'web_open', url: 'https://example.com/', observe: true })
+    expect(unread).toMatchObject({ tool: 'web_open' })
+    expect(unread).not.toHaveProperty('tree')
+  })
+
   it('records no object and holds nothing back: a press anywhere is only a press', async () => {
     const { ensuredWithoutSite, act, store } = setup()
     const { row, browser } = await ensuredWithoutSite()

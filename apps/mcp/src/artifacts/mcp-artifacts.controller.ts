@@ -23,6 +23,7 @@ import {
   artifactLayoutArgumentsSchema,
   artifactListArgumentsSchema,
   artifactRenderArgumentsSchema,
+  artifactRenderLimits,
   artifactReadArgumentsSchema,
   artifactReplyArgumentsSchema,
   artifactSaveVersionArgumentsSchema,
@@ -120,7 +121,7 @@ export class McpArtifactsController {
   @Tool({
     name: 'artifact_create',
     description:
-      'Create an artifact only when the client asks for a document, a page, a presentation or a picture, or needs a text longer than client_message holds; an answer, advice or a short text goes into client_message. A document comes with its skeleton — every section by an id with its intent. Title and intents in the client’s language, never a secret or data of people.',
+      'Create an artifact only when the client asks for a document, a page, a presentation or a picture, or needs a text longer than client_message holds; an answer, advice or a short text goes into client_message. Only a document takes a skeleton — every section by an id with its intent. Title and intents in the client’s language, never a secret or data of people.',
     parameters: artifactCreateArgumentsSchema,
     annotations: { ...writes, idempotentHint: false },
   })
@@ -133,7 +134,7 @@ export class McpArtifactsController {
   @Tool({
     name: 'artifact_edit',
     description:
-      'Change an artifact by a batch of operations (a new opId each batch): insert, replace with ifRev, edit by an exact quote, move, delete, title. A section is Markdown with props.heading, headings inside from ###. On ARTIFACT_STALE re-read that block only; a block a person edits is theirs. Never a secret or a value of a variable.',
+      'Change an artifact by a batch of up to 50 operations (a new opId each batch): insert, replace with ifRev, edit by an exact quote, move, delete, title. A section is Markdown with props.heading, headings inside from ###. A slide or a screen: insert a frame (block: its key, after: the previous frame, props.name), then its html and note with parent: the frame, after: null. Leave out unused fields; after is a key, or null for the first place. Write slides four or five a batch. On ARTIFACT_STALE re-read that block only; a block a person edits is theirs. Never a secret or a value of a variable.',
     parameters: artifactEditArgumentsSchema,
     annotations: writes,
   })
@@ -252,8 +253,7 @@ export class McpArtifactFramesController {
   @ToolScopes(['artifact_layout'])
   @Tool({
     name: 'artifact_layout',
-    description:
-      'Check the layout of one screen of a canvas, a slide or a picture as the client sees it at 1440 and 390 px (a slide or a picture at its own size); no frame — the only or the first one: overflow, overlaps, cut text, contrast, small text, empty areas, broken pictures, script errors, outside loads. Short text report.',
+    description: `Check the layout of one screen of a canvas, a slide or a picture as the client sees it at 1440 and 390 px (a slide or a picture at its own size); no frame — the only or the first one: overflow, overlaps, cut text, contrast, small text, empty areas, broken pictures, script errors, outside loads. Short text report. ${artifactRenderLimits.layoutsPerTurn} checks a turn; checksLeft says how many are left.`,
     parameters: artifactLayoutArgumentsSchema,
     annotations: reads,
   })

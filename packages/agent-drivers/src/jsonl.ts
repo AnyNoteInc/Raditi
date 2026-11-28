@@ -1,6 +1,7 @@
 import {
   agentEventSchema,
   agentOutputLimits,
+  COMMAND_OUTPUT_GAP,
   nativeSessionIdSchema,
   turnResultSchema,
   type AgentEvent,
@@ -97,10 +98,30 @@ export function message(value: unknown): AgentEvent[] {
   return events({ type: 'message', text: clipped(value) })
 }
 
-/** Clipped as a message is, with the same mark; nothing reads a result from it. */
+/**
+ * A thought too long for an event, as `clipCommandOutput` clips a command's output: its first
+ * three quarters and its last quarter with COMMAND_OUTPUT_GAP between them. The end of a thought
+ * is where the model decides what to do next (plan 101, Б8); nothing reads a result from it, so
+ * the cut need not stay invalid JSON as a message's must. Whole characters only.
+ */
+function clipThought(value: string): string {
+  const whole = storable(value)
+  const room = agentOutputLimits.messageText
+  if (whole.length <= room) return whole
+  const keep = room - COMMAND_OUTPUT_GAP.length
+  const headRoom = Math.ceil(keep * 0.75)
+  const head = cut(whole, headRoom)
+  const tailRoom = keep - headRoom
+  let tail = whole.slice(whole.length - tailRoom)
+  const first = tail.charCodeAt(0)
+  // A low surrogate first: its high half stayed outside, drop it too.
+  if (first >= 0xdc00 && first <= 0xdfff) tail = tail.slice(1)
+  return head + COMMAND_OUTPUT_GAP + tail
+}
+
 export function reasoning(value: unknown): AgentEvent[] {
   if (typeof value !== 'string') return []
-  const thought = clipped(value)
+  const thought = clipThought(value)
   return thought.trim() === '' ? [] : events({ type: 'reasoning', text: thought })
 }
 

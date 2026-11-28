@@ -33,7 +33,12 @@ import {
   quoteOccurrences,
   strongestArtifactRole,
   type ArtifactBatch,
+  type ArtifactOp,
   artifactCreateArgumentsSchema,
+  artifactLayoutArgumentsSchema,
+  artifactLayoutsUsed,
+  artifactSkeletonRefused,
+  artifactRenderArgumentsSchema,
   artifactsSection,
   artifactEditArgumentsSchema,
   artifactSynonymToolNames,
@@ -349,6 +354,116 @@ describe('the tools of artifacts (88.6)', () => {
         ops: [{ op: 'edit', block: 'intro', find: 'а', replace: 'б' }],
       }).success,
     ).toBe(true)
+  })
+})
+
+describe('null as an absent field (plan 101, Б6)', () => {
+  it('reads null of an optional field as left out, and keeps the type without null', () => {
+    const parsed = artifactBatchSchema.parse({
+      artifactId,
+      opId: 'op-1',
+      ops: [
+        {
+          op: 'insert',
+          block: 's1',
+          after: 'deck-theme',
+          parent: null,
+          kind: 'frame',
+          content: null,
+          props: { name: 'Обложка' },
+          intent: null,
+        },
+        { op: 'insert', block: null, after: null, parent: 's1', kind: 'html', content: '<p>А</p>' },
+        { op: 'replace', block: 's1', ifRev: 1, content: '', props: null },
+        { op: 'move', block: 's1', ifRev: 2, after: null, parent: null },
+      ],
+    })
+    const [frame, html, replace, move] = parsed.ops as [
+      ArtifactOp,
+      ArtifactOp,
+      ArtifactOp,
+      ArtifactOp,
+    ]
+    expect(frame).toMatchObject({ op: 'insert', block: 's1', after: 'deck-theme' })
+    expect(frame.op === 'insert' && [frame.parent, frame.content, frame.intent]).toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ])
+    // `after: null` keeps its own meaning — the first place.
+    expect(html.op === 'insert' && [html.block, html.after]).toEqual([undefined, null])
+    expect(replace.op === 'replace' && replace.props).toBeUndefined()
+    expect(move.op === 'move' && [move.after, move.parent]).toEqual([null, undefined])
+    // Nothing of the batch carries a null where a string stands.
+    expect(JSON.stringify(parsed)).not.toMatch(/"(content|props|intent|parent|block)":null/)
+  })
+
+  it('takes null for the view, the frame and the detail of the other tools', () => {
+    expect(
+      artifactCreateArgumentsSchema.parse({ kind: 'slides', title: 'Питч', view: null }).view,
+    ).toBeUndefined()
+    // `project: null` still means the client's own, not «absent».
+    expect(
+      artifactCreateArgumentsSchema.parse({ kind: 'slides', title: 'Питч', project: null }).project,
+    ).toBeNull()
+    expect(artifactLayoutArgumentsSchema.parse({ artifactId, frame: null, detail: null })).toEqual({
+      artifactId,
+      frame: undefined,
+      detail: undefined,
+    })
+    expect(
+      artifactRenderArgumentsSchema.parse({ artifactId, frame: 's2', view: null }).view,
+    ).toBeUndefined()
+  })
+
+  it('still refuses null where a value is required, and keeps the widest array bound', () => {
+    expect(
+      artifactBatchSchema.safeParse({
+        artifactId,
+        opId: 'op-1',
+        ops: [{ op: 'replace', block: 's1', ifRev: 1, content: null }],
+      }).success,
+    ).toBe(false)
+    // The real bound of 50 operations is `artifactBatchProblem` — ARTIFACT_TOO_LARGE, not a 400.
+    const many = Array.from({ length: 51 }, () => ({ op: 'title', title: 'Т' }))
+    expect(artifactBatchSchema.safeParse({ artifactId, opId: 'op-1', ops: many }).success).toBe(
+      true,
+    )
+  })
+})
+
+describe('the refusal of a skeleton (plan 101, Б6)', () => {
+  it('keeps the code of an invalid batch, without the word «batch» in its text', () => {
+    const refused = artifactSkeletonRefused('slides take no skeleton')
+    expect(refused.code).toBe('ARTIFACT_OP_INVALID')
+    expect(refused.httpStatus).toBe(400)
+    expect(refused.message).toBe('slides take no skeleton')
+  })
+})
+
+describe('the layout checks of a turn (plan 101, Б4)', () => {
+  it('names the number in the refusal and what to do with the frames left', () => {
+    const used = artifactLayoutsUsed(artifactRenderLimits.layoutsPerTurn)
+    expect(used.code).toBe('ARTIFACT_LIMIT')
+    expect(used.message).toBe(
+      `All ${artifactRenderLimits.layoutsPerTurn} layout checks of this turn are used: the frames you did not check stay unchecked — name them in client_message`,
+    )
+    expect(used.details).toEqual({
+      limit: 'layoutsPerTurn',
+      checks: artifactRenderLimits.layoutsPerTurn,
+    })
+  })
+
+  it('gives one rule with the number, never «check every slide»', () => {
+    const text = artifactsSection()
+    expect(text).toContain(
+      `It has ${artifactRenderLimits.layoutsPerTurn} checks a turn and each answer says how many are left: send the checks of a deck in one step, leave untouched section slides for last, fix what it reports in your own blocks, and name in \`client_message\` the frames you could not check.`,
+    )
+    expect(text.match(/checks a turn/g)).toHaveLength(1)
+    expect(text).not.toMatch(/check every (screen|slide|picture)/i)
+    expect(text).toContain('The layout check reports a slide taller than 720 px.')
+    expect(text).toContain('The layout check reports a picture taller than its size.')
+    expect(artifactsSection([], ['document'])).not.toContain('layout')
   })
 })
 

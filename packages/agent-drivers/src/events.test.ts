@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import {
   agentEventSchema,
   agentOutputLimits,
+  COMMAND_OUTPUT_GAP,
   turnResultSchema,
   type AgentDriver,
   type AgentEvent,
@@ -147,12 +148,32 @@ describe("the model's reasoning (docs/plan/61-chats-first.md, К32)", () => {
     )
   })
 
-  it('clips a long text to the limit of a message, with the mark of a message', () => {
-    const [event] = parse(opencode, row('я'.repeat(agentOutputLimits.messageText + 1)))
+  // The end of a thought is where the model decides what to do next (plan 101, Б8).
+  it('clips a long thought to the limit of a message, keeping its head and its end', () => {
+    const limit = agentOutputLimits.messageText
+    const value = `НАЧАЛО${'я'.repeat(limit)}КОНЕЦ`
+    const [event] = parse(opencode, row(value))
     expect(event?.type).toBe('reasoning')
     const { text } = event as { text: string }
-    expect(text).toHaveLength(agentOutputLimits.messageText)
-    expect(text.endsWith('\n[Вывод обрезан]')).toBe(true)
+    expect(text).toHaveLength(limit)
+    const [head, tail] = text.split(COMMAND_OUTPUT_GAP) as [string, string]
+    expect(head.startsWith('НАЧАЛО')).toBe(true)
+    expect(tail.endsWith('КОНЕЦ')).toBe(true)
+    expect(head.length).toBe(Math.ceil((limit - COMMAND_OUTPUT_GAP.length) * 0.75))
+    expect(text).not.toContain('[Вывод обрезан]')
+  })
+
+  it('never splits a pair at either side of the gap of a thought', () => {
+    const limit = agentOutputLimits.messageText
+    const keep = limit - COMMAND_OUTPUT_GAP.length
+    const headRoom = Math.ceil(keep * 0.75)
+    const tailRoom = keep - headRoom
+    // A pair across both cuts: the head ends and the tail starts in the middle of one.
+    const value = `${'a'.repeat(headRoom - 1)}😀${'b'.repeat(500)}😀${'c'.repeat(tailRoom - 1)}`
+    const [event] = parse(opencode, row(value))
+    const { text } = event as { text: string }
+    expect(text.isWellFormed()).toBe(true)
+    expect(text).toBe(`${'a'.repeat(headRoom - 1)}${COMMAND_OUTPUT_GAP}${'c'.repeat(tailRoom - 1)}`)
   })
 
   it('keeps a text of exactly the limit whole', () => {
@@ -165,10 +186,8 @@ describe("the model's reasoning (docs/plan/61-chats-first.md, К32)", () => {
     const textRow = (value: string) => ({ type: 'text', part: { type: 'text', text: value } })
     const shown = (row: unknown) => (parse(opencode, row)[0] as { text: string }).text
 
-    it.each([
-      ['reasoning', row],
-      ['a message', textRow],
-    ])('keeps %s whole at a pair the limit falls in', (_, rowOf) => {
+    it('keeps a message whole at a pair the limit falls in', () => {
+      const rowOf = textRow
       const value = `${'a'.repeat(limit - 1)}😀${'b'.repeat(100)}`
       const clipped = shown(rowOf(value))
       expect(clipped.isWellFormed()).toBe(true)

@@ -28,6 +28,10 @@ __pycache__/
 # непроверенная запись живых обменов
 spike-records/
 
+# Логи консоли и снимки браузера Playwright MCP: могут содержать страницы production, адреса
+# с токенами и персональные данные
+.playwright-mcp/
+
 # Личные заметки для Claude Code
 CLAUDE.local.md
 .claude/settings.local.json

@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { type FeedRow } from '@repo/domain'
-import { artifactStale, slidesThemeBlock } from '@repo/domain/artifacts'
+import { artifactRenderLimits, artifactStale, slidesThemeBlock } from '@repo/domain/artifacts'
 import { PRISMA, SECRET_STORE } from '@repo/service-runtime'
 import request from 'supertest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -131,6 +131,7 @@ function fakeStore(
     })),
     kindOf: vi.fn<S['kindOf']>(async () => 'document'),
     admit: vi.fn<S['admit']>(async () => true),
+    take: vi.fn<S['take']>(async () => 1),
     feed: vi.fn<S['feed']>(async (_taskId: string, _turn: number, row: FeedRow) => {
       rows.push(row)
     }),
@@ -256,6 +257,8 @@ describe('the frames drawn by the browser worker (plan 88, Ар32, 88.15б, 88.1
     const { server, render } = await tools({ ...base, vision: true })
     const layout = await post(server, call('artifact_layout', { artifactId, frame: 'home' }))
     expect(answer(layout)).toMatchObject({ report: drawn.report, problems: 0 })
+    // What is left of the checks of the turn (plan 101, Б4): the store counted this one.
+    expect(answer(layout)).toMatchObject({ checksLeft: artifactRenderLimits.layoutsPerTurn - 1 })
     expect(render).toHaveBeenLastCalledWith({
       artifactId,
       frame: 'home',
@@ -272,6 +275,31 @@ describe('the frames drawn by the browser worker (plan 88, Ар32, 88.15б, 88.1
     const refused = await post(blind.server, call('artifact_render', { artifactId }))
     expect(refused.status).toBe(400)
   })
+  it('says how many layout checks are left, and names the number when they are used (plan 101, Б4)', async () => {
+    const { store } = fakeStore()
+    const { server, render } = await tools(base, true, store)
+    store.take.mockResolvedValue(artifactRenderLimits.layoutsPerTurn)
+    const last = await post(
+      server,
+      call('artifact_layout', { artifactId, frame: 'home', detail: null }),
+    )
+    expect(answer(last)).toMatchObject({ checksLeft: 0 })
+    expect(store.take).toHaveBeenCalledWith(
+      `artifact-layout:${base.taskId}:${base.turn}`,
+      artifactRenderLimits.layoutsPerTurn,
+    )
+    // The count of a refused check is above the limit: it comes from the same statement.
+    store.take.mockResolvedValue(artifactRenderLimits.layoutsPerTurn + 1)
+    render.mockClear()
+    const refused = await post(server, call('artifact_layout', { artifactId, frame: 'home' }))
+    expect(answer(refused)).toMatchObject({
+      code: 'ARTIFACT_LIMIT',
+      message: `All ${artifactRenderLimits.layoutsPerTurn} layout checks of this turn are used: the frames you did not check stay unchecked — name them in client_message`,
+      details: { limit: 'layoutsPerTurn', checks: artifactRenderLimits.layoutsPerTurn },
+    })
+    expect(render).not.toHaveBeenCalled()
+  })
+
   it('draws the only or the first frame when none is named (plan 93, АТ6)', async () => {
     const { store } = fakeStore()
     const frame = (key: string, parent: string | null, kind = 'frame') => ({
@@ -346,6 +374,16 @@ describe('the artifacts of a workspace through the gateway (plan 88, 88.6)', () 
     expect(create).not.toContain('before you research')
     const descriptions = family.map((tool) => tool.description).join('\n')
     expect(descriptions).not.toContain('a long .md')
+    // How artifact_* are built (plan 101, Б6): the real bound of a batch, the recipe of frames,
+    // and only a document takes a skeleton.
+    const edit = family.find((tool) => tool.name === 'artifact_edit')!.description
+    expect(edit).toContain('a batch of up to 50 operations')
+    expect(edit).toContain(
+      'A slide or a screen: insert a frame (block: its key, after: the previous frame, props.name), then its html and note with parent: the frame, after: null.',
+    )
+    expect(edit).toContain('after is a key, or null for the first place')
+    expect(edit).not.toMatch(/null is refused|never null/)
+    expect(create).toContain('Only a document takes a skeleton')
   })
 
   it('creates a document with its skeleton and tells the card of the chat', async () => {
@@ -362,7 +400,17 @@ describe('the artifacts of a workspace through the gateway (plan 88, 88.6)', () 
         ],
       }),
     )
-    expect(answer(res)).toMatchObject({ artifactId, blocks: ['intro', 'sources'], projectId: null })
+    // Each block with its first rev: the first write needs no artifact_read (plan 101, Б6).
+    expect(answer(res)).toMatchObject({
+      artifactId,
+      blocks: [
+        { id: 'intro', rev: 1 },
+        { id: 'sources', rev: 1 },
+      ],
+      projectId: null,
+    })
+    expect(answer(res).next).toContain('replace with ifRev its rev')
+    expect(answer(res)).not.toHaveProperty('theme')
     expect(store.apply.mock.calls[0]![0]).toMatchObject({
       artifactId,
       ops: [
@@ -395,6 +443,10 @@ describe('the artifacts of a workspace through the gateway (plan 88, 88.6)', () 
     )
     expect(refused.body.result.isError).toBe(true)
     expect(answer(refused)).toMatchObject({ code: 'ARTIFACT_OP_INVALID' })
+    // What to do instead, with the first insert as the agent writes it (plan 101, Б6).
+    expect(answer(refused).message).toBe(
+      "a canvas takes no skeleton: call artifact_create without it, then add each screen by artifact_edit — {op:'insert', block:'screen-1', after:null, kind:'frame', props:{name:'…'}}",
+    )
     const made = await post(server, call('artifact_create', { kind: 'canvas', title: 'Цены' }))
     expect(answer(made)).toMatchObject({ artifactId, kind: 'canvas' })
     expect(store.apply).not.toHaveBeenCalled()
@@ -404,7 +456,10 @@ describe('the artifacts of a workspace through the gateway (plan 88, 88.6)', () 
     const { store } = fakeStore()
     const server = await start(store)
     const made = await post(server, call('artifact_create', { kind: 'slides', title: 'Питч' }))
-    expect(answer(made)).toMatchObject({ artifactId, kind: 'slides' })
+    // The theme's key and the next step (plan 101, Б6).
+    expect(answer(made)).toMatchObject({ artifactId, kind: 'slides', theme: slidesThemeBlock.key })
+    expect(answer(made).next).toContain(`a frame after ${slidesThemeBlock.key}`)
+    expect(answer(made)).not.toHaveProperty('blocks')
     expect(store.apply).toHaveBeenCalledTimes(1)
     expect(store.apply.mock.calls[0]![0]).toMatchObject({
       artifactId,
@@ -418,6 +473,61 @@ describe('the artifacts of a workspace through the gateway (plan 88, 88.6)', () 
         },
       ],
     })
+  })
+
+  it('refuses a skeleton of slides with the insert of the first slide (plan 101, Б6)', async () => {
+    const { store } = fakeStore()
+    const server = await start(store)
+    const refused = await post(
+      server,
+      call('artifact_create', {
+        kind: 'slides',
+        title: 'Питч',
+        skeleton: [{ id: 'sources', intent: 'Источники' }],
+      }),
+    )
+    expect(answer(refused)).toMatchObject({ code: 'ARTIFACT_OP_INVALID' })
+    expect(answer(refused).message).toBe(
+      `slides take no skeleton: call artifact_create without it, then add each slide by artifact_edit — {op:'insert', block:'s1', after:'${slidesThemeBlock.key}', kind:'frame', props:{name:'…'}}`,
+    )
+    expect(store.create).not.toHaveBeenCalled()
+  })
+
+  it('takes null of an optional field as left out, past the guard (plan 101, Б6)', async () => {
+    const { store } = fakeStore()
+    const server = await start(store)
+    const res = await post(
+      server,
+      call('artifact_edit', {
+        artifactId,
+        opId: 'n1',
+        ops: [
+          {
+            op: 'insert',
+            block: 's1',
+            after: slidesThemeBlock.key,
+            parent: null,
+            kind: 'frame',
+            content: null,
+            props: { name: 'Обложка' },
+            intent: null,
+          },
+          {
+            op: 'insert',
+            block: 's1-html',
+            after: null,
+            parent: 's1',
+            kind: 'html',
+            content: '<p>А</p>',
+          },
+        ],
+      }),
+    )
+    expect(res.body.result.isError).toBeUndefined()
+    const [batch] = store.apply.mock.calls[0]!
+    expect(batch.ops[0]).toMatchObject({ block: 's1', after: slidesThemeBlock.key, kind: 'frame' })
+    expect(batch.ops[0]).not.toMatchObject({ content: null })
+    expect(batch.ops[1]).toMatchObject({ after: null, parent: 's1' })
   })
 
   it('reads by blocks with the news since the last read, and moves the read (Ар21)', async () => {

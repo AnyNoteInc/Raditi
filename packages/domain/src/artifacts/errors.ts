@@ -103,6 +103,18 @@ export const artifactSecretShape = (): DomainError =>
 export const artifactLimit = (limit: string): DomainError =>
   refusal('ARTIFACT_LIMIT', `The limit ${limit} is reached`, 409, { limit })
 
+/**
+ * The layout checks of a turn are used up (plan 101, Б4): the number, and what the agent does with
+ * the frames left unchecked — names them to the client instead of saying the layout was checked.
+ */
+export const artifactLayoutsUsed = (checks: number): DomainError =>
+  refusal(
+    'ARTIFACT_LIMIT',
+    `All ${checks} layout checks of this turn are used: the frames you did not check stay unchecked — name them in client_message`,
+    409,
+    { limit: 'layoutsPerTurn', checks },
+  )
+
 export const artifactForbidden = (): DomainError =>
   refusal('ARTIFACT_FORBIDDEN', 'Your role on this artifact does not allow this', 403)
 
@@ -154,6 +166,13 @@ export const artifactCopyRefused = (): DomainError =>
 
 export const artifactOpInvalid = (problem: string, details?: unknown): DomainError =>
   refusal('ARTIFACT_OP_INVALID', `The batch is invalid: ${problem}`, 400, details)
+
+/**
+ * A skeleton for a kind that takes none (plan 101, Б6): the code of an invalid batch, but the text
+ * is only what to do instead — no word «batch», there is no batch in `artifact_create`.
+ */
+export const artifactSkeletonRefused = (instead: string): DomainError =>
+  refusal('ARTIFACT_OP_INVALID', instead, 400)
 
 /** What the client reads for each refusal above (rule 10), without a final period. */
 export const artifactRefusalTexts = Object.freeze({

@@ -1091,7 +1091,7 @@ async function turn({
           contract: 'End the turn with one JSON object',
           summary: SUMMARY,
           todo: TODO,
-          platformAgent: 'You are the Raditi website agent.',
+          platformAgent: 'You are the Raditi agent: you help a small business owner in a chat.',
           workdir: 'Working directory: /workspace/repo',
           prior: PRIOR,
           ...hostile,

@@ -137,6 +137,54 @@ export async function canvasAndRender({ root, databaseUrl, check }) {
         source.policy.includes("connect-src 'none'"),
     )
 
+    // Plan 101, Б1: a clean screen reports nothing — no script error of the renderer itself, at
+    // either width. A canvas of its own: the screens of the template carry findings of their design.
+    const plain = await createGalleryArtifact(db, {
+      userId: user.id,
+      appEnv: 'development',
+      kind: 'canvas',
+      title: 'Чистый экран',
+      projectId: project.id,
+      templateId: null,
+    })
+    await dbModule.applyArtifactOps(db, {
+      actor: person,
+      batch: {
+        artifactId: plain.id,
+        opId: `clean-${randomUUID()}`,
+        ops: [
+          {
+            op: 'insert',
+            block: 'clean',
+            after: null,
+            kind: 'frame',
+            content: '',
+            props: { name: 'Главная', path: '/', x: 0, y: 0 },
+          },
+          {
+            op: 'insert',
+            block: 'clean-html',
+            parent: 'clean',
+            after: null,
+            kind: 'html',
+            content:
+              '<main style="font:18px/1.5 sans-serif;color:#1f2421;background:#fff;padding:24px"><h1>Пекарня у дома</h1><p>Свежий хлеб каждое утро.</p></main>',
+          },
+        ],
+      },
+    })
+    const clean = await renderer.render({
+      artifactId: plain.id,
+      frame: 'clean',
+      viewer: person,
+      output: 'layout',
+    })
+    check(
+      'a clean screen has no problems, not even a script error of the renderer',
+      clean.problems === 0 && !/script error/.test(clean.report),
+      clean.report,
+    )
+
     // 88.15б — the agent of a chat of the project checks its frame by `artifact_layout`.
     const taskId = (
       await db.task.create({
