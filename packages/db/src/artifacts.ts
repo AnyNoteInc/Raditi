@@ -2462,6 +2462,41 @@ export async function trashProjectArtifacts(
 }
 
 /**
+ * «Удалить чат» with «Удалить и артефакты этого чата» checked, in its transaction: the live
+ * artifacts the chat made (`task_id`) go into the trash as the client's own «В корзину» puts
+ * them — `deleted_by = 'client'`, 30 days to bring them back. Only those the client owns (Ар23):
+ * an artifact of someone else in the workspace stays, and so does one the operator took down (Ар57).
+ */
+export async function trashChatArtifacts(
+  tx: Tx,
+  input: { taskId: string; userId: string; now: Date },
+): Promise<number> {
+  const live = await tx.artifact.findMany({
+    where: { taskId: input.taskId, ownerUserId: input.userId, deletedAt: null, takenDownAt: null },
+    orderBy: { id: 'asc' },
+    select: { id: true },
+  })
+  const purgeAfter = new Date(input.now.getTime() + artifactLimits.trashDays * DAY_MS)
+  let trashed = 0
+  for (const { id } of live) {
+    const artifact = await lockArtifact(tx, id)
+    if (artifact.deletedAt !== null) continue
+    trashed += 1
+    await tx.artifact.update({
+      where: { id },
+      data: {
+        deletedAt: input.now,
+        deletedBy: 'client',
+        purgeAfter,
+        revision: { increment: 1 },
+        seq: await journalOne(tx, artifact, input.userId, 'trash'),
+      },
+    })
+  }
+  return trashed
+}
+
+/**
  * «Вернуть» of a project (Ар42): only the artifacts its «Удалить» put into the trash. Not one whose
  * day has come (the collector takes it, as `restoreArtifact` says) nor one of a kind no longer
  * made (docs/plan/93-artifacts-trim.md, АТ2).

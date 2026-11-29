@@ -8,10 +8,10 @@ test('home page renders the landing with the plans of the database', async ({ re
   expect(res.status()).toBe(200)
   const html = await res.text()
   expect(html).toContain('Радити')
-  // The hero and the demo the hero links to.
+  // The first screen and the possibilities of F★ «Тихая мощь» (docs/plan/103).
   expect(html).toContain('id="hero-title"')
-  expect(html).toContain('Сайт поправим.')
-  expect(html).toContain('id="site-demo"')
+  expect(html).toContain('Радити сделает.')
+  expect(html).toContain('id="power"')
   // Plans come from the seeds (pnpm db:seed), never from a list kept in the page.
   for (const plan of ['Старт', 'Бизнес', 'Агентство']) expect(html).toContain(`<h3>${plan}</h3>`)
   expect(html).not.toContain('Сейчас не удалось загрузить тарифы.')

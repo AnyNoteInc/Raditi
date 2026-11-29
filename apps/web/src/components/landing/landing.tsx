@@ -12,50 +12,33 @@ import { nbsp } from '@/lib/nbsp'
 import type { LandingViewer } from '@/server/landing-viewer'
 
 import { LandingHeader } from './landing-header'
+import { LandingExamples } from './landing-examples'
+import { HeroStudio } from './landing-hero'
 import { LandingIcon } from './landing-icons'
 import { LandingLead } from './landing-lead'
 import { LandingMotion } from './landing-motion'
-import { mainAction } from './main-action'
+import { PowerShowcase } from './landing-power'
+import { mainAction, PLAN_LATER } from './main-action'
 import { pluralCredits, typicalCreditsInWords } from './pricing-data'
-import { SiteDemo } from './site-demo'
 import styles from './landing.module.css'
 
 // The arrows of the buttons and links: the size and stroke they had before the icons were gathered.
 const arrow = { size: 20, strokeWidth: 1.7, linecap: 'round', linejoin: 'round' } as const
 
-// A request is set as a message of the chat, so it needs no quotation marks. A result names what
-// the chat gives back: a noun phrase, no past tense, nothing the agent of a chat cannot do today
-// (web search, its browser on public sites, the files of the chat, documents and pages by a link).
-const capabilities = [
+// «Всё на виду и под вашим контролем»: what the chat lets the client see and stop, and what Радити
+// never does without being asked. Each fact is a thing the chat does today.
+const control = [
   {
-    name: 'Найти и сравнить',
-    request: 'Найди три типографии рядом и сравни цены на 500 визиток',
-    result: 'Таблица с ценами, сроками и ссылками',
+    title: 'Каждый шаг — в чате',
+    text: 'Видно, что Радити ищет, читает и пишет. Его браузер можно открыть и посмотреть своими глазами.',
   },
   {
-    name: 'Письма и ответы',
-    request: 'Ответь клиенту вежливо: заказ задержится на два дня',
-    result: 'Готовый текст письма',
+    title: 'Остановить и вернуть',
+    text: 'Работу можно остановить в любой момент, а последнюю просьбу — отменить: разговор вернётся к тому, что было до неё.',
   },
   {
-    name: 'Документы и таблицы',
-    request: 'Собери из этих счетов таблицу расходов за октябрь',
-    result: 'Таблица по вашим файлам',
-  },
-  {
-    name: 'Тексты для соцсетей',
-    request: 'Напиши пост о скидке выходного дня, коротко и тепло',
-    result: 'Пост, который можно сразу публиковать',
-  },
-  {
-    name: 'Страница по ссылке',
-    request: 'Сделай страницу с прайсом и дай ссылку для клиентов',
-    result: 'Страница на pages.raditi.ru',
-  },
-  {
-    name: 'Разобраться в файле',
-    request: 'Прочитай договор и выпиши сроки и штрафы',
-    result: 'Короткая выжимка главного',
+    title: 'Без вашей просьбы — ничего лишнего',
+    text: 'Платить, удалять, вводить пароли и что-то менять на чужих сайтах Радити без вашей явной просьбы не станет.',
   },
 ]
 
@@ -124,17 +107,11 @@ export function Landing({
 }) {
   const isGuest = viewer.status === 'guest'
   const action = mainAction(isGuest)
-  // What stands under the main action: the terms in three short facts. The gift is the one of
-  // the sign-up, so only a guest reads of it.
-  const terms = [
-    ...(isGuest
-      ? [
-          `${signupGiftCredits} ${pluralCredits(signupGiftCredits)} в подарок — около ${giftTaskCounts(signupGiftCredits).small} небольших задач`,
-        ]
-      : []),
-    'В браузере и в Telegram',
-    'Без установки',
-  ]
+  // What stands under the main action. The gift is the one of the sign-up, so only a guest reads
+  // of it; the tariff is chosen later by everyone.
+  const terms = isGuest
+    ? `${signupGiftCredits} ${pluralCredits(signupGiftCredits)} в подарок — хватит примерно на ${giftTaskCounts(signupGiftCredits).small} небольших задач. ${PLAN_LATER}`
+    : 'В браузере и в Telegram, без установки.'
   return (
     <div className={styles.page} id="top">
       {/* Tells the elements marked with `data-reveal` when they come into the window. */}
@@ -144,160 +121,122 @@ export function Landing({
       </a>
       <LandingHeader viewer={viewer} />
       <main id="main-content">
+        {/* F★ «Тихая мощь» (docs/plan/103): the promise, a line of a request with its examples,
+            the work and its result in one card, one action. */}
         <section className={styles.hero} aria-labelledby="hero-title">
-          {/* The heading of the page says what the service is, in the words people search by;
-              the slogan under it is the large line of the first screen. */}
-          <h1 id="hero-title" className={styles.heroKey}>
-            {readable('ИИ-помощник на каждый день для вас и вашего бизнеса')}
-          </h1>
-          <p className={styles.heroTitle}>
-            <span>Напишите в&nbsp;чат.</span>{' '}
-            <span>
-              <em>Всё сделаем.</em>
-            </span>
+          <p className={styles.eyebrow}>
+            <i aria-hidden="true" />
+            {nbsp('ИИ-помощник на каждый день · в браузере и в Telegram · без установки')}
           </p>
+          <h1 id="hero-title" className={styles.heroTitle}>
+            <span>{nbsp('Напишите обычными словами.')}</span>{' '}
+            <span>
+              <em>Радити сделает.</em>
+            </span>
+          </h1>
           <p className={styles.heroLead}>
             {nbsp(
-              'Найти, сравнить, написать письмо, собрать таблицу. Напишите обычными словами, что нужно — Радити сделает.',
+              'Сравнить цены в интернете, разобрать договор, написать письмо, собрать таблицу из счетов или опубликовать страницу по ссылке — в одном спокойном окне.',
             )}
           </p>
+          <HeroStudio />
           <div className={styles.heroActions}>
             <Link href={action.href} className={styles.primaryButton}>
               {action.label} <LandingIcon name="arrow-right" {...arrow} />
             </Link>
-            <a href="#demo" className={styles.textLink}>
-              Посмотреть пример <LandingIcon name="arrow-down" size={16} strokeWidth={1.7} />
-            </a>
+            <p className={styles.heroTerms}>{nbsp(terms)}</p>
           </div>
-          {/* The role is written out: without its markers Safari stops reading a list as one. */}
-          <ul className={styles.heroTerms} role="list">
-            {terms.map((term) => (
-              <li key={term}>
-                <LandingIcon
-                  name="check"
-                  size={18}
-                  strokeWidth={2}
-                  linecap="round"
-                  linejoin="round"
-                />
-                {nbsp(term)}
-              </li>
-            ))}
-          </ul>
         </section>
 
         <section
-          id="demo"
-          className={`${styles.section} ${styles.demoSection}`}
-          aria-labelledby="demo-title"
+          id="power"
+          className={`${styles.band} ${styles.bandAlt}`}
+          aria-labelledby="power-title"
         >
-          <div className={`${styles.sectionHeading} ${styles.centred}`} data-reveal>
-            <h2 id="demo-title">Попробуйте сами</h2>
-            <p>
-              {nbsp('Кофейня для примера. Выберите просьбу — и посмотрите, что сделает Радити.')}
-            </p>
-          </div>
-          <SiteDemo />
-        </section>
-
-        <section id="possibilities" className={styles.section} aria-labelledby="can-title">
-          <div className={styles.sectionHeading} data-reveal>
-            <h2 id="can-title">Что можно поручить</h2>
-            <p>
-              {nbsp(
-                'Дела, на которые обычно уходит полдня: ваша просьба — и что вы получите в ответ.',
-              )}
-            </p>
-          </div>
-          {/* A table of «a request, its result» without a table element: the category stays a
-              heading, and every row names its two cells. CSS shows the names once, over the
-              first row, as the heads of the columns; in the other rows only a screen reader
-              takes them. */}
-          <div className={styles.capabilities}>
-            {capabilities.map((item) => (
-              <article key={item.name} className={styles.capability}>
-                <h3>{nbsp(item.name)}</h3>
-                <span className={styles.columnLabel}>Например, вы&nbsp;пишете</span>
-                <p className={styles.requestBubble}>{nbsp(item.request)}</p>
-                <span className={styles.columnLabel}>Что вы&nbsp;получите</span>
-                <p className={styles.capabilityResult}>{readable(item.result)}</p>
-              </article>
-            ))}
+          <div className={styles.section}>
+            <PowerShowcase
+              heading={
+                <div className={styles.powerHeading} data-reveal>
+                  <h2 id="power-title">Просто снаружи. Мощно внутри.</h2>
+                  <p>{nbsp('По одной возможности за раз — без перегруза и сложных панелей.')}</p>
+                </div>
+              }
+            />
           </div>
         </section>
 
-        <section id="safety" className={styles.safety} aria-labelledby="safety-title">
-          <div className={styles.safetyInner}>
+        <section id="examples" className={styles.band} aria-labelledby="examples-title">
+          <div className={styles.section}>
             <div className={styles.sectionHeading} data-reveal>
-              <h2 id="safety-title">Вы&nbsp;видите, что делает Радити</h2>
-              <p>{nbsp('Каждый шаг — в чате. Остановить работу можно в любой момент.')}</p>
+              <h2 id="examples-title">{nbsp('Один пример — одно понятное действие')}</h2>
+              <p>
+                {nbsp(
+                  'Написали обычную просьбу — и получили законченный результат, готовый к работе.',
+                )}
+              </p>
             </div>
-            <ol className={styles.safetyList} role="list">
-              <li>
-                <span aria-hidden="true">01</span>
-                <h3>Ход работы на&nbsp;виду</h3>
-                <p>
-                  {nbsp(
-                    'Пока Радити работает, в чате видно, что он ищет, читает и пишет. Браузер помощника можно открыть и посмотреть.',
-                  )}
-                </p>
-              </li>
-              <li>
-                <span aria-hidden="true">02</span>
-                <h3>Остановить и&nbsp;вернуть</h3>
-                <p>
-                  {nbsp(
-                    'Работу можно остановить, а последнюю просьбу — отменить: разговор вернётся к тому, что было до неё.',
-                  )}
-                </p>
-              </li>
-              <li>
-                <span aria-hidden="true">03</span>
-                <h3>Без&nbsp;вашей просьбы&nbsp;— ничего лишнего</h3>
-                <p>
-                  {nbsp(
-                    'Платить, удалять, вводить пароли и что-то менять на чужих сайтах Радити без вашей явной просьбы не станет.',
-                  )}
-                </p>
-              </li>
+            <LandingExamples />
+          </div>
+        </section>
+
+        <section
+          id="how"
+          className={`${styles.band} ${styles.bandAlt}`}
+          aria-labelledby="how-title"
+        >
+          <div className={styles.section}>
+            <div className={styles.sectionHeading} data-reveal>
+              <h2 id="how-title">{nbsp('Всё на виду и под вашим контролем')}</h2>
+              <p>
+                {nbsp('Никаких скрытых действий: вы видите каждый шаг и решаете, что оставить.')}
+              </p>
+            </div>
+            <ol className={styles.trust} role="list">
+              {control.map(({ title, text }, index) => (
+                <li key={title} className={styles.trustCard}>
+                  <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
+                  <h3>{nbsp(title)}</h3>
+                  <p>{nbsp(text)}</p>
+                </li>
+              ))}
             </ol>
           </div>
         </section>
 
-        <section id="pricing" className={styles.section} aria-labelledby="pricing-title">
-          <div className={styles.sectionHeading} data-reveal>
-            <h2 id="pricing-title">Тарифы</h2>
-            <p className={styles.sectionNote}>
-              {nbsp('Оплату пока не принимаем: сервис готовится к запуску.')}
-            </p>
+        <section id="pricing" className={styles.band} aria-labelledby="pricing-title">
+          <div className={styles.section}>
+            <div className={styles.sectionHeading} data-reveal>
+              <h2 id="pricing-title">Понятные тарифы</h2>
+              <p className={styles.sectionNote}>
+                {nbsp('Оплату пока не принимаем: сервис готовится к запуску.')}
+              </p>
+            </div>
+            {pricing}
           </div>
-          {pricing}
         </section>
 
         <LandingLead captchaSiteKey={captchaSiteKey} isGuest={isGuest} />
 
-        <section
-          id="faq"
-          className={`${styles.section} ${styles.faqSection}`}
-          aria-labelledby="faq-title"
-        >
-          <div className={`${styles.sectionHeading} ${styles.centred}`} data-reveal>
-            <h2 id="faq-title">Вопросы</h2>
-          </div>
-          <div className={styles.questions}>
-            {questions.map(({ question, answer }) => (
-              // Until React takes the page over, `open` belongs to the browser: a link to a text
-              // of an answer, a search on the page or an early press opens the question, and the
-              // server could not know. React leaves the attribute as it is; this keeps it from
-              // reporting the difference.
-              <details key={question} className={styles.question} suppressHydrationWarning>
-                <summary>
-                  {nbsp(question)}
-                  <span aria-hidden="true" />
-                </summary>
-                <p>{readable(answer)}</p>
-              </details>
-            ))}
+        <section id="faq" className={styles.band} aria-labelledby="faq-title">
+          <div className={`${styles.section} ${styles.faqSection}`}>
+            <div className={styles.sectionHeading} data-reveal>
+              <h2 id="faq-title">Частые вопросы</h2>
+            </div>
+            <div className={styles.questions}>
+              {questions.map(({ question, answer }) => (
+                // Until React takes the page over, `open` belongs to the browser: a link to a text
+                // of an answer, a search on the page or an early press opens the question, and the
+                // server could not know. React leaves the attribute as it is; this keeps it from
+                // reporting the difference.
+                <details key={question} className={styles.question} suppressHydrationWarning>
+                  <summary>
+                    {nbsp(question)}
+                    <span aria-hidden="true" />
+                  </summary>
+                  <p>{readable(answer)}</p>
+                </details>
+              ))}
+            </div>
           </div>
         </section>
       </main>

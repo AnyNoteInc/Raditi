@@ -12,7 +12,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { LandingViewer } from '@/server/landing-viewer'
 
 import { Landing, questions } from './landing'
-import { cafe, scenarios } from './landing-story'
+import { heroExamples, stories } from './landing-story'
 import { MAIN_ACTION_SHORT, mainAction } from './main-action'
 import { Pricing } from './pricing'
 import { guest, HANGING, member, plain, pricing } from './testing'
@@ -20,8 +20,8 @@ import { guest, HANGING, member, plain, pricing } from './testing'
 vi.mock('@/app/(protected)/app/actions', () => ({ signOut: vi.fn() }))
 vi.mock('@/lib/hard-navigate', () => ({ hardNavigate: vi.fn() }))
 
-/** The first request of the demo, the one it opens with. */
-const story = scenarios.compare
+/** The request the studio of the first screen opens with. */
+const first = heroExamples.compare
 
 /** The words of a site to connect that left the page with the projects (docs/plan/83). */
 const SITE_WORDS =
@@ -49,9 +49,7 @@ function textsOf(container: HTMLElement): { text: string; parent: HTMLElement }[
 
 /** The terms under the main action of the first screen, as they read. */
 const termsOf = (container: HTMLElement) =>
-  [...container.querySelectorAll('section[aria-labelledby="hero-title"] ul > li')].map((term) =>
-    plain(term.textContent),
-  )
+  plain(container.querySelector('section[aria-labelledby="hero-title"] a[href] + p')?.textContent)
 
 // The names of controls keep plain spaces: they are looked up by exact name.
 const isControl = (element: HTMLElement) => element.closest('a, button, label') !== null
@@ -81,14 +79,13 @@ describe('landing texts', () => {
     const names = textsOf(container).filter(({ text }) => /pages\.raditi\.ru/.test(text))
     const prose = names.filter(
       ({ parent }) =>
-        parent.closest('[data-sr-only], [aria-hidden="true"], #site-demo') === null &&
-        !isControl(parent),
+        parent.closest('[data-sr-only], [aria-hidden="true"]') === null && !isControl(parent),
     )
 
     // The dots of an address are places to break a line: in the prose it is bound by the class.
     expect(prose.length).toBeGreaterThan(0)
     for (const { parent, text } of prose) {
-      expect(text).toBe('pages.raditi.ru')
+      expect(text).toMatch(/^([a-z0-9-]+\.)?pages\.raditi\.ru$/)
       expect(parent.className).toContain('nowrap')
     }
   })
@@ -153,7 +150,7 @@ describe('landing texts', () => {
     // The form of a lead stays on the page; nothing of it leads a signed-in visitor there.
     expect(container.querySelectorAll('a[href="#lead"]')).toHaveLength(0)
     expect(plain(container.querySelector('#lead')?.textContent)).toContain(
-      'Оставьте сайт компании и телефон — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами.',
+      'Оставьте имя и телефон или Telegram — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами.',
     )
   })
 
@@ -192,7 +189,7 @@ describe('landing texts', () => {
     expect(hero?.querySelector('a[href="/chats"]')).toHaveTextContent(/^Открыть чаты\s*$/)
     // No gift is promised to a visitor who may have had it: not on the first screen, not under
     // the tariffs and not in the lead.
-    expect(termsOf(container)).toEqual(['В браузере и в Telegram', 'Без установки'])
+    expect(termsOf(container)).toBe('В браузере и в Telegram, без установки.')
     for (const id of ['pricing', 'lead']) {
       expect(plain(container.querySelector(`#${id}`)?.textContent)).not.toMatch(
         /при регистрации|в подарок/i,
@@ -200,82 +197,64 @@ describe('landing texts', () => {
     }
   })
 
-  it('heads the page with the words people search by, in the one first-level heading', () => {
+  it('heads the page with its promise, in the one first-level heading', () => {
     for (const viewer of [guest, member]) {
       const container = renderLanding(viewer)
       const headings = container.querySelectorAll('h1')
 
       expect(headings).toHaveLength(1)
       expect(headings[0]).toHaveAttribute('id', 'hero-title')
-      expect(plain(headings[0]?.textContent)).toBe(
-        'ИИ-помощник на каждый день для вас и вашего бизнеса',
-      )
+      expect(plain(headings[0]?.textContent)).toBe('Напишите обычными словами. Радити сделает.')
       // The section of the first screen is named by it.
       expect(headings[0]?.closest('section')).toHaveAttribute('aria-labelledby', 'hero-title')
-      // The demo names the service in a heading of the chat it draws, at a lower level.
       expect(container.querySelectorAll('h2').length).toBeGreaterThan(5)
     }
   })
 
-  it('says on the first screen what to do and what comes of it, and nothing of the launch', () => {
+  it('says on the first screen what Радити is, what to do and what comes of it', () => {
     const container = renderLanding(guest)
     const hero = container.querySelector('section[aria-labelledby="hero-title"]')
     const text = plain(hero?.textContent)
 
-    // The slogan is the large line under the heading, a paragraph and not a second heading.
-    const slogan = hero?.querySelector('h1 + p')
-    expect(plain(slogan?.textContent)).toBe('Напишите в чат. Всё сделаем.')
-    expect(text).toContain(
-      'Найти, сравнить, написать письмо, собрать таблицу. Напишите обычными словами, что нужно — Радити сделает.',
+    // The words people search by stand over the heading.
+    expect(plain(hero?.querySelector('p')?.textContent)).toBe(
+      'ИИ-помощник на каждый день · в браузере и в Telegram · без установки',
     )
-    // Two ways on: the main action and the example under the first screen.
+    expect(text).toContain(
+      'Сравнить цены в интернете, разобрать договор, написать письмо, собрать таблицу из счетов или опубликовать страницу по ссылке — в одном спокойном окне.',
+    )
+    // The studio opens with its first request done: the line, its steps and its result.
+    expect(hero?.querySelector('input')).toHaveValue(first.request)
+    expect(text).toContain('Ход работы — всё на виду')
+    expect(text).toContain(first.title)
+    // One way on: the main action under the studio.
     expect(
       [...(hero?.querySelectorAll('a') ?? [])].map((link) => [
         link.textContent.trim(),
         link.getAttribute('href'),
       ]),
-    ).toEqual([
-      [mainAction(true).label, mainAction(true).href],
-      ['Посмотреть пример', '#demo'],
-    ])
+    ).toEqual([[mainAction(true).label, mainAction(true).href]])
     expect(hero?.querySelector(`a[href="${mainAction(true).href}"]`)?.className).toContain(
       'primaryButton',
     )
-    // The status of the launch has left the first screen; the tariffs still say it.
+    // The status of the launch stays with the tariffs.
     expect(text).not.toMatch(/готовится к запуску|Оплата откроется/)
     expect(plain(container.querySelector('#pricing')?.textContent)).toContain(
       'Оплату пока не принимаем: сервис готовится к запуску.',
     )
   })
 
-  it('lists the terms under the main action: the gift for a guest only', () => {
+  it('says under the main action what the gift holds, for a guest only', () => {
     const { small } = giftTaskCounts(signupGiftCredits)
     const container = renderLanding(guest)
 
     // The numbers are those of the credits model: the gift and the small tasks it holds.
-    expect(termsOf(container)).toEqual([
-      `${signupGiftCredits} кредитов в подарок — около ${small} небольших задач`,
-      'В браузере и в Telegram',
-      'Без установки',
-    ])
-    expect(small).toBeGreaterThanOrEqual(3)
-    const list = container.querySelector('section[aria-labelledby="hero-title"] ul')
-    // The role is written out: without its markers Safari stops reading a list as one.
-    expect(list).toHaveAttribute('role', 'list')
-    // Under the actions, the last thing of the first screen; every term has its sign, which a
-    // screen reader passes by.
-    expect(list?.previousElementSibling?.querySelector('a[href="#lead"]')).not.toBeNull()
-    expect(list?.nextElementSibling).toBeNull()
-    for (const term of list?.querySelectorAll('li') ?? []) {
-      expect(term.querySelectorAll('svg[aria-hidden="true"]')).toHaveLength(1)
-    }
-    // A number stays with its word and a dash with the word before it.
-    expect(list?.querySelector('li')?.textContent).toContain(
-      `${signupGiftCredits}\u00a0кредитов в\u00a0подарок\u00a0— около ${small}\u00a0небольших задач`,
+    expect(termsOf(container)).toBe(
+      `${signupGiftCredits} кредитов в подарок — хватит примерно на ${small} небольших задач. Тариф выберете позже.`,
     )
-
-    // A visitor with an account has had the gift of the sign-up: the two other terms stay.
-    expect(termsOf(renderLanding(member))).toEqual(['В браузере и в Telegram', 'Без установки'])
+    expect(small).toBeGreaterThanOrEqual(3)
+    // A visitor with an account has had the gift of the sign-up.
+    expect(termsOf(renderLanding(member))).toBe('В браузере и в Telegram, без установки.')
   })
 
   it('sets the sections in the order of the visitor, each under its own heading', () => {
@@ -284,9 +263,9 @@ describe('landing texts', () => {
 
     expect(sections.map((section) => section.id)).toEqual([
       '',
-      'demo',
-      'possibilities',
-      'safety',
+      'power',
+      'examples',
+      'how',
       'pricing',
       'lead',
       'faq',
@@ -298,17 +277,14 @@ describe('landing texts', () => {
       expect(heading?.tagName).toBe(section.id === '' ? 'H1' : 'H2')
     }
     expect(
-      sections.slice(1).map((section) => {
-        const heading = section.querySelector('h2')
-        return plain(heading?.textContent).replace(/\s+/g, ' ')
-      }),
+      sections.slice(1).map((section) => plain(section.querySelector('h2')?.textContent)),
     ).toEqual([
-      'Попробуйте сами',
-      'Что можно поручить',
-      'Вы видите, что делает Радити',
-      'Тарифы',
+      'Просто снаружи. Мощно внутри.',
+      'Один пример — одно понятное действие',
+      'Всё на виду и под вашим контролем',
+      'Понятные тарифы',
       `${signupGiftCredits} кредитов в подарокза заявку.`,
-      'Вопросы',
+      'Частые вопросы',
     ])
     // Every link of the page to a place on it finds that place.
     const anchors = [...container.querySelectorAll('a[href^="#"]')].map(
@@ -316,64 +292,52 @@ describe('landing texts', () => {
     )
     expect(new Set(anchors).size).toBeGreaterThanOrEqual(7)
     expect(anchors.filter((href) => container.querySelector(href) === null)).toEqual([])
-    // What the redesign of 13.11.2026 took away: the steps, the final call and their anchors.
-    expect(
-      container.querySelector('#how, #start-title, [aria-labelledby="start-title"]'),
-    ).toBeNull()
+    // What the design F★ took away: the demo of the cafe and the table of capabilities.
+    expect(container.querySelector('#demo, #possibilities, #safety, #site-demo')).toBeNull()
   })
 
   it('sets what a section is about under its heading, never beside it', () => {
     const container = renderLanding(guest)
     const under = (id: string) => {
       const heading = container.querySelector(`#${id}`)
-      // The heading and its words share one block, the words right after the heading.
-      expect(heading?.parentElement?.className).toContain('sectionHeading')
+      expect(heading?.nextElementSibling?.tagName).toBe('P')
       return plain(heading?.nextElementSibling?.textContent)
     }
 
-    expect(under('demo-title')).toBe(
-      'Кофейня для примера. Выберите просьбу — и посмотрите, что сделает Радити.',
+    expect(under('power-title')).toBe(
+      'По одной возможности за раз — без перегруза и сложных панелей.',
     )
-    expect(under('can-title')).toBe(
-      'Дела, на которые обычно уходит полдня: ваша просьба — и что вы получите в ответ.',
+    expect(under('examples-title')).toBe(
+      'Написали обычную просьбу — и получили законченный результат, готовый к работе.',
     )
-    expect(under('safety-title')).toBe(
-      'Каждый шаг — в чате. Остановить работу можно в любой момент.',
+    expect(under('how-title')).toBe(
+      'Никаких скрытых действий: вы видите каждый шаг и решаете, что оставить.',
     )
-    // The tariffs are three cards: the line under their heading is the note about the payment.
     expect(under('pricing-title')).toBe('Оплату пока не принимаем: сервис готовится к запуску.')
-    // The questions need no words under their heading; the sign «?» beside it is gone.
     expect(container.querySelector('#faq-title')?.nextElementSibling).toBeNull()
-    for (const id of ['demo-title', 'can-title', 'safety-title']) {
-      expect(container.querySelector(`#${id}`)?.nextElementSibling?.tagName).toBe('P')
-    }
   })
 
-  it('shows the one change of the demo in the section of the example, under the first screen', () => {
+  it('shows four examples of one request and one result, on a fictional cafe', () => {
     const container = renderLanding(guest)
-    const text = (selector: string) => plain(container.querySelector(selector)?.textContent)
-    const demo = container.querySelector('#demo')
+    const cards = [...container.querySelectorAll('#examples ol > li')]
 
-    // The link of the first screen leads to the section that holds the demo.
-    expect(demo?.querySelector('#site-demo')).not.toBeNull()
-    expect(demo?.previousElementSibling).toHaveAttribute('aria-labelledby', 'hero-title')
-    expect(text('#site-demo')).toContain(plain(story.request))
-    expect(text('#site-demo')).toContain(cafe.name)
-    expect(text('#site-demo')).toContain(`Станет: ${plain(story.after)}`)
-    // Wherever the cafe appears, it is called an example or a demo.
-    expect(text('#demo')).toContain('Кофейня для примера.')
-    expect(text('#site-demo')).toContain('Интерактивное демо')
-    // The request and its prices stand in the demo alone: the safety block undoes nothing by itself.
-    const outside = plain(container.textContent).replace(text('#site-demo'), '')
-    expect(outside).not.toContain(plain(story.request))
-    expect(container.querySelectorAll('#safety button, #safety a')).toHaveLength(0)
+    expect(container.querySelector('#examples ol')).toHaveAttribute('role', 'list')
+    expect(cards.map((card) => plain(card.querySelector('h3')?.textContent))).toEqual(
+      stories.map(({ title }) => title),
+    )
+    for (const [index, card] of cards.entries()) {
+      expect(plain(card.textContent)).toContain(`«${stories[index]?.request}»`)
+    }
+    expect(plain(container.querySelector('#examples')?.textContent)).toContain(
+      'Примеры — на вымышленной кофейне «Крошка».',
+    )
   })
 
   it('tells in three facts that the work of Радити is in view', () => {
     const container = renderLanding(guest)
-    const facts = [...container.querySelectorAll('#safety ol > li')]
+    const facts = [...container.querySelectorAll('#how ol > li')]
 
-    expect(container.querySelector('#safety ol')).toHaveAttribute('role', 'list')
+    expect(container.querySelector('#how ol')).toHaveAttribute('role', 'list')
     expect(
       facts.map((fact) => [
         plain(fact.querySelector('h3')?.textContent),
@@ -381,12 +345,12 @@ describe('landing texts', () => {
       ]),
     ).toEqual([
       [
-        'Ход работы на виду',
-        'Пока Радити работает, в чате видно, что он ищет, читает и пишет. Браузер помощника можно открыть и посмотреть.',
+        'Каждый шаг — в чате',
+        'Видно, что Радити ищет, читает и пишет. Его браузер можно открыть и посмотреть своими глазами.',
       ],
       [
         'Остановить и вернуть',
-        'Работу можно остановить, а последнюю просьбу — отменить: разговор вернётся к тому, что было до неё.',
+        'Работу можно остановить в любой момент, а последнюю просьбу — отменить: разговор вернётся к тому, что было до неё.',
       ],
       [
         'Без вашей просьбы — ничего лишнего',
@@ -399,7 +363,8 @@ describe('landing texts', () => {
       '02',
       '03',
     ])
-    // The undo is the one the answer about a result gives.
+    // Nothing to press in the facts.
+    expect(container.querySelectorAll('#how button, #how a')).toHaveLength(0)
     const answer = questions.find(({ question }) => question === 'А если результат не понравится?')
     expect(answer?.answer).toContain('Последнюю просьбу можно отменить')
   })
@@ -417,7 +382,9 @@ describe('landing texts', () => {
       'Познакомиться',
       'портфолио',
       'платформы, на которых',
-      // The sections the redesign of 13.11.2026 took away.
+      // The sections the redesigns of 13.11.2026 and 28.11.2026 took away.
+      'Попробуйте сами',
+      'Что можно поручить',
       'Надо найти разработчика',
       'А можно просто написать',
       'надо поправить',
@@ -432,7 +399,7 @@ describe('landing texts', () => {
       expect(text).not.toContain(gone)
     }
     for (const kept of [
-      'Сначала покажу. Решаете вы.',
+      'Каждый шаг на виду. Просьбу можно отменить.',
       'Оплату пока не принимаем: сервис готовится к запуску.',
     ]) {
       expect(text).toContain(kept)
@@ -514,7 +481,7 @@ describe('landing texts', () => {
     // The lead offers the same gift (docs/plan/65-landing-platforms-leads.md, Л4) and says it
     // comes with the registration.
     expect(text.split(gift)).toHaveLength(4)
-    expect(termsOf(container)[0]).toContain(gift)
+    expect(termsOf(container)).toContain(gift)
     expect(plain(container.querySelector('#pricing')?.textContent)).toContain(gift)
     expect(plain(container.querySelector('#lead')?.textContent)).toContain(gift)
     expect(plain(container.querySelector('#lead')?.textContent)).toContain(

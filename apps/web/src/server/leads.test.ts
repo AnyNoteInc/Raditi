@@ -12,7 +12,7 @@ const SECRET = 'x'.repeat(48)
 const NOW = new Date('2026-11-08T10:00:00Z')
 
 const lead = {
-  site: 'kofeinya.ru',
+  name: ' Анна ',
   phone: '+7 900 000-00-00',
   consent: true,
 }
@@ -73,8 +73,8 @@ describe('handleLeadRequest', () => {
     expect(await res.json()).toEqual({ ok: true })
     expect(s.created).toEqual([
       {
+        name: 'Анна',
         phone: '+79000000000',
-        site: 'kofeinya.ru',
         consentVersion: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
         source: 'landing',
         ipHash: leadAddressHash(SECRET, '203.0.113.7'),

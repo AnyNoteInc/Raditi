@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 
 // What the specs of the landing share: landing.spec.ts and the tool of the style snapshot.
 
@@ -46,8 +46,12 @@ export function settled(page: Page): Promise<void> {
 /** The first screen of the page. */
 export const firstScreen = (page: Page) => page.locator('section[aria-labelledby="hero-title"]')
 
-/** The slogan of the first screen: the large line under the heading of the page. */
-export const slogan = (page: Page) => page.locator('#hero-title + p')
+/** The heading of the page: the promise of the first screen, its second line highlighted. */
+export const heroTitle = (page: Page) => page.locator('#hero-title')
+
+/** The studio of the first screen: the line of a request, its examples and the card of the work. */
+export const studio = (page: Page) =>
+  firstScreen(page).locator('div:has(> form[aria-label="Просьба для примера"])')
 
 /** The main action of the first screen: a guest is led to the form of a lead. */
 export const heroAction = (page: Page) => firstScreen(page).locator('a[href="#lead"]')
@@ -55,20 +59,12 @@ export const heroAction = (page: Page) => firstScreen(page).locator('a[href="#le
 /** The same action under the plans. */
 export const pricingAction = (page: Page) => page.locator('#pricing a[href="#lead"]')
 
-/** The same action under the running line of the systems: ink on the orange field. */
-
 /** The short form of the action in the row of the header, shown from 1100px. */
 export const headerAction = (page: Page) =>
   page.locator('#top > header > div:first-child a[href="#lead"]')
 
 /** The button of the mobile menu in the header. */
 export const menuToggle = (page: Page) => page.locator('#top > header button[aria-controls]')
-
-/** Applies the prepared change of the demo and waits until its window tells so. */
-export async function applyChange(demo: Locator): Promise<void> {
-  await demo.getByRole('button', { name: 'Сохранить' }).click()
-  await expect(demo.getByText('Сохранено')).toBeVisible()
-}
 
 /** The name of a keyframes rule or a class as the source writes it: a CSS module adds a hash to it. */
 export const plainName = (name: string) => name.split('__').pop()?.replace(/_.*$/, '') ?? ''

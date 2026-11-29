@@ -2,10 +2,11 @@ import { z } from 'zod'
 
 /**
  * Limits of a lead from the landing (docs/plan/65-landing-platforms-leads.md, Л5; two fields
- * since 13.11.2026).
+ * since 13.11.2026, the name instead of the site since 29.11.2026, docs/plan/103).
  */
 export const leadLimits = {
-  siteChars: 253,
+  /** The length of `leads.name`. */
+  nameChars: 100,
   phoneMinDigits: 10,
   phoneMaxDigits: 15,
   telegramMinChars: 5,
@@ -14,7 +15,7 @@ export const leadLimits = {
 
 /** The words the form shows under a field; the server answers with the same ones. */
 export const leadFieldErrors = {
-  site: 'Например, kofeinya.ru',
+  name: 'Напишите, как к вам обращаться',
   phone: 'Нужен номер телефона или ник в Telegram',
   consent: 'Без согласия мы не сможем ответить',
 } as const
@@ -62,36 +63,30 @@ export function normalizeLeadContact(value: string): string | null {
   return normalizeLeadPhone(value) ?? normalizeLeadTelegram(value)
 }
 
-const LABEL = /^(?!-)[a-z0-9а-яё-]{1,63}(?<!-)$/
-
 /**
- * The host of a site as a visitor types it — `kofeinya.ru`, `www.kofeinya.ru/menu`,
- * `https://кофейня.рф` — lower-cased, without scheme, port, path or a final dot; null when it is
- * not a host name with at least two labels.
+ * The name of the visitor as it is typed — trimmed, the inner spaces collapsed to one; null when it
+ * is empty, longer than the column, has no letter or carries a control or a format character (a
+ * mark that turns or hides text in the message of the group).
  */
-export function normalizeLeadSite(value: string): string | null {
-  const trimmed = value.trim().toLowerCase()
-  if (trimmed === '' || /\s/.test(trimmed)) return null
-  const withoutScheme = trimmed.replace(/^https?:\/\//, '')
-  const host = withoutScheme.split(/[/?#]/, 1)[0]!.replace(/:\d+$/, '').replace(/\.$/, '')
-  if (host.length === 0 || host.length > leadLimits.siteChars || host.includes('@')) return null
-  const labels = host.split('.')
-  if (labels.length < 2 || !labels.every((label) => LABEL.test(label))) return null
-  if (/^\d+$/.test(labels.at(-1)!)) return null
-  return host
+export function normalizeLeadName(value: string): string | null {
+  if (/[\p{Cc}\p{Cf}]/u.test(value.replace(/[\t\n\r]/g, ' '))) return null
+  const name = value.trim().replace(/\s+/g, ' ')
+  if (name.length === 0 || name.length > leadLimits.nameChars) return null
+  if (!/\p{L}/u.test(name)) return null
+  return name
 }
 
 /**
- * A lead from the landing, as the form sends it and the server stores it: the site and a contact.
+ * A lead from the landing, as the form sends it and the server stores it: the name and a contact.
  * The contact keeps the name of its column, `phone`, and holds a phone number or a Telegram
  * username (`normalizeLeadContact`). `check` is the trap field: hidden from people and named like
  * no field a browser fills in, so a filled one marks a robot and the server drops the lead quietly.
  */
 export const leadInputSchema = z.object({
-  site: z.string().transform((value, ctx) => {
-    const site = normalizeLeadSite(value)
-    if (site === null) ctx.addIssue({ code: 'custom', message: leadFieldErrors.site })
-    return site ?? ''
+  name: z.string().transform((value, ctx) => {
+    const name = normalizeLeadName(value)
+    if (name === null) ctx.addIssue({ code: 'custom', message: leadFieldErrors.name })
+    return name ?? ''
   }),
   phone: z.string().transform((value, ctx) => {
     const contact = normalizeLeadContact(value)

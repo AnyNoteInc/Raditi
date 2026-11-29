@@ -76,12 +76,12 @@ describe('landing account navigation', () => {
     expect(screen.queryByRole('link', { name: 'Войти' })).not.toBeInTheDocument()
     const mobile = openMenu()
     expect(within(mobile).queryByRole('link', { name: 'Открыть чаты' })).not.toBeInTheDocument()
-    // The four sections and the phone: no action of a guest.
+    // The five sections and the phone: no action of a guest.
     expect(
       within(mobile)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['#demo', '#possibilities', '#pricing', '#faq', `tel:${SITE_PHONE.tel}`])
+    ).toEqual(['#power', '#examples', '#how', '#pricing', '#faq', `tel:${SITE_PHONE.tel}`])
     // Neither in the open mobile menu nor in the header itself.
     expect(screen.queryByRole('link', { name: /Зарегистр|Подключить/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть меню' }))
@@ -126,7 +126,7 @@ describe('landing account navigation', () => {
     expect(screen.queryByRole('link', { name: /Зарегистр|Подключить/ })).not.toBeInTheDocument()
   })
 
-  it('leads to the example and to the questions from both navigations', () => {
+  it('leads to the five sections from both navigations', () => {
     render(<LandingHeader viewer={guest} />)
 
     const desktop = screen.getByRole('navigation', { name: 'Основная навигация' })
@@ -135,8 +135,9 @@ describe('landing account navigation', () => {
         .getAllByRole('link')
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      ['Пример', '#demo'],
-      ['Возможности', '#possibilities'],
+      ['Возможности', '#power'],
+      ['Примеры', '#examples'],
+      ['Контроль', '#how'],
       ['Тарифы', '#pricing'],
       ['Вопросы', '#faq'],
     ])
@@ -144,11 +145,12 @@ describe('landing account navigation', () => {
     expect(
       within(mobile)
         .getAllByRole('link')
-        .slice(0, 4)
+        .slice(0, 5)
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      ['Пример', '#demo'],
-      ['Возможности', '#possibilities'],
+      ['Возможности', '#power'],
+      ['Примеры', '#examples'],
+      ['Контроль', '#how'],
       ['Тарифы', '#pricing'],
       ['Вопросы', '#faq'],
     ])
@@ -186,7 +188,7 @@ describe('landing account navigation', () => {
     }
 
     beforeEach(() => {
-      for (const id of ['demo', 'platforms', 'possibilities', 'safety', 'pricing', 'lead', 'faq']) {
+      for (const id of ['power', 'examples', 'how', 'pricing', 'lead', 'faq']) {
         const section = document.createElement('section')
         section.id = id
         document.body.append(section)
@@ -234,8 +236,8 @@ describe('landing account navigation', () => {
     it('watches only the sections of the navigation', () => {
       render(<LandingHeader viewer={guest} />)
 
-      expect(() => report('demo', false)).not.toThrow()
-      for (const id of ['platforms', 'safety', 'lead']) {
+      expect(() => report('power', false)).not.toThrow()
+      for (const id of ['lead']) {
         expect(() => report(id, true)).toThrow(`${id} is not observed`)
       }
       expect(current()).toEqual([])

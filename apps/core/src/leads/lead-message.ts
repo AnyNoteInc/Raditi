@@ -4,8 +4,11 @@ export interface LeadForMessage {
   number: number
   /** A phone number as `+<digits>` or a Telegram username as `@name`. */
   phone: string
-  site: string
-  /** The form asked for these three until 13.11.2026: only the leads before it have them. */
+  /**
+   * The form asked for the site from 13.11.2026 to 29.11.2026: only the leads of that time have it.
+   */
+  site: string | null
+  /** The form asks for the name, except from 13.11.2026 to 29.11.2026 (docs/plan/103). */
   name: string | null
   email: string | null
   about: string | null
@@ -36,8 +39,8 @@ const moscow = new Intl.DateTimeFormat('ru-RU', {
 
 /**
  * The message of a lead in the group, HTML. Every value is escaped; a part the lead does not have
- * (the name, the mail and the description, which the form asked for until 13.11.2026) is left out
- * with its line. The longest a lead can be (2 000 characters of an old description and the limits
+ * (the mail and the description, which the form asked for until 13.11.2026, the site, which it asked
+ * for until 29.11.2026, the name of a lead between the two) is left out with its line. The longest a lead can be (2 000 characters of an old description and the limits
  * of the fields) stays under the 4 096 of Telegram.
  */
 export function leadMessage(lead: LeadForMessage): string {

@@ -80,6 +80,50 @@ export function artifactExcerpt(markdown: string, chars = EXCERPT_CHARS): string
 }
 
 /**
+ * The artifacts a user owns, as the gallery shows them: the owner alive and a member of the
+ * workspace (or the workspace's owner for one without an owner), nothing taken down.
+ */
+function ownedBy(userId: string) {
+  return {
+    takenDownAt: null,
+    workspace: { members: { some: { userId } } },
+    OR: [
+      { ownerUserId: userId },
+      { ownerUserId: null, workspace: { members: { some: { userId, role: 'owner' as const } } } },
+    ],
+  } satisfies Prisma.ArtifactWhereInput
+}
+
+/** Personal ones and those of the projects the user made. */
+const ownProjectOf = (userId: string) =>
+  ({
+    OR: [{ projectId: null }, { project: { createdById: userId } }],
+  }) satisfies Prisma.ArtifactWhereInput
+
+/**
+ * «Очистить корзину»: every artifact of the user's trash gets a day already past — the collector
+ * (`sweepArtifacts`) deletes them for good with their files within minutes, as it does those of a
+ * purged project. A row a «Вернуть» took back meanwhile is not touched: the condition holds under
+ * the row's lock. Returns how many went.
+ */
+export async function emptyArtifactTrash(
+  db: Pick<PrismaClient, 'artifact'>,
+  input: { userId: string; now?: Date },
+): Promise<number> {
+  const now = input.now ?? new Date()
+  const { count } = await db.artifact.updateMany({
+    where: {
+      ...ownedBy(input.userId),
+      AND: [ownProjectOf(input.userId)],
+      deletedAt: { not: null },
+      purgeAfter: { gt: now },
+    },
+    data: { purgeAfter: new Date(now.getTime() - 1) },
+  })
+  return count
+}
+
+/**
  * What the owner sees in the gallery: live artifacts (or the trash), optionally one kind or one
  * project, found by a word of the title or of the checked text, newest first by default.
  */
@@ -119,17 +163,9 @@ export async function listArtifacts(
     ...(input.kind ? { kind: input.kind } : {}),
   }
   const owned: Prisma.ArtifactWhereInput = {
-    takenDownAt: null,
-    workspace: { members: { some: { userId: input.userId } } },
-    OR: [
-      { ownerUserId: input.userId },
-      {
-        ownerUserId: null,
-        workspace: { members: { some: { userId: input.userId, role: 'owner' } } },
-      },
-    ],
+    ...ownedBy(input.userId),
     AND: [
-      { OR: [{ projectId: null }, { project: { createdById: input.userId } }] },
+      ownProjectOf(input.userId),
       ...(query === ''
         ? []
         : [
