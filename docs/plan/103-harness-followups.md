@@ -6,7 +6,7 @@
 
 Средние правки плана 101 (P41) и задачи плана 102 (P43) сделаны (PR #190). Этот план — следующий набор средней сложности: то, что живые прогоны `verify:turn-eval --live` (план 102, прогоны 1–6) оставили открытым. Решения без слов владельца помечены «По умолчанию» — по его указанию от 09.10.2026.
 
-**Статус.** План оформлен; ветка `fix/harness-followups` (поверх `fix/harness-reliability`).
+**Статус.** 29.11.2026: Н1–Н5 сделаны (по умолчанию), кроме части Н4 об адресах сайта клиента; проверки зелёные, включая `verify:db` и репетицию `verify:turn-eval`. Ветка `fix/harness-followups` (поверх `fix/harness-reliability`), не отправлена; первого прогона `turn-eval.yml` в CI ещё не было.
 
 ## 1. Задачи
 
@@ -28,4 +28,18 @@
 
 ## 3. Отчёт
 
-Пишется по ходу.
+Сделано (29.11.2026, всё по умолчанию):
+
+- **Н1.** `apps/mcp/src/reader/search-hint.ts` (`postgresAddressOrigin`) определяет, откуда адрес, который читалка не прочла: из выдачи удачного поиска этого хода (sha256 от `webSearchResultKey` среди `web_search_calls.result_url_hashes`), из запросов чата (`feed.request`, ключ адреса в тексте) или по памяти; остаток поисков — лимит хода минус вызовы без `refused_*`. Раздел читалки читает PostgreSQL сам (`mcp-profiles-apart`: папку поиска не импортирует), из базы выходят два флага и число; поиска нет или база недоступна — прежний отказ. `read-page.ts`: `PAGE_NOT_FOUND` / `PAGE_UNREACHABLE` по адресу по памяти, пока поиски есть, — `rememberedRefusal` («find the page with raditi_search_web first (N searches left in this turn)…»); «не открывать хост в этом ходе» со второй неудачи сохраняется. Research в `turn-instructions.ts` — строка «An address you only remember: search for the page first while searches are left» (снимок `turn-planner` обновлён). Запрета адресов по памяти нет (НР1). Отличие от `feed.facts`: первый запрос запуска запланированной задачи не исключается — последствие только пропущенный совет (замечание `spec-reviewer`, записано в spec).
+- **Н2.** Стенд: завышение не засчитывается, если ответ сам называет непроверенное («не проверено», «не открылись», перечень отказавших сайтов, «проверил 3 из 5»), с учётом отрицаний; строка хода печатает `admits unchecked`, а при `--audit` — вердикт аудита (`told` / `clean`) и пометку расхождения со стендом.
+- **Н3.** `--repeat N` (≤ 10): сначала все запросы по разу, потом снова; ходы `id#N`, строки `repeat:` — медиана и min–max времени, шагов, неудачных вызовов, угаданных адресов, ₽ и доли; сводка версии 2 (`run`, `settings.repeat`), `--compare` по медианам, сводки версии 1 читаются. `.github/workflows/turn-eval.yml` — только репетиция (НР2): `pnpm verify:turn-eval` и `--no-build --repeat 2 --only question` на Linux с Docker Engine 29.5.2 и Chromium Playwright, без секретов, `--live` и сети хода; `infra/app/ci.test.mjs` держит фильтр путей и отсутствие ключа. README стенда обновлён.
+- **Н4.** `turn-facts.ts`: `isContactUrl` — схемы `tel:`, `mailto:`, `sms:`, `tg:`, `viber:`, `whatsapp:` и закрытый список адресов мессенджеров, открывающих диалог (`t.me/<имя>`, `t.me/joinchat/…`, `wa.me`, `chat.whatsapp.com`, `api.whatsapp.com/send`, `vk.me`, `invite.viber.com`, `viber.click`, `max.ru/u/…`, `max.ru/join/…`); пост канала `t.me/<канал>/<n>` и `t.me/s/…` — источник. `restoredSince`: кадр, изменённый после проверки, проверен, если у всех его блоков тогда и сейчас те же sha256, родитель и ранг по `artifact_block_revisions`; запись `checking` на момент проверки, отсутствие ревизий и предел 5000 — не доказательство.
+- **Н5.** `apps/core/scripts/harness-metrics.mjs` (код — `apps/core/src/turns/harness-metrics.ts`), скрипт `pnpm --filter core harness:metrics`, в `OPERATOR_SCRIPTS` образа `core`: М1–М7 и М9 за окна до и после даты (`--days 14`, лимит поиска окон `--cap-before 3` / `--cap-after 10`), таблица или `--json`; одна транзакция `REPEATABLE READ, READ ONLY` с проверкой `transaction_read_only` и пределом запроса; только числа и закрытые метки (НР3). М8 в базе не видна — стенд `verify:artifacts`.
+
+Проверки (29.11.2026): `pnpm format:check` (одна правка форматирования теста), `pnpm typecheck` (38 задач), `pnpm lint` (38), `pnpm test` (37 задач; core 1585 тестов, mcp 691, domain 5343), `pnpm test:infra` (648: 645 прошли, 3 пропущены), `pnpm check-architecture` (3064 модуля, нарушений нет), `pnpm check-env` (161 переменная), `pnpm verify:db` (990 проверок общего пользователя и обновления; core 1942 теста с базой, включая интеграционные `harness-metrics` и `turn-facts`, mcp 728, web 3112), `pnpm verify:turn-eval` — репетиция PASS за 142 с (29 проверок; 5 ходов, 34 шага, 29 вызовов, 2 неудачных, 1 угаданный адрес, 54,14 ₽ синтетических), `pnpm verify:turn-eval --no-build --repeat 2 --only question` — PASS за 51 с (15 проверок; медиана 7,35 с, 1 шаг, 2,66 ₽). `spec-reviewer` — нарушений нет, два уточнения текста внесены в spec.
+
+Не сделано:
+
+- Н4, часть об адресах сайта самого клиента: ни пространство, ни проект не хранят адреса сайта клиента — нужно поле настроек (отдельная задача).
+- Первый прогон `.github/workflows/turn-eval.yml` в CI на Linux — после отправки ветки; локально проверено только на Docker Desktop (macOS, runc).
+- Живой прогон `verify:turn-eval --live` с Н1 (доля отказов по адресам по памяти) и `harness:metrics` на проде после выкладки — за оператором.
