@@ -70,6 +70,7 @@ import {
 import {
   copyArtifactForRecipient,
   createGalleryArtifact,
+  emptyGalleryTrash,
   galleryOf,
   restoreGalleryArtifact,
   trashGalleryArtifact,
@@ -551,6 +552,13 @@ export const artifactRouter = router({
     .mutation(({ ctx, input }) =>
       restoreGalleryArtifact(ctx.prisma, { userId: ctx.user.id, ...input }),
     ),
+
+  /** «Очистить корзину» — after the client confirmed; there is no «Вернуть» after it. */
+  emptyTrash: consentedProcedure
+    .output(z.strictObject({ purged: z.number().int().nonnegative() }))
+    .mutation(async ({ ctx }) => ({
+      purged: await emptyGalleryTrash(ctx.prisma, { userId: ctx.user.id }),
+    })),
 
   // ———— access of other users (Ар33–Ар36, slice 88.16-1), behind the flag of production
 

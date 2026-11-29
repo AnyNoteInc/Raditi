@@ -29,6 +29,8 @@ import { useRouter } from 'next/navigation'
 import { useDeferredValue, useEffect, useRef, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { ConfirmDialog } from '@/components/billing/confirm-dialog'
+import { callErrorText } from '@/components/chat/call-error'
 import { SectionHeading } from '@/components/application/section-heading'
 import { useTRPC } from '@/trpc/client'
 
@@ -338,6 +340,8 @@ export function ArtifactsView({
   const trash = useMutation(trpc.artifact.trash.mutationOptions({ onSuccess: reread }))
   const restore = useMutation(trpc.artifact.restore.mutationOptions({ onSuccess: reread }))
   const create = useMutation(trpc.artifact.create.mutationOptions())
+  const emptyTrash = useMutation(trpc.artifact.emptyTrash.mutationOptions({ onSuccess: reread }))
+  const [emptying, setEmptying] = useState(false)
   const rows = list.data?.pages.flat() ?? []
   const empty =
     any.isSuccess && any.data.length === 0 && trashed.isSuccess && trashed.data.length === 0
@@ -471,6 +475,21 @@ export function ArtifactsView({
             </Box>
           )}
 
+          {filter === 'trash' && rows.length > 0 && (
+            <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 2 }}>
+              <Button
+                color="error"
+                startIcon={<AppIcon name="trash" size={16} />}
+                onClick={() => {
+                  emptyTrash.reset()
+                  setEmptying(true)
+                }}
+              >
+                {galleryTexts.emptyTrash}
+              </Button>
+            </Box>
+          )}
+
           {list.isSuccess && rows.length === 0 && (
             <Box sx={{ py: 4, display: 'flex', alignItems: 'center', gap: 1.5, flexWrap: 'wrap' }}>
               <Typography sx={{ color: 'text.secondary' }}>
@@ -535,6 +554,27 @@ export function ArtifactsView({
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={emptying}
+        onClose={() => setEmptying(false)}
+        title={galleryTexts.emptyTrashTitle}
+        busy={emptyTrash.isPending}
+        error={emptyTrash.isError ? callErrorText(emptyTrash.error) : null}
+        keepLabel={galleryTexts.emptyTrashKeep}
+        confirmLabel={galleryTexts.emptyTrashConfirm}
+        danger
+        onConfirm={() =>
+          emptyTrash.mutate(undefined, {
+            onSuccess: ({ purged }) => {
+              setEmptying(false)
+              setNotice({ text: galleryTexts.trashEmptied(purged) })
+            },
+          })
+        }
+      >
+        <Typography sx={{ mt: 1.5 }}>{galleryTexts.emptyTrashBody}</Typography>
+      </ConfirmDialog>
 
       {creating && (
         <ArtifactCreateDialog
