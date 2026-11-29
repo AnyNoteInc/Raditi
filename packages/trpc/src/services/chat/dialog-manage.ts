@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
-import { forgetTelegramChat, moveChatToProject, type PrismaClient } from '@repo/db'
+import {
+  forgetTelegramChat,
+  moveChatToProject,
+  trashChatArtifacts,
+  type PrismaClient,
+} from '@repo/db'
 import {
   feedLimits,
   hasVisibleText,
@@ -180,11 +185,12 @@ export async function setDialogEffort(
  * `/cancel` does it — the reserve is given back at once when it waits, core stops it when it
  * works — so nothing of it keeps running or holding credits. The row stays with all that points at
  * it (billing, calls). A repeat after a lost answer — or a second delete at the same time — finds it deleted and answers
- * the same.
+ * the same. `withArtifacts` — «Удалить и артефакты этого чата»: the artifacts the chat made go into
+ * the trash of artifacts in the same transaction (`trashChatArtifacts`).
  */
 export async function removeDialog(
   db: PrismaClient,
-  input: { userId: string; taskId: string; now: Date },
+  input: { userId: string; taskId: string; now: Date; withArtifacts?: boolean },
 ): Promise<{ removed: true }> {
   // Deleted or not: a repeat must find it.
   const task = await db.task.findFirst({
@@ -215,6 +221,8 @@ export async function removeDialog(
     await tx.$executeRaw`
       UPDATE tasks SET deleted_at = ${input.now}
       WHERE id = ${locked.id}::uuid AND deleted_at IS NULL`
+    if (input.withArtifacts === true)
+      await trashChatArtifacts(tx, { taskId: locked.id, userId: input.userId, now: input.now })
     // A chat in Telegram goes there too: its topic is deleted (owner's request of 15.11.2026).
     await forgetTelegramChat(tx, locked.id)
     return { removed: true as const }

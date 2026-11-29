@@ -1,6 +1,8 @@
 'use client'
 
 import Box from '@mui/material/Box'
+import Checkbox from '@mui/material/Checkbox'
+import FormControlLabel from '@mui/material/FormControlLabel'
 import IconButton from '@mui/material/IconButton'
 import ListItemIcon from '@mui/material/ListItemIcon'
 import Menu from '@mui/material/Menu'
@@ -313,9 +315,10 @@ export function RenameField({
 }
 
 /**
- * «Удалить чат?»: what the deletion leads to and two buttons. The deleted dialog leaves the list;
- * the page of it, when it is the one open, goes to the root of «Чаты». A dialog already gone (another
- * tab deleted it) counts as deleted.
+ * «Удалить чат?»: what the deletion leads to, the box «Удалить и артефакты этого чата» (checked
+ * as it opens: the artifacts the chat made go into the trash of artifacts with it) and two buttons.
+ * The deleted dialog leaves the list; the page of it, when it is the one open, goes to the root of
+ * «Чаты». A dialog already gone (another tab deleted it) counts as deleted.
  */
 export function RemoveDialogConfirm({
   taskId,
@@ -332,11 +335,12 @@ export function RemoveDialogConfirm({
   const pathname = usePathname()
   const remove = useMutation(trpc.task.remove.mutationOptions())
   const [error, setError] = useState<string | null>(null)
+  const [withArtifacts, setWithArtifacts] = useState(true)
 
   async function confirm() {
     setError(null)
     try {
-      await remove.mutateAsync({ taskId })
+      await remove.mutateAsync({ taskId, withArtifacts })
     } catch (failure) {
       if (!isNotFound(failure)) {
         setError(callErrorText(failure))
@@ -346,17 +350,22 @@ export function RemoveDialogConfirm({
     void queryClient.invalidateQueries({ queryKey: dialogListKey })
     // Credits the dialog held came back.
     void queryClient.invalidateQueries({ queryKey: trpc.billing.usage.queryKey() })
-    onClose()
+    if (withArtifacts)
+      void queryClient.invalidateQueries({ queryKey: trpc.artifact.list.pathKey() })
+    close()
     if (pathname.toLowerCase() === chatHref(taskId).toLowerCase()) router.replace(CHATS_HREF)
+  }
+
+  function close() {
+    setError(null)
+    setWithArtifacts(true)
+    onClose()
   }
 
   return (
     <ConfirmDialog
       open={open}
-      onClose={() => {
-        setError(null)
-        onClose()
-      }}
+      onClose={close}
       title={dialogMenuText.removeTitle}
       busy={remove.isPending}
       error={error}
@@ -366,6 +375,25 @@ export function RemoveDialogConfirm({
       onConfirm={() => void confirm()}
     >
       <Typography sx={{ mt: 1.5 }}>{nbsp(dialogMenuText.removeBody)}</Typography>
+      <FormControlLabel
+        sx={{ mt: 1, alignItems: 'flex-start' }}
+        disabled={remove.isPending}
+        control={
+          <Checkbox
+            checked={withArtifacts}
+            onChange={(event) => setWithArtifacts(event.target.checked)}
+            sx={{ mt: -1 }}
+          />
+        }
+        label={
+          <Box>
+            <Typography>{dialogMenuText.removeArtifacts}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {nbsp(dialogMenuText.removeArtifactsHint)}
+            </Typography>
+          </Box>
+        }
+      />
     </ConfirmDialog>
   )
 }

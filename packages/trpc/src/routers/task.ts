@@ -319,10 +319,11 @@ export const taskRouter = router({
 
   /**
    * «Удалить»: the chat leaves the cabinet; one that goes on is cancelled first, as `/cancel`
-   * does it.
+   * does it. `withArtifacts` — the box «Удалить и артефакты этого чата»: the artifacts it made go
+   * into the trash of artifacts too.
    */
   remove: consentedProcedure
-    .input(z.strictObject({ taskId: z.uuid() }))
+    .input(z.strictObject({ taskId: z.uuid(), withArtifacts: z.boolean().optional() }))
     .output(z.strictObject({ removed: z.literal(true) }))
     .mutation(({ ctx, input }) =>
       removeDialog(ctx.prisma, { ...input, userId: ctx.user.id, now: new Date() }),
