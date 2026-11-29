@@ -192,6 +192,11 @@ const cliEnvironment = {
   OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
   OPENCODE_DISABLE_CLAUDE_CODE: '1',
   OPENCODE_DISABLE_SHARE: '1',
+  // The CLI caps the output of a request at 32 000 (its OUTPUT_TOKEN_MAX) unless told otherwise,
+  // and GLM counts reasoning in it: a heavy step spent all 32 000 on reasoning and ended the turn
+  // (plan 102, live runs 3 and 5). The ceiling of the gateway's body policy is the same number
+  // (packages/llm-backends/src/zai-coding/body.ts, zaiMaxOutputTokens).
+  OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX: '65536',
 }
 
 /** What every configuration of the CLI switches off, the one of export and import included. */

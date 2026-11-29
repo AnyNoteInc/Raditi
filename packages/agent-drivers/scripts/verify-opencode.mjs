@@ -1169,7 +1169,8 @@ function expectRequests(run, count, tools = TOOLS) {
     )
     assert.equal(record.stream, true, at)
     assert.equal(record.usage, true, at)
-    assert.ok(record.maxTokens >= 1 && record.maxTokens <= 32_000, `max_tokens: ${at}`)
+    // The CLI asks for the whole ceiling once OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX names it (plan 102).
+    assert.equal(record.maxTokens, 65_536, `max_tokens: ${at}`)
     assert.deepEqual(record.tools, tools, `Declared tools: ${at}`)
     assert.match(record.agent ?? '', new RegExp(`^opencode/${CLI_VERSION.replaceAll('.', '\\.')} `))
     assert.equal(record.system.platform, true, `Platform instructions of this turn: ${at}`)

@@ -1490,6 +1490,7 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       'OPENCODE_DISABLE_MODELS_FETCH',
       'OPENCODE_DISABLE_PROJECT_CONFIG',
       'OPENCODE_DISABLE_SHARE',
+      'OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX',
       'OPENCODE_PURE',
       'PATH',
       'SHELL',
@@ -1497,6 +1498,8 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     ])
     // Bun uploads a crash report only when asked to; an inherited request must not survive.
     expect(cli.env.BUN_ENABLE_CRASH_REPORTING).toBe('0')
+    // The output ceiling of a request: the gateway's zaiMaxOutputTokens (plan 102).
+    expect(cli.env.OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX).toBe('65536')
     expect(cli.env.PATH).toBe('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
     expect(cli.env.HOME).toMatch(/\/home$/)
     expect(JSON.stringify(cli.env)).not.toMatch(/synthetic-(llm|mcp)-token|hostile|ambient/i)
