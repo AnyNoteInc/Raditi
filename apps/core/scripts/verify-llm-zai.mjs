@@ -393,7 +393,10 @@ export async function verifyZai(ctx) {
     ['site_info'],
   )
   assert.deepEqual(
-    beside.events.filter((event) => event.type === 'tool_call'),
+    // The operator-only details of plan 101 (С1) — a duration, a host — are not compared.
+    beside.events
+      .filter((event) => event.type === 'tool_call')
+      .map(({ type, tool, ok }) => ({ type, tool, ok })),
     [{ type: 'tool_call', tool: 'site_info', ok: true }],
   )
   // The sentence reached the platform as a message of its own; the result is the last one.
