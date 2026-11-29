@@ -253,7 +253,10 @@ async function renderOn(browser: Browser, job: FrameRenderJob): Promise<FrameRen
     timezoneId: 'Europe/Moscow',
     colorScheme: 'light',
     acceptDownloads: false,
-    serviceWorkers: 'block',
+    // No `serviceWorkers: 'block'` (plan 101, Б1): Playwright then injects a script that reads
+    // `navigator.serviceWorker`, which throws a SecurityError in the opaque origin of the frame and
+    // put a false script error into every report. A service worker cannot start there anyway: the
+    // frame's CSP is `sandbox allow-scripts` and `worker-src 'none'` (@repo/domain/artifacts, frame.ts).
   })
   let deadlineTimer: NodeJS.Timeout | undefined
   const deadline = new Promise<never>((_, reject) => {

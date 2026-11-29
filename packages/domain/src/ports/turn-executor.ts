@@ -270,13 +270,57 @@ export interface TurnOutputBatch {
   events: AgentEvent[]
 }
 
+/**
+ * The raw output of the agent's CLI as it came, for the operator's sealed log
+ * (docs/plan/101-harness-reliability.md, К2, ОН19): complete stdout lines and stderr text, not
+ * journaled and not masked here — core masks them before they are stored.
+ */
+export interface TurnRawOutput {
+  stdout?: readonly string[]
+  stderr?: string
+  /**
+   * The stderr line in progress is cut (docs/plan/102-harness-eval.md, И5): its unfinished start
+   * must be discarded, not flushed — `batch_limit`: a runner dropped stderr at its report limit;
+   * `ended`: the output ended without a clean exit.
+   */
+  stderrCut?: 'batch_limit' | 'ended'
+  /** What a runner dropped at its report limit (runnerRawOutputSchema), for a metric. */
+  skipped?: { stdoutLines?: number; stderrBytes?: number }
+}
+
+/**
+ * A wrapper's draft row of the raw output — `{"type":"raditi_draft", …}` and nothing else: the
+ * text the client watched grow, repeated in the finished events. The sealed log keeps none, and a
+ * runner does not carry them to core.
+ */
+export function isRawDraftLine(line: string): boolean {
+  if (!line.includes('raditi_draft')) return false
+  try {
+    const row: unknown = JSON.parse(line)
+    return (
+      row !== null &&
+      typeof row === 'object' &&
+      !Array.isArray(row) &&
+      (row as { type?: unknown }).type === 'raditi_draft'
+    )
+  } catch {
+    return false
+  }
+}
+
 export interface TurnAgentExec {
   readonly execId: string
   /**
    * Resolves once the output ended. The next batch is read only after `record` resolved, so a
-   * durable cursor never runs ahead of the journal; a rejection stops reading.
+   * durable cursor never runs ahead of the journal; a rejection stops reading. `raw`, when given,
+   * receives the raw output for the sealed log; it must never throw. A remote executor passes on
+   * what its runner carried with each accepted batch and with the exit (runnerRawOutputSchema):
+   * nothing from an older runner.
    */
-  output(record: (batch: TurnOutputBatch) => Promise<void>): Promise<void>
+  output(
+    record: (batch: TurnOutputBatch) => Promise<void>,
+    raw?: (output: TurnRawOutput) => void,
+  ): Promise<void>
   wait(): Promise<ExecExit>
   kill(): Promise<void>
 }

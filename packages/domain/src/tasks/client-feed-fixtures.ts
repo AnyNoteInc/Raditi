@@ -365,6 +365,15 @@ export const feedFixtures: readonly FeedFixture[] = Object.freeze([
     },
   },
   {
+    name: 'facts v1',
+    type: 'feed.facts',
+    payload: {
+      v: 1,
+      layout: { unit: 'slide', changed: 22, checked: 20, flagged: 1 },
+      sources: { unopened: 2, snippet: 0 },
+    },
+  },
+  {
     name: 'artifact_left v1',
     type: 'feed.artifact_left',
     payload: {

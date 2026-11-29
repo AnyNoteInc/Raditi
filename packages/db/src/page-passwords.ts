@@ -88,6 +88,17 @@ export async function admitInWindow(
   db: Pick<PrismaClient, '$queryRaw'>,
   window: { key: string; limit: number; windowMs: number; now: number },
 ): Promise<boolean> {
+  return (await countInWindow(db, window)) <= window.limit
+}
+
+/**
+ * The same count as `admitInWindow`, returned from its own statement: this attempt's number in
+ * the window (above `limit` — refused, held at `limit + 1`). Parallel callers each see their own.
+ */
+export async function countInWindow(
+  db: Pick<PrismaClient, '$queryRaw'>,
+  window: { key: string; limit: number; windowMs: number; now: number },
+): Promise<number> {
   const { key, limit } = window
   const at = BigInt(window.now)
   const windowEnd = BigInt(window.now + window.windowMs)
@@ -107,5 +118,5 @@ export async function admitInWindow(
   `
   const count = rows[0]?.count
   if (count === undefined) throw new Error('The attempt counter returned no row')
-  return count <= limit
+  return count
 }

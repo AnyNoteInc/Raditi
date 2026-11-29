@@ -129,6 +129,12 @@ export async function slidesOnChromium({ root, databaseUrl, check }) {
         !/not fit|over its 720/.test(layout.report),
       JSON.stringify(layout.heights),
     )
+    // Plan 101, Б1: a clean slide reports nothing — no script error of the renderer itself.
+    check(
+      'a clean slide of the template has no problems, not even a script error of the renderer',
+      layout.problems === 0 && !/script error/.test(layout.report),
+      layout.report,
+    )
 
     // The agent writes a slide too tall: `artifact_layout` names it first.
     const taskId = (

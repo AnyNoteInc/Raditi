@@ -149,6 +149,12 @@ export interface CoreConfig {
   gitRefusedSubnets: RefusedSubnet[]
   /** The secret of the cards of VK core checks every press by (docs/plan/99-vk-community.md). */
   vk: VkConfig
+  /**
+   * CLAIMS_AUDIT (docs/plan/101-harness-reliability.md, К3, ОН20): after a completed turn, one call
+   * of the quick model checks the claims of its answer; the platform pays. On by default outside
+   * production, off by default in production until it is switched on.
+   */
+  claimsAudit: boolean
 }
 
 /** Where core reaches the browser worker's internal API. Holds its token: never log it. */
@@ -261,6 +267,8 @@ const ownEnvSchema = z.object({
   // The rule every app reads the worker's token by (32 to 4096 visible ASCII characters): one
   // token opens every session of the worker.
   BROWSER_WORKER_TOKEN: envVar(browserWorkerTokenSchema.optional()),
+  // The audit of the claims of a completed turn (plan 101, К3, ОН20): on or off.
+  CLAIMS_AUDIT: envVar(z.enum(['on', 'off'], { error: 'must be on or off' }).optional()),
 })
 
 /** Builds the configuration once at startup; throws ConfigError listing every problem. */
@@ -294,6 +302,7 @@ export function loadConfig(env: Env): CoreConfig {
         'SANDBOX_WARM_MINUTES',
         'WORKSPACE_TURN_LIMIT',
         'BROWSER_WORKER_URL',
+        'CLAIMS_AUDIT',
       ],
     ],
     // The token only with the worker it opens: the shared .env holds it for the worker too.
@@ -483,6 +492,7 @@ export function loadConfig(env: Env): CoreConfig {
     gitApps: present(gitApps),
     gitRefusedSubnets: gitRefusedSubnets ?? [],
     vk: present(vk),
+    claimsAudit: (own.CLAIMS_AUDIT ?? (production ? 'off' : 'on')) === 'on',
   }
 }
 

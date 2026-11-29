@@ -27,8 +27,11 @@
     "pages:take-down": "node scripts/pages-take-down.mjs",
     "pages:return": "node scripts/pages-return.mjs",
     "llm:usage": "node scripts/llm-usage.mjs",
+    "turn:postmortem": "node scripts/turn-postmortem.mjs",
+    "turn:raw-log": "node scripts/turn-raw-log.mjs",
     "llm:plan-rates": "node scripts/llm-plan-rates.mjs",
     "verify:llm-gateway": "exec node scripts/verify-llm-gateway.mjs",
+    "verify:turn-eval": "exec node scripts/verify-turn-eval.mjs",
     "verify:opencode-supervisor": "pnpm --filter core... build && pnpm --filter runner build && exec node scripts/verify-opencode-supervisor.mjs"
   },
   "dependencies": {

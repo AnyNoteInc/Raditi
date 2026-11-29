@@ -261,6 +261,22 @@ export function windowGrowth(before, after) {
 }
 
 /**
+ * The five-hour window of a run that only reports it (verify:turn-eval): from the windows the
+ * quota probe stored at the start and at the end (`subscription_accounts.limit_windows`), the
+ * used percentages and the growth, each null when a snapshot does not name it. Never throws: an
+ * unknown window is a line of the report, not a failed run. The gate of verify:llm-gateway is
+ * windowGrowth, which does throw.
+ */
+export function fiveHourReport(startWindows, endWindows) {
+  const [before, after] = [startWindows, endWindows].map((windows) => windowsByName(windows)['5h'])
+  return {
+    startPct: known(before) ? before.usedPct : null,
+    endPct: known(after) ? after.usedPct : null,
+    grownPct: known(before) && known(after) ? windowGrowth(before, after) : null,
+  }
+}
+
+/**
  * What is wrong with the configuration of the stand's role llm, by profile; empty when nothing.
  *   synthetic — never a real provider: a local mTLS proxy, or every origin the role may reach
  *     itself pointed at a loopback fake; either way the stand's synthetic CA and nothing else;

@@ -21,6 +21,7 @@ import {
   feedFailureOpenTextOf,
   feedFileLeftText,
   feedArtifactLeftText,
+  feedFactsText,
   feedDocLeftText,
   feedDocText,
   feedPageChangeText,
@@ -281,6 +282,11 @@ function rowBlock(row: FeedItem, withSite: boolean, h: Heading = heading): strin
       return null
     case 'feed.artifact_left':
       return block([h(feedExportText.agent, row.at), feedArtifactLeftText(row)])
+    // What the platform found unchecked in the turn (plan 101, С2): its line as the screen shows it.
+    case 'feed.facts': {
+      const text = feedFactsText(row)
+      return text === '' ? null : block([h(feedExportText.agent, row.at), text])
+    }
     case 'feed.page_left':
       return block([h(feedExportText.agent, row.at), feedPageLeftText(row)])
     case 'feed.page_change':

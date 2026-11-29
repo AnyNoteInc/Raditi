@@ -78,3 +78,21 @@ describe('an artifact only when it is needed (docs/plan/100-artifacts-on-demand.
       expect(text, words).not.toContain(words)
   })
 })
+
+describe('the honesty of a turn and the words of one CLI (docs/plan/101-harness-reliability.md)', () => {
+  it('asks for the address or «не проверено» beside every figure (Б7)', async () => {
+    const { artifactsSection } = await import('./section.ts')
+    const text = artifactsSection()
+    expect(text).toContain(
+      'check that every figure has beside it the address you read it at or «не проверено»',
+    )
+    expect(text).toContain('that one figure means the same on every slide')
+    expect(text).not.toContain('check facts and figures')
+  })
+
+  it('never names the task tool or the helper look: the driver says it when it has it (Б10)', async () => {
+    const { artifactsSection } = await import('./section.ts')
+    const text = artifactsSection()
+    expect(text).not.toMatch(/task tool|`look`/)
+  })
+})

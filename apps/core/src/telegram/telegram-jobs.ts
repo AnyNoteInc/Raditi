@@ -139,6 +139,8 @@ const TOLD: ReadonlySet<string> = new Set([
   'feed.repo_left',
   'feed.repo_proposal',
   'feed.repo_action',
+  // What the platform found unchecked in the turn (plan 101, С2): its line below the answer.
+  'feed.facts',
 ])
 
 export const telegramJobText = {

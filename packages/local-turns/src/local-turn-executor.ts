@@ -34,6 +34,7 @@ import {
   type TurnExecution,
   type TurnExecutor,
   type TurnOutputBatch,
+  type TurnRawOutput,
   type TurnPrepareInput,
   type TurnRestoreSource,
   type TurnSealInput,
@@ -585,7 +586,10 @@ class LocalAgentExec implements TurnAgentExec {
     return this.handle.id
   }
 
-  async output(record: (batch: TurnOutputBatch) => Promise<void>): Promise<void> {
+  async output(
+    record: (batch: TurnOutputBatch) => Promise<void>,
+    raw?: (output: TurnRawOutput) => void,
+  ): Promise<void> {
     let from = this.start.cursor
     await readTurnOutput(
       this.handle,
@@ -599,6 +603,7 @@ class LocalAgentExec implements TurnAgentExec {
       this.credentials,
       this.start,
       this.envValues,
+      raw,
     )
   }
 

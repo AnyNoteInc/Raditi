@@ -21,11 +21,16 @@ import {
   artifactKindCreatable,
   artifactKindRefused,
   artifactKindSpecs,
+  artifactLayoutBudget,
+  artifactLayoutFramesInvalid,
+  artifactLayoutsUsed,
   artifactLimit,
   artifactLimits,
   artifactNotFound,
   artifactOpInvalid,
   artifactRenderLimits,
+  artifactSkeletonRefused,
+  canvasThumbKey,
   slidesThemeBlock,
   type ArtifactBatch,
   type ArtifactLayoutArguments,
@@ -169,6 +174,19 @@ export interface McpArtifactsStore {
   kindOf(artifactId: string): Promise<string | null>
   /** One more of a counted thing of this turn: false — its limit is reached. */
   admit(key: string, limit: number): Promise<boolean>
+  /**
+   * `admit` that returns this attempt's number from the same statement (above `limit` — refused),
+   * so parallel calls each learn their own place in the count.
+   */
+  take(key: string, limit: number): Promise<number>
+  /** What `take` counted under the key in its window so far, without counting: 0 — nothing. */
+  counted(key: string): Promise<number>
+  /** The frames of the artifact `artifact_layout` drew in this turn (plan 101, С7, С2). */
+  layoutChecks(taskId: string, turnNo: number, artifactId: string): Promise<McpLayoutCheck[]>
+  /** A frame drawn by `artifact_layout`: its key as the turn saw it, what the render found. */
+  recordLayoutCheck(
+    input: McpLayoutCheck & { taskId: string; turnNo: number; artifactId: string },
+  ): Promise<void>
   feed(taskId: string, turnNo: number, row: FeedRow): Promise<void>
   /**
    * Ар25 (88.17): that this turn read text of other people; marked once one is read.
@@ -191,6 +209,13 @@ export interface McpArtifactsStore {
   }): Promise<{ id: string; artifactId: string; repeated: boolean }>
   /** Into the trash by the agent of the chat, for its client (`deleted_by = 'agent'`). */
   trash(taskId: string, artifactId: string): Promise<{ purgeAfter: Date }>
+}
+
+/** A frame `artifact_layout` drew in a turn: `thumbKey` — `canvasThumbKey` before the render. */
+export interface McpLayoutCheck {
+  frame: string
+  thumbKey: string
+  problems: number
 }
 
 export interface McpChatComment {
@@ -298,6 +323,26 @@ const docSectionRefused = (issues: readonly { path: PropertyKey[]; message: stri
  */
 export type McpFrameRenderer = (request: ArtifactRenderRequest) => Promise<ArtifactRenderResponse>
 
+/**
+ * The refusal of a skeleton for a kind of frames (plan 101, Б6): what to do instead, with the
+ * insert of the first frame as the agent writes it.
+ */
+function skeletonRefusal(kind: string): string {
+  if (kind === 'slides')
+    return `slides take no skeleton: call artifact_create without it, then add each slide by artifact_edit — {op:'insert', block:'s1', after:'${slidesThemeBlock.key}', kind:'frame', props:{name:'…'}}`
+  const [what, each] = kind === 'image' ? ['an image', 'picture'] : [`a ${kind}`, 'screen']
+  return `${what} takes no skeleton: call artifact_create without it, then add each ${each} by artifact_edit — {op:'insert', block:'${each}-1', after:null, kind:'frame', props:{name:'…'}}`
+}
+
+/** What the agent does right after `artifact_create` (plan 101, Б6). */
+function nextAfterCreate(kind: ArtifactCreateArguments['kind']): string {
+  if (kind === 'slides')
+    return `Add each slide by artifact_edit: a frame after ${slidesThemeBlock.key} (then after the previous slide), its html and note inside with parent: the frame. The client sees them once the platform checked them.`
+  if (artifactKindSpecs[kind].blocks.includes('section'))
+    return 'Write each block by artifact_edit: replace with ifRev its rev. The client sees the title and the intents once the platform checked them.'
+  return 'Add each frame by artifact_edit, its parts inside with parent: the frame. The client sees them once the platform checked them.'
+}
+
 /** A picture of a frame as the result of a tool gives it (MCP `type: "image"`). */
 export interface McpArtifactPicture {
   data: string
@@ -312,13 +357,73 @@ const renderUnavailable = () =>
     503,
   )
 
+/** A frame of a call of `artifact_layout` with `frames` (plan 101, С7). */
+type McpLayoutFrameResult =
+  | { frame: string; problems: number; report?: string }
+  | { frame: string; problems: number; unchanged: true }
+  | { frame: string; unchecked: string }
+
+/**
+ * The renders `artifact_layout` may make in a turn (plan 101, С7): clamp(2 × frames, 20, 120) for
+ * the artifact, and 120 over every artifact of the turn. Each render takes one of both counters;
+ * `lastLeft` — what the latest render left of the smaller.
+ */
+class LayoutBudget {
+  readonly limit: number
+  readonly #store: McpArtifactsStore
+  readonly #artifactKey: string
+  readonly #turnKey: string
+  lastLeft: number | null = null
+  /** The limit that refused a render: the artifact's, or the ceiling of the turn. */
+  spentAt: number | null = null
+
+  constructor(store: McpArtifactsStore, scope: McpTurnAccess, artifactId: string, frames: number) {
+    this.#store = store
+    this.limit = artifactLayoutBudget(frames)
+    this.#turnKey = `artifact-layout:${scope.taskId}:${scope.turn}`
+    this.#artifactKey = `${this.#turnKey}:${artifactId}`
+  }
+
+  async take(): Promise<boolean> {
+    const max = artifactRenderLimits.layoutsPerTurnMax
+    const own = await this.#store.take(this.#artifactKey, this.limit)
+    if (own > this.limit) {
+      this.spentAt = this.limit
+      return false
+    }
+    const turn = await this.#store.take(this.#turnKey, max)
+    if (turn > max) {
+      this.spentAt = max
+      return false
+    }
+    const left = Math.min(this.limit - own, max - turn)
+    this.lastLeft = this.lastLeft === null ? left : Math.min(this.lastLeft, left)
+    return true
+  }
+
+  async left(): Promise<number> {
+    const max = artifactRenderLimits.layoutsPerTurnMax
+    const [own, turn] = await Promise.all([
+      this.#store.counted(this.#artifactKey),
+      this.#store.counted(this.#turnKey),
+    ])
+    return Math.max(0, Math.min(this.limit - own, max - turn))
+  }
+}
+
 export class McpArtifactsService {
   readonly #store: McpArtifactsStore
   readonly #render: McpFrameRenderer | null
+  readonly #now: () => number
 
-  constructor(deps: { store: McpArtifactsStore; render?: McpFrameRenderer | null }) {
+  constructor(deps: {
+    store: McpArtifactsStore
+    render?: McpFrameRenderer | null
+    now?: () => number
+  }) {
     this.#store = deps.store
     this.#render = deps.render ?? null
+    this.#now = deps.now ?? Date.now
   }
 
   /** The renderer, or a refusal the agent reads; its own refusals become the artifact's words. */
@@ -350,29 +455,174 @@ export class McpArtifactsService {
   /**
    * `artifact_layout` (§7.5, Ар32): the English report of the layout of a screen of a canvas, a
    * slide or a picture at 1440 and 390 (a slide or a picture at its own size), as the client would
-   * see it with this chat's own unchecked blocks.
+   * see it with this chat's own unchecked blocks. `frames` (plan 101, С7) — several in one call,
+   * drawn two at a time while the call has time; a frame unchanged since its check in this turn is
+   * not drawn again and spends nothing of the budget, clamp(2 × frames, 20, 120) a turn.
    */
   layout(scope: McpTurnAccess, args: ArtifactLayoutArguments): Promise<McpArtifactsAnswer> {
     return answerOf(async () => {
+      // Refused here, not by a refine of the schema: the request policy would answer a bare 400.
+      if (args.frame !== undefined && args.frames !== undefined)
+        throw artifactLayoutFramesInvalid(
+          'Name frame for one frame or frames for several, not both; nothing was checked',
+        )
       await this.#open(scope, args.artifactId, false)
-      // The frame first: a refusal for an artifact with no screen spends no slot of the turn.
-      const frame = await this.#frameOf(scope, args.artifactId, args.frame)
-      if (
-        !(await this.#store.admit(
-          `artifact-layout:${scope.taskId}:${scope.turn}`,
-          artifactRenderLimits.layoutsPerTurn,
-        ))
+      const artifact = await this.#store.read(actorOf(scope), args.artifactId)
+      const frames = artifact.blocks
+        .filter((block) => block.kind === 'frame' && block.parent === null)
+        .map((block) => block.key)
+      // No frame at all, or one the agent named that is not there: a refusal that spends nothing.
+      if (frames.length === 0)
+        throw artifactOpInvalid('only a screen of a canvas, a slide or a picture is drawn')
+      const asked =
+        args.frames === 'all'
+          ? frames
+          : args.frames !== undefined
+            ? [...new Set(args.frames)]
+            : [args.frame ?? frames[0]!]
+      const unknown = asked.filter((frame) => !frames.includes(frame))
+      if (unknown.length > 0)
+        throw artifactLayoutFramesInvalid(
+          `Not a frame of this artifact: ${unknown.slice(0, 5).join(', ')}${unknown.length > 5 ? ` and ${unknown.length - 5} more` : ''}; its frames are ${frames.slice(0, 10).join(', ')}${frames.length > 10 ? ', …' : ''}. Nothing was checked`,
+        )
+      // No renderer here: refused before any check of the turn is spent.
+      if (this.#render === null) throw renderUnavailable()
+      const budget = new LayoutBudget(this.#store, scope, args.artifactId, frames.length)
+      const checked = new Map(
+        (await this.#store.layoutChecks(scope.taskId, scope.turn, args.artifactId)).map(
+          (check) => [check.frame, check] as const,
+        ),
       )
-        throw artifactLimit('layoutsPerTurn')
-      const answer = await this.#draw({
-        artifactId: args.artifactId,
-        frame,
-        viewer: { kind: 'agent', taskId: scope.taskId, turnNo: scope.turn },
-        output: 'layout',
-        ...(args.detail ? { detail: true } : {}),
-      })
-      return { report: answer.report, problems: answer.problems, heights: answer.heights }
+      const keyOf = (frame: string) =>
+        canvasThumbKey({ blocks: artifact.blocks, frame, title: artifact.title })
+      const detail = args.detail === true
+      // Drawn again with `detail`: the agent asks for more than the report it has.
+      const unchanged = (frame: string) => {
+        const check = checked.get(frame)
+        return !detail && check !== undefined && check.thumbKey === keyOf(frame) ? check : null
+      }
+
+      if (args.frames === undefined) {
+        const frame = asked[0]!
+        const before = unchanged(frame)
+        if (before)
+          return {
+            report: `Unchanged since you checked it in this turn: ${before.problems} problems; that report stands.`,
+            problems: before.problems,
+            unchanged: true,
+            checksLeft: await budget.left(),
+          }
+        const drawn = await this.#layoutFrame(
+          scope,
+          args.artifactId,
+          frame,
+          keyOf(frame),
+          budget,
+          detail,
+        )
+        if (drawn === null) throw artifactLayoutsUsed(budget.spentAt ?? budget.limit)
+        return {
+          report: drawn.report,
+          problems: drawn.problems,
+          heights: drawn.heights,
+          checksLeft: budget.lastLeft ?? (await budget.left()),
+        }
+      }
+
+      const results = new Map<string, McpLayoutFrameResult>()
+      const queue: string[] = []
+      for (const frame of asked) {
+        const before = unchanged(frame)
+        if (before) results.set(frame, { frame, problems: before.problems, unchanged: true })
+        else queue.push(frame)
+      }
+      const started = this.#now()
+      let spent = false
+      const worker = async () => {
+        for (;;) {
+          if (spent || this.#now() - started > artifactRenderLimits.layoutBatchStartMs) return
+          const frame = queue.shift()
+          if (frame === undefined) return
+          try {
+            const drawn = await this.#layoutFrame(
+              scope,
+              args.artifactId,
+              frame,
+              keyOf(frame),
+              budget,
+              detail,
+            )
+            if (drawn === null) {
+              spent = true
+              queue.unshift(frame)
+              return
+            }
+            results.set(frame, {
+              frame,
+              problems: drawn.problems,
+              // A clean frame needs no words: the reports of many frames would fill the context.
+              ...(drawn.problems > 0 || detail ? { report: drawn.report } : {}),
+            })
+          } catch (error) {
+            if (!isDomainError(error)) throw error
+            results.set(frame, { frame, unchecked: error.message })
+          }
+        }
+      }
+      await Promise.all(Array.from({ length: artifactRenderLimits.layoutBatchParallel }, worker))
+      // In the order the agent asked, whichever worker gave its frame back.
+      const left = asked.filter((frame) => !results.has(frame))
+      return {
+        frames: asked.flatMap((frame) => {
+          const result = results.get(frame)
+          return result ? [result] : []
+        }),
+        checksLeft: spent ? 0 : (budget.lastLeft ?? (await budget.left())),
+        ...(left.length === 0
+          ? {}
+          : spent
+            ? {
+                unchecked: left,
+                next: `All ${budget.spentAt ?? budget.limit} layout checks of this turn are used: these frames stay unchecked — name them in client_message`,
+              }
+            : {
+                unchecked: left,
+                next: 'This call ran out of time before these frames: call again with frames set to them',
+              }),
+      }
     })
+  }
+
+  /**
+   * One frame of `artifact_layout`: a check of the budget taken, the render, its outcome kept for
+   * the turn under the key the turn saw before it (an edit during the render only means the next
+   * call draws it again). Null — the budget is spent; nothing drawn.
+   */
+  async #layoutFrame(
+    scope: McpTurnAccess,
+    artifactId: string,
+    frame: string,
+    thumbKey: string,
+    budget: LayoutBudget,
+    detail: boolean,
+  ) {
+    if (!(await budget.take())) return null
+    const answer = await this.#draw({
+      artifactId,
+      frame,
+      viewer: { kind: 'agent', taskId: scope.taskId, turnNo: scope.turn },
+      output: 'layout',
+      ...(detail ? { detail: true } : {}),
+    })
+    await this.#store.recordLayoutCheck({
+      taskId: scope.taskId,
+      turnNo: scope.turn,
+      artifactId,
+      frame,
+      thumbKey,
+      problems: answer.problems,
+    })
+    return answer
   }
 
   /**
@@ -566,7 +816,7 @@ export class McpArtifactsService {
       args.skeleton.length > 0 &&
       !artifactKindSpecs[args.kind].blocks.includes('section')
     )
-      throw artifactOpInvalid('this kind has no skeleton: write its blocks with artifact_edit')
+      throw artifactSkeletonRefused(skeletonRefusal(args.kind))
     // A new artifact of a chat of a project goes to the project (Ар42); a pass without its client
     // makes the client's own (Ар24).
     const chatProject = await this.#store.projectOf(scope.taskId)
@@ -620,12 +870,15 @@ export class McpArtifactsService {
       type: 'feed.doc_touch',
       payload: { v: 1, docId: created.id, revision: await this.#store.revision(created.id) },
     })
+    // The next step in the answer (plan 101, Б6): no artifact_read before the first write.
     return {
       artifactId: created.id,
       kind: args.kind,
-      ...(blocks.length > 0 ? { blocks } : {}),
+      // A block the skeleton inserted is new: its first revision is 1 (`replace` takes it as ifRev).
+      ...(blocks.length > 0 ? { blocks: blocks.map((id) => ({ id, rev: 1 })) } : {}),
+      ...(args.kind === 'slides' ? { theme: slidesThemeBlock.key } : {}),
       projectId,
-      note: 'The client sees the title and the intents once the platform checked them. Write each block with artifact_edit.',
+      next: nextAfterCreate(args.kind),
     }
   }
 

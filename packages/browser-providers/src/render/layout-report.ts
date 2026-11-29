@@ -6,6 +6,8 @@ import type { FrameRenderResult } from './frame-renderer.ts'
 // short English text for the model — it lands in the expensive main context of the turn — and
 // one Russian line for the client (rule 10). Page text appears only as quotes of up to 32
 // characters: it is data of the artifact, not words of the client, and may be another person's.
+// A script error in which Chromium names the property it refused is quoted up to 96 characters, so
+// the property shows (plan 101, Б1).
 
 interface Box {
   id?: string | null
@@ -117,7 +119,7 @@ const keyOf = (f: Finding): string => {
     case 'console-error':
     case 'render-failed':
       // Two errors that read the same in the report are one line.
-      return `${f.kind}|${layoutQuote(f.text)}`
+      return `${f.kind}|${f.kind === 'script-error' ? scriptError(f.text).quote : layoutQuote(f.text)}`
     case 'font-missing':
     case 'font-failed':
       return `${f.kind}|${f.family}`
@@ -144,13 +146,15 @@ const familyOf = (f: Finding): string | null => {
 
 /**
  * A quote of what the frame holds — its text, an error its script threw, an address it asked —:
- * never longer than 32 characters, without what would read as markup or a quote's end.
+ * never longer than `cap` (32 characters by default), without what would read as markup or a
+ * quote's end.
  */
 export function layoutQuote(
   text: unknown,
   asked: number = artifactRenderLimits.layoutQuoteChars,
+  cap: number = artifactRenderLimits.layoutQuoteChars,
 ): string {
-  const n = Math.min(asked, artifactRenderLimits.layoutQuoteChars)
+  const n = Math.min(asked, cap)
   const t = String(text ?? '')
     .replace(/«/g, '„')
     .replace(/»/g, '“')
@@ -160,6 +164,29 @@ export function layoutQuote(
     .trim()
   return t.length > n ? `${t.slice(0, n - 1)}…` : t
 }
+
+/** Chromium's words for a property the page may not read: `Failed to read the 'x' property from 'Y'`. */
+const READ_PROPERTY = /Failed to read the '(\w+)' property from '(\w+)'/
+/** The properties a sandboxed frame (no `allow-same-origin`) is refused: storage and cookies. */
+const STORAGE_PROPERTIES: ReadonlySet<string> = new Set([
+  'localStorage',
+  'sessionStorage',
+  'cookie',
+  'indexedDB',
+])
+
+/**
+ * A script error as the report quotes it: up to `layoutErrorQuoteChars` when Chromium named the
+ * property it refused, else the usual 32 of `layoutQuoteChars`; `storage` when that property is one
+ * the sandbox takes away.
+ */
+export function scriptError(text: unknown): { quote: string; storage: boolean } {
+  const read = READ_PROPERTY.exec(String(text ?? ''))
+  if (!read) return { quote: layoutQuote(text), storage: false }
+  const cap = artifactRenderLimits.layoutErrorQuoteChars
+  return { quote: layoutQuote(text, cap, cap), storage: STORAGE_PROPERTIES.has(read[1]!) }
+}
+
 const el = (f: Box | undefined) => `${f?.id ?? '?'} <${f?.tag ?? 'element'}>`
 const quote = (t: unknown) => (t ? ` «${layoutQuote(t)}»` : '')
 const widths = (ws: number[]) => (ws.length > 1 ? 'both' : String(ws[0]))
@@ -176,8 +203,10 @@ function line(f: Finding, ws: number[], same: string[]): string {
       return `${at}a script of the frame did not finish in time; it was stopped and the frame drawn as it stood.`
     case 'unsettled':
       return `${at}the frame kept changing for 1 s (an animation or a timer); it was drawn mid-way.`
-    case 'script-error':
-      return `${at}script error — ${layoutQuote(f.text, 84)}. The frame is sandboxed: no storage, cookies, network or pop-ups.`
+    case 'script-error': {
+      const error = scriptError(f.text)
+      return `${at}script error — ${error.quote}.${error.storage ? ' The frame is sandboxed: no storage, cookies, network or pop-ups.' : ''}`
+    }
     case 'console-error':
       return `${at}console error — ${layoutQuote(f.text, 90)}.`
     case 'navigates':

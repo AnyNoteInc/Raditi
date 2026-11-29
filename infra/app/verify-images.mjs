@@ -175,6 +175,10 @@ export const OPERATOR_SCRIPTS = {
     // The support's take-down and return of a site of pages (docs/plan/73-pages-sites.md, Дер18).
     'pages-return.mjs',
     'pages-take-down.mjs',
+    // The post-mortem of a task's turns and the reading of the sealed raw log of a turn
+    // (docs/plan/101-harness-reliability.md, С6, К2).
+    'turn-postmortem.mjs',
+    'turn-raw-log.mjs',
   ],
   llm: [
     'subscription-login.mjs',

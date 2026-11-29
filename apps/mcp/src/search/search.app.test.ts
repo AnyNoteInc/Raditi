@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { MCP_ACCESS, type McpAccessStore } from '../access/mcp-access.ts'
 import { AppModule } from '../app.module.ts'
-import type { McpConfig } from '../config/config.ts'
+import { webSearchDefaults, type McpConfig } from '../config/config.ts'
 import { MCP_ENDPOINT } from '../server/mcp-runtime.ts'
 import { mountMcp } from '../server/mount-mcp.ts'
 import { fakeInfra, notDocTool, testMcpConfig } from '../testing/fakes.ts'
@@ -91,6 +91,7 @@ function fakeService(outcomeStatus: 'ok' | 'quota_exhausted' = 'ok') {
       usage: { turn: 0, workspaceMonth: 0, serviceMonth: 0 },
     })),
     finish: vi.fn(async () => undefined),
+    refuseBusy: vi.fn(async () => undefined),
   }
   const search = vi.fn(async () =>
     outcomeStatus === 'ok'
@@ -149,6 +150,22 @@ describe('search_web through the gateway', () => {
     expect(JSON.stringify(list.body)).not.toContain(apiKey)
   })
 
+  it('names in its description the number of searches production runs with, and the pace of them', async () => {
+    const server = await start(apiKey, fakeService().web)
+    const list = await post(server, { jsonrpc: '2.0', id: 2, method: 'tools/list' })
+    const { description } = (
+      list.body.result.tools as { name: string; description: string }[]
+    ).find((tool) => tool.name === 'search_web')!
+    expect(webSearchDefaults.turn).toBe(10)
+    expect(description).toContain(`A turn has ${webSearchDefaults.turn} searches`)
+    expect(description).toContain('searchesLeft')
+    expect(description).toContain('never more than 3 at once')
+    expect(description).toContain('from the results, from the client or from a page you read')
+    expect(description).toContain('an address you only remember gets one try')
+    expect(description).not.toMatch(/known address|a few searches/)
+    expect(description).not.toMatch(/[а-яё]{3}/i)
+  })
+
   it('answers with titles, addresses and excerpts, with the trimmed phrase', async () => {
     const { web, search } = fakeService()
     const server = await start(apiKey, web)
@@ -163,6 +180,8 @@ describe('search_web through the gateway', () => {
           url: 'https://developer.wordpress.org/reference/functions/register_post_type/',
         },
       ],
+      // No call before this one, a limit of 3: two are left.
+      searchesLeft: 2,
     })
     expect(search).toHaveBeenCalledWith('WordPress register_post_type', expect.any(Object))
   })
@@ -172,7 +191,9 @@ describe('search_web through the gateway', () => {
     const res = await post(server, callSearch('wordpress register_post_type'))
     expect(res.status).toBe(200)
     expect(res.body.result.isError).toBe(true)
+    // The platform's refusal body, as the other families word it: the driver reads its code.
     expect(JSON.parse(res.body.result.content[0].text)).toMatchObject({
+      ok: false,
       code: 'SEARCH_QUOTA_EXHAUSTED',
     })
   })

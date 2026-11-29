@@ -337,7 +337,11 @@ describe.skipIf(!databaseUrl)('PostgreSQL charge from token usage', () => {
   }
 
   const auditOf = (taskId: string) =>
-    db.auditLog.findMany({ where: { targetType: 'task', targetId: taskId } })
+    // In the order they were written: an index below names the n-th charge.
+    db.auditLog.findMany({
+      where: { targetType: 'task', targetId: taskId },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    })
   /** The details of the one audit row of the charge of a task. */
   /** The meta of the charge of a task; `index` — of its n-th charge, when it has several. */
   async function chargeMeta(taskId: string, index?: number) {

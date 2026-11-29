@@ -226,7 +226,7 @@ describe('the pages of the mcp role (plan 69)', () => {
 })
 
 describe('the web search of the mcp role', () => {
-  const pilot = { timeoutMs: 10_000, limits: { turn: 3, serviceMonth: 5000 } }
+  const pilot = { timeoutMs: 10_000, limits: { turn: 10, serviceMonth: 5000 } }
 
   it('has the pilot limits by default and in .env.example, in production too, and no key', () => {
     expect(loadMcpConfig(devEnv).webSearch).toEqual(pilot)

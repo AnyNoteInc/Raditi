@@ -3,6 +3,8 @@ import {
   agentTodoLimits,
   clipCommandOutput,
   maskEnvValuesDeep,
+  toolCallCodeSchema,
+  toolCallHostSchema,
   turnOutputRejected,
   type AgentEvent,
 } from '@repo/domain'
@@ -21,6 +23,18 @@ function clipTodoText(text: string): string {
     kept += char
   }
   return `${kept}…`
+}
+
+type ToolCallEvent = Extract<AgentEvent, { type: 'tool_call' }>
+
+/** A call without a code or a host that no longer passes its schema; a new object. */
+function withCheckedDetails(event: ToolCallEvent): ToolCallEvent {
+  const { code, host, ...rest } = event
+  return {
+    ...rest,
+    ...(code !== undefined && toolCallCodeSchema.safeParse(code).success ? { code } : {}),
+    ...(host !== undefined && toolCallHostSchema.safeParse(host).success ? { host } : {}),
+  }
 }
 
 /**
@@ -52,6 +66,10 @@ export function maskTurnEvents(
         ...masked,
         items: masked.items.map((item) => ({ ...item, text: clipTodoText(item.text) })),
       }
+    // The operator-only details of a call (docs/plan/101-harness-reliability.md, С1): a mask in
+    // a code or a host leaves no code or host, rather than a turn failing on what only the
+    // operator reads.
+    if (masked.type === 'tool_call') masked = withCheckedDetails(masked)
     const checked = agentEventSchema.safeParse(masked)
     if (!checked.success) throw turnOutputRejected('Agent event failed its schema')
     return checked.data

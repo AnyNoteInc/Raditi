@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util'
 
 import {
   agentOutputLimits,
+  COMMAND_OUTPUT_GAP,
   containsEnvValue,
   preparedRunExposesSecret,
   preparedRunSchema,
@@ -625,6 +626,10 @@ async function inside() {
         toolOutputs: (chat.messages ?? [])
           .filter((message) => message.role === 'tool')
           .map((message) => text(message.content).slice(0, 400)),
+        // The whole size of each, in bytes: what the CLI kept of an output for the model (13b).
+        toolOutputBytes: (chat.messages ?? [])
+          .filter((message) => message.role === 'tool')
+          .map((message) => Buffer.byteLength(text(message.content), 'utf8')),
         // Where a picture stands in the request, as `<role>:<type of the part>` (Ар32).
         pictures: (chat.messages ?? []).flatMap((message) =>
           Array.isArray(message.content)
@@ -732,6 +737,15 @@ async function inside() {
       (line) => line !== '' && !/^(node --input-type|\/usr\/bin\/tini |tini |sleep )/.test(line),
     ),
     files: scan(['/agent-home', '/tmp', '/workspace', '/run/raditi']),
+    // The outputs the CLI saved for the model to read (13b): the size and the end of each.
+    savedOutputs: (() => {
+      const dir = '/agent-home/opencode/.local/share/opencode/tool-output'
+      if (!fs.existsSync(dir)) return []
+      return fs.readdirSync(dir).map((name) => {
+        const bytes = fs.readFileSync(`${dir}/${name}`)
+        return { name, size: bytes.length, end: bytes.subarray(-24).toString() }
+      })
+    })(),
     secretFiles: fs.readdirSync('/run/raditi/secrets'),
     workingTree: git('status', '--porcelain', '--untracked-files=all').split('\n').filter(Boolean),
     // One line for every planted file whose top-level code ran, in any process.
@@ -1091,7 +1105,7 @@ async function turn({
           contract: 'End the turn with one JSON object',
           summary: SUMMARY,
           todo: TODO,
-          platformAgent: 'You are the Raditi website agent.',
+          platformAgent: 'You are the Raditi agent: you help a small business owner in a chat.',
           workdir: 'Working directory: /workspace/repo',
           prior: PRIOR,
           ...hostile,
@@ -1155,7 +1169,8 @@ function expectRequests(run, count, tools = TOOLS) {
     )
     assert.equal(record.stream, true, at)
     assert.equal(record.usage, true, at)
-    assert.ok(record.maxTokens >= 1 && record.maxTokens <= 32_000, `max_tokens: ${at}`)
+    // The CLI asks for the whole ceiling once OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX names it (plan 102).
+    assert.equal(record.maxTokens, 65_536, `max_tokens: ${at}`)
     assert.deepEqual(record.tools, tools, `Declared tools: ${at}`)
     assert.match(record.agent ?? '', new RegExp(`^opencode/${CLI_VERSION.replaceAll('.', '\\.')} `))
     assert.equal(record.system.platform, true, `Platform instructions of this turn: ${at}`)
@@ -1304,6 +1319,25 @@ function expectCompactionFailed(run, expectedRequests, reason) {
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`
 const bash = (command) => ({ name: 'bash', arguments: { command, description: 'Synthetic step' } })
 const pass = (line) => process.stdout.write(`PASS: ${line}\n`)
+/**
+ * Tool calls as the stand compares them: the type, the tool and the result. The operator-only
+ * details of plan 101 (С1: `code`, `durationMs`, `host`) are checked for shape here and left out
+ * of the comparison, since a duration differs from run to run.
+ */
+const toolCalls = (events) =>
+  events
+    .filter((event) => event.type === 'tool_call')
+    .map(({ type, tool, ok, durationMs, ...rest }) => {
+      assert.ok(
+        durationMs === undefined || (Number.isInteger(durationMs) && durationMs >= 0),
+        `A tool call with a bad duration: ${JSON.stringify(durationMs)}`,
+      )
+      assert.ok(
+        Object.keys(rest).every((key) => key === 'code' || key === 'host'),
+        `A tool call with unknown fields: ${JSON.stringify(rest)}`,
+      )
+      return { type, tool, ok }
+    })
 
 /**
  * The skills of the account (docs/plan/97-skills.md, Нв13–Нв17): the files of an own skill under
@@ -1600,7 +1634,9 @@ try {
       { type: 'completed' },
     ])
       assert.ok(
-        events.some((event) => JSON.stringify(event) === JSON.stringify(expected)),
+        [...events.filter((event) => event.type !== 'tool_call'), ...toolCalls(events)].some(
+          (event) => JSON.stringify(event) === JSON.stringify(expected),
+        ),
         `No ${expected.type} event: ${describe()}`,
       )
     // Nothing of the CLI's own in the working copy: capture would publish it to the site.
@@ -1645,7 +1681,7 @@ try {
       describe(),
     )
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'read', ok: true },
         // Outside the working copy only the inbox is readable.
@@ -1666,8 +1702,12 @@ try {
   // pipe must not cost the result.
   {
     const long = 'x'.repeat(200 * 1024)
-    const mark = '\n[Вывод обрезан]'
-    const clipped = long.slice(0, agentOutputLimits.messageText - mark.length) + mark
+    // The start and the end of the thought (plan 101, Б8): three quarters and a quarter of what
+    // fits beside the gap, as a command's output is clipped.
+    const keep = agentOutputLimits.messageText - COMMAND_OUTPUT_GAP.length
+    const head = Math.ceil(keep * 0.75)
+    const clipped =
+      long.slice(0, head) + COMMAND_OUTPUT_GAP + long.slice(long.length - (keep - head))
     const times = 5
     for (let attempt = 1; attempt <= times; attempt += 1) {
       const run = await turn({
@@ -1848,7 +1888,7 @@ try {
     assert.equal(output.llm[0].body.prior, true, `No history of the first turn: ${describe()}`)
     assert.ok(output.llm.every((record) => record.otherCredential === undefined))
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'read', ok: false },
         { type: 'tool_call', tool: 'webfetch', ok: false },
@@ -1951,10 +1991,7 @@ try {
     assert.equal(rejected.output.code, 0, rejected.describe())
     assert.equal(rejected.output.llm.length, 1, rejected.describe())
     assert.ok(!rejected.events.some((event) => event.type === 'failed'), rejected.describe())
-    assert.deepEqual(
-      rejected.events.filter((event) => event.type === 'tool_call'),
-      [{ type: 'tool_call', tool: 'bash', ok: false }],
-    )
+    assert.deepEqual(toolCalls(rejected.events), [{ type: 'tool_call', tool: 'bash', ok: false }])
     assert.equal(driver.extractResult(rejected.events, null), null, rejected.describe())
     assert.equal(
       driver.extractResult(rejected.events, JSON.stringify(result('x'))),
@@ -2407,7 +2444,7 @@ try {
     expectSuccess(tools, result('Инструменты'))
     const { output, events, describe } = tools
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'bash', ok: true },
         // The CLI let the command at the tools' home, outside the working copy.
@@ -2482,15 +2519,16 @@ try {
   // 13b. An output too long for the model: the CLI keeps the end of it, saves it in its data
   // directory and names the file; the agent reads it there, and the snapshot of the session takes
   // none of it. What the file holds of a fast command is not all: in 3 of 4 runs of `seq 1 30000`
-  // (19.11.2026) its first 600 to 7 600 lines were missing, the end never — so it is the last line
-  // that the agent looks for.
+  // (19.11.2026) its first 600 to 7 600 lines were missing, and on 29.11.2026 a run of CI found the
+  // end missing (20 480 bytes, cut inside a line) — the CLI writes the file as it streams. So the
+  // agent looks for any line of the output: the check is that the saved file is there to read.
   {
     const saved = `${DATA}/tool-output`
     const long = await turn({
       label: 'a long output',
       steps: [
         { calls: [bash('seq 1 30000')] },
-        { calls: [{ name: 'grep', arguments: { pattern: '^30000$', path: saved } }] },
+        { calls: [{ name: 'grep', arguments: { pattern: '^[0-9]+$', path: saved } }] },
         { text: JSON.stringify(result('Длинный вывод')) },
       ],
     })
@@ -2498,7 +2536,7 @@ try {
     expectSuccess(long, result('Длинный вывод'))
     const { output, events, describe } = long
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'bash', ok: true },
         // Outside the working copy, in the CLI's home: the platform's configuration allows it.
@@ -2512,10 +2550,22 @@ try {
     assert.ok(shown.startsWith(header), `The CLI named no saved output: ${JSON.stringify(shown)}`)
     const file = shown.slice(header.length).split('\n')[0]
     assert.match(file.slice(saved.length), /^\/tool_[A-Za-z0-9]+$/, `Saved as: ${file}`)
+    // At most `tool_output.max_bytes` of the configuration (plan 101, С4) after the header line
+    // and the blank line under it.
+    const kept = output.llm[1].toolOutputBytes[0] - Buffer.byteLength(`${header}${file}\n`, 'utf8')
+    assert.ok(
+      kept > 8_192 && kept <= 16_384 + 2,
+      `The CLI kept ${kept} bytes of the output for the model`,
+    )
     assert.ok(file.startsWith(`${saved}/`), `Saved as: ${file}`)
     const found = output.llm[2].toolOutputs.at(-1)
     const line = found.split(`${file}:\n`)[1]?.split('\n')[0] ?? ''
-    assert.match(line, /^ {2}Line \d+: 30000$/, `Grep found: ${found}`)
+    // A line of the output, at its own number: line N of `seq 1 30000` holds a number up to 30000.
+    const [, at, value] = /^ {2}Line (\d+): (\d+)$/.exec(line) ?? []
+    assert.ok(
+      at !== undefined && Number(value) >= 1 && Number(value) <= 30_000,
+      `Grep found: ${found}; saved: ${JSON.stringify(output.after.savedOutputs)}`,
+    )
     // In the CLI's home, gone with the container; the snapshot took the session database only.
     assert.ok(output.after.files.files.includes(file), describe())
     assert.ok(
@@ -2523,7 +2573,7 @@ try {
       describe(),
     )
     pass(
-      `a long output — the CLI kept the end for the model and saved the output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read (${line.trim()}); the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
+      `a long output — the CLI kept the end for the model (${kept} bytes) and saved the output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read (${line.trim()}); the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
     )
   }
 

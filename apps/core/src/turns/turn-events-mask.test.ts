@@ -112,6 +112,42 @@ describe('the client variables of a turn in its events (plan 53, Р13)', () => {
     expect(plan).toEqual(before)
   })
 
+  it('drops a code or a host of a call the mask broke, rather than fail the turn (plan 101, С1)', () => {
+    const call: AgentEvent = {
+      type: 'tool_call',
+      tool: 'webfetch',
+      ok: false,
+      code: 'SEARCH_TURN_LIMIT',
+      durationMs: 420,
+      host: 'shop.example.com',
+    }
+    expect(maskTurnEvents([call], ['SEARCH_TURN_LIMIT'])).toEqual([
+      { type: 'tool_call', tool: 'webfetch', ok: false, durationMs: 420, host: 'shop.example.com' },
+    ])
+    expect(maskTurnEvents([call], ['shop.example.com'])).toEqual([
+      {
+        type: 'tool_call',
+        tool: 'webfetch',
+        ok: false,
+        code: 'SEARCH_TURN_LIMIT',
+        durationMs: 420,
+      },
+    ])
+    // Nothing to hide: the details stay as they are.
+    expect(maskTurnEvents([call], [value])).toEqual([call])
+  })
+
+  it('keeps the offset of a piece of a draft, which holds no whole value (plan 101, Б8)', () => {
+    const events: AgentEvent[] = [
+      { type: 'draft', kind: 'text', from: 12, text: 'открываю сайт' },
+      { type: 'draft', kind: 'reasoning', text: `думаю о ${value}` },
+    ]
+    expect(maskTurnEvents(events, [value])).toEqual([
+      events[0],
+      { type: 'draft', kind: 'reasoning', text: `думаю о ${ENV_VALUE_MASK}` },
+    ])
+  })
+
   it('refuses a masked event its schema no longer takes, rather than keep it', () => {
     // A short value of wide letters: the mask is longer than the text it replaces.
     const short = 'ключ'

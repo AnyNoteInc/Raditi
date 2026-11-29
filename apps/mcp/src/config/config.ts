@@ -57,10 +57,15 @@ export interface McpWebSearchConfig {
   limits: { turn: number; serviceMonth: number }
 }
 
-/** Pilot values (spec §20): 3 a turn, 5 000 a month for the whole service. */
+/**
+ * Pilot values (spec §20): 10 a turn — the owner's decision by default on ВП4,
+ * docs/plan/101-harness-reliability.md ОН4 (was 3) — and 5 000 a month for the whole service.
+ * Production passes no WEB_SEARCH_TURN_LIMIT, so this number is what it runs with, and the
+ * description of `search_web` names it.
+ */
 export const webSearchDefaults = {
   timeoutSeconds: 10,
-  turn: 3,
+  turn: 10,
   serviceMonth: 5000,
 } as const
 
