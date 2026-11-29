@@ -150,7 +150,7 @@ describe('landing texts', () => {
     // The form of a lead stays on the page; nothing of it leads a signed-in visitor there.
     expect(container.querySelectorAll('a[href="#lead"]')).toHaveLength(0)
     expect(plain(container.querySelector('#lead')?.textContent)).toContain(
-      'Оставьте сайт компании и телефон — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами.',
+      'Оставьте имя и телефон или Telegram — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами.',
     )
   })
 

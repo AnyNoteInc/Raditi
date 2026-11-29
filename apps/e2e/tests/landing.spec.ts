@@ -131,12 +131,12 @@ async function plansIn(page: Page): Promise<void> {
 /** The form of a lead: its two fields and the consent, filled as a visitor would. */
 async function fillLead(
   page: Page,
-  { site, contact, consent = true }: { site: string; contact: string; consent?: boolean },
+  { name, contact, consent = true }: { name: string; contact: string; consent?: boolean },
 ): Promise<void> {
   const form = page.locator('#lead form')
-  const first = form.getByLabel('Сайт компании')
+  const first = form.getByLabel('Имя', { exact: true })
   await hydrated(first)
-  await first.fill(site)
+  await first.fill(name)
   await form.getByLabel('Телефон или Telegram').fill(contact)
   await form.getByRole('checkbox').setChecked(consent)
 }
@@ -732,7 +732,7 @@ test.describe('type size', () => {
     await page.locator('#faq summary').first().click()
     // The form of a lead with its messages under the fields and the consent.
     await page.locator('#lead').getByRole('button', { name: 'Отправить заявку' }).click()
-    await expect(page.locator('#lead').getByText('Например, kofeinya.ru')).toBeVisible()
+    await expect(page.locator('#lead').getByText('Напишите, как к вам обращаться')).toBeVisible()
     await atWidths(page, WIDTHS, async (width, soft) => {
       soft(await textBelowTheFloor(page, width), 'in the changed states').toEqual([])
     })
@@ -1456,12 +1456,12 @@ test.describe('accessibility rules', () => {
       await expect(page.locator('#faq details').first().locator('p')).toBeVisible()
       const lead = page.locator('#lead')
       await lead.getByRole('button', { name: 'Отправить заявку' }).click()
-      await expect(lead.getByText('Например, kofeinya.ru')).toBeVisible()
+      await expect(lead.getByText('Напишите, как к вам обращаться')).toBeVisible()
       expect(await violations(page)).toEqual([])
 
       // The lead sent: the card of the answer in the place of the form.
       await page.route('**/api/leads', (route) => route.fulfill({ json: { ok: true } }))
-      await fillLead(page, { site: 'kofeinya.ru', contact: '+7 900 000-00-00' })
+      await fillLead(page, { name: 'Анна', contact: '+7 900 000-00-00' })
       await lead.getByRole('button', { name: 'Отправить заявку' }).click()
       await expect(lead.getByRole('status')).toBeVisible()
       expect(await violations(page)).toEqual([])
@@ -2939,7 +2939,7 @@ test.describe('studio of the first screen', () => {
 
 test.describe('form of a lead', () => {
   const ERRORS = {
-    site: 'Например, kofeinya.ru',
+    name: 'Напишите, как к вам обращаться',
     contact: 'Нужен номер телефона или ник в Telegram',
     consent: 'Без согласия мы не сможем ответить',
   }
@@ -2971,18 +2971,19 @@ test.describe('form of a lead', () => {
     await page.goto('/')
     const lead = page.locator('#lead')
     const form = lead.locator('form')
-    await hydrated(form.getByLabel('Сайт компании'))
-    // Two fields (the owner, 13.11.2026): the name, the mail and the task are asked later.
+    await hydrated(form.getByLabel('Имя', { exact: true }))
+    // Two fields (the owner, 13.11.2026; the name instead of the site since 29.11.2026): the mail
+    // and the task are asked later.
     const fields = form.getByRole('textbox')
     await expect(fields).toHaveCount(2)
-    await expect(form.getByLabel('Сайт компании')).toHaveAttribute('name', 'site')
+    await expect(form.getByLabel('Имя', { exact: true })).toHaveAttribute('name', 'name')
     await expect(form.getByLabel('Телефон или Telegram')).toHaveAttribute('name', 'phone')
     for (const field of await fields.all()) {
       await expect(field).toHaveAttribute('required', '')
       await expect(field).toHaveValue('')
     }
     await expect(
-      form.locator('[name="name"], [name="email"], [name="task"], textarea'),
+      form.locator('[name="site"], [name="email"], [name="task"], textarea'),
     ).toHaveCount(0)
     await expect(form.getByText('Оба поля обязательны')).toBeVisible()
     await expect(form.getByRole('checkbox')).not.toBeChecked()
@@ -2996,7 +2997,7 @@ test.describe('form of a lead', () => {
     await expect(trap).toHaveCount(1)
     await expect(trap).toHaveAttribute('tabindex', '-1')
     expect(await trap.evaluate((node) => node.closest('[aria-hidden="true"]') !== null)).toBe(true)
-    await form.getByLabel('Сайт компании').focus()
+    await form.getByLabel('Имя', { exact: true }).focus()
     const stops: string[] = []
     for (let press = 0; press < 5; press++) {
       await page.keyboard.press('Tab')
@@ -3028,29 +3029,29 @@ test.describe('form of a lead', () => {
     await page.goto('/')
     const sent = await answerLeads(page)
     const form = page.locator('#lead form')
-    const site = form.getByLabel('Сайт компании')
+    const name = form.getByLabel('Имя', { exact: true })
     const contact = form.getByLabel('Телефон или Telegram')
     const consent = form.getByRole('checkbox')
     const send = form.getByRole('button', { name: 'Отправить заявку' })
-    await hydrated(site)
+    await hydrated(name)
     await send.click()
 
     for (const text of Object.values(ERRORS)) await expect(form.getByText(text)).toBeVisible()
     // Each message is tied to its field, and the focus goes to the first field to correct.
     for (const [field, text] of [
-      [site, ERRORS.site],
+      [name, ERRORS.name],
       [contact, ERRORS.contact],
       [consent, ERRORS.consent],
     ] as const) {
       await expect(field).toHaveAttribute('aria-invalid', 'true')
       await expect(field).toHaveAccessibleDescription(text)
     }
-    await expect(site).toBeFocused()
+    await expect(name).toBeFocused()
 
     // After the first try a field says at once when it is right again.
-    await site.fill('kofeinya.ru')
-    await expect(form.getByText(ERRORS.site)).toHaveCount(0)
-    await expect(site).not.toHaveAttribute('aria-invalid')
+    await name.fill('Анна')
+    await expect(form.getByText(ERRORS.name)).toHaveCount(0)
+    await expect(name).not.toHaveAttribute('aria-invalid')
     // A phone number or a Telegram name with its sign: a bare word is neither.
     for (const wrong of ['12345', 'kofeinya_owner', 'mail@kofeinya.ru']) {
       await contact.fill(wrong)
@@ -3073,11 +3074,11 @@ test.describe('form of a lead', () => {
     ['a Telegram name', '@kofeinya_owner'],
     ['a Telegram link', 't.me/kofeinya_owner'],
   ] as const) {
-    test(`sends the site with ${kind} and says the lead is in`, async ({ page }) => {
+    test(`sends the name with ${kind} and says the lead is in`, async ({ page }) => {
       await page.goto('/')
       const sent = await answerLeads(page)
       const lead = page.locator('#lead')
-      await fillLead(page, { site: 'kofeinya.ru', contact })
+      await fillLead(page, { name: 'Анна', contact })
       await lead.getByRole('button', { name: 'Отправить заявку' }).click()
 
       const done = lead.getByRole('status')
@@ -3087,10 +3088,10 @@ test.describe('form of a lead', () => {
         {
           method: 'POST',
           type: 'application/json',
-          body: { site: 'kofeinya.ru', phone: contact, consent: true, check: '' },
+          body: { name: 'Анна', phone: contact, consent: true, check: '' },
         },
       ])
-      // The card speaks of the site: the form asks no name to greet by.
+      // The card greets by no name: the same words for everyone.
       const heading = done.getByRole('heading', { level: 3 })
       await expect(heading).toHaveText('Заявка у нас.')
       await expect(heading).toBeFocused()
@@ -3101,7 +3102,7 @@ test.describe('form of a lead', () => {
       // Another lead starts from an empty form.
       await done.getByRole('button', { name: 'Отправить ещё одну' }).click()
       const form = lead.locator('form')
-      await expect(form.getByLabel('Сайт компании')).toHaveValue('')
+      await expect(form.getByLabel('Имя', { exact: true })).toHaveValue('')
       await expect(form.getByLabel('Телефон или Telegram')).toHaveValue('')
       await expect(form.getByRole('checkbox')).not.toBeChecked()
       await expect(form.locator('[aria-invalid]')).toHaveCount(0)
@@ -3115,13 +3116,13 @@ test.describe('form of a lead', () => {
     const form = lead.locator('form')
     const send = form.getByRole('button', { name: 'Отправить заявку' })
     const typed = async () => {
-      await expect(form.getByLabel('Сайт компании')).toHaveValue('kofeinya.ru')
+      await expect(form.getByLabel('Имя', { exact: true })).toHaveValue('Анна')
       await expect(form.getByLabel('Телефон или Telegram')).toHaveValue('+7 900 000-00-00')
       await expect(form.getByRole('checkbox')).toBeChecked()
       await expect(send).toBeEnabled()
       await expect(lead.getByRole('status')).toHaveCount(0)
     }
-    await fillLead(page, { site: 'kofeinya.ru', contact: '+7 900 000-00-00' })
+    await fillLead(page, { name: 'Анна', contact: '+7 900 000-00-00' })
 
     // The words of the server, when it has them.
     let sent = await answerLeads(page, {
@@ -3174,7 +3175,7 @@ test.describe('form of a lead', () => {
     page,
   }) => {
     await openAt(page, 320)
-    await hydrated(page.locator('#lead form').getByLabel('Сайт компании'))
+    await hydrated(page.locator('#lead form').getByLabel('Имя', { exact: true }))
     // With the messages shown: the tallest state of the form.
     await page.locator('#lead form').getByRole('button', { name: 'Отправить заявку' }).click()
     await atWidths(page, [320, 390, 768, 1024, 1440], async (width, soft) => {
