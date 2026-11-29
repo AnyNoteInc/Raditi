@@ -1996,8 +1996,16 @@ async function scenarioL(stand) {
     'createSchedule',
     { name, instructions: 'Проверьте меню сайта.' },
   )
-  const list = await owner.query('schedule.list', { projectId: state.projectId })
-  const byAgent = list.schedules.find((item) => item.name === name)
+  // The task is saved when the turn ends, after its answer and the lines below it (the platform's
+  // facts, plan 101, С2): the answer alone does not mean the task is in the list.
+  const byAgent = await rt.until(
+    'the task the agent set up to be saved',
+    async () => {
+      const list = await owner.query('schedule.list', { projectId: state.projectId })
+      return list.schedules.find((item) => item.name === name) ?? null
+    },
+    { timeoutMs: 60_000, intervalMs: 500, service: stand.processes.core },
+  )
   rt.check(
     byAgent !== undefined && !byAgent.enabled && byAgent.pausedReason === 'unconfirmed',
     `the task the agent set up is off until the card (${byAgent?.pausedReason})`,

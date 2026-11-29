@@ -33,7 +33,7 @@ const tools = [
 /** What the pinned CLI sends: no reasoning field of any kind, the prompt as the last user text. */
 const bodyFor = (number, history = []) => ({
   model: 'glm-5.3',
-  max_tokens: 32_000,
+  max_tokens: 65_536,
   stream: true,
   stream_options: { include_usage: true },
   tool_choice: 'auto',
@@ -275,7 +275,7 @@ test('refuses what the driver must never send', async (t) => {
     ['Turn usage reporting missing', (body) => ({ body: { ...body, stream_options: {} } })],
     [
       'Turn output limit exceeds the gateway policy',
-      (body) => ({ body: { ...body, max_tokens: 32_001 } }),
+      (body) => ({ body: { ...body, max_tokens: 65_537 } }),
     ],
     ['Unexpected output schema flag', (body) => ({ body: { ...body, response_format: {} } })],
     [

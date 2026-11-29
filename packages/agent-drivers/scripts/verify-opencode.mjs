@@ -2519,15 +2519,16 @@ try {
   // 13b. An output too long for the model: the CLI keeps the end of it, saves it in its data
   // directory and names the file; the agent reads it there, and the snapshot of the session takes
   // none of it. What the file holds of a fast command is not all: in 3 of 4 runs of `seq 1 30000`
-  // (19.11.2026) its first 600 to 7 600 lines were missing, the end never — so it is the last line
-  // that the agent looks for.
+  // (19.11.2026) its first 600 to 7 600 lines were missing, and on 29.11.2026 a run of CI found the
+  // end missing (20 480 bytes, cut inside a line) — the CLI writes the file as it streams. So the
+  // agent looks for any line of the output: the check is that the saved file is there to read.
   {
     const saved = `${DATA}/tool-output`
     const long = await turn({
       label: 'a long output',
       steps: [
         { calls: [bash('seq 1 30000')] },
-        { calls: [{ name: 'grep', arguments: { pattern: '^30000$', path: saved } }] },
+        { calls: [{ name: 'grep', arguments: { pattern: '^[0-9]+$', path: saved } }] },
         { text: JSON.stringify(result('Длинный вывод')) },
       ],
     })
@@ -2559,9 +2560,10 @@ try {
     assert.ok(file.startsWith(`${saved}/`), `Saved as: ${file}`)
     const found = output.llm[2].toolOutputs.at(-1)
     const line = found.split(`${file}:\n`)[1]?.split('\n')[0] ?? ''
-    assert.match(
-      line,
-      /^ {2}Line \d+: 30000$/,
+    // A line of the output, at its own number: line N of `seq 1 30000` holds a number up to 30000.
+    const [, at, value] = /^ {2}Line (\d+): (\d+)$/.exec(line) ?? []
+    assert.ok(
+      at !== undefined && Number(value) >= 1 && Number(value) <= 30_000,
       `Grep found: ${found}; saved: ${JSON.stringify(output.after.savedOutputs)}`,
     )
     // In the CLI's home, gone with the container; the snapshot took the session database only.
