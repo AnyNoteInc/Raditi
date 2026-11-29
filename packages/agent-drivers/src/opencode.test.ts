@@ -52,6 +52,8 @@ const nativeSessionId = 'ses_00000000000000000000000001'
 const home = '/agent-home/opencode'
 /** Where the CLI saves the output of a tool too long for the model (`opencode debug paths`). */
 const toolOutput = `${home}/.local/share/opencode/tool-output`
+/** Where OpenCode 2 saves the whole output of each command (docs/plan/105-opencode-v2-spike.md). */
+const shellOutput = `${home}/.local/share/opencode/shell`
 const file = (run: PreparedRun, name: string) =>
   run.files.find((entry) => entry.path === `${home}/${name}`)!.content
 const args = (run: PreparedRun): string[] => JSON.parse(file(run, 'cli-args.json'))
@@ -139,10 +141,11 @@ describe('OpenCode driver: prepared files and argv', () => {
     const value = config(await driver.prepare(context))
     expect(value.model).toBe('raditi/glm-5.3')
     expect(value.default_agent).toBe('raditi')
-    // The platform's provider alone, no plugin and no web search: the first matching policy wins.
+    // The platform's provider alone, no plugin and no web search: the last matching policy wins
+    // (with the order reversed OpenCode 2.4.2 finds no route to the model: verify:opencode).
     expect(value.policies).toEqual([
-      { action: 'provider.use', resource: 'raditi', effect: 'allow' },
       { action: 'provider.use', resource: '*', effect: 'deny' },
+      { action: 'provider.use', resource: 'raditi', effect: 'allow' },
       { action: 'plugin.use', resource: '*', effect: 'deny' },
       { action: 'websearch.use', resource: '*', effect: 'deny' },
     ])
@@ -266,6 +269,8 @@ describe('OpenCode driver: prepared files and argv', () => {
       // The output of a tool too long for the model, which the CLI saves there.
       toolOutput,
       `${toolOutput}/tool_1`,
+      // The whole output of a command, which OpenCode 2 names when it shows the end of it.
+      `${shellOutput}/14e2/sh_1.out`,
     ])
       expect(outside(path), path).toBe('allow')
     for (const path of [
@@ -397,6 +402,8 @@ describe('OpenCode driver: prepared files and argv', () => {
       `allow ${SANDBOX_TOOLS_HOME}/*`,
       `allow ${toolOutput}`,
       `allow ${toolOutput}/*`,
+      `allow ${shellOutput}`,
+      `allow ${shellOutput}/*`,
       `allow ${home}/playwright/output/*`,
     ])
     expect(command[command.indexOf('--proxy-server') + 1]).toBe(egressProxy)
@@ -748,6 +755,8 @@ interface CliRecord {
   wal?: number
 }
 interface Behaviour {
+  /** How long the relay answers «busy» to a first request without the platform's tools. */
+  mcpWaitMs?: number
   /** `plant`: a file this CLI process leaves in the working copy; `plantHome`: in its home. */
   export?: { exit?: number; stdout?: string; plant?: string; plantHome?: string }
   /** `printed`: what the import prints instead of its line with the session. */
@@ -806,7 +815,8 @@ interface Behaviour {
      * and then prints a finished `text` row, as the CLI does at the end of a part.
      */
     /** A request to the provider through the relay; `no-tools`: one that names no tool. */
-    llm?: boolean | 'no-tools' | 'big'
+    /** `busy-then-tools`: without tools first, with them once the relay answered «busy». */
+    llm?: boolean | 'no-tools' | 'big' | 'busy-then-tools'
   }
 }
 /** A loopback port nothing listens on now. */
@@ -1017,6 +1027,8 @@ describe('OpenCode driver: the launch wrapper', { timeout: 30_000 }, () => {
           // The relay of the stream on a port of this launch, the gateway in this test.
           .replaceAll('127.0.0.1:4180', `127.0.0.1:${relayPort}`)
           .replaceAll('"port":4180', `"port":${relayPort}`)
+          // No wait for the platform's tools unless a test asks for one.
+          .replaceAll('"mcpWaitMs":45000', `"mcpWaitMs":${behaviour.mcpWaitMs ?? 0}`)
           .replaceAll('http://sandbox-gw:8080', gatewayUrl)
       await mkdir(paths.repo, { recursive: true })
       for (const entry of [...run.files, ...run.secrets]) {
@@ -1137,18 +1149,25 @@ if (step.session) {
 if (step.llm) {
   const config = JSON.parse(fs.readFileSync(path.join(configHome, 'opencode/opencode.json'), 'utf8'));
   const base = new URL(config.providers.raditi.settings.baseURL);
-  const sent = require('node:http').request({ host: base.hostname, port: base.port, method: 'POST', path: base.pathname + '/chat/completions', headers: { authorization: 'Bearer turn-key', 'content-type': 'application/json' } }, (response) => {
-    const chunks = [];
-    response.on('data', (chunk) => chunks.push(chunk));
-    response.on('end', () => {
-      record.llm = { status: response.statusCode, body: Buffer.concat(chunks).toString() };
-      save();
-      process.stdout.write(JSON.stringify({ type: 'text', part: { type: 'text', text: 'finished' } }) + '\\n');
-      process.exit(0);
+  record.statuses = [];
+  const ask = (withTools) => {
+    const sent = require('node:http').request({ host: base.hostname, port: base.port, method: 'POST', path: base.pathname + '/chat/completions', headers: { authorization: 'Bearer turn-key', 'content-type': 'application/json' } }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => {
+        record.statuses.push(response.statusCode);
+        // As OpenCode 2 after a brief refusal: the request built anew, the tools connected meanwhile.
+        if (response.statusCode === 503 && step.llm === 'busy-then-tools') return setTimeout(() => ask(true), 50);
+        record.llm = { status: response.statusCode, body: Buffer.concat(chunks).toString() };
+        save();
+        process.stdout.write(JSON.stringify({ type: 'text', part: { type: 'text', text: 'finished' } }) + '\\n');
+        process.exit(0);
+      });
     });
-  });
-  // The first request of a turn names the platform's tools, unless the CLI lost its MCP server.
-  sent.end(JSON.stringify({ stream: true, tools: step.llm === 'no-tools' ? [] : [{ type: 'function', function: { name: 'raditi_site_info' } }], ...(step.llm === 'big' ? { padding: ' '.repeat(16 * 1024 * 1024) } : {}) }));
+    // The first request of a turn names the platform's tools, unless the CLI lost its MCP server.
+    sent.end(JSON.stringify({ stream: true, tools: withTools ? [{ type: 'function', function: { name: 'raditi_site_info' } }] : [], ...(step.llm === 'big' ? { padding: ' '.repeat(16 * 1024 * 1024) } : {}) }));
+  };
+  ask(step.llm !== 'no-tools' && step.llm !== 'busy-then-tools');
   return;
 }
 save();
@@ -1352,6 +1371,20 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     expect(cli.llm.status).toBe(400)
     expect(JSON.parse(cli.llm.body)).toMatchObject({ error: { code: 'raditi_body' } })
     expect(gatewayRequests).toEqual([])
+  })
+
+  // OpenCode 2 asks the model before its MCP connection is up (plan 105, point 8): the relay
+  // answers «busy», and the CLI asks again with the tools that connected meanwhile.
+  it('answers a first request without the tools of the platform «busy» while they connect', async () => {
+    mcpAnswer = accept
+    gatewayRequests.length = 0
+    gatewayStream = { pauseMs: 0, pieces: [[chunk({ content: 'ok' })]] }
+    const result = await launch({}, { mcpWaitMs: 10_000, run: { llm: 'busy-then-tools' } })
+    const [cli] = result.records as [CliRecord & { statuses: number[]; llm: { status: number } }]
+    expect(cli.statuses).toEqual([503, 200])
+    expect(gatewayRequests).toHaveLength(1)
+    expect(JSON.parse(gatewayRequests[0]!.body).tools).toHaveLength(1)
+    expect(result.code).toBe(0)
   })
 
   it('holds back the tail of a draft that could begin a value of the client', async () => {

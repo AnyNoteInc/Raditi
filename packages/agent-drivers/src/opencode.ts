@@ -109,6 +109,12 @@ const sessionFiles = [`${dataDirectory}/opencode.db`, `${dataDirectory}/opencode
  */
 const toolOutput = `${home}/${dataDirectory}/tool-output`
 /**
+ * Where OpenCode 2 saves the whole output of every command of its shell tool, as
+ * `shell/<project>/sh_<id>.out`; of an output too long for the model it shows the last 2000 lines
+ * and names that file (docs/plan/105-opencode-v2-spike.md). In the home, never in the snapshot.
+ */
+const shellOutput = `${home}/${dataDirectory}/shell`
+/**
  * The script the shell tool's bash sources (BASH_ENV): the client's variables and the egress
  * proxy of the turn (plan 53, Р13) and the places of the tools of its commands, in the tmpfs of
  * the secrets — never in the snapshot.
@@ -297,6 +303,7 @@ function permissionOf(
     ...(accountSkills.some((skill) => skill.builtin) ? outside(SANDBOX_BUILTIN_SKILLS) : []),
     // The output of a tool too long for the model, which the CLI tells it to read there.
     ...outside(toolOutput),
+    ...outside(shellOutput),
     // The page snapshots the browser skill writes, which its answers name by path.
     ...(context.skills?.some((skill) => skill.kind === 'local')
       ? [rule('external_directory', 'allow', `${playwrightOutput}/*`)]
@@ -426,6 +433,13 @@ const directHosts = (context: Pick<RunContext, 'llm' | 'mcp'>): string[] => [
  */
 export const OPENCODE_DRAFT_RELAY_PORT = 4180
 
+/**
+ * How long the relay lets the CLI ask again for its first request while the platform's MCP server
+ * connects (plan 104, ОК15): a healthy server answers in well under it, and the CLI's own retries
+ * (503 with retry-after) last some 85 s.
+ */
+export const OPENCODE_MCP_WAIT_MS = 45_000
+
 /** The provider address of a turn's CLI: the same path of the gateway, through the relay. */
 const relayedBaseUrl = (baseUrl: string): string =>
   `http://127.0.0.1:${OPENCODE_DRAFT_RELAY_PORT}${new URL(baseUrl).pathname.replace(/\/$/, '')}`
@@ -460,11 +474,11 @@ function modelSettings(llm: Pick<RunContext['llm'], 'baseUrl' | 'model' | 'visio
     model,
     default_agent: agent,
     ...quiet,
-    // The provider of the platform and nothing else; no plugin and no web search, whatever a
-    // document of a lower layer would say (the first policy that matches wins).
+    // The provider of the platform and nothing else; no plugin and no web search. Within the list
+    // the last policy that matches wins, as with the rules of permissions: the denial goes first.
     policies: [
-      { action: 'provider.use', resource: provider, effect: 'allow' },
       { action: 'provider.use', resource: '*', effect: 'deny' },
+      { action: 'provider.use', resource: provider, effect: 'allow' },
       { action: 'plugin.use', resource: '*', effect: 'deny' },
       { action: 'websearch.use', resource: '*', effect: 'deny' },
     ],
@@ -687,9 +701,10 @@ export function createOpencodeDriver(config: AgentDriverConfig): AgentDriver {
                 port: OPENCODE_DRAFT_RELAY_PORT,
                 upstream: new URL(llm.baseUrl).origin,
                 draftChars: agentOutputLimits.messageText,
-                // The first request of a turn names the platform's tools, or the CLI did not
-                // connect to its MCP server: a hung server leaves no line in its log (plan 105, п. 4).
+                // The first request of a turn names the platform's tools: until it does, the relay
+                // answers «busy» and the CLI asks again, for at most this long (plan 105, п. 8).
                 mcpToolPrefix,
+                mcpWaitMs: OPENCODE_MCP_WAIT_MS,
               },
               mcpServer,
               variables: variables.length ? { paths: variableFiles, names: variables } : null,

@@ -281,15 +281,16 @@ fs.writeFileSync(process.argv[1],Buffer.concat([Buffer.from('SQLite format 3\0\0
     for (const line of result.lines) {
       const error = line?.type === 'error' ? line.error : undefined
       if (!error) continue
-      // A refused request carries the body of the answer; a refusal inside a stream is the
-      // error object itself, as JSON in the message.
-      if (error.name === 'APIError')
+      // OpenCode 2.4.2: a refused request carries its status and the body of the answer; a
+      // refusal inside a stream comes with status 200 and the error object as the body
+      // (docs/plan/105-opencode-v2-spike.md, point 8).
+      if (typeof error.status === 'number' && error.status !== 200)
         refusals.push({
-          status: error.data?.statusCode,
-          body: String(error.data?.responseBody ?? ''),
-          message: String(error.data?.message ?? ''),
+          status: error.status,
+          body: String(error.response?.body ?? ''),
+          message: String(error.message ?? ''),
         })
-      else refusals.push({ stream: String(error.data?.message ?? '') })
+      else refusals.push({ stream: String(error.response?.body ?? error.message ?? '') })
     }
     const after = await zai()
     const requests = after.requests.slice(before.requests.length)

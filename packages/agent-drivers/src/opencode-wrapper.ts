@@ -122,7 +122,14 @@ export interface OpencodeWrapperSettings {
    * `port`, the wrapper passes every byte to `upstream` and back, and prints what the model has
    * written so far as `raditi_draft` rows. null — the CLI talks to the gateway itself.
    */
-  llmRelay: { port: number; upstream: string; draftChars: number; mcpToolPrefix: string } | null
+  llmRelay: {
+    port: number
+    upstream: string
+    draftChars: number
+    mcpToolPrefix: string
+    /** How long a first request without the platform's tools is answered «busy» (ОК15). */
+    mcpWaitMs: number
+  } | null
 }
 
 /**
@@ -223,12 +230,15 @@ const streamReader = (sink) => {
   };
 };
 /**
- * Set when the first request of the turn named none of the platform's tools: the CLI did not
- * connect to its MCP server, and a hung server leaves no line in its log
- * (docs/plan/105-opencode-v2-spike.md, point 4). That request is refused as the gateway refuses
- * one — the CLI ends the turn on it — and the wrapper fails the turn.
+ * OpenCode 2 sends its first request to the model without waiting for its MCP connection, and a
+ * hung server leaves no line in its log (docs/plan/105-opencode-v2-spike.md, points 4 and 8).
+ * While the first request names none of the platform's tools, the relay answers it as the gateway
+ * answers when it is busy — 503 with retry-after — and the CLI asks again with the request built
+ * anew, the tools of a server that connected meanwhile in it. Past \`mcpWaitMs\` it is refused for
+ * good: the CLI ends the turn on it, and the wrapper fails the turn.
  */
 let relayFailure;
+const MCP_BUSY = JSON.stringify({ error: { type: 'api_error', code: 'raditi_busy', message: 'The platform tools of this turn are connecting.' } });
 const MCP_REFUSAL = JSON.stringify({ error: { type: 'invalid_request_error', code: 'raditi_mcp_unavailable', message: 'The platform tools of this turn are not connected.' } });
 const namesPlatformTool = (body, prefix) => {
   try {
@@ -248,6 +258,7 @@ const BODY_REFUSAL = JSON.stringify({ error: { type: 'invalid_request_error', co
 const startRelay = (relay) => new Promise((resolve, reject) => {
   const upstream = new URL(relay.upstream);
   let first = true;
+  let waitingSince;
   const server = createServer((incoming, reply) => {
     const chunks = [];
     let bytes = 0;
@@ -265,12 +276,18 @@ const startRelay = (relay) => new Promise((resolve, reject) => {
   });
   const forward = (incoming, reply, body) => {
     if (first && incoming.method === 'POST') {
-      first = false;
       if (!namesPlatformTool(body, relay.mcpToolPrefix)) {
+        waitingSince ??= performance.now();
+        if (performance.now() - waitingSince < relay.mcpWaitMs) {
+          reply.writeHead(503, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(MCP_BUSY), 'retry-after': '2' }).end(MCP_BUSY);
+          return;
+        }
+        first = false;
         relayFailure ??= 'The CLI could not connect to the MCP server';
         reply.writeHead(400, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(MCP_REFUSAL) }).end(MCP_REFUSAL);
         return;
       }
+      first = false;
     }
     const headers = { ...incoming.headers, host: upstream.host };
     delete headers.connection;

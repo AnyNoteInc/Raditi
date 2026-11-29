@@ -102,8 +102,10 @@ const rehearsedText = (label, attempt, expected) => {
 const BODY_TURN_CALLS = 4
 const BODY_REFUSALS_AT_MOST = 12
 /**
- * What OpenCode 1.18.34 did with HTTP 400 `raditi_body`, the refusal of a body that is too
- * large, measured on 11.10.2026 (docs/plan/48-removal.md). It ends the turn in that request: a
+ * What OpenCode did with HTTP 400 `raditi_body`, the refusal of a body that is too large,
+ * measured on 1.18.34 on 11.10.2026 (docs/plan/48-removal.md); OpenCode 2.4.2 ends a turn on a
+ * final refusal in one request too, and names the failure `provider.invalid-request`
+ * (docs/plan/105-opencode-v2-spike.md, point 8). It ends the turn in that request: a
  * failure reported, no request for a compaction, no repeat, exit 1 — for the bytes of the
  * refusal given where an answer of the role would come (`given`), and for a request of its own
  * that really is above the limit, which sandbox-gw refuses itself once it has read it
@@ -123,7 +125,7 @@ const BODY_REFUSAL_MEASURED = Object.freeze({
     provider: 0,
     calls: 0,
     result: false,
-    failures: ['APIError 400 raditi_body'],
+    failures: ['provider.invalid-request 400 raditi_body'],
   },
   uploaded: {
     exit: 1,
@@ -132,7 +134,7 @@ const BODY_REFUSAL_MEASURED = Object.freeze({
     provider: 1,
     calls: 1,
     result: false,
-    failures: ['APIError 400 raditi_body'],
+    failures: ['provider.invalid-request 400 raditi_body'],
   },
 })
 const TURN_MS = 240_000
@@ -1821,7 +1823,7 @@ request.on('error',()=>process.exit(1));request.end(Buffer.alloc(Number(process.
         // The text of the refusal is that of sandbox-gw: the role says another sentence.
         assert.deepEqual(
           failures,
-          ['APIError 400 raditi_body: Request body is too large'],
+          ['provider.invalid-request 400 raditi_body: Request body is too large'],
           `${label}: the CLI did not report the refusal of sandbox-gw`,
         )
         assert.ok(
