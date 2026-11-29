@@ -561,7 +561,7 @@ test('the rehearsals of the live mode run in CI, each after the deterministic pa
 })
 
 test('CI runs only the rehearsal of the turn-eval stand: no key, no live run, no network of a turn', () => {
-  // docs/plan/103-harness-followups.md, Н3, НР2 (ИР1 of plan 102): the stand of recorded requests
+  // docs/plan/106-harness-followups.md, Н3, НР2 (ИР1 of plan 102): the stand of recorded requests
   // runs in CI on the scripted synthetic Z.ai and the recorded web; a live run is a person's, with
   // the plan key, and the stand refuses it when CI is set.
   const source = workflow('turn-eval')

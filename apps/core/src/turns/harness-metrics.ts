@@ -5,7 +5,7 @@ import { createPrismaClient, dbConfigFromEnv, Prisma, type PrismaClient } from '
 import { appEnvSchema, type Env } from '@repo/domain'
 import { z } from 'zod'
 
-// The operator's metrics of the harness after a release (docs/plan/103-harness-followups.md, Н5,
+// The operator's metrics of the harness after a release (docs/plan/106-harness-followups.md, Н5,
 // НР3; the metrics М1–М9 of docs/plan/101-harness-reliability.md, appendix А §6.1): the same
 // numbers for a window before a date and a window after one, side by side with the change. Read
 // only — one REPEATABLE READ, READ ONLY transaction with a statement timeout — and aggregates
@@ -25,7 +25,7 @@ import { z } from 'zod'
 type Write = (text: string) => void
 type Db = Pick<PrismaClient, '$queryRaw'>
 
-export const HARNESS_METRICS_HELP = `Метрики обвязки до и после выкладки (план 103, Н5; план 101, прил. А §6.1).
+export const HARNESS_METRICS_HELP = `Метрики обвязки до и после выкладки (план 106, Н5; план 101, прил. А §6.1).
 
   pnpm --filter core harness:metrics -- --before <дата> --after <дата> [--days 14] [--json файл|-]
   (в образе: node scripts/harness-metrics.mjs …)

@@ -198,7 +198,7 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
     // Links not opened: wef.org (its fetch met a CAPTCHA, but the search of the turn found it: a
     // snippet) and source-b of the block b (found only by another turn's search); iea.org was
     // fetched, source-a downloaded, kofe.example.ru the client gave, the pictures and the contacts
-    // are no sources (plan 103, Н4), d and its link were not written.
+    // are no sources (plan 106, Н4), d and its link were not written.
     expect(rows).toEqual([
       {
         turnId: turn.id,
@@ -215,7 +215,7 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
     await db.webSearchCall.deleteMany({ where: { taskId: task.id } })
   })
 
-  it('counts a frame whose last edit brought it back to the revisions its check drew (plan 103, Н4)', async () => {
+  it('counts a frame whose last edit brought it back to the revisions its check drew (plan 106, Н4)', async () => {
     const actor = { kind: 'user' as const, userId }
     const { id: artifactId } = await createArtifact(db, {
       workspaceId,

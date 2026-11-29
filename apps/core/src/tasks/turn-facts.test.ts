@@ -68,7 +68,7 @@ describe('sourceUrlsOf', () => {
     ).toEqual(['https://source.example.com/r'])
   })
 
-  it('leaves out contacts: phones, mails and the dialogs of messengers (plan 103, Н4)', () => {
+  it('leaves out contacts: phones, mails and the dialogs of messengers (plan 106, Н4)', () => {
     expect(
       sourceUrlsOf([
         'Звоните tel:+79991234567, пишите mailto:info@kofe.ru, sms:+79991234567.',

@@ -701,6 +701,9 @@ export const dialogMenuText = Object.freeze({
   /** What the deletion leads to. */
   removeBody:
     'Чат пропадёт из списка. Если агент ещё работает, он остановится, а отложенные кредиты вернутся.',
+  /** The box under it, checked as the confirmation opens. */
+  removeArtifacts: 'Удалить и артефакты этого чата',
+  removeArtifactsHint: 'Они попадут в корзину артефактов, их можно вернуть в течение 30 дней.',
   removeConfirm: 'Удалить',
   removeKeep: 'Оставить',
 })

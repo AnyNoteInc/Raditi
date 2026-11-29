@@ -39,7 +39,7 @@ const layoutSchema = z
     changed: count.min(1),
     /**
      * Of them, drawn by `artifact_layout` in this turn after their last change, or brought back by
-     * the turn's last edit to the revisions that check drew (plan 103, Н4).
+     * the turn's last edit to the revisions that check drew (plan 106, Н4).
      */
     checked: count,
     /** Of the checked ones, those whose last check found problems. */
@@ -52,7 +52,7 @@ const layoutSchema = z
 const sourcesSchema = z.strictObject({
   /**
    * Links (distinct addresses) whose site the agent never opened in this chat; a contact (a phone,
-   * a mail, a dialog of a messenger) is no link of a source (plan 103, Н4).
+   * a mail, a dialog of a messenger) is no link of a source (plan 106, Н4).
    */
   unopened: count,
   /**

@@ -524,7 +524,7 @@ describe('research and the honesty of a turn (docs/plan/101-harness-reliability.
       const rules = research(text)
       expect(rules).toContain('Before the first search, list the questions the answer needs')
       expect(rules).toContain('What you remember is a lead to check, not a source.')
-      // Н1, НР1 (plan 103): the order, not a ban — a remembered address after the searches.
+      // Н1, НР1 (plan 106): the order, not a ban — a remembered address after the searches.
       expect(rules).toContain(
         '- An address you only remember: search for the page first while searches are left; open it from memory only when no search is left.',
       )

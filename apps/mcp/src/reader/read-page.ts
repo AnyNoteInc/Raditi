@@ -47,7 +47,7 @@ export const readPageRefusals: Readonly<Record<ReadPageCode, string>> = {
   PAGE_TURN_LIMIT: `This turn has read ${readPageLimits.turnReads} pages, the limit. Write the answer from what you have, and name in client_message what is left unchecked.`,
 }
 
-/** The refusals that tell a remembered address to be found by a search first (plan 103, Н1). */
+/** The refusals that tell a remembered address to be found by a search first (plan 106, Н1). */
 type RememberedCode = 'PAGE_NOT_FOUND' | 'PAGE_UNREACHABLE'
 const REMEMBERED_CODES: ReadonlySet<ReadPageCode> = new Set<RememberedCode>([
   'PAGE_NOT_FOUND',
@@ -56,7 +56,7 @@ const REMEMBERED_CODES: ReadonlySet<ReadPageCode> = new Set<RememberedCode>([
 
 /**
  * The refusal for an address that was neither in the results of a search of this turn nor in the
- * client's request, while the turn has searches left (docs/plan/103-harness-followups.md, Н1, НР1):
+ * client's request, while the turn has searches left (docs/plan/106-harness-followups.md, Н1, НР1):
  * addresses from memory were 10 of 11 refusals of a live run (plan 102, run 4), and the agent
  * tried the next remembered address instead of searching. No ban on a remembered address — the
  * advice comes after one failed; with no search left the plain refusal stands.
@@ -143,7 +143,7 @@ export interface McpPageReaderDeps {
   /** Writes a row of the journal of reads; its failure is logged, never the agent's. */
   record?: (row: PageReadRecord) => Promise<void>
   /**
-   * Where an address that was not found or not reached came from (plan 103, Н1): a remembered one
+   * Where an address that was not found or not reached came from (plan 106, Н1): a remembered one
    * with searches left gets `rememberedRefusal`. Absent or null — the plain refusal.
    */
   addressOrigin?: AddressOriginOf

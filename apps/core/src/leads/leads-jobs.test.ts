@@ -100,6 +100,23 @@ describe('leadMessage', () => {
     )
   })
 
+  it('prints a lead of the name and the contact without the site', () => {
+    const text = leadMessage(
+      lead({ name: 'Анна', site: null, email: null, about: null, phone: '@anna_kofe' }),
+    )
+    expect(text).toBe(
+      [
+        '<b>Заявка №12</b> · главная, 08.11.2026, 10:41 МСК',
+        '',
+        '<b>Имя:</b> Анна',
+        '<b>Контакт:</b> @anna_kofe',
+        '',
+        'Согласие на обработку данных: да, редакция 2026-10-11',
+        'Нажмите «Обработано», когда свяжетесь: сообщение удалится из Telegram.',
+      ].join('\n'),
+    )
+  })
+
   it('keeps every part of a lead written before the form shrank', () => {
     const text = leadMessage(lead())
     expect(text).toContain('<b>Почта:</b> anna@example.ru')

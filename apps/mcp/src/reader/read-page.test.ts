@@ -405,7 +405,7 @@ describe('McpPageReader', () => {
   })
 })
 
-describe('a remembered address (docs/plan/103-harness-followups.md, Н1, НР1)', () => {
+describe('a remembered address (docs/plan/106-harness-followups.md, Н1, НР1)', () => {
   const readerWith = (
     fetched: (url: URL) => Promise<FetchedPage>,
     origin: AddressOrigin | null | Error,

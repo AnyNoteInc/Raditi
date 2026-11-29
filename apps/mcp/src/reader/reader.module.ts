@@ -20,7 +20,7 @@ import { MCP_PAGE_READER } from './reader.tokens.ts'
  * stand outside production reach its loopback fakes). Every read leaves a row of `web_page_reads`
  * (docs/plan/102-harness-eval.md, И2), best effort. An address not found or not reached that came
  * neither from a search of the turn nor from the client gets the advice to search for it while the
- * turn has searches left (docs/plan/103-harness-followups.md, Н1).
+ * turn has searches left (docs/plan/106-harness-followups.md, Н1).
  */
 @Module({
   imports: [AccessModule],

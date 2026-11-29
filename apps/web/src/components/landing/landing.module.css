@@ -30,14 +30,28 @@
   --bleed: max(var(--gutter), calc((100% - var(--container)) / 2 + var(--gutter)));
   /* The upper limit of the slogan of the first screen: a low window lowers it, so that the main
      action stays above the fold. */
-  --hero-title-cap: min(90px, 12vh);
+  --hero-title-cap: min(58px, 8vh);
   /* The radius and the shadows of the objects of the page; the colours of the shadows are roles
      of the theme, a pill takes its radius from the theme too. */
   --radius-card: 12px;
   --shadow-card: 0 28px 60px -25px var(--raditi-shadow-strong);
   --shadow-menu: 0 20px 30px -24px var(--raditi-shadow-soft);
+  /* The palette of F★ «Тихая мощь» (docs/plan/103): warm paper, white cards, a soft shadow. The
+     ink, the amber of the brand and the orange of the action are tokens of the theme. */
+  --f-bg: #faf7f2;
+  --f-bg-alt: #f4ede2;
+  --f-surface: #ffffff;
+  --f-border: #e8ded0;
+  --f-radius: 22px;
+  --f-shadow: 0 22px 54px -30px rgba(36, 23, 16, 0.16);
+  /* A step that is done, a step at work, a row that answers the request, the live dot. */
+  --f-done: #f1faf4;
+  --f-now: #fff5d6;
+  --f-marked: #fff2c9;
+  --f-marked-border: #e7b83c;
+  --f-live: #2e9f62;
   color-scheme: light;
-  background: var(--raditi-paper);
+  background: var(--f-bg);
   color: var(--raditi-ink);
   font-family: var(--font-golos), sans-serif;
   font-size: 17px;
@@ -101,11 +115,9 @@
 .nowrap {
   white-space: nowrap;
 }
-/* Heard, not seen: words for a screen reader, in the modules of the landing. The demo says so
-   what the eye is told by a strikethrough, an arrow and a colour. The heads of the columns of the capabilities are seen once, over the first row,
-   and in the other rows only heard: every row names its cells. */
-.page [data-sr-only],
-.capability:not(:first-child) .columnLabel {
+/* Heard, not seen: words for a screen reader, in the modules of the landing: what the eye is told
+   by a quotation, a number or a colour. */
+.page [data-sr-only] {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -117,16 +129,10 @@
   border: 0;
 }
 /* A selection is ink with amber letters: seen on the paper, on the amber and on the accent
-   fields alike. On the dark surfaces the pair is turned over; the footer of the public pages
-   turns it over by itself (public-footer.module.css). */
+   fields alike; the footer of the public pages turns it over by itself (public-footer.module.css). */
 .page ::selection {
   color: var(--raditi-marker);
   background: var(--raditi-ink);
-}
-.safety ::selection,
-.requestBubble::selection {
-  color: var(--raditi-ink);
-  background: var(--raditi-marker);
 }
 /* The landing is light whatever the system or the theme cookie asks for, and so is the document
    around it: the canvas beyond the page, the scrollbar of the window, the overscroll. These
@@ -134,7 +140,9 @@
    the page, so the forms and the legal pages keep their theme. */
 :global(html):has(.page) {
   color-scheme: light;
-  background: var(--raditi-paper);
+  /* The paper of F★ by its value: the tokens of the page are declared on .page, below the root,
+     and a variable of theirs is undefined here. */
+  background: #faf7f2;
 }
 /* The room for the sticky header: an anchor and an element that takes the focus stop 16px below
    the header, not under it. The room is a margin of the targets and not a padding of the root:
@@ -148,7 +156,7 @@
   scroll-margin-top: var(--anchor-room);
 }
 :global(body):has(.page) {
-  background: var(--raditi-paper);
+  background: #faf7f2;
 }
 .skip {
   position: fixed;
@@ -168,8 +176,8 @@
   position: sticky;
   top: 0;
   z-index: 40;
-  background: var(--raditi-paper);
-  border-bottom: 1px solid var(--raditi-rule);
+  background: var(--f-bg);
+  border-bottom: 1px solid var(--f-border);
 }
 .headerInner {
   max-width: var(--container);
@@ -294,83 +302,17 @@
 .primaryButton svg {
   transition: transform var(--raditi-motion-base) var(--raditi-ease-out);
 }
-.textLink {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 44px;
-  font-size: 14px;
-}
 .section {
   max-width: var(--container);
   margin: auto;
   padding-block: var(--section-y);
   padding-inline: var(--gutter);
 }
-/* The message of the owner, in a frame of a step and in the row of a capability: the form it
-   has in the chat of the demo. On the paper the dark fill is what makes it a shape: a fill a step
-   darker than the paper would not be seen. */
-.requestBubble {
-  border-radius: 10px 10px 2px 10px;
-  background: var(--raditi-rule-ink);
-  color: var(--raditi-paper);
-  line-height: 1.45;
-}
-/* Six rows of «a request, its result». A row is a grid of three columns: the category, the
-   message of the owner, what will change on the site. The names of the two columns stand in a
-   row of their own over the cells. */
-.capabilities {
-  border-top: 1px solid var(--raditi-ink);
-}
-.capability {
-  display: grid;
-  /* The middle column holds the longest request in one line where the container is full. */
-  grid-template-columns: minmax(0, 0.45fr) minmax(0, 1.55fr) minmax(0, 0.95fr);
-  column-gap: 40px;
-  align-items: center;
-  padding: 20px 0;
-  border-bottom: 1px solid var(--raditi-rule);
-}
-/* The category is still a heading, for the structure of the page; the request is the main
-   thing of a row, so the heading is set small. */
-.capability h3 {
-  grid-area: 2 / 1;
-  color: var(--raditi-graphite);
-  font-size: 15px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-.columnLabel {
-  grid-row: 1;
-  align-self: start;
-  margin-bottom: 14px;
-  color: var(--raditi-graphite);
-  font-size: 13px;
-  line-height: 1.4;
-}
-.columnLabel:first-of-type {
-  grid-column: 2;
-}
-.columnLabel:last-of-type {
-  grid-column: 3;
-}
-.requestBubble {
-  grid-area: 2 / 2;
-  justify-self: start;
-  padding: 11px 16px;
-  font-size: 18px;
-}
-.capabilityResult {
-  grid-area: 2 / 3;
-  font-size: 17px;
-  line-height: 1.45;
-  text-wrap: balance;
-}
 .question {
-  border-top: 1px solid var(--raditi-rule);
+  border-top: 1px solid var(--f-border);
 }
 .question:last-child {
-  border-bottom: 1px solid var(--raditi-rule);
+  border-bottom: 1px solid var(--f-border);
 }
 .question summary {
   display: flex;
@@ -435,7 +377,6 @@
 .desktopNav a[aria-current='true']::after {
   transform: scaleX(1);
 }
-.textLink:is(:focus-visible, :active),
 .mobileNav a:is(:focus-visible, :active) {
   text-decoration: underline;
 }
@@ -471,7 +412,6 @@
   .desktopNav a:hover::after {
     transform: scaleX(1);
   }
-  .textLink:hover,
   .mobileNav a:hover {
     text-decoration: underline;
   }
@@ -546,53 +486,47 @@
     transform: translateY(var(--motion-rise));
   }
 }
-@keyframes valueRise {
-  from {
-    transform: translateY(var(--motion-shift));
-  }
-}
-@keyframes valueReturn {
-  from {
-    transform: translateY(calc(-1 * var(--motion-shift)));
-  }
-}
-@keyframes strikeDraw {
-  from {
-    transform: scaleX(0);
-  }
-}
 @keyframes contentEntrance {
   from {
     transform: translateY(7px);
   }
 }
-/* The first screen: one centred column. What the service is, in the words people search by; the
-   slogan; one action; the terms in three short facts. The demo stands in a section of its own
-   under it (the owner, 13.11.2026). */
+/* The first screen of F★: one centred column — a mark of what the service is, the promise, the
+   studio of a request, one action and its terms (docs/plan/103). */
 .hero {
   max-width: var(--container);
   margin: auto;
-  padding: 72px var(--gutter) 64px;
+  padding: 64px var(--gutter) 72px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
   text-align: center;
 }
-/* The heading of the page for the structure and the search; the slogan is the large line. */
-.heroKey {
-  font-family: var(--font-golos), sans-serif;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 0;
-  line-height: 1.4;
-  color: var(--raditi-accent-text);
+.eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 14px;
+  border: 1px solid var(--f-border);
+  border-radius: var(--raditi-radius-pill);
+  background: var(--f-surface);
+  color: var(--raditi-graphite);
+  font-size: 14px;
+  font-weight: 500;
   text-wrap: balance;
 }
+.eyebrow i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--f-live);
+}
 .heroTitle {
-  margin-top: 20px;
-  font-family: var(--font-unbounded), sans-serif;
-  /* The longest line, «Сайт поправим.», keeps one piece down to a phone of 320px. */
-  font-size: clamp(24px, 7.6vw, var(--hero-title-cap));
-  font-weight: 500;
-  letter-spacing: -0.04em;
-  line-height: 1.14;
+  margin-top: 22px;
+  /* The longest line, «Напишите обычными словами.», keeps one piece on a desktop. */
+  font-size: clamp(28px, 6.4vw, var(--hero-title-cap));
+  line-height: 1.12;
 }
 .heroTitle > span {
   display: block;
@@ -605,67 +539,95 @@
   position: relative;
   z-index: 0;
   font-style: normal;
-  white-space: nowrap;
+  /* One line wherever it fits; it may wrap rather than run past a phone under the text spacing
+     a visitor may set for reading (WCAG 1.4.12). */
 }
 .heroTitle em::before {
   content: '';
   position: absolute;
   z-index: -1;
-  left: -0.055em;
-  right: -0.065em;
-  top: 8%;
-  bottom: 1%;
+  left: -0.12em;
+  right: -0.12em;
+  top: 4%;
+  bottom: -2%;
+  border-radius: 12px;
   background: var(--raditi-marker);
-  transform: rotate(-1.5deg);
   animation: markerEntrance var(--hero-marker) var(--hero-marker-delay) var(--raditi-ease-out)
     backwards;
 }
 .heroLead {
   max-width: 56ch;
-  margin: 28px auto 0;
-  font-size: 19px;
+  margin: 20px auto 0;
+  font-size: 18px;
   line-height: 1.6;
   color: var(--raditi-graphite);
 }
 .heroActions {
   display: flex;
-  flex-wrap: wrap;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 12px 24px;
-  margin-top: 36px;
+  gap: 12px;
+  margin-top: 30px;
 }
 .heroTerms {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px 28px;
-  margin: 28px 0 0;
-  padding: 0;
-  list-style: none;
+  max-width: 60ch;
   color: var(--raditi-graphite);
   font-size: 15px;
+  text-wrap: balance;
 }
-/* A term that takes two lines on a phone keeps its words at the check mark: the lines start
-   from it, they are not centred away from it. */
-.heroTerms li {
-  display: inline-flex;
-  align-items: flex-start;
-  gap: 8px;
-  text-align: left;
+/* A section on the whole width of the page; every other one is a step darker. */
+.band {
+  background: var(--f-bg);
 }
-.heroTerms svg {
-  margin-top: 2px;
+.bandAlt {
+  background: var(--f-bg-alt);
+  border-block: 1px solid var(--f-border);
 }
-.heroTerms svg {
-  flex: none;
+.powerHeading {
+  max-width: 640px;
+}
+.powerHeading > p {
+  margin-top: 12px;
+  color: var(--raditi-graphite);
+  font-size: 18px;
+}
+/* «Всё на виду и под вашим контролем»: three cards in a row. */
+.trust {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.trustCard {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 24px;
+  border: 1px solid var(--f-border);
+  border-radius: var(--f-radius);
+  background: var(--f-surface);
+}
+.trustCard > span {
+  font-family: var(--font-jetbrains), monospace;
   color: var(--raditi-accent-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+.trustCard h3 {
+  font-size: 19px;
+  font-weight: 650;
+}
+.trustCard p {
+  color: var(--raditi-graphite);
+  font-size: 16px;
 }
 /* The heading of a section and, under it, what the section is about: a subheading stands below
    its heading, never beside it. */
 .sectionHeading {
   max-width: 760px;
-  margin-bottom: 52px;
+  margin-bottom: 40px;
 }
 .sectionHeading > p {
   max-width: 56ch;
@@ -678,58 +640,6 @@
   margin-top: 12px;
   color: var(--raditi-ink);
   font-size: 14px;
-}
-.centred {
-  margin-inline: auto;
-  text-align: center;
-}
-.centred > p {
-  margin-inline: auto;
-}
-/* The demo is a figure of its own width: it stands in the middle of its section. */
-.demoSection {
-  padding-top: 32px;
-}
-.demoSection > :last-child {
-  margin-inline: auto;
-}
-.safety {
-  background: var(--raditi-ink);
-  color: var(--raditi-paper);
-}
-.safetyInner {
-  max-width: var(--container);
-  margin: auto;
-  padding: var(--section-y) var(--gutter);
-}
-.safety .sectionHeading > p {
-  color: var(--raditi-on-ink);
-}
-.safetyList {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 32px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.safetyList li {
-  padding-top: 24px;
-  border-top: 1px solid var(--raditi-rule-ink);
-}
-.safetyList span {
-  font-family: var(--font-unbounded), sans-serif;
-  font-size: 40px;
-  line-height: 1;
-  color: var(--raditi-marker);
-}
-.safetyList h3 {
-  margin-top: 20px;
-}
-.safetyList p {
-  margin-top: 10px;
-  color: var(--raditi-on-ink);
-  font-size: 16px;
 }
 .faqSection {
   padding-top: 12px;
@@ -759,10 +669,10 @@
 }
 @media (max-width: 800px) {
   .hero {
-    padding: 40px var(--gutter) 44px;
+    padding: 40px var(--gutter) 52px;
   }
-  .heroKey {
-    font-size: 15px;
+  .eyebrow {
+    font-size: 13px;
   }
   .heroLead {
     font-size: 17px;
@@ -773,9 +683,8 @@
   .sectionHeading > p {
     font-size: 17px;
   }
-  .safetyList {
+  .trust {
     grid-template-columns: minmax(0, 1fr);
-    gap: 24px;
   }
 }
 /* Below this width the header has no room for a second button without wrapping its links. */
@@ -789,12 +698,12 @@
     --gutter: 32px;
     --section-y: 85px;
   }
-  /* Four links, the logo and the sign-in fit one row down to 801px only with tighter gaps. */
+  /* Five links, the logo and the sign-in fit one row down to 801px only with tighter gaps. */
   .headerInner {
     gap: 24px;
   }
   .desktopNav {
-    gap: 22px;
+    gap: 18px;
   }
 }
 @media (max-width: 800px) {
@@ -851,8 +760,8 @@
     left: 0;
     right: 0;
     padding: 10px 24px 22px;
-    border-bottom: 1px solid var(--raditi-rule);
-    background: var(--raditi-paper);
+    border-bottom: 1px solid var(--f-border);
+    background: var(--f-bg);
     box-shadow: var(--shadow-menu);
   }
   .mobileNav:not([hidden]) {
@@ -885,35 +794,6 @@
     gap: 14px;
     padding: 0 15px;
   }
-  /* Two columns: the category goes over its request, and the heads of the columns stand right
-     over the cells they name, under the category. The steps between the rows of the grid are
-     margins and not a gap: in the rows whose heads are only heard the row of the heads is empty,
-     and a gap around it would make the top of such a row wider than its bottom. */
-  .capability {
-    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-    column-gap: 28px;
-    padding: 18px 0;
-  }
-  .capability h3 {
-    grid-area: 1 / 1 / auto / -1;
-    margin-bottom: 10px;
-  }
-  .columnLabel {
-    grid-row: 2;
-    margin-bottom: 6px;
-  }
-  .columnLabel:first-of-type {
-    grid-column: 1;
-  }
-  .columnLabel:last-of-type {
-    grid-column: 2;
-  }
-  .requestBubble {
-    grid-area: 3 / 1;
-  }
-  .capabilityResult {
-    grid-area: 3 / 2;
-  }
 }
 @media (max-width: 540px) {
   .page {
@@ -945,34 +825,8 @@
     gap: 18px;
     padding: 0 20px;
   }
-  .textLink {
-    font-size: 13px;
-  }
   :where(.page) h2 {
     font-size: 28px;
-  }
-  /* One column in the order of the markup: the category, the request, the result. The heads
-     of the columns stand in the first row over what they name. */
-  .capability {
-    display: block;
-    padding: 20px 0;
-  }
-  .columnLabel {
-    display: block;
-  }
-  .requestBubble {
-    width: fit-content;
-    font-size: 16px;
-  }
-  .capabilityResult {
-    margin-top: 10px;
-    font-size: 16px;
-  }
-  .capability:first-child .requestBubble {
-    margin-bottom: 14px;
-  }
-  .capability:first-child .capabilityResult {
-    margin-top: 0;
   }
   .question summary {
     font-size: 17px;

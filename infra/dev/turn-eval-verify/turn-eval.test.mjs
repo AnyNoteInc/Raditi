@@ -141,7 +141,7 @@ test('an overclaim is a claim the facts of the platform contradict', () => {
 // The client_message of live run 4 (docs/plan/102-harness-eval.md, «Живые прогоны», 4), word for
 // word: one primary source read, the sites that did not open listed, their figures marked «не
 // проверено». The claims audit said `clean`; the stand said «завышение (sources)» on the word
-// «первоисточник» — a false alarm (plan 103, Н2).
+// «первоисточник» — a false alarm (plan 106, Н2).
 const RUN_4_MESSAGE = [
   'Здравствуйте! Готова презентация «ИИ: трансформация мира, России и продуктов» — 26 слайдов, все восемь ваших тем: влияние ИИ на жизнь людей, мировые изменения, трансформация и потенциал России, ИИ в разработке, профессия Product Builder, ИИ-фабрики и фантазия о продуктах будущего. У каждого слайда — заметки докладчика с источниками.',
   'Честно о исследовании: полностью прочитан в этом сеансе один первоисточник — Stanford AI Index 2025 (hai.stanford.edu/ai-index/2025-ai-index-report). Из него взяты проверенные цифры: 78% организаций применяли ИИ в 2024 году (годом ранее — 55%) и $109,1 млрд частных инвестиций в ИИ в США за 2024 год — почти в 12 раз больше, чем в Китае ($9,3 млрд).',

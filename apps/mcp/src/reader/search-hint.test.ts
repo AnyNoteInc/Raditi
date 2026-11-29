@@ -30,7 +30,7 @@ const originOf = (row: unknown, available = true) => {
   return { origin, queries }
 }
 
-describe('postgresAddressOrigin (docs/plan/103-harness-followups.md, Н1)', () => {
+describe('postgresAddressOrigin (docs/plan/106-harness-followups.md, Н1)', () => {
   it('counts the searches left of the turn for an address neither found nor given', async () => {
     const { origin, queries } = originOf({ used: 2, found: false, given: false })
     expect(await origin(scope, new URL('https://www.Site.example/Path/?q=1'))).toEqual({

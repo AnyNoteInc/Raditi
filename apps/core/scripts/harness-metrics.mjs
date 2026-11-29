@@ -1,4 +1,4 @@
-// The operator's metrics of the harness before and after a release (docs/plan/103-harness-followups.md,
+// The operator's metrics of the harness before and after a release (docs/plan/106-harness-followups.md,
 // Н5, НР3; М1–М9 of docs/plan/101-harness-reliability.md, appendix А §6.1). Read only: one
 // READ ONLY transaction with a statement timeout; aggregates only, no task or user id in the output.
 // DATABASE_URL and APP_ENV come from the command; `--help` lists the keys.

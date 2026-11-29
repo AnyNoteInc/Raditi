@@ -1,7 +1,7 @@
 .pricing {
   /* How far the text of a plan stands from the edge of its column. The rows under the plans
      repeat it, so what they say starts on the same verticals. */
-  --plan-inset: 28px;
+  --plan-inset: 24px;
   color: var(--raditi-ink);
 }
 
@@ -9,7 +9,7 @@
    Digits of one width keep the figure from shifting. */
 .price strong {
   font-family: var(--font-unbounded), sans-serif;
-  font-size: clamp(30px, 3.4vw, 52px);
+  font-size: clamp(28px, 2.8vw, 38px);
   font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.04em;
@@ -28,25 +28,26 @@
 .plans {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  border-top: 1px solid var(--raditi-ink);
-  border-bottom: 1px solid var(--raditi-ink);
+  gap: 18px;
 }
 
+/* A plan is a white card of F★; the plan in the middle has the border of the action. */
 .plan {
   display: flex;
   flex-direction: column;
-  padding: 32px 28px;
+  padding: 26px var(--plan-inset);
+  border: 1px solid var(--f-border);
+  border-radius: var(--f-radius);
+  background: var(--f-surface);
   transition:
     color var(--raditi-motion-fast) var(--raditi-ease-out),
     background-color var(--raditi-motion-fast) var(--raditi-ease-out);
 }
 
-.plan + .plan {
-  border-left: 1px solid var(--raditi-rule);
-}
-
 .featured {
-  background: var(--raditi-accent-soft);
+  border: 2px solid var(--raditi-accent);
+  background: #fffbf1;
+  box-shadow: var(--f-shadow);
 }
 
 .planHeading {
@@ -60,22 +61,23 @@
 
 .planHeading h3 {
   margin: 0;
-  font-size: 24px;
-  font-weight: 600;
+  font-family: var(--font-unbounded), sans-serif;
+  font-size: 21px;
+  font-weight: 500;
   letter-spacing: -0.02em;
 }
 
 .featuredLabel {
-  padding: 5px 9px;
-  border-radius: 3px;
+  padding: 4px 10px;
+  border-radius: var(--raditi-radius-pill);
   color: var(--raditi-ink);
   background: var(--raditi-marker);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .description {
-  margin: 10px 0 32px;
+  margin: 8px 0 18px;
   color: var(--raditi-graphite);
   font-size: 14px;
 }
@@ -96,9 +98,9 @@
 .features {
   display: grid;
   gap: 14px;
-  margin: 28px 0 0;
-  padding: 24px 0 0;
-  border-top: 1px solid var(--raditi-rule);
+  margin: 18px 0 0;
+  padding: 18px 0 0;
+  border-top: 1px solid var(--f-border);
   list-style: none;
   font-size: 14px;
   line-height: 1.5;
@@ -116,7 +118,7 @@
   min-height: 48px;
   padding: 12px 18px;
   border: 1px solid currentColor;
-  border-radius: 6px;
+  border-radius: var(--raditi-radius-pill);
   color: inherit;
   font-size: 14px;
   font-weight: 600;
@@ -187,7 +189,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 24px 40px;
-  padding: 28px var(--plan-inset) 0;
+  padding: 28px 0 0;
 }
 
 .included {
@@ -201,7 +203,7 @@
   flex: 0 0 auto;
   /* As wide as the text of a plan, so the action stands under the third one edge to edge;
      in a narrow column not narrower than its label needs. The pixel is the rule between plans. */
-  width: max(240px, calc((100% + 2 * var(--plan-inset)) / 3 - 2 * var(--plan-inset) - 1px));
+  width: max(240px, calc((100% - 36px) / 3));
 }
 
 .signupAction p {
@@ -213,30 +215,28 @@
 }
 
 .notes {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 76ch;
   margin-top: 22px;
   color: var(--raditi-graphite);
-  font-size: 12px;
+  font-size: 14px;
   line-height: 1.6;
 }
 
 .notes p {
   margin: 0;
-  padding-inline: var(--plan-inset);
-}
-
-/* The rule between two plans, which moves the text of the second one a pixel to the right. */
-.notes p + p {
-  border-left: 1px solid transparent;
 }
 
 .unavailable {
   display: grid;
   justify-items: start;
   gap: 16px;
-  padding: 32px 0;
-  border-top: 1px solid currentColor;
+  padding: 32px;
+  border: 1px solid var(--f-border);
+  border-radius: var(--f-radius);
+  background: var(--f-surface);
 }
 
 .unavailable p {
@@ -246,10 +246,6 @@
 @media (max-width: 900px) {
   .pricing {
     --plan-inset: 18px;
-  }
-
-  .plan {
-    padding: 26px 18px;
   }
 
   /* Room for two lines whatever the line height: in a narrow column the longest description
@@ -280,23 +276,13 @@
 }
 
 @media (max-width: 680px) {
-  /* One column: the rows under the plans go back to the edge of the page text. */
+  /* One column of cards. */
   .pricing {
-    --plan-inset: 0px;
+    --plan-inset: 22px;
   }
 
-  .plans,
-  .notes {
-    grid-template-columns: 1fr;
-  }
-
-  .plan {
-    padding: 28px 24px;
-  }
-
-  .plan + .plan {
-    border-top: 1px solid var(--raditi-rule);
-    border-left: 0;
+  .plans {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .description {
@@ -315,13 +301,5 @@
 
   .signupAction {
     width: 100%;
-  }
-
-  .notes {
-    gap: 12px;
-  }
-
-  .notes p + p {
-    border-left: 0;
   }
 }

@@ -7,7 +7,7 @@ import { z } from 'zod'
 import type { McpTurnAccess } from '../access/mcp-access.ts'
 
 /**
- * Where an address the reader could not read came from (docs/plan/103-harness-followups.md, Н1,
+ * Where an address the reader could not read came from (docs/plan/106-harness-followups.md, Н1,
  * НР1): `known` — the results of a search of this turn or the client's request had it; otherwise
  * the agent remembered it, and `searchesLeft` is how many searches the turn still has.
  */

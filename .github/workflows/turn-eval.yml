@@ -1,6 +1,6 @@
 name: Turn eval
 
-# The stand of recorded requests (docs/plan/102-harness-eval.md, И1; docs/plan/103-harness-followups.md,
+# The stand of recorded requests (docs/plan/102-harness-eval.md, И1; docs/plan/106-harness-followups.md,
 # Н3, НР2; infra/dev/turn-eval-verify/README.md): `pnpm verify:turn-eval` on the Linux of the
 # runner, the sandbox of a turn under runc — full turns of the product (the instructions of core,
 # the OpenCode driver, the sandbox, the roles llm, mcp and browser) on the five recorded requests.

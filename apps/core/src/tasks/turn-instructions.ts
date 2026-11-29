@@ -336,7 +336,7 @@ const READ_PAGE =
  * spent its searches and then guessed addresses for half an hour. Static, so the prefix cache
  * keeps it; it names no tool of one CLI. The line on search engines holds only when
  * `raditi_search_web` is there: without it the open internet of 26.10.2026 stands as it is. A
- * remembered address is searched for first (docs/plan/103-harness-followups.md, Н1, НР1): 10 of 11
+ * remembered address is searched for first (docs/plan/106-harness-followups.md, Н1, НР1): 10 of 11
  * refusals of a live run were addresses from memory — no ban on them, only the order.
  */
 const RESEARCH =

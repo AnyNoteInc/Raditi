@@ -66,6 +66,14 @@ export const galleryTexts = Object.freeze({
   restore: 'Вернуть',
   trashed: (title: string) => `«${title}» в корзине: он удалится через 30 дней.`,
   restored: (title: string) => `«${title}» снова в списке.`,
+  emptyTrash: 'Очистить корзину',
+  emptyTrashTitle: 'Очистить корзину?',
+  emptyTrashBody:
+    'Все артефакты из корзины удалятся навсегда вместе с файлами. Вернуть их будет нельзя.',
+  emptyTrashKeep: 'Не очищать',
+  emptyTrashConfirm: 'Удалить навсегда',
+  trashEmptied: (count: number) =>
+    count === 0 ? 'Корзина уже пуста.' : `Корзина очищена. Удалено артефактов: ${count}.`,
   undo: 'Вернуть',
   emptyText: 'Пока пусто',
   more: 'Ещё',

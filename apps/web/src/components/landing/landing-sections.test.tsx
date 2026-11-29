@@ -14,10 +14,10 @@ afterEach(() => {
 })
 
 describe('LandingLead', () => {
-  const site = () => screen.getByLabelText('Сайт компании')
+  const name = () => screen.getByLabelText('Имя')
   const contact = () => screen.getByLabelText('Телефон или Telegram')
   const fill = (phone = '+7 900 000-00-00') => {
-    fireEvent.change(site(), { target: { value: 'kofeinya.ru' } })
+    fireEvent.change(name(), { target: { value: 'Анна' } })
     fireEvent.change(contact(), { target: { value: phone } })
     fireEvent.click(screen.getByRole('checkbox'))
   }
@@ -52,22 +52,24 @@ describe('LandingLead', () => {
     expect(signupGiftCredits).toBe(50)
   })
 
-  it('asks for two things only: the site of the business and a phone or a Telegram name', () => {
+  it('asks for two things only: the name and a phone or a Telegram name', () => {
     for (const isGuest of [true, false]) {
       const { container, unmount } = render(<LandingLead isGuest={isGuest} />)
 
       // The trap is hidden from the tree, so these are all the fields a visitor meets.
-      expect(screen.getAllByRole('textbox')).toEqual([site(), contact()])
+      expect(screen.getAllByRole('textbox')).toEqual([name(), contact()])
       expect(screen.getAllByRole('checkbox')).toHaveLength(1)
-      for (const field of [site(), contact(), screen.getByRole('checkbox')]) {
+      for (const field of [name(), contact(), screen.getByRole('checkbox')]) {
         expect(field).toBeRequired()
       }
-      expect(site()).toHaveAttribute('name', 'site')
+      expect(name()).toHaveAttribute('name', 'name')
+      expect(name()).toHaveAttribute('autocomplete', 'name')
+      expect(name()).toHaveAttribute('placeholder', 'Анна')
       expect(contact()).toHaveAttribute('name', 'phone')
       // A nick is typed with letters: the keyboard of a phone number would not let it in.
       expect(contact()).toHaveAttribute('type', 'text')
       expect(contact()).not.toHaveAttribute('inputmode', 'tel')
-      for (const gone of ['Имя', 'Электронная почта', 'Что хотите менять на сайте']) {
+      for (const gone of ['Сайт компании', 'Электронная почта', 'Что хотите менять на сайте']) {
         expect(screen.queryByLabelText(gone)).not.toBeInTheDocument()
       }
       expect(container.querySelector('textarea, input[type="email"]')).toBeNull()
@@ -75,7 +77,7 @@ describe('LandingLead', () => {
       const text = plain(container.textContent)
       expect(text).toContain('Оба поля обязательны')
       expect(text).toContain('Два поля, одна минута')
-      expect(text).toContain('Оставьте сайт компании и телефон — расскажем')
+      expect(text).toContain('Оставьте имя и телефон или Telegram — расскажем')
       expect(text).not.toMatch(/подключ/i)
       unmount()
     }
@@ -126,7 +128,7 @@ describe('LandingLead', () => {
 
     send()
 
-    expect(await screen.findByText('Например, kofeinya.ru')).toBeInTheDocument()
+    expect(await screen.findByText('Напишите, как к вам обращаться')).toBeInTheDocument()
     for (const words of [
       'Нужен номер телефона или ник в Telegram',
       'Без согласия мы не сможем ответить',
@@ -134,8 +136,8 @@ describe('LandingLead', () => {
       expect(screen.getByText(words)).toBeInTheDocument()
     }
     // The words are those of the schema the server answers with; nothing else is marked.
-    expect(Object.keys(leadFieldErrors)).toEqual(['site', 'phone', 'consent'])
-    for (const field of [site(), contact(), screen.getByRole('checkbox')]) {
+    expect(Object.keys(leadFieldErrors)).toEqual(['name', 'phone', 'consent'])
+    for (const field of [name(), contact(), screen.getByRole('checkbox')]) {
       expect(field).toHaveAttribute('aria-invalid', 'true')
       // The field is described by its own message.
       const message = document.getElementById(field.getAttribute('aria-describedby') ?? '')
@@ -144,7 +146,7 @@ describe('LandingLead', () => {
       )
     }
     // The first of them takes the focus.
-    expect(site()).toHaveFocus()
+    expect(name()).toHaveFocus()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -165,7 +167,7 @@ describe('LandingLead', () => {
     // A bare word is not a Telegram name: nothing tells it from a typo.
     fireEvent.change(contact(), { target: { value: 'kofeinya' } })
     expect(screen.getByText(leadFieldErrors.phone)).toBeInTheDocument()
-    expect(site()).toHaveAttribute('aria-invalid', 'true')
+    expect(name()).toHaveAttribute('aria-invalid', 'true')
   })
 
   it('posts the two fields and says the lead is in, by no name', async () => {
@@ -176,15 +178,15 @@ describe('LandingLead', () => {
 
     send()
 
-    // The form asks no name, so the card thanks by none.
+    // The card thanks by no name: the same words for everyone.
     expect(await screen.findByRole('heading', { name: /^Заявка у\s+нас\.$/ })).toHaveFocus()
     const status = screen.getByRole('status')
     expect(status).toHaveTextContent(/Свяжемся с вами и поможем начать\./)
     expect(status).toHaveTextContent(/50\sкредитов придут, как только вы зарегистрируетесь/)
     expect(status).not.toHaveTextContent(/спасибо|,\s+[А-ЯЁ][а-яё]+\./i)
-    // Only what the form asks: the site, the contact, the consent and the empty trap.
+    // Only what the form asks: the name, the contact, the consent and the empty trap.
     expect(posted(fetchMock)).toEqual({
-      site: 'kofeinya.ru',
+      name: 'Анна',
       phone: '+7 900 000-00-00',
       consent: true,
       check: '',
@@ -192,10 +194,10 @@ describe('LandingLead', () => {
 
     // Another lead starts from an empty form.
     fireEvent.click(screen.getByRole('button', { name: 'Отправить ещё одну' }))
-    expect(site()).toHaveValue('')
+    expect(name()).toHaveValue('')
     expect(contact()).toHaveValue('')
     expect(screen.getByRole('checkbox')).not.toBeChecked()
-    expect(screen.queryByText(leadFieldErrors.site)).not.toBeInTheDocument()
+    expect(screen.queryByText(leadFieldErrors.name)).not.toBeInTheDocument()
   })
 
   it.each(['@kofeinya_bar', 't.me/kofeinya_bar', 'https://t.me/kofeinya_bar'])(
@@ -214,7 +216,7 @@ describe('LandingLead', () => {
       expect(screen.queryByText(leadFieldErrors.phone)).not.toBeInTheDocument()
       // As typed: the server writes it in its one form.
       expect(posted(fetchMock)).toEqual({
-        site: 'kofeinya.ru',
+        name: 'Анна',
         phone: nick,
         consent: true,
         check: '',
@@ -244,10 +246,10 @@ describe('LandingLead', () => {
       expect(screen.getByRole('alert')).toHaveTextContent('Заявок с этого адреса слишком много.'),
     )
     // What was typed stays, and the field the server named is marked.
-    expect(site()).toHaveValue('kofeinya.ru')
+    expect(name()).toHaveValue('Анна')
     expect(contact()).toHaveValue('+7 900 000-00-00')
     expect(contact()).toHaveAttribute('aria-invalid', 'true')
-    expect(site()).not.toHaveAttribute('aria-invalid')
+    expect(name()).not.toHaveAttribute('aria-invalid')
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 })

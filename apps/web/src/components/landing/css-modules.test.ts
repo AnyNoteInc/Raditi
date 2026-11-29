@@ -79,7 +79,7 @@ describe('landing CSS modules', () => {
       'landing.module.css',
       'lead.module.css',
       'pricing.module.css',
-      'site-demo.module.css',
+      'studio.module.css',
     ])
   })
 
@@ -207,7 +207,7 @@ describe('landing CSS modules', () => {
         .map((rule) => ({ module, ...rule })),
     )
 
-    it('is switched off in one block, which covers the demo and the pricing too', () => {
+    it('is switched off in one block, which covers the studio and the pricing too', () => {
       expect([...new Set(blocks.map((rule) => rule.module))]).toEqual(['landing.module.css'])
       const everything = blocks.find((rule) => rule.selector.startsWith('.page *'))
       expect(everything?.selector).toBe('.page *, .page *::before, .page *::after')
@@ -274,14 +274,6 @@ describe('landing CSS modules', () => {
         true,
       )
       expect(read('landing-motion.tsx')).toContain("root.dataset.fonts = 'ready'")
-    })
-
-    it('leaves the phases of the demo to the script alone', () => {
-      const demo = read('site-demo.module.css')
-      // The stage gets the length of its phase from site-demo.tsx; CSS only reads it.
-      expect(demo).toContain('var(--demo-phase)')
-      expect(demo).not.toMatch(/--demo-phase\s*:/)
-      expect(read('site-demo.tsx')).toContain("'--demo-phase'")
     })
   })
 })

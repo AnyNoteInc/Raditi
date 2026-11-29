@@ -15,6 +15,7 @@ import {
   readChatArtifactComments,
   settleAgentCommentReplies,
   settleArtifactWrites,
+  sweepArtifacts,
   type Prisma,
   type PrismaClient,
   type User,
@@ -243,6 +244,45 @@ describe.skipIf(!databaseUrl)('PostgreSQL: artifacts in the cabinet', () => {
         templateId: null,
       }),
     ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('empties the trash at once: only the own trashed ones go, the collector takes them', async () => {
+    const anna = await person()
+    const caller = callerOf(anna)
+    const make = (title: string, projectId: string | null = null) =>
+      caller.artifact.create({ kind: 'document', title, projectId, templateId: null })
+    const live = await make('Остаётся')
+    const first = await make('Первый в корзине')
+    const project = await projectOf(anna)
+    const second = await make('Второй в корзине', project.id)
+    await caller.artifact.trash({ artifactId: first.id })
+    await caller.artifact.trash({ artifactId: second.id })
+    // Another person's trash is not touched.
+    const boris = callerOf(await person('Борис'))
+    const theirs = await boris.artifact.create({
+      kind: 'document',
+      title: 'Чужой',
+      projectId: null,
+      templateId: null,
+    })
+    await boris.artifact.trash({ artifactId: theirs.id })
+
+    expect(await caller.artifact.emptyTrash()).toEqual({ purged: 2 })
+    expect(await caller.artifact.list({ filter: 'trash' })).toEqual([])
+    expect(await caller.artifact.restore({ artifactId: first.id })).toBe(false)
+    expect((await caller.artifact.list({ filter: 'all' })).map((row) => row.id)).toEqual([live.id])
+    expect((await boris.artifact.list({ filter: 'trash' })).map((row) => row.id)).toEqual([
+      theirs.id,
+    ])
+    // An empty trash empties to nothing.
+    expect(await caller.artifact.emptyTrash()).toEqual({ purged: 0 })
+
+    await sweepArtifacts(db, new Date())
+    const left = await db.artifact.findMany({
+      where: { id: { in: [live.id, first.id, second.id, theirs.id] } },
+      select: { id: true },
+    })
+    expect(left.map((row) => row.id).sort()).toEqual([live.id, theirs.id].sort())
   })
 
   it('refuses a kind the registry does not know (Ар7)', async () => {

@@ -165,7 +165,7 @@ export const OPERATOR_SCRIPTS = {
     'billing-refunds-needed.mjs',
     'billing-settle-payment.mjs',
     'billing-stop-renewal.mjs',
-    // The metrics of the harness before and after a release (docs/plan/103-harness-followups.md, Н5).
+    // The metrics of the harness before and after a release (docs/plan/106-harness-followups.md, Н5).
     'harness-metrics.mjs',
     // The pool and the windows of the workspaces (docs/plan/71-usage-limits.md, §4.4).
     'llm-plan-rates.mjs',
