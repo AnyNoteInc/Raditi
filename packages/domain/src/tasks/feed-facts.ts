@@ -37,7 +37,10 @@ const layoutSchema = z
     unit: z.enum(feedFactsUnits),
     /** Top-level frames the turn changed and that are still there. */
     changed: count.min(1),
-    /** Of them, drawn by `artifact_layout` in this turn after their last change. */
+    /**
+     * Of them, drawn by `artifact_layout` in this turn after their last change, or brought back by
+     * the turn's last edit to the revisions that check drew (plan 103, Н4).
+     */
     checked: count,
     /** Of the checked ones, those whose last check found problems. */
     flagged: count,
@@ -47,7 +50,10 @@ const layoutSchema = z
   })
 
 const sourcesSchema = z.strictObject({
-  /** Links (distinct addresses) whose site the agent never opened in this chat. */
+  /**
+   * Links (distinct addresses) whose site the agent never opened in this chat; a contact (a phone,
+   * a mail, a dialog of a messenger) is no link of a source (plan 103, Н4).
+   */
   unopened: count,
   /**
    * Of the links whose site the agent never opened, those the platform's search of this turn
