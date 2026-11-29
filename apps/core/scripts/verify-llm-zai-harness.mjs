@@ -199,7 +199,7 @@ export async function createZaiHarness(ctx, { offer, workspaceId }) {
   const driver = createOpencodeDriver({ image: `raditi-p3verify-cli@${imageId}` })
   const tools = await productionMcpTools()
   const version = await dockerCommand(['exec', cli.containerName, 'opencode', '--version'])
-  assert.equal(version.stdout.trim(), '1.18.34', 'The CLI image holds another OpenCode')
+  assert.equal(version.stdout.trim(), 'opencode v2.4.2', 'The CLI image holds another OpenCode')
   const instructionsMarker = `B13_ZAI_INSTRUCTIONS_${promptMarker.slice(-12)}`
   const instructions = `# Raditi platform rules (synthetic)\n${instructionsMarker}: work only inside the repository.\n`
   // The search is not blind to the session database of the CLI, the one thing a turn leaves to

@@ -27,7 +27,7 @@ const enabled = Boolean(process.env.DATABASE_URL && process.env.RADITI_GATEWAY_D
 const zaiKey = 'zai-synthetic-plan-key-for-stands-only'
 const zaiMarker = 'synthetic-zai-provider-text-canary'
 const zaiCredential = { v: '1', kind: 'zai_api_key', apiKey: zaiKey }
-const zaiUserAgent = 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14'
+const zaiUserAgent = 'opencode/latest/2.4.2/cli'
 interface ZaiRecord {
   path: string
   credential: string

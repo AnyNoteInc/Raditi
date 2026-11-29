@@ -48,7 +48,7 @@ test('only the agent runtime receives the pinned CLI verified by the stand harne
   const stages = dockerfile.split(/^FROM /m).slice(1)
   const runtime = stages.find((stage) => stage.startsWith('base AS runtime\n'))
   assert.ok(runtime)
-  for (const packageName of ['opencode-ai']) {
+  for (const packageName of ['@opencode/cli']) {
     const version = (source) =>
       new RegExp(`${packageName}@(\\d+\\.\\d+\\.\\d+)(?=\\s|$)`).exec(source)?.[1]
     const expected = version(verifier)
@@ -107,9 +107,9 @@ test('OpenCode stays in the agent runtime, at the version of the CLI lock file',
   )
   const stages = dockerfile.split(/^FROM /m).slice(1)
   const runtime = stages.find((stage) => stage.startsWith('base AS runtime\n'))
-  const version = lock.packages['node_modules/opencode-ai']?.version
-  assert.match(version ?? '', /^\d+\.\d+\.\d+$/, 'the CLI lock file must pin opencode-ai')
-  assert.ok(runtime.includes(`npm ls opencode-ai@${version} `), 'the build checks that version')
+  const version = lock.packages['node_modules/@opencode/cli']?.version
+  assert.match(version ?? '', /^\d+\.\d+\.\d+$/, 'the CLI lock file must pin @opencode/cli')
+  assert.ok(runtime.includes(`npm ls @opencode/cli@${version} `), 'the build checks that version')
   // One path for the driver whatever the architecture of the sandbox VM.
   assert.match(runtime, /ln -s "[^"\n]+\/bin\/opencode" \/usr\/local\/bin\/opencode/)
   for (const stage of stages.filter((stage) => stage !== runtime))

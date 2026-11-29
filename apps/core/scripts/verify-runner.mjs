@@ -92,7 +92,7 @@ const scripts = dirname(fileURLToPath(import.meta.url))
 const repository = resolve(scripts, '../../..')
 const DIGEST = /^[^\s@]+@sha256:[a-f0-9]{64}$/
 const GATE = '/tmp/raditi-verify-go'
-const driverVersion = realCli ? '1.18.34' : '0.0.0-verify'
+const driverVersion = realCli ? '2.4.2' : '0.0.0-verify'
 /**
  * The session state of the OpenCode driver: the database and its WAL, nothing else. The
  * synthetic agent writes the same two files.

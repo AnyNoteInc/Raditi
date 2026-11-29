@@ -435,41 +435,137 @@ describe('OpenCode 1.18.34 turns recorded by the G1 spike', () => {
       expect(JSON.stringify(eventsOf(name))).not.toMatch(/sandbox-gw|responseBody|metadata/)
   })
 
-  it('fails a turn whose step ends with content-filter, length or an unknown reason', () => {
-    expect(types('finish-content-filter')).toEqual([
-      'started',
-      'message',
-      'usage',
-      'failed',
-      'failed',
-    ])
+  // OpenCode 2 continues an answer cut at its output limit and asks again after `error` and
+  // `unknown`; a failure always ends with an `error` row (docs/plan/105-opencode-v2-spike.md,
+  // point 8). A step that ends otherwise than with `stop` is no end and no failure by itself.
+  it('takes only an error row for a failure, and a step without `stop` for no result', () => {
     expect(failures('finish-content-filter')).toEqual([
-      'OpenCode step ended with reason content-filter',
       "ContentFilterError: The response was blocked by the provider's content filter",
     ])
-    expect(types('finish-length')).toEqual(['started', 'message', 'usage', 'failed'])
-    expect(failures('finish-length')).toEqual(['OpenCode step ended with reason length'])
-    // What the CLI prints, over and over, for a stream without a known finish reason.
-    expect(failures('finish-unknown')).toEqual([
-      'OpenCode step ended with reason unknown',
-      'OpenCode step ended with reason unknown',
-    ])
+    expect(types('finish-length')).toEqual(['started', 'message', 'usage'])
+    expect(failures('finish-unknown')).toEqual([])
     for (const name of ['finish-content-filter', 'finish-length', 'finish-unknown'])
       expect(opencode.extractResult(eventsOf(name), finalText)).toBeNull()
-    for (const reason of ['error', 'other', 'future-reason'])
+    for (const reason of ['error', 'length', 'unknown', 'content-filter', 'tool-calls', 'x\n'])
       expect(
         parse(opencode, { type: 'step_finish', part: { type: 'step-finish', reason } }),
-      ).toEqual([{ type: 'failed', reason: `OpenCode step ended with reason ${reason}` }])
-    // Only a short lower-case word is quoted; anything else is CLI text nobody asked for.
+      ).toEqual([])
+    // The rows of OpenCode 2.4.2 for a refused request, for one it asks again, for a helper.
     expect(
       parse(opencode, {
-        type: 'step_finish',
-        part: { type: 'step-finish', reason: 'Bearer secret-marker\n' },
+        type: 'error',
+        error: {
+          type: 'provider.auth',
+          message: 'The budget of this turn is spent.',
+          status: 403,
+          response: {
+            body: '{"error":{"code":"raditi_budget","message":"The budget of this turn is spent."}}',
+          },
+        },
       }),
-    ).toEqual([{ type: 'failed', reason: 'OpenCode step ended with an unexpected reason' }])
+    ).toEqual([
+      {
+        type: 'failed',
+        reason: 'provider.auth 403 raditi_budget: The budget of this turn is spent.',
+      },
+    ])
     expect(
-      parse(opencode, { type: 'step_finish', part: { type: 'step-finish', reason: 'tool-calls' } }),
+      parse(opencode, { type: 'retry', attempt: 2, error: { type: 'provider.internal' } }),
     ).toEqual([])
+    expect(
+      parse(opencode, { type: 'background_wait', jobs: [{ id: 'j', kind: 'subagent' }] }),
+    ).toEqual([])
+  })
+
+  // Rows of OpenCode 2.4.2 as the spike recorded them (docs/plan/105-opencode-v2-spike.md, point 2).
+  it('reads the tools of OpenCode 2: shell, a bash call run as shell, write with its path', () => {
+    const tool = (name: string, state: Record<string, unknown>) =>
+      parse(opencode, { type: 'tool_use', part: { type: 'tool', tool: name, state } })
+    const wrapped = (metadata: Record<string, unknown>, texts: string[]) => ({
+      metadata,
+      content: texts.map((text) => ({ type: 'text', text })),
+      providerCall: { executed: false },
+    })
+    expect(
+      tool('shell', {
+        status: 'completed',
+        input: { command: 'echo second-shell', description: 'x' },
+        output: 'second-shell\n',
+        metadata: wrapped({ status: 'completed', truncated: false, exit: 0 }, ['second-shell\n']),
+      }),
+    ).toEqual([
+      { type: 'tool_call', tool: 'shell', ok: true },
+      {
+        type: 'command',
+        command: 'echo second-shell',
+        exitCode: 0,
+        output: 'second-shell\n',
+        outputCut: false,
+      },
+    ])
+    // The CLI ran `bash` as `shell` and put a note of its own in place of the output.
+    const note =
+      '<tool-repair>\nThere is no "bash" tool, so this ran as "shell". Call "shell" next time.\n</tool-repair>'
+    expect(
+      tool('bash', {
+        status: 'completed',
+        input: { command: 'id -u; exit 3' },
+        output: note,
+        metadata: wrapped({ status: 'completed', truncated: true, exit: 3 }, [
+          note,
+          '10001\n',
+          'Exit code: 3',
+        ]),
+      }),
+    ).toEqual([
+      { type: 'tool_call', tool: 'bash', ok: true },
+      {
+        type: 'command',
+        command: 'id -u; exit 3',
+        exitCode: 3,
+        output: '10001\n\nExit code: 3',
+        outputCut: true,
+      },
+    ])
+    expect(
+      tool('write', {
+        status: 'completed',
+        input: { content: 'new file\n', path: 'hello.txt' },
+        output: 'Created file successfully: hello.txt',
+        metadata: wrapped({ truncated: false }, ['Created file successfully: hello.txt']),
+      }),
+    ).toEqual([
+      { type: 'tool_call', tool: 'write', ok: true },
+      { type: 'file_change', path: 'hello.txt', change: 'add' },
+    ])
+    expect(
+      tool('write', {
+        status: 'completed',
+        input: { content: 'x', path: '/workspace/repo/old.txt' },
+        output: 'Wrote file successfully: old.txt',
+        metadata: wrapped({ truncated: false }, ['Wrote file successfully: old.txt']),
+      }),
+    ).toEqual([
+      { type: 'tool_call', tool: 'write', ok: true },
+      { type: 'file_change', path: 'old.txt', change: 'update' },
+    ])
+    // A path outside the working copy, or one that climbs out of it, is no change of the site.
+    for (const path of ['/etc/x', '../x', 'a/../../x'])
+      expect(
+        tool('write', {
+          status: 'completed',
+          input: { path },
+          output: 'Created file successfully',
+        }),
+      ).toEqual([{ type: 'tool_call', tool: 'write', ok: true }])
+    // A tool the CLI does not have: OpenCode 2 prints the call under its name, failed.
+    expect(
+      tool('no_such_tool', {
+        status: 'error',
+        input: { x: 1 },
+        error: 'No tool named "no_such_tool"',
+      }),
+    ).toEqual([{ type: 'tool_call', tool: 'no_such_tool', ok: false }])
   })
 
   it('reports written and edited files of the working copy, and a tool the CLI did not have', () => {

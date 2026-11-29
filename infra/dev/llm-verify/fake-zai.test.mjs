@@ -50,7 +50,7 @@ const tls = { key: readFileSync(keyFile), cert: readFileSync(certFile) }
 const ca = readFileSync(join(temp, 'root.pem'))
 
 const credential = { v: '1', kind: 'zai_api_key', apiKey: SYNTHETIC_ZAI_KEY }
-const userAgent = 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14'
+const userAgent = 'opencode/latest/2.4.2/cli'
 const chatBody = (patch = {}) => ({
   model: 'glm-5.3',
   max_tokens: 32_000,

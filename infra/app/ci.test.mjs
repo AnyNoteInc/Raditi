@@ -833,8 +833,8 @@ test('CI runs the real OpenCode CLI of the sandbox image, without a key or a net
   )
   // The CLI of the image comes from the lock file; on x64 it is the build that needs no AVX2.
   const runtime = read('infra/sandbox/Dockerfile')
-  assert.match(runtime, /npm ls [^\n]*opencode-ai@\d+\.\d+\.\d+/)
-  assert.match(runtime, /opencode-linux-x64-baseline/)
+  assert.match(runtime, /npm ls [^\n]*@opencode\/cli@\d+\.\d+\.\d+/)
+  assert.match(runtime, /@opencode\/cli-linux-x64-baseline/)
   // No key of a plan, no secret of the repository, no option of a live run.
   assert.doesNotMatch(opencode, /secrets\.|ZAI_|--live/)
   assert.ok(!sets(opencode, 'SANDBOX_RUNTIME'))

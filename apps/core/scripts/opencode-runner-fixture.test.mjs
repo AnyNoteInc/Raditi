@@ -121,7 +121,7 @@ function runShell(message, files, number, overrides = {}) {
             assert.equal(binary, 'opencode')
             // A home of its own: the version check must not touch the session of the turn.
             assert.notEqual(options.env.HOME, environment.HOME)
-            return overrides.version ?? '1.18.34\n'
+            return overrides.version ?? 'opencode v2.4.2\n'
           },
         }
       assert.equal(name, 'node:fs')

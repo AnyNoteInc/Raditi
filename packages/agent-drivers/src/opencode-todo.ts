@@ -82,13 +82,16 @@ function bounded(items: AgentTodoItem[]) {
 
 /**
  * The event of a completed `todowrite` call: the list of its input, or of its metadata (the
- * CLI's copy) when the input holds none. [] when neither holds a list: the call is then read
- * as any other tool.
+ * CLI's copy — OpenCode 2 nests it one level deeper) when the input holds none. [] when neither
+ * holds a list: the call is then read as any other tool.
  */
 export function todoListEvents(state: JsonObject): AgentEvent[] {
-  const todos = [object(state.input)?.todos, object(state.metadata)?.todos].find((value) =>
-    Array.isArray(value),
-  )
+  const metadata = object(state.metadata)
+  const todos = [
+    object(state.input)?.todos,
+    object(metadata?.metadata)?.todos,
+    metadata?.todos,
+  ].find((value) => Array.isArray(value))
   if (!Array.isArray(todos)) return []
   return events({ type: 'todo_list', ...bounded(itemsOf(todos)) })
 }

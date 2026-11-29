@@ -123,14 +123,14 @@ describe('the zai-coding backend as the platform sees it', () => {
   })
 
   it('admits only the pinned CLI', () => {
-    expect(opencodeUserAgent).toBe(
-      'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
-    )
+    expect(opencodeUserAgent).toBe('opencode/latest/2.4.2/cli')
     expect(() => backend.validateClientHeaders(cliHeaders())).not.toThrow()
     for (const agent of [
       '',
-      'opencode/1.18.35 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
-      'opencode/1.18.34',
+      'opencode/latest/2.4.3/cli',
+      'opencode/2.4.2/cli',
+      // The CLI before plan 104.
+      'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
       `${opencodeUserAgent} extra`,
       `x ${opencodeUserAgent}`,
       opencodeUserAgent.toUpperCase(),

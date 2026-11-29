@@ -28,6 +28,9 @@ const tool = z.strictObject({
     name: functionName,
     description: z.string().optional(),
     parameters: z.record(z.string(), z.unknown()).optional(),
+    // OpenCode 2 sends `strict: false` with every tool and has no switch against it
+    // (docs/plan/105-opencode-v2-spike.md, point 2). Read and dropped: Z.ai never gets it.
+    strict: z.boolean().optional(),
   }),
 })
 const textPart = z.strictObject({ type: z.literal('text'), text: z.string() })
@@ -120,6 +123,7 @@ export const zaiPolicyFields = [
   'tools',
   'description',
   'parameters',
+  'strict',
   'tool_choice',
   'stream',
   'stream_options',
@@ -203,7 +207,14 @@ export function createZaiBodyPolicy(
         ? {}
         : { thinking: { type: 'enabled', clear_thinking: false }, reasoning_effort: effort }),
       messages: request.messages as JsonObject[],
-      ...(request.tools === undefined ? {} : { tools: request.tools as JsonObject[] }),
+      ...(request.tools === undefined
+        ? {}
+        : {
+            tools: request.tools.map(({ function: { strict: _strict, ...declared }, ...rest }) => ({
+              ...rest,
+              function: declared,
+            })) as JsonObject[],
+          }),
       ...(request.tool_choice === undefined ? {} : { tool_choice: request.tool_choice }),
       stream: true,
       stream_options: { include_usage: true },

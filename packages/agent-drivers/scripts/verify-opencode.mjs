@@ -46,7 +46,7 @@ assert.match(options.image, /^[a-z0-9][a-z0-9/.:@_-]*$/i, 'Expected a local imag
 if (options.runtime !== undefined)
   assert.match(options.runtime, /^[a-z0-9][a-z0-9.-]*$/, 'Expected the name of a Docker runtime')
 
-const CLI_VERSION = '1.18.34'
+const CLI_VERSION = '2.4.2'
 /** The pnpm of the image (packages/agent-drivers/cli), for the checks of the agent's commands. */
 const PNPM_VERSION = '12.6.0'
 /**
@@ -1115,7 +1115,7 @@ async function turn({
     `${label}: exit ${output.code}${output.signal ? ` (${output.signal})` : ''}${output.timedOut ? ', timed out' : ''}; provider requests ${output.llm.length}; events ${events.map((event) => (event.type === 'failed' ? `failed (${event.reason})` : event.type)).join(' ')}; problems ${JSON.stringify(output.problems)}; stderr ${credentials.reduce((text, key) => text.replaceAll(key, '[redacted]'), output.stderr).slice(-600)}`
   // In every scenario, whatever its purpose: the two values exist nowhere but in the CLI.
   assert.deepEqual(output.problems, [], describe())
-  assert.equal(output.version, CLI_VERSION, 'The image holds another CLI version')
+  assert.equal(output.version, `opencode v${CLI_VERSION}`, 'The image holds another CLI version')
   assert.deepEqual(output.outputLeaks, [], `${label}: the CLI printed a turn credential`)
   assert.deepEqual(output.after.files.hits, [], `${label}: a file holds a turn credential`)
   assert.deepEqual(output.after.secretFiles, [], `${label}: a secret file or pipe is left`)
@@ -1157,7 +1157,7 @@ function expectRequests(run, count, tools = TOOLS) {
     assert.equal(record.usage, true, at)
     assert.ok(record.maxTokens >= 1 && record.maxTokens <= 32_000, `max_tokens: ${at}`)
     assert.deepEqual(record.tools, tools, `Declared tools: ${at}`)
-    assert.match(record.agent ?? '', new RegExp(`^opencode/${CLI_VERSION.replaceAll('.', '\\.')} `))
+    assert.equal(record.agent, `opencode/latest/${CLI_VERSION}/cli`, `User agent: ${at}`)
     assert.equal(record.system.platform, true, `Platform instructions of this turn: ${at}`)
     assert.equal(record.system.literal, true, `A reference in the instructions was replaced: ${at}`)
     assert.equal(record.system.previousPlatform, false, `Instructions of another turn: ${at}`)

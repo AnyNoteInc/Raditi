@@ -133,11 +133,12 @@ export const zaiCredentialSchema = z
   .strict()
 
 /**
- * The one client of an account is the pinned CLI of the sandbox image (OpenCode 1.18.34): the
- * gateway admits its exact user agent and sends the same constant on, so nothing a client
- * wrote reaches the provider's headers. A new CLI version changes this line with the image.
+ * The one client of an account is the pinned CLI of the sandbox image (OpenCode 2.4.2, as it
+ * names itself: docs/plan/105-opencode-v2-spike.md): the gateway admits its exact user agent and
+ * sends the same constant on, so nothing a client wrote reaches the provider's headers. A new CLI
+ * version changes this line with the image.
  */
-export const opencodeUserAgent = 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14'
+export const opencodeUserAgent = 'opencode/latest/2.4.2/cli'
 
 function keyOf(credential: SubscriptionCredential): string {
   const parsed = zaiCredentialSchema.safeParse(credential)

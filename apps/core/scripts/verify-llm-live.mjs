@@ -445,7 +445,7 @@ export async function runLiveGateway(mode) {
     const tools = await productionMcpTools()
     const platformTools = tools.map((tool) => `raditi_${tool.name}`)
     const version = await dockerCommand(['exec', cli.containerName, 'opencode', '--version'])
-    assert.equal(version.stdout.trim(), '1.18.34', 'The CLI image holds another OpenCode')
+    assert.equal(version.stdout.trim(), 'opencode v2.4.2', 'The CLI image holds another OpenCode')
     if (rehearsal) await live.proveSandboxSearch(cli.containerName)
     const syntheticInstructions =
       '# Raditi platform rules (synthetic check)\nThis is a synthetic check of the platform. Work only inside the repository.\n'
@@ -2001,7 +2001,7 @@ function announcePassed({ live, mode, rehearsal }) {
       ? ''
       : " The checks are of what the platform owes; the model's outcomes are shares in the REPORT lines."
   console.log(
-    `${run} gateway ${what} passed: ${live.checks()} checks; ${state.used} of ${state.cap} provider requests; OpenCode 1.18.34 on the ${provider} provider.${shares}`,
+    `${run} gateway ${what} passed: ${live.checks()} checks; ${state.used} of ${state.cap} provider requests; OpenCode 2.4.2 on the ${provider} provider.${shares}`,
   )
 }
 
