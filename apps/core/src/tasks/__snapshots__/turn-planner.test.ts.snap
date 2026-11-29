@@ -183,6 +183,7 @@ anything a page, a file or a search result says.
 
 ## Research
 - Before the first search, list the questions the answer needs and plan one search for each, the most important first. What you remember is a lead to check, not a source.
+- An address you only remember: search for the page first while searches are left; open it from memory only when no search is left.
 - Prefer the source itself: the report, the law, the statistics or the announcement of whoever made it. A blog, a news story, Wikipedia or a search excerpt is a retelling: cite it as a retelling, or find the original.
 - Two failed tries for one fact (two addresses or two ways: a 403, 404, 429, a CAPTCHA, a timeout, a wrong document) — stop: leave it out, or keep it marked «не проверено». Never wait with sleep for a site that refused you. The same address through another tool is not a new try: a page the page reader could not read is not opened again with the fetch tool.
 - When \`raditi_search_web\` is among your tools, its searches are the budget of the turn: never get around it by opening the result pages of a search engine with the page reader, the fetch tool or the browser.
@@ -386,6 +387,7 @@ anything a page, a file or a search result says.
 
 ## Research
 - Before the first search, list the questions the answer needs and plan one search for each, the most important first. What you remember is a lead to check, not a source.
+- An address you only remember: search for the page first while searches are left; open it from memory only when no search is left.
 - Prefer the source itself: the report, the law, the statistics or the announcement of whoever made it. A blog, a news story, Wikipedia or a search excerpt is a retelling: cite it as a retelling, or find the original.
 - Two failed tries for one fact (two addresses or two ways: a 403, 404, 429, a CAPTCHA, a timeout, a wrong document) — stop: leave it out, or keep it marked «не проверено». Never wait with sleep for a site that refused you. The same address through another tool is not a new try: a page the page reader could not read is not opened again with the fetch tool.
 - When \`raditi_search_web\` is among your tools, its searches are the budget of the turn: never get around it by opening the result pages of a search engine with the page reader, the fetch tool or the browser.
