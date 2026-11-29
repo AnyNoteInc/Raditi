@@ -44,8 +44,27 @@ export function toolAnswerOf(content) {
   } catch {
     return { text }
   }
+  // OpenCode 2.4.2 gives the model a failed call as `{ error: { type, message }, content }`: the
+  // refusal of the platform (`{code, message}`) is the message, maybe with words around it.
+  if (parsed && typeof parsed.error?.message === 'string') {
+    const refusal = refusalIn(parsed.error.message)
+    if (refusal) return refusal
+  }
   if (parsed && Array.isArray(parsed.content)) return toolAnswerOf(parsed.content)
   return parsed && typeof parsed === 'object' ? parsed : { text }
+}
+
+/** The JSON object with a `code` inside a message of the CLI, or null. */
+export function refusalIn(message) {
+  const from = message.indexOf('{')
+  const to = message.lastIndexOf('}')
+  if (from < 0 || to < from) return null
+  try {
+    const value = JSON.parse(message.slice(from, to + 1))
+    return value && typeof value === 'object' && typeof value.code === 'string' ? value : null
+  } catch {
+    return null
+  }
 }
 
 /**

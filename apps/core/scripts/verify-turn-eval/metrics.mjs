@@ -37,7 +37,8 @@ function answerOf(content) {
     // OpenCode 2.4.2 gives the model a failed call as `{ error: { type, message }, content }`: the
     // refusal of the platform is the message (docs/plan/104-opencode-v2.md, О6).
     if (parsed && typeof parsed.error?.message === 'string') {
-      const inner = answerOf(parsed.error.message)
+      const message = parsed.error.message
+      const inner = answerOf(message.slice(message.indexOf('{'), message.lastIndexOf('}') + 1))
       if (typeof inner.code === 'string') return inner
     }
     if (parsed && Array.isArray(parsed.content)) return answerOf(parsed.content)

@@ -321,7 +321,10 @@ async function mcp(run, request, response, path) {
     result = { tools: MCP_TOOLS }
   } else if (body.method === 'tools/call') {
     record.call = { name: body.params?.name, arguments: body.params?.arguments }
-    if (body.params?.name === 'site_info')
+    // `mcp.isError: { tool, text }` — that tool answers with a result marked isError (spike q9).
+    if (options.isError && body.params?.name === options.isError.tool)
+      result = { content: [{ type: 'text', text: options.isError.text }], isError: true }
+    else if (body.params?.name === 'site_info')
       result = {
         content: [
           {
