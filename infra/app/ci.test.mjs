@@ -560,6 +560,85 @@ test('the rehearsals of the live mode run in CI, each after the deterministic pa
       assert.equal(source.includes('--rehearsal'), false, `${name} runs a rehearsal`)
 })
 
+test('CI runs only the rehearsal of the turn-eval stand: no key, no live run, no network of a turn', () => {
+  // docs/plan/103-harness-followups.md, Н3, НР2 (ИР1 of plan 102): the stand of recorded requests
+  // runs in CI on the scripted synthetic Z.ai and the recorded web; a live run is a person's, with
+  // the plan key, and the stand refuses it when CI is set.
+  const source = workflow('turn-eval')
+  assert.deepEqual(
+    [...source.matchAll(/^ {2}([a-z][a-z0-9-]*):$/gm)].map(([, name]) => name),
+    ['rehearsal'],
+  )
+  const runs = [...source.matchAll(/^ {8}run: (pnpm verify:.+)$/gm)].map(([, command]) => command)
+  assert.deepEqual(runs, [
+    'pnpm verify:turn-eval',
+    // --repeat on the build of the step above.
+    'pnpm verify:turn-eval --no-build --repeat 2 --only question',
+  ])
+  // No secret, no key, no live run, no internet of the agent, no paid audit of claims.
+  assert.doesNotMatch(source, /secrets\.|ZAI_|--live|--internet|--audit/)
+  assert.equal(
+    JSON.parse(read('package.json')).scripts['verify:turn-eval'],
+    'pnpm --filter core verify:turn-eval',
+  )
+  assert.equal(scripts('apps/core')['verify:turn-eval'], 'exec node scripts/verify-turn-eval.mjs')
+  // The options of the steps are options of the stand; a rehearsal never reads a key, a live run
+  // asks liveStartRefusal (which refuses under CI) before anything starts.
+  const stand = read('apps/core/scripts/verify-turn-eval.mjs')
+  for (const option of ['--no-build', '--repeat', '--only'])
+    assert.ok(stand.includes(`arg === '${option}'`), `${option} is an option of the stand`)
+  assert.match(
+    stand,
+    /if \(!options\.live\) \{\n(?:.*\n){0,3}\s+return takeProviderKey\(\{ \[LIVE_KEY_NAME\]: SYNTHETIC_ZAI_KEY \}\)/,
+  )
+  assert.match(stand, /const refusal = liveStartRefusal\(process\.env\)/)
+  // The renderer of artifact_layout needs the Chromium of Playwright before the stand starts.
+  const install = source.indexOf('playwright install --with-deps chromium')
+  assert.ok(install > 0 && install < source.indexOf('run: pnpm verify:turn-eval'))
+  // A change to the stand, its recorded web, the modules it imports and the sources it runs
+  // starts the workflow.
+  const filter = pathFilter(source)
+  const files = [
+    'apps/core/scripts/verify-turn-eval.mjs',
+    ...readdirSync(join(root, 'apps/core/scripts/verify-turn-eval')).map(
+      (name) => `apps/core/scripts/verify-turn-eval/${name}`,
+    ),
+    ...readdirSync(join(root, 'infra/dev/turn-eval-verify'), { recursive: true }).map(
+      (name) => `infra/dev/turn-eval-verify/${name}`,
+    ),
+  ]
+  const imported = [...stand.matchAll(/from '(\.\.\/\.\.\/\.\.\/[^']+)'/g)].map(([, path]) =>
+    relative(root, join(root, 'apps/core/scripts', path)),
+  )
+  assert.ok(imported.length >= 5, 'the stand imports the modules of other stands')
+  // The sources the stand loads from its private copy, and the apps it runs from their builds.
+  const loaded = [...stand.matchAll(/load\('([^']+)'\)/g)].map(([, path]) => path)
+  assert.ok(loaded.length >= 5, 'the stand loads sources of the copy')
+  const apps = [...stand.matchAll(/app\('([a-z]+)'\)/g)].map(
+    ([, name]) => `apps/${name}/src/main.ts`,
+  )
+  assert.deepEqual(
+    [...new Set(apps)].sort(),
+    ['browser', 'core', 'llm', 'mcp'].map((name) => `apps/${name}/src/main.ts`),
+  )
+  for (const file of [
+    ...files,
+    ...imported,
+    // The client and the secret store are the plumbing of every stand: their schema and the
+    // policies of Vault are in the filter, their code is not (as projects.yml).
+    ...loaded.filter((path) => !/^packages\/(?:db|vault)\/src\//.test(path)),
+    // core runs whole only through its turns, tasks and audit, named below.
+    ...apps.filter((path) => !path.startsWith('apps/core/')),
+    'apps/core/src/turns/turn-postmortem.ts',
+    'apps/core/src/claims-audit/claims-audit.ts',
+    'infra/sandbox/Dockerfile',
+    'packages/agent-drivers/src/index.ts',
+    'packages/sandbox-providers/src/index.ts',
+    'infra/billing/rates/2026-11-06-zai-coding.json',
+  ])
+    assert.ok(starts(filter, file), `${file} does not start turn-eval.yml`)
+})
+
 test('every test suite enabled by an environment variable is enabled by a workflow', () => {
   // Suites no workflow enables by their variable, each with the reason it is acceptable.
   const elsewhere = {
