@@ -85,6 +85,7 @@ vi.mock('@/trpc/client', () => ({
       list: { queryOptions: () => ({ queryKey: ['project.list'], queryFn: projects }) },
     },
     billing: { usage: { queryKey: () => ['billing.usage'] } },
+    artifact: { list: { pathKey: () => ['artifact.list'] } },
   }),
 }))
 
@@ -251,9 +252,15 @@ describe('the list of dialogs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Действия с чатом: Цена латте' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Удалить' }))
     const ask = await screen.findByRole('dialog', { name: 'Удалить чат?' })
+    // The artifacts of the chat go with it unless the client takes the box off.
+    const box = within(ask).getByRole('checkbox', { name: /Удалить и артефакты этого чата/u })
+    expect((box as HTMLInputElement).checked).toBe(true)
+    fireEvent.click(box)
+    expect((box as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(box)
     fireEvent.click(within(ask).getByRole('button', { name: 'Удалить' }))
     await waitFor(() => expect(remove).toHaveBeenCalledTimes(1))
-    expect(remove.mock.calls[0]![0]).toEqual({ taskId: dialog('2').id })
+    expect(remove.mock.calls[0]![0]).toEqual({ taskId: dialog('2').id, withArtifacts: true })
   })
 
   // MUI lets a menu item shrink to its content from `sm` up by a media query of its own, which wins

@@ -162,6 +162,7 @@ export {
   sweepArtifacts,
   takeArtifactBlock,
   trashArtifact,
+  trashChatArtifacts,
   type ArtifactActor,
   type ArtifactBlockView,
   type ArtifactClaimVerdict,
