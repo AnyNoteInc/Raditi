@@ -1018,16 +1018,20 @@ export async function runLiveGateway(mode) {
           additionalProperties: false,
         },
       }
+      // OpenCode 2.4.2 runs the helper in the background with its `subagent` tool, and its result
+      // comes to the main model as a message of its own: the round of the main model is counted
+      // over the whole conversation, so that message gets the answer, not a second call.
       await script({
         scenario: 'tools',
+        roundsOverall: true,
         rounds: [
           [
             {
-              name: 'task',
+              name: 'subagent',
               arguments: {
+                agent: 'look',
                 description: 'Look at the frame',
                 prompt: `Look at artifact ${artifactId}, frame home, view phone.`,
-                subagent_type: 'look',
               },
             },
           ],
@@ -1052,7 +1056,7 @@ export async function runLiveGateway(mode) {
       const outcome = await runTurn({
         label: 'the helper look',
         turn,
-        prompt: `Synthetic check. Use the task tool with the subagent look once: ask it to look at artifact ${artifactId}, frame home, view phone, quote the subtitle exactly in its original language, and say what looks wrong. Then reply with the final result; include the exact quotation and the helper's finding in the summary.`,
+        prompt: `Synthetic check. Use the subagent tool with the agent look once: ask it to look at artifact ${artifactId}, frame home, view phone, quote the subtitle exactly in its original language, and say what looks wrong. Then reply with the final result; include the exact quotation and the helper's finding in the summary.`,
         visionModel: 'glm-5.3-flash',
         extraTools: [renderTool],
       })

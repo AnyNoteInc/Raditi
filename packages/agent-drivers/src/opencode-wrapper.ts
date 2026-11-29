@@ -274,10 +274,11 @@ const namesPlatformTool = (body, prefix) => {
 /**
  * The most the relay holds of one request: the limit of the body \`sandbox-gw\` takes. The relay
  * reads a request whole before it passes it on — the first one is checked — and a command of the
- * turn reaches it as well: what is larger is refused as the gateway refuses it.
+ * turn reaches it as well: what is larger is refused as the gateway refuses it, word for word
+ * (\`tooLarge\` of infra/sandbox/gateway.mjs).
  */
 const REQUEST_MAX = 16 * 1024 * 1024;
-const BODY_REFUSAL = JSON.stringify({ error: { type: 'invalid_request_error', code: 'raditi_body', message: 'The request body is too large.' } });
+const BODY_REFUSAL = JSON.stringify({ error: { type: 'invalid_request_error', code: 'raditi_body', message: 'Request body is too large' } });
 const startRelay = (relay) => new Promise((resolve, reject) => {
   const upstream = new URL(relay.upstream);
   let first = true;

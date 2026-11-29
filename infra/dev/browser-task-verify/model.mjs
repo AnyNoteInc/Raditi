@@ -82,7 +82,7 @@ export function turnOf(body) {
 }
 
 const sameArgs = (a, b) => JSON.stringify(a) === JSON.stringify(b)
-/** A tool of the platform goes by `raditi_<tool>`, one of the CLI (`read`, `bash`) by its own. */
+/** A tool of the platform goes by `raditi_<tool>`, one of the CLI (`read`, `shell`) by its own. */
 // Exact names only: a suffix would take `raditi_artifact_read` for the CLI's `read` and
 // `raditi_page_read` too (the `artifacts` family is declared to every turn, plan 88).
 const sameTool = (name, tool) => name === tool || name === `raditi_${tool}`

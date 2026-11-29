@@ -541,8 +541,9 @@ const usageOf = (config) => {
 }
 
 // OpenCode 2.4.2 asks for a context compaction in the middle of a turn with its tools and its
-// usual system prompt (`/compact`, on a server that denies every tool, declares none); the last message of the user holds the template the summary must follow, and the CLI rejects a
-// summary that does not (`compaction.failed`, docs/plan/104-opencode-v2.md, ОК20).
+// usual system prompt (`/compact`, on a server that denies every tool, declares none); the last
+// message of the user holds the template the summary must follow, and the CLI rejects a summary
+// that does not (`compaction.failed`, docs/plan/104-opencode-v2.md, ОК20).
 export const COMPACTION_SUMMARY = '## Objective\n- Synthetic compaction summary.'
 const textOf = (content) =>
   typeof content === 'string'
