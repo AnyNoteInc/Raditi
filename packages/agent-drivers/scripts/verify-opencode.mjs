@@ -2627,8 +2627,15 @@ try {
     // At most `tool_output.max_bytes` of the configuration (plan 101, С4) for the model.
     const kept = output.llm[1].toolOutputBytes[0]
     assert.ok(kept > 8_192 && kept <= 16_384 + 512, `The CLI kept ${kept} bytes for the model`)
+    // The saved file may lack its start or its end (the CLI writes it as it streams): the agent
+    // looks for any line, at its own number — line N of `seq 1 30000` holds a number up to 30000.
     const found = output.llm[2].toolOutputs.at(-1)
-    assert.ok(found.includes('30000'), `Grep found: ${found}`)
+    const line = found.split(`${file}:\n`)[1]?.split('\n')[0] ?? ''
+    const [, at, value] = /^ {2}Line (\d+): (\d+)$/.exec(line) ?? []
+    assert.ok(
+      at !== undefined && Number(value) >= 1 && Number(value) <= 30_000,
+      `Grep found: ${found}`,
+    )
     // In the CLI's home, gone with the container; the snapshot took the session database only.
     assert.ok(output.after.files.files.includes(file), describe())
     assert.ok(
@@ -2636,7 +2643,7 @@ try {
       describe(),
     )
     pass(
-      `a long output — the CLI showed the last 2000 lines (${kept} bytes) and saved the whole output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read; the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
+      `a long output — the CLI showed the last 2000 lines (${kept} bytes) and saved the whole output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read (${line.trim()}); the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
     )
   }
 
