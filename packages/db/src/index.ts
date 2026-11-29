@@ -98,6 +98,7 @@ export {
   artifactExcerpt,
   artifactGalleryFilters,
   artifactGallerySorts,
+  emptyArtifactTrash,
   listArtifacts,
   type ArtifactGalleryCursor,
   type ArtifactGalleryFilter,
