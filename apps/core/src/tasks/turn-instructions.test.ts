@@ -327,7 +327,9 @@ describe('documents and pages (docs/plan/69-pages.md, Ст18, Ст20, Ст21)', 
       // Live run of plan 102: a draft in thoughts took the whole output ceiling.
       expect(text).toContain('Never compose code, a page, slides or the text of an artifact')
       // Owner, 28.11.2026 (plan 102): a site without «опубликуйте» is a canvas.
-      expect(text).toContain('is a canvas artifact (kind `canvas`, one frame a page), not a published page')
+      expect(text).toContain(
+        'is a canvas artifact (kind `canvas`, one frame a page), not a published page',
+      )
       expect(text).toContain('close the page\n  with a password in the cabinet')
       expect(text).not.toMatch(/`doc_[a-z_]+`/)
       // Sites of pages (docs/plan/73-pages-sites.md, §6): paths, links from the root, the trash.
