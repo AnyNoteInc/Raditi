@@ -10,7 +10,7 @@ import {
 import { enqueueOutbox, type PrismaClient } from '@repo/db'
 import { leadFieldIssues, leadInputSchema, legalDocumentFor } from '@repo/domain'
 
-/** A lead is a few hundred bytes: the address of a site and a contact. */
+/** A lead is a few hundred bytes: a name and a contact. */
 export const MAX_LEAD_BODY_BYTES = 16 * 1024
 /** Leads one address may send in an hour (docs/plan/65-landing-platforms-leads.md, Л7). */
 export const LEADS_PER_ADDRESS_PER_HOUR = 5
@@ -111,8 +111,8 @@ export async function handleLeadRequest(request: Request, deps: LeadDeps): Promi
   const created = await deps.prisma.$transaction(async (tx) => {
     const row = await tx.lead.create({
       data: {
+        name: lead.name,
         phone: lead.phone,
-        site: lead.site,
         consentVersion: legalDocumentFor('pii_processing').version,
         source: 'landing',
         ipHash,
