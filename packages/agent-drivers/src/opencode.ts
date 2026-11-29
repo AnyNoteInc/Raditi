@@ -83,10 +83,11 @@ const mcpOptions = {
 } as const
 /**
  * What the CLI is told about the model: when to compact the context and how much one answer may
- * hold. The values of glm-5.3 in the catalogue built into the pinned CLI; the gateway decides
- * what a request may really ask for.
+ * hold. The context of glm-5.3 in the catalogue built into the pinned CLI; the output is the
+ * gateway's ceiling (`zaiMaxOutputTokens`): OpenCode 1.18.34 capped `max_tokens` at 32 000
+ * itself, OpenCode 2.4.2 asks for the whole `output` and counts its context budget with it.
  */
-const MODEL_LIMIT = { context: 1_000_000, output: 131_072 }
+const MODEL_LIMIT = { context: 1_000_000, output: 32_000 }
 /** The model that sees images (Ар32): the catalogue's values of GLM-5.3-Flash. */
 const VISION_MODEL_LIMIT = { context: 200_000, output: 32_000 }
 

@@ -962,8 +962,26 @@ test('the observer in front of the role llm passes the stream on as it comes and
     messages: 0,
     declared: [],
     toolOutputs: [],
-    compaction: true,
+    compaction: false,
   })
+  // OpenCode 2.4.2: the template of the summary in the last message of the user, tools or not.
+  const asked = 'Summarize.\n<template>\n## Objective\n- [one or two brief sentences]\n</template>'
+  assert.deepEqual(
+    chatRequestSummary(
+      JSON.stringify({
+        model: 'glm-5.3',
+        messages: [{ role: 'user', content: [{ type: 'text', text: asked }] }],
+        tools: [{ type: 'function', function: { name: 'shell' } }],
+      }),
+    ),
+    {
+      model: 'glm-5.3',
+      messages: 1,
+      declared: ['shell'],
+      toolOutputs: [],
+      compaction: true,
+    },
+  )
   assert.equal(chatRequestSummary('not json'), null)
   assert.equal(
     requestMessagesText(

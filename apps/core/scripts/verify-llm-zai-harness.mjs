@@ -282,7 +282,7 @@ fs.writeFileSync(process.argv[1],Buffer.concat([Buffer.from('SQLite format 3\0\0
       const error = line?.type === 'error' ? line.error : undefined
       if (!error) continue
       // OpenCode 2.4.2: a refused request carries its status and the body of the answer; a
-      // refusal inside a stream comes with status 200 and the error object as the body
+      // refusal inside a stream comes with status 200 and the gateway's error, `{ error }`, as the body
       // (docs/plan/105-opencode-v2-spike.md, point 8).
       if (typeof error.status === 'number' && error.status !== 200)
         refusals.push({

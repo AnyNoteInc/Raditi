@@ -12,7 +12,8 @@ import { z } from 'zod'
 import { encodeJson } from '../shared.ts'
 
 /**
- * The output ceiling of one request: what the pinned CLI asks for itself. The profiles of this
+ * The output ceiling of one request: what the driver tells the pinned CLI the model's output is
+ * (`MODEL_LIMIT` in agent-drivers/src/opencode.ts). The profiles of this
  * backend reserve at least as much (packages/db/prisma/seed/data.ts, `reserveOutputTokens`).
  */
 export const zaiMaxOutputTokens = 32_000

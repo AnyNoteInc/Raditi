@@ -11,11 +11,14 @@ const MODEL = 'glm-5.3'
 const CLI_VERSION = '2.4.2'
 const LLM_ROUTE = '/zai/v4/chat/completions'
 /** The CLI's file and shell tools the driver allows, and the site's one MCP tool. */
+// OpenCode 2.4.2 names its shell tool `shell` and declares `opencode_worktree_remove`, which the
+// policies of the driver deny on use (docs/plan/105-opencode-v2-spike.md, q6).
 const ALLOWED_TOOLS = new Set([
-  'bash',
+  'shell',
   'edit',
   'glob',
   'grep',
+  'opencode_worktree_remove',
   'read',
   'todowrite',
   'write',
@@ -91,7 +94,7 @@ function isPrompt(text, prompt) {
 
 function shellCall(body, state) {
   const tool = body.tools?.find(
-    (item) => item.type === 'function' && item.function?.name === 'bash',
+    (item) => item.type === 'function' && item.function?.name === 'shell',
   )
   check(
     tool?.function.parameters?.properties?.command?.type === 'string',
@@ -109,7 +112,7 @@ function shellCall(body, state) {
   const digests = JSON.stringify([sha256(state.llmKey), sha256(state.mcpKey)])
   const source = `const fs=require('node:fs');const assert=require('node:assert/strict');const cp=require('node:child_process');const crypto=require('node:crypto');const kernel=cp.execFileSync('uname',['-r'],{encoding:'utf8'}).trim();assert.match(kernel,/gvisor/i);assert.equal(process.getuid(),10001);assert.equal(process.getgid(),10001);assert.equal(cp.execFileSync('opencode',['--version'],{encoding:'utf8',env:{PATH:process.env.PATH,HOME:'/tmp/raditi-g3-version-home',BUN_ENABLE_CRASH_REPORTING:'0'}}).trim(),'opencode v${CLI_VERSION}');const digests=${digests};const held=(environ)=>environ.split('\\0').some((entry)=>digests.includes(crypto.createHash('sha256').update(entry.slice(entry.indexOf('=')+1).replace(/^Bearer /,'')).digest('hex')));assert.equal(held(Object.entries(process.env).map(([name,value])=>name+'='+value).join('\\0')),false);assert.deepEqual(Array.from(fs.readdirSync('/run/raditi/secrets')),['shell-env.sh']);for(const pid of fs.readdirSync('/proc')){if(!(Number(pid)>0))continue;let environ='';try{environ=fs.readFileSync('/proc/'+pid+'/environ','utf8')}catch{}assert.equal(held(environ),false)}assert.equal(process.env.BUN_ENABLE_CRASH_REPORTING,'0');assert.equal(process.env.BUN_CRASH_REPORT_URL,undefined);${turn === 2 ? "assert.equal(fs.existsSync('index.php'),false);assert.equal(fs.existsSync('turn-1.txt'),false);" : ''}fs.appendFileSync('index.php','turn ${turn}\\n');fs.writeFileSync('turn-${turn}.txt','turn ${turn}\\n');console.log(JSON.stringify({kernel,uid:process.getuid(),gid:process.getgid(),opencode:'${CLI_VERSION}',environClean:true,secretFilesRemoved:true}));console.log('${marker(turn)}');`
   return {
-    name: 'bash',
+    name: 'shell',
     arguments: JSON.stringify({
       command: `node -e '${source.replaceAll("'", "'\\''")}'`,
       description: 'Synthetic runner file change',
@@ -125,12 +128,12 @@ function shellCall(body, state) {
  */
 function repositoryShellCall(body, state) {
   const tool = body.tools?.find(
-    (item) => item.type === 'function' && item.function?.name === 'bash',
+    (item) => item.type === 'function' && item.function?.name === 'shell',
   )
   check(Boolean(tool), 'Shell tool was not advertised')
   const command = `${state.repository.command}\necho ${marker(state.turn)}`
   return {
-    name: 'bash',
+    name: 'shell',
     arguments: JSON.stringify({ command, description: 'Synthetic repository change' }),
   }
 }
@@ -304,13 +307,21 @@ export async function startOpencodeRunnerFixture() {
       state.llmRequests++
       check(body.model === state.model, 'Wrong model profile')
       if (state.compaction) {
-        // The summary of a session (docs/plan/61-chats-first.md, §5.14): no tool, no instructions
-        // of the platform, and the history it is there to replace.
+        // The summary of a session (docs/plan/61-chats-first.md, §5.14): no tool (OpenCode 2.4.2
+        // declares none on the server of `/compact`, which denies every tool), no instructions of the platform, the
+        // history it is there to replace and the template the summary must follow.
         check(state.phase === 'initial', 'Unexpected request after turn completion')
-        check(body.tools === undefined, 'A compaction was offered tools')
+        check(
+          !(Array.isArray(body.tools) && body.tools.length > 0),
+          'A compaction was offered tools',
+        )
         check(
           state.compaction.remembered.every((text) => serialized.includes(text)),
           'The compaction lost words of the session',
+        )
+        check(
+          /<template>\s*## Objective/u.test(serialized.replaceAll('\\n', '\n')),
+          'The compaction asked for no summary template',
         )
         state.phase = 'completed'
         response
@@ -384,7 +395,7 @@ export async function startOpencodeRunnerFixture() {
           item = {
             function: {
               name: 'read',
-              arguments: JSON.stringify({ filePath: state.inbox.path }),
+              arguments: JSON.stringify({ path: state.inbox.path }),
             },
             id: state.shellCallId,
           }
@@ -428,7 +439,13 @@ export async function startOpencodeRunnerFixture() {
         } else {
           if (todos) {
             check(
-              toolOutput(body, state.todoCallId, todos[0].content),
+              // OpenCode 2.4.2 answers a list with its counts and the item in progress:
+              // `Todos updated: 1/3 completed, 1 in progress, 1 pending. In progress: "…"`.
+              toolOutput(
+                body,
+                state.todoCallId,
+                `Todos updated: ${todos.filter((item) => item.status === 'completed').length}/${todos.length} completed`,
+              ),
               'The to-do list did not come back to the model',
             )
             state.toolOutputSeen = true
@@ -575,7 +592,8 @@ export async function startOpencodeRunnerFixture() {
                 typeof item?.content === 'string' &&
                 item.content.length > 0 &&
                 ['pending', 'in_progress', 'completed', 'cancelled'].includes(item.status) &&
-                ['high', 'medium', 'low'].includes(item.priority),
+                // OpenCode 2.4.2: `{ content, status }`, no `priority` (docs/plan/104-opencode-v2.md).
+                Object.keys(item).length === 2,
             )),
         'Invalid rewind turn',
       )

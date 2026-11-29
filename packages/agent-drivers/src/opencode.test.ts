@@ -170,7 +170,7 @@ describe('OpenCode driver: prepared files and argv', () => {
             },
             // `max_tokens`: the gateway refuses `max_completion_tokens` (plan 105, point 2).
             compatibility: { reasoningField: 'reasoning_content', maxTokensField: 'max_tokens' },
-            limit: { context: 1_000_000, output: 131_072 },
+            limit: { context: 1_000_000, output: 32_000 },
           },
         },
       },

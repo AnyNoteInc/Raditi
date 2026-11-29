@@ -1204,9 +1204,9 @@ function expectRequests(run, count, tools = TOOLS) {
     )
     assert.equal(record.stream, true, at)
     assert.equal(record.usage, true, at)
-    // OpenCode 2 asks for the output limit of the model it is told (131 072); the gateway bounds
-    // what a request may ask for (zaiMaxOutputTokens, 32 000).
-    assert.ok(record.maxTokens >= 1 && record.maxTokens <= 131_072, `max_tokens: ${at}`)
+    // OpenCode 2 asks for the output limit of the model it is told: 32 000, the gateway's own
+    // ceiling (zaiMaxOutputTokens, docs/plan/104-opencode-v2.md, ОК19).
+    assert.ok(record.maxTokens >= 1 && record.maxTokens <= 32_000, `max_tokens: ${at}`)
     assert.deepEqual(record.tools, tools, `Declared tools: ${at}`)
     assert.equal(record.agent, `opencode/latest/${CLI_VERSION}/cli`, `User agent: ${at}`)
     assert.equal(record.system.platform, true, `Platform instructions of this turn: ${at}`)
