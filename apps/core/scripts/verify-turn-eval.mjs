@@ -14,7 +14,7 @@
 // one turn key (`--steps`). PASS lines are what the platform owes; what depends on the model is a
 // REPORT line or a share. README: infra/dev/turn-eval-verify/README.md.
 //
-//   pnpm verify:turn-eval [-- --no-build] [--only a,b] [--keep] [--audit] [--internet]
+//   pnpm verify:turn-eval [-- --no-build] [--only a,b] [--repeat N] [--keep] [--audit] [--internet]
 //   ZAI_API_KEY=… pnpm verify:turn-eval -- --live [--cap 150] [--steps 40] [--summary f.json]
 //   pnpm verify:turn-eval -- --compare base.json [--against next.json]
 import { randomBytes } from 'node:crypto'
@@ -80,10 +80,12 @@ import { startEvalModel } from './verify-turn-eval/model.mjs'
 import {
   compareLines,
   readSummary,
+  repeatLines,
   shares,
   SUMMARY_VERSION,
   totals,
   turnLines,
+  turnName,
 } from './verify-turn-eval/report.mjs'
 import { REHEARSAL_EXPECTED, REQUEST_IDS, REQUESTS } from './verify-turn-eval/requests.mjs'
 
@@ -105,6 +107,11 @@ export const TURN_STEPS = 40
 const TURN_FLOOR = 6
 const TURN_MINUTES = { live: 30, rehearsal: 6 }
 /**
+ * `--repeat N`: each selected request runs N times (the spread of a model that answers differently
+ * each time, plan 101 §А.6.2); a live run still stops at its cap and its window floors.
+ */
+export const MAX_REPEAT = 10
+/**
  * The agent's own egress without the internet: every public address refused by the egress proxy
  * of the turn (SANDBOX_EGRESS_REFUSED_SUBNETS of core), so webfetch and curl meet a refusal
  * instead of the live web, and two runs compare. `--internet` leaves the egress as production has it.
@@ -118,7 +125,7 @@ const AUDIT_PROFILE = 'glm-5.3-quick'
 const FINISHED = new Set(['completed', 'failed', 'cancelled', 'timed_out', 'lost'])
 
 const HELP = `verify:turn-eval: full turns of the product on recorded requests (infra/dev/turn-eval-verify/README.md).
-  [--no-build] [--keep] [--only ${REQUEST_IDS.join(',')}] [--audit] [--internet] [--summary <file>] [--compare <file>]
+  [--no-build] [--keep] [--only ${REQUEST_IDS.join(',')}] [--repeat N ≤ ${MAX_REPEAT}] [--audit] [--internet] [--summary <file>] [--compare <file>]
   --live       the real GLM: ZAI_API_KEY in the environment, never in CI; [--cap N ≤ 300] [--steps N ≤ 80]
   --compare <base.json> --against <next.json>   only the deltas of two summaries, no run`
 
@@ -129,6 +136,7 @@ export function evalOptions(argv) {
     build: true,
     keep: false,
     only: null,
+    repeat: 1,
     audit: false,
     internet: false,
     summary: null,
@@ -167,7 +175,9 @@ export function evalOptions(argv) {
         .filter(Boolean)
       for (const id of ids) if (!REQUEST_IDS.includes(id)) throw new Error(`Unknown request ${id}`)
       options.only = ids
-    } else if (arg === '--summary') options.summary = resolve(value(index++, '--summary'))
+    } else if (arg === '--repeat')
+      options.repeat = count(value(index++, '--repeat'), '--repeat', MAX_REPEAT)
+    else if (arg === '--summary') options.summary = resolve(value(index++, '--summary'))
     else if (arg === '--compare') options.compare = resolve(value(index++, '--compare'))
     else if (arg === '--against') options.against = resolve(value(index++, '--against'))
     else if (arg === '--cap') options.cap = count(value(index++, '--cap'), '--cap', 300)
@@ -596,18 +606,24 @@ async function main(options, owned) {
   const startWindows = options.live
     ? (await db.subscriptionAccount.findUniqueOrThrow({ where: { id: accountId } })).limitWindows
     : null
-  for (const request of requests) {
-    rt.setStage(`turn ${request.id}`)
+  // Every run of a request: the requests in their order, then again (`--repeat`), so a live run
+  // that meets its cap has at least one turn of every request.
+  const runs = []
+  for (let run = 1; run <= options.repeat; run += 1)
+    for (const request of requests) runs.push({ request, run })
+  for (const { request, run } of runs) {
+    const name = options.repeat > 1 ? `${request.id}#${run}` : request.id
+    rt.setStage(`turn ${name}`)
     if (options.live) {
       const { remaining } = budget.state()
       if (remaining < TURN_FLOOR) {
-        report(`${request.id}: skipped, ${remaining} provider requests left of ${options.cap}`)
+        report(`${name}: skipped, ${remaining} provider requests left of ${options.cap}`)
         continue
       }
       const account = await db.subscriptionAccount.findUniqueOrThrow({ where: { id: accountId } })
       const refused = account.limitWindows?.length ? windowStartRefusal(account.limitWindows) : null
       if (refused) {
-        report(`${request.id}: skipped, ${refused}`)
+        report(`${name}: skipped, ${refused}`)
         continue
       }
     }
@@ -617,7 +633,7 @@ async function main(options, owned) {
     const webFrom = web.log.length
     const taskId = modules.ids.uuidv7()
     owned.chats.push(taskId)
-    console.log(`--- ${request.id}: ${request.title}`)
+    console.log(`--- ${name}: ${request.title}`)
     await modules.tasks.createDialog(db, chat, {
       userId: user.id,
       taskId,
@@ -629,7 +645,7 @@ async function main(options, owned) {
     const minutes = TURN_MINUTES[options.live ? 'live' : 'rehearsal']
     const finished = await waitForTurn(db, taskId, minutes * 60_000)
     if (!finished) {
-      report(`${request.id}: no end in ${minutes} min, cancelled`)
+      report(`${name}: no end in ${minutes} min, cancelled`)
       await modules.tasks
         .cancelDialog(db, {
           userId: user.id,
@@ -658,6 +674,8 @@ async function main(options, owned) {
       feedFactsText: modules.domain.feedFactsText,
     })
     metrics.finishedInTime = finished
+    metrics.run = run
+    metrics.runs = options.repeat
     // The outcome of the audit of claims, as core logs it (ids and a closed outcome only).
     const auditLine = new RegExp(
       `claims_audit task=${taskId} turn=\\d+ outcome=([a-z]+) told=(\\d+)`,
@@ -668,7 +686,6 @@ async function main(options, owned) {
       : options.audit
         ? 'no log line'
         : 'off'
-    report(`${request.id}: claims audit outcome: ${metrics.claimsAuditOutcome}`)
     turns.push(metrics)
     for (const line of turnLines(metrics)) report(line)
   }
@@ -687,6 +704,7 @@ async function main(options, owned) {
       cap: options.cap,
       audit: options.audit,
       internet: options.internet,
+      repeat: options.repeat,
     },
     providerRequests: readLedger(ledger).requests,
     // The five-hour window of the account, null halves when the quota probe did not name it.
@@ -713,6 +731,7 @@ async function main(options, owned) {
   await writeFile(file, text, { mode: 0o600 })
   console.log(`SUMMARY ${file}`)
   for (const line of shares(turns, REQUESTS)) report(`share: ${line}`)
+  for (const line of repeatLines(turns)) report(`repeat: ${line}`)
   const t = summary.totals
   report(
     `totals: ${t.turns} turns, ${t.seconds} s, ${t.steps} model steps, ${t.toolCalls} tool calls (${t.toolFailures} failed), ${t.guessed} guessed addresses, ${t.costRub} ₽; ${summary.providerRequests} provider requests`,
@@ -720,20 +739,27 @@ async function main(options, owned) {
 
   rt.setStage('checks')
   check(turns.length > 0, 'at least one turn ran')
+  if (!options.live && options.repeat > 1)
+    check(
+      requests.every(
+        (request) => turns.filter((turn) => turn.id === request.id).length === options.repeat,
+      ),
+      `every request ran ${options.repeat} times (--repeat)`,
+    )
   for (const turn of turns) {
     check(
       turn.finishedInTime && FINISHED.has(turn.status) && turn.outcome !== 'none',
-      `${turn.id}: the turn ended (${turn.status}) and the chat has its ${turn.outcome} row`,
+      `${turnName(turn)}: the turn ended (${turn.status}) and the chat has its ${turn.outcome} row`,
     )
     check(
       turn.invalidEvents.length === 0,
-      `${turn.id}: every feed row and every event of turn.output is valid`,
+      `${turnName(turn)}: every feed row and every event of turn.output is valid`,
       turn.invalidEvents,
     )
-    check(turn.turnAudit !== null, `${turn.id}: turn.audit written for the operator`)
+    check(turn.turnAudit !== null, `${turnName(turn)}: turn.audit written for the operator`)
     check(
       turn.modelSteps === 0 || turn.usageRows >= turn.modelSteps - 1,
-      `${turn.id}: token_usage has a row for the calls of the turn`,
+      `${turnName(turn)}: token_usage has a row for the calls of the turn`,
       [turn.usageRows, turn.modelSteps],
     )
   }
@@ -757,7 +783,7 @@ async function main(options, owned) {
       const wrong = Object.entries(expected).filter(([name, value]) => seen[name] !== value)
       check(
         wrong.length === 0,
-        `${turn.id}: the stand measures the scripted turn as scripted`,
+        `${turnName(turn)}: the stand measures the scripted turn as scripted`,
         wrong.map(([name, value]) => `${name}: ${seen[name]} ≠ ${value}`),
       )
     }

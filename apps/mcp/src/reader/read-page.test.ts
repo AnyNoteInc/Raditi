@@ -12,8 +12,10 @@ import {
   McpPageReader,
   READER_BUSY_MESSAGE,
   readPageRefusals,
+  rememberedRefusal,
   type PageReadRecord,
 } from './read-page.ts'
+import type { AddressOrigin } from './search-hint.ts'
 import { wikipediaArticle } from './wikipedia.ts'
 
 const scope = {
@@ -400,6 +402,94 @@ describe('McpPageReader', () => {
       expect(readPageRefusals[code].length).toBeGreaterThan(30)
       expect(toolCallCodeSchema.safeParse(code).success, code).toBe(true)
     }
+  })
+})
+
+describe('a remembered address (docs/plan/106-harness-followups.md, Н1, НР1)', () => {
+  const readerWith = (
+    fetched: (url: URL) => Promise<FetchedPage>,
+    origin: AddressOrigin | null | Error,
+  ) => {
+    const asked: string[] = []
+    const reader = new McpPageReader({
+      fetch: fetched,
+      log: () => {},
+      addressOrigin: async (_scope, address) => {
+        asked.push(address.href)
+        if (origin instanceof Error) throw origin
+        return origin
+      },
+    })
+    return { reader, asked }
+  }
+  const notFound = async () => page({ status: 404, body: Buffer.from('') })
+  const unreachable = async (): Promise<FetchedPage> => {
+    throw new PageFetchError('unreachable')
+  }
+
+  it('advises a search for a page not found or not reached while searches are left', async () => {
+    const { reader, asked } = readerWith(notFound, { known: false, searchesLeft: 3 })
+    const answer = await reader.read(scope, 'https://site.example/remembered#part')
+    expect(answer).toEqual({
+      ok: false,
+      code: 'PAGE_NOT_FOUND',
+      message: rememberedRefusal('PAGE_NOT_FOUND', 3),
+    })
+    expect(asked).toEqual(['https://site.example/remembered'])
+    const down = readerWith(unreachable, { known: false, searchesLeft: 1 })
+    expect(await down.reader.read(scope, 'https://gone.example/a')).toEqual({
+      ok: false,
+      code: 'PAGE_UNREACHABLE',
+      message: rememberedRefusal('PAGE_UNREACHABLE', 1),
+    })
+  })
+
+  it('keeps the plain refusal for an address of the results or of the client, with no search left, and when the origin is unknown', async () => {
+    for (const origin of [
+      { known: true } as const,
+      { known: false, searchesLeft: 0 } as const,
+      null,
+      new Error('database'),
+    ]) {
+      const { reader } = readerWith(notFound, origin)
+      const answer = await reader.read(scope, 'https://site.example/a')
+      if (answer.ok) throw new Error('read')
+      expect(answer.message).toBe(readPageRefusals.PAGE_NOT_FOUND)
+    }
+  })
+
+  it('asks nothing for other refusals', async () => {
+    const { reader, asked } = readerWith(async () => page({ status: 403, body: Buffer.from('') }), {
+      known: false,
+      searchesLeft: 3,
+    })
+    const answer = await reader.read(scope, 'https://site.example/a')
+    expect(answer).toMatchObject({ ok: false, code: 'PAGE_BLOCKED' })
+    expect(asked).toEqual([])
+  })
+
+  it('still tells the agent to leave a site after its second failure', async () => {
+    const { reader } = readerWith(notFound, { known: false, searchesLeft: 2 })
+    await reader.read(scope, 'https://site.example/1')
+    const second = await reader.read(scope, 'https://site.example/2')
+    if (second.ok) throw new Error('read')
+    expect(second.message).toContain('raditi_search_web first (2 searches left in this turn)')
+    expect(second.message).toMatch(/do not open it again in this turn\.$/)
+  })
+
+  it('says to search instead of another remembered address, never bans one, and keeps the rules of a refusal', () => {
+    for (const code of ['PAGE_NOT_FOUND', 'PAGE_UNREACHABLE'] as const) {
+      const text = rememberedRefusal(code, 2)
+      expect(text).toContain(
+        "neither in the results of a search of this turn nor in the client's request",
+      )
+      expect(text).toContain('find the page with raditi_search_web first (2 searches left')
+      expect(text).toContain('do not try another address you remember')
+      expect(text).toContain('Do not open this address with another tool')
+      expect(text).toContain('«не проверено»')
+      expect(text).not.toMatch(/never open an address you remember/i)
+    }
+    expect(rememberedRefusal('PAGE_NOT_FOUND', 1)).toContain('(1 search left in this turn)')
   })
 })
 

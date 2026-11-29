@@ -26,6 +26,7 @@
     "ori:ports": "node scripts/ori-ports.mjs",
     "pages:take-down": "node scripts/pages-take-down.mjs",
     "pages:return": "node scripts/pages-return.mjs",
+    "harness:metrics": "node scripts/harness-metrics.mjs",
     "llm:usage": "node scripts/llm-usage.mjs",
     "turn:postmortem": "node scripts/turn-postmortem.mjs",
     "turn:raw-log": "node scripts/turn-raw-log.mjs",

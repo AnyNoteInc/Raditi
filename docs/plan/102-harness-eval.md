@@ -57,7 +57,7 @@
 - **И5.** Протокол раннера: stderr как прочитан, `stderrCut`, `skipped` (метрики `raditi_turn_raw_log_batch_skipped_{lines,bytes}_total`), `failed.raw`; `core` выбрасывает удержанное начало обрезанной строки stderr и незаконченную строку при `failed`.
 - **И6.** Отказ очереди поиска — `refused_busy` (миграция `20261129100100_web_search_refused_busy`), вне лимитов хода и месяца; агенту — `SEARCH_RATE_LIMITED`.
 - **И7.** Шаблон `new-site`: кнопка на `--primary`, ссылки шапки ≥ 40 px; `verify:artifacts` проверяет, что свежий холст на экранах home, uslugi, kontakty — без замечаний (`problems === 0`).
-- Попутно: `infra/app/verify-images.mjs` — `turn-postmortem.mjs` и `turn-raw-log.mjs` (план 101, С6, К2) внесены в команды оператора образа `core`; без этого `pnpm test:infra` падал с коммита P44.
+- Попутно: `infra/app/verify-images.mjs` — `turn-postmortem.mjs` и `turn-raw-log.mjs` (план 101, С6, К2) внесены в команды оператора образа `core`; без этого `pnpm test:infra` падал с коммита P46.
 
 Проверки:
 - `pnpm format:check` — чисто (5 файлов переформатированы); `pnpm typecheck` — 38/38; `pnpm lint` — 38/38; `pnpm check-architecture` — нарушений нет (3027 модулей); `pnpm check-env` — ok (161 переменная).

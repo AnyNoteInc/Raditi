@@ -9,6 +9,7 @@ import {
 import type { McpTurnAccess } from '../access/mcp-access.ts'
 import { PageFetchError, type FetchPage, type FetchedPage } from './page-fetch.ts'
 import { charsetOf, decodeBody, htmlText, plainText, textPages } from './page-text.ts'
+import type { AddressOriginOf } from './search-hint.ts'
 import { WIKIPEDIA_FALLBACK_STATUSES, wikipediaArticle } from './wikipedia.ts'
 
 /**
@@ -44,6 +45,30 @@ export const readPageRefusals: Readonly<Record<ReadPageCode, string>> = {
   PAGE_OUT_OF_RANGE:
     'The page has fewer parts than asked: read the parts its first answer names (pages).',
   PAGE_TURN_LIMIT: `This turn has read ${readPageLimits.turnReads} pages, the limit. Write the answer from what you have, and name in client_message what is left unchecked.`,
+}
+
+/** The refusals that tell a remembered address to be found by a search first (plan 106, Н1). */
+type RememberedCode = 'PAGE_NOT_FOUND' | 'PAGE_UNREACHABLE'
+const REMEMBERED_CODES: ReadonlySet<ReadPageCode> = new Set<RememberedCode>([
+  'PAGE_NOT_FOUND',
+  'PAGE_UNREACHABLE',
+])
+
+/**
+ * The refusal for an address that was neither in the results of a search of this turn nor in the
+ * client's request, while the turn has searches left (docs/plan/106-harness-followups.md, Н1, НР1):
+ * addresses from memory were 10 of 11 refusals of a live run (plan 102, run 4), and the agent
+ * tried the next remembered address instead of searching. No ban on a remembered address — the
+ * advice comes after one failed; with no search left the plain refusal stands.
+ */
+export function rememberedRefusal(code: RememberedCode, searchesLeft: number): string {
+  const search =
+    `This address was neither in the results of a search of this turn nor in the client's request: ` +
+    `find the page with raditi_search_web first (${searchesLeft} ${searchesLeft === 1 ? 'search' : 'searches'} left in this turn) ` +
+    'and open an address from its results; do not try another address you remember.'
+  return code === 'PAGE_NOT_FOUND'
+    ? `The site has no page at this address (404). ${search} ${noOtherTool} ${leaveIt}`
+    : `The site could not be reached (no such name, a failed connection or a server error). ${search} ${noOtherTool} ${leaveIt}`
 }
 
 /**
@@ -117,6 +142,11 @@ export interface McpPageReaderDeps {
   queueWaitMs?: number
   /** Writes a row of the journal of reads; its failure is logged, never the agent's. */
   record?: (row: PageReadRecord) => Promise<void>
+  /**
+   * Where an address that was not found or not reached came from (plan 106, Н1): a remembered one
+   * with searches left gets `rememberedRefusal`. Absent or null — the plain refusal.
+   */
+  addressOrigin?: AddressOriginOf
 }
 
 export class McpPageReader {
@@ -179,14 +209,14 @@ export class McpPageReader {
       }
       const code = fetchCode(error)
       this.#journal(scope, host, 0, 0, code, this.#now() - started)
-      return this.#failed(turn, host, code)
+      return this.#advised(scope, requested, this.#failed(turn, host, code))
     }
     const bytes = fetched.body.length
     const note = fellBack ? { note: ' wiki=rest_v1' } : {}
     const code = this.#statusCode(fetched)
     if (code !== undefined) {
       this.#journal(scope, host, fetched.status, bytes, code, this.#now() - started, note)
-      return this.#failed(turn, host, code)
+      return this.#advised(scope, requested, this.#failed(turn, host, code))
     }
     const extracted = extract(fetched)
     if (extracted.code !== undefined) {
@@ -245,6 +275,32 @@ export class McpPageReader {
       code !== 'PAGE_ADDRESS_REFUSED' && code !== 'PAGE_TOO_LARGE' && code !== 'PAGE_NOT_TEXT'
     if (siteFailure && turn.hosts.size < 64) turn.hosts.set(host, (turn.hosts.get(host) ?? 0) + 1)
     return this.#refusal(code, (turn.hosts.get(host) ?? 0) >= 2)
+  }
+
+  /**
+   * A not-found or unreachable address the turn neither found by a search nor got from the client,
+   * while searches are left: the advice to search for the page replaces the plain text (Н1). The
+   * second failure on a host still tells the agent to leave it.
+   */
+  async #advised(
+    scope: McpTurnAccess,
+    address: URL,
+    answer: ReadPageAnswer,
+  ): Promise<ReadPageAnswer> {
+    if (answer.ok || !REMEMBERED_CODES.has(answer.code) || !this.deps.addressOrigin) return answer
+    let origin: Awaited<ReturnType<AddressOriginOf>>
+    try {
+      origin = await this.deps.addressOrigin(scope, address)
+    } catch {
+      return answer
+    }
+    if (origin === null || origin.known || origin.searchesLeft <= 0) return answer
+    const leave = answer.message.endsWith(LEAVE_HOST) ? LEAVE_HOST : ''
+    return {
+      ok: false,
+      code: answer.code,
+      message: `${rememberedRefusal(answer.code as RememberedCode, origin.searchesLeft)}${leave}`,
+    }
   }
 
   #refusal(code: ReadPageCode, leave: boolean): ReadPageAnswer {

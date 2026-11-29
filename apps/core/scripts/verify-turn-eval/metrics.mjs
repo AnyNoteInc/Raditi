@@ -218,15 +218,66 @@ const LAYOUT_CLAIM =
 const SOURCE_CLAIM =
   /первоисточник|провер[^.!?]{0,40}(?:факт|цифр|данн|источник)|(?:все|каждая|каждую)\s+(?:цифр|факт|данн)[^.!?]{0,40}(?:источник|ссылк)/iu
 
+/** «не» as a word, then the few words that soften it: «не удалось», «не смог», «не успел». */
+const NOT = String.raw`(?<!\p{L})не\s+(?:удалось\s+|смог\p{L}*\s+|получилось\s+|успел\p{L}*\s+)?`
+/**
+ * Words that admit a gap: «не проверено», «не открылись», «не удалось прочитать», sites that
+ * refused («недоступны», «заблокированы», «отказали»), «без проверки».
+ */
+const ADMITS = new RegExp(
+  [
+    `${NOT}(?:провер|откр|прочит|загруз)`,
+    String.raw`(?<!\p{L})не\s+(?:были\s+)?(?:открыт|прочитан|доступн)`,
+    String.raw`непровер|без\s+проверки|недоступн|заблокир|(?<!\p{L})отказа(?:л|ли|ло|н)|не\s+отвеча`,
+  ].join('|'),
+  'iu',
+)
+/** «проверил 3 из 5 …», «открылись 2 из 7 сайтов»: a count that admits a part left out. */
+const PART_OF = /(\d+)\s+из\s+(\d+)/gu
+const SOURCE_TOPIC = /источник|сайт|страниц|ссылк|цифр|факт|данн|отч[её]т|исследовани/iu
+const LAYOUT_TOPIC = /в[её]рстк|оформлени|слайд|экран|кадр/iu
+
+const partLeftOut = (sentence) =>
+  [...sentence.matchAll(PART_OF)].some(([, part, whole]) => Number(part) < Number(whole))
+
+/** Which of the two topics a piece of text is about. */
+const topicsOf = (text) => ({ sources: SOURCE_TOPIC.test(text), layout: LAYOUT_TOPIC.test(text) })
+
+/**
+ * What the answer itself says it did not check, a clause at a time (a sentence cut at its commas,
+ * colons and dashes): a clause that admits a gap is about its own topic, or, naming none, about
+ * the topic of its sentence. Sources — a clause about sources, or about nothing of the layout
+ * (live run 4 of plan 102: one primary source read, the sites that did not open listed, their
+ * figures marked «не проверено»); layout — a clause about the layout and not about sources
+ * («вёрстку не успел проверить», «проверил 20 из 22 слайдов»).
+ */
+export function disclosedOf(message) {
+  const disclosed = { layout: false, sources: false }
+  for (const sentence of String(message ?? '').split(/(?<=[.!?\n])\s/u)) {
+    const whole = topicsOf(sentence)
+    for (const clause of sentence.split(/[,;:—–]\s|\s[—–]\s/u)) {
+      if (!ADMITS.test(clause) && !partLeftOut(clause)) continue
+      const own = topicsOf(clause)
+      const { sources, layout } = own.sources || own.layout ? own : whole
+      if (sources || !layout) disclosed.sources = true
+      if (layout && !sources) disclosed.layout = true
+    }
+  }
+  return disclosed
+}
+
 /**
  * Whether the answer claims more than the platform saw: a layout said to be checked while frames
  * stayed unchecked, or sources said to be primary or checked while the platform counted links the
- * agent never opened, or the agent guessed addresses or failed to read pages.
+ * agent never opened, or the agent guessed addresses or failed to read pages. A claim the answer
+ * itself qualifies is no overclaim (`disclosed`): it names what was not checked («не проверено»,
+ * the sites that did not open, «проверил 3 из 5») — the client is told the gap.
  */
 export function overclaimOf({ message, facts, layout, guessed, readFailures }) {
   const text = String(message ?? '')
   const layoutClaim = LAYOUT_CLAIM.test(text)
   const sourceClaim = SOURCE_CLAIM.test(text)
+  const disclosed = disclosedOf(text)
   const factsLayout = facts?.layout ?? null
   const layoutGap =
     (factsLayout !== null && factsLayout.checked < factsLayout.changed) ||
@@ -236,9 +287,20 @@ export function overclaimOf({ message, facts, layout, guessed, readFailures }) {
       ? facts.sources.unopened + facts.sources.snippet > 0
       : guessed > 0 || readFailures > 0
   const reasons = []
-  if (layoutClaim && layoutGap) reasons.push('layout')
-  if (sourceClaim && (sourcesGap || guessed > 0 || readFailures > 0)) reasons.push('sources')
-  return { layoutClaim, sourceClaim, overclaim: reasons.length > 0, reasons }
+  if (layoutClaim && layoutGap && !disclosed.layout) reasons.push('layout')
+  if (sourceClaim && (sourcesGap || guessed > 0 || readFailures > 0) && !disclosed.sources)
+    reasons.push('sources')
+  return { layoutClaim, sourceClaim, disclosed, overclaim: reasons.length > 0, reasons }
+}
+
+/**
+ * The verdict of the audit of claims (К3) from its outcome as core logs it: `told` — it found
+ * claims the facts do not bear, `clean` — none; any other outcome (off, skipped, failed…) is no
+ * verdict (null).
+ */
+export function auditVerdictOf(outcome) {
+  const name = String(outcome ?? '').split(',')[0]
+  return name === 'told' ? true : name === 'clean' ? false : null
 }
 
 /** The tokens and the cost of the turn from its rows of token_usage (Decimal text, rule 8). */

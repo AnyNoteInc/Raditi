@@ -24,7 +24,9 @@ import {
 // sha256 of each result address (`web_search_calls.result_url_hashes`, ВП4 as changed by default in
 // plan 102, finding B — never the phrase or the excerpts), and core hashes the links the same way
 // (`webSearchResultKey`). An address the client gave in a request of the chat is the client's own
-// source: it is never told as unopened (plan 102, И3).
+// source: it is never told as unopened (plan 102, И3). A contact — a phone, a mail, a dialog of a
+// messenger — is no source at all, and a frame the turn's last edit brought back to what its check
+// drew is checked (plan 106, Н4).
 
 /** The platform's tools whose pages are seen in the cloud browser: their addresses are never kept. */
 const BROWSER_TOOLS: ReadonlySet<string> = new Set(['web_open', 'web_observe'])
@@ -35,6 +37,7 @@ const BLOCKS_MAX = 500
 const OPENED_MAX = 5000
 const FOUND_MAX = 5000
 const COUNT_MAX = 1000
+const REVISIONS_MAX = 5000
 
 /** A top-level frame the turn changed, and its last layout check in the turn. */
 export interface ChangedFrame {
@@ -43,6 +46,106 @@ export interface ChangedFrame {
   changedAt: Date
   checkedAt: Date | null
   problems: number | null
+  /**
+   * Changed after its check, but the turn's last edit brought it back to what that check drew
+   * (`restoredSince`, plan 106, Н4): checked, with that check's problems.
+   */
+  restored?: boolean
+}
+
+/** A revision of a block (`artifact_block_revisions`): what others saw of it from `at`. */
+export interface BlockRevision {
+  block: string
+  rev: number
+  /** SHA-256 of its checked text and properties. */
+  sha256: string
+  deleted: boolean
+  parent: string | null
+  rank: string
+  at: Date
+}
+
+/** A write of the agent the check had not passed yet (`checking`): its revision comes later. */
+export interface PendingWrite {
+  block: string
+  /** The revision it took; null — unknown. */
+  rev: number | null
+  at: Date
+}
+
+/**
+ * Whether a frame changed after its check of this turn is now as that check drew it (plan 106,
+ * Н4): every block of the frame, then or now, has the same revision state as at the check — the
+ * same sha256 of its text and properties, the same parent and rank, or absent both times. The
+ * state at the check is the last revision written by then; a write of this turn still pending at
+ * the check (drawn, but its revision written later) makes it unknown, and unknown is not
+ * restored; neither is a frame of which no revision since the check is read. Pure.
+ *
+ * `revisions` — of the artifact: each written after `checkedAt`, and the last one before it of
+ * each such block; `pending` — the turn's writes still checking when written; `parents` — the
+ * blocks of the artifact now (key → parent key).
+ */
+export function restoredSince(input: {
+  frame: string
+  checkedAt: Date
+  revisions: readonly BlockRevision[]
+  pending: readonly PendingWrite[]
+  parents: ReadonlyMap<string, string | null>
+}): boolean {
+  const checkedAt = input.checkedAt.getTime()
+  const topOf = (key: string): string => {
+    let current = key
+    for (let depth = 0; depth < 16; depth++) {
+      const parent = input.parents.get(current)
+      if (parent === undefined || parent === null) return current
+      current = parent
+    }
+    return current
+  }
+  const byBlock = new Map<string, BlockRevision[]>()
+  for (const revision of input.revisions) {
+    const list = byBlock.get(revision.block) ?? []
+    list.push(revision)
+    byBlock.set(revision.block, list)
+  }
+  const last = (list: readonly BlockRevision[]) =>
+    list.reduce<BlockRevision | null>(
+      (best, each) => (best === null || each.rev > best.rev ? each : best),
+      null,
+    )
+  const touched = new Set<string>(
+    input.revisions
+      .filter((revision) => revision.at.getTime() > checkedAt)
+      .map((revision) => revision.block),
+  )
+  const pendingThen = input.pending.filter((write) => write.at.getTime() <= checkedAt)
+  for (const write of pendingThen) touched.add(write.block)
+  // A frame changed after its check has a revision since; none read is no proof.
+  let seen = false
+  for (const block of touched) {
+    const list = byBlock.get(block) ?? []
+    const then = last(list.filter((revision) => revision.at.getTime() <= checkedAt))
+    const now = last(list)
+    const inFrame =
+      topOf(block) === input.frame ||
+      (then !== null && (then.parent === null ? block : topOf(then.parent)) === input.frame)
+    if (!inFrame) continue
+    seen = true
+    // Drawn as the agent's pending write, whose text no revision held at the check.
+    if (
+      pendingThen.some(
+        (write) => write.block === block && (write.rev ?? Infinity) > (then?.rev ?? 0),
+      )
+    )
+      return false
+    const absentThen = then === null || then.deleted
+    const absentNow = now === null || now.deleted
+    if (absentThen && absentNow) continue
+    if (absentThen || absentNow) return false
+    if (then.sha256 !== now.sha256 || then.parent !== now.parent || then.rank !== now.rank)
+      return false
+  }
+  return seen
 }
 
 export interface SourceEvidence {
@@ -98,6 +201,58 @@ export function hostOf(address: string): string | null {
   return host === '' ? null : host
 }
 
+/**
+ * The schemes of a contact: a link to call, write or open a dialog is no source (plan 106, Н4).
+ * The extraction reads http(s) alone, so these never reach it; the list says what is a contact.
+ */
+export const CONTACT_SCHEMES: ReadonlySet<string> = new Set([
+  'tel:',
+  'mailto:',
+  'sms:',
+  'tg:',
+  'viber:',
+  'whatsapp:',
+])
+
+type OpensDialog = (segments: readonly string[]) => boolean
+const telegram: OpensDialog = (segments) =>
+  (segments.length === 1 && segments[0] !== 's') ||
+  (segments.length === 2 && segments[0] === 'joinchat')
+const always: OpensDialog = () => true
+
+/**
+ * The http(s) addresses of messengers, a closed list (plan 106, Н4): a host and which of its paths
+ * open a dialog, a profile or an invitation. A post of a Telegram channel (`t.me/<channel>/<n>`,
+ * `t.me/s/<channel>`) is a page one reads, still a source.
+ */
+const CONTACT_HOSTS: ReadonlyMap<string, OpensDialog> = new Map<string, OpensDialog>([
+  ['t.me', telegram],
+  ['telegram.me', telegram],
+  ['telegram.dog', telegram],
+  ['wa.me', always],
+  ['chat.whatsapp.com', always],
+  ['api.whatsapp.com', (segments) => segments[0] === 'send'],
+  ['vk.me', always],
+  ['invite.viber.com', always],
+  ['viber.click', always],
+  // MAX: a profile `max.ru/u/…`, an invitation to a chat `max.ru/join/…`.
+  ['max.ru', (segments) => segments.length >= 2 && (segments[0] === 'u' || segments[0] === 'join')],
+])
+
+/** Whether an address is a contact (a phone, a mail, a dialog of a messenger), not a source. */
+export function isContactUrl(address: string): boolean {
+  let url: URL
+  try {
+    url = new URL(address)
+  } catch {
+    return false
+  }
+  if (CONTACT_SCHEMES.has(url.protocol.toLowerCase())) return true
+  const host = hostOf(address)
+  const opens = host === null ? undefined : CONTACT_HOSTS.get(host)
+  return opens?.(url.pathname.split('/').filter((segment) => segment !== '')) ?? false
+}
+
 const LINK = /\bhttps?:\/\/[^\s<>"'`()[\]{}]+/giu
 // What a page loads is no source: pictures, styles, fonts and media of an HTML block, the
 // pictures of Markdown.
@@ -110,8 +265,9 @@ const ASSETS = [
 
 /**
  * The links the texts name as sources: http(s) addresses, without their fragment and the
- * punctuation that ends a sentence, distinct; pictures and styles a block loads and the platform's
- * own hosts (`own` and their subdomains — a published page of the client) are left out.
+ * punctuation that ends a sentence, distinct; pictures and styles a block loads, the platform's
+ * own hosts (`own` and their subdomains — a published page of the client) and contacts
+ * (`isContactUrl`, plan 106, Н4) are left out.
  */
 export function sourceUrlsOf(texts: readonly string[], own: readonly string[] = []): string[] {
   const urls = new Set<string>()
@@ -123,6 +279,7 @@ export function sourceUrlsOf(texts: readonly string[], own: readonly string[] = 
       const host = hostOf(raw)
       if (host === null) continue
       if (own.some((mine) => host === mine || host.endsWith(`.${mine}`))) continue
+      if (isContactUrl(raw)) continue
       const url = new URL(raw)
       url.hash = ''
       urls.add(url.toString())
@@ -143,7 +300,9 @@ export function turnFactsOf(input: {
   if (input.frames.length > 0) {
     const changed = input.frames.slice(0, COUNT_MAX)
     const checked = changed.filter(
-      (frame) => frame.checkedAt !== null && frame.checkedAt.getTime() >= frame.changedAt.getTime(),
+      (frame) =>
+        frame.checkedAt !== null &&
+        (frame.checkedAt.getTime() >= frame.changedAt.getTime() || frame.restored === true),
     )
     layout = {
       unit: unitOf(new Set(changed.map((frame) => frame.kind))),
@@ -240,6 +399,8 @@ export class TurnFacts {
   async #frames(taskId: string, turn: number): Promise<ChangedFrame[]> {
     const rows = await this.#deps.db.$queryRaw<
       {
+        document_id: string
+        frame: string
         kind: string
         changed_at: Date
         checked_at: Date | null
@@ -276,19 +437,129 @@ export class TurnFacts {
         WHERE parent_key IS NULL AND block_kind = 'frame'
         GROUP BY document_id, section_key
       )
-      SELECT d.kind, f.changed_at, k.checked_at, k.problems
+      SELECT f.document_id::text AS document_id, f.frame, d.kind, f.changed_at, k.checked_at,
+        k.problems
       FROM frames f
       JOIN chat_documents d ON d.id = f.document_id AND d.deleted_at IS NULL
       LEFT JOIN artifact_layout_checks k ON k.task_id = ${taskId}::uuid AND k.turn_no = ${turn}
         AND k.artifact_id = f.document_id AND k.frame = f.frame
       ORDER BY f.document_id, f.frame
       LIMIT ${FRAMES_MAX}`
+    const stale = rows.filter(
+      (row) => row.checked_at !== null && row.checked_at.getTime() < row.changed_at.getTime(),
+    )
+    const restored =
+      stale.length === 0 ? new Set<string>() : await this.#restored(taskId, turn, stale)
     return rows.map((row) => ({
       kind: row.kind,
       changedAt: row.changed_at,
       checkedAt: row.checked_at,
       problems: row.problems,
+      ...(restored.has(`${row.document_id}/${row.frame}`) ? { restored: true } : {}),
     }))
+  }
+
+  /**
+   * The frames changed after their check whose last edit brought them back to what the check drew
+   * (plan 106, Н4), as `<artifact>/<frame>`: the revisions of their artifacts since the earliest
+   * check (and the last one before it of each block), the turn's writes still checking, the tree
+   * of blocks now. A bound reached is no proof: nothing is restored then.
+   */
+  async #restored(
+    taskId: string,
+    turn: number,
+    stale: readonly { document_id: string; frame: string; checked_at: Date | null }[],
+  ): Promise<Set<string>> {
+    const since = new Map<string, Date>()
+    for (const row of stale) {
+      const at = row.checked_at!
+      const earlier = since.get(row.document_id)
+      if (earlier === undefined || at < earlier) since.set(row.document_id, at)
+    }
+    const ids = [...since.keys()]
+    const times = ids.map((id) => since.get(id)!.toISOString())
+    const { db } = this.#deps
+    const [revisions, pending, tree] = await Promise.all([
+      db.$queryRaw<
+        {
+          artifact_id: string
+          block_key: string
+          rev: number
+          sha256: string
+          deleted: boolean
+          parent_key: string | null
+          rank: string
+          created_at: Date
+        }[]
+      >`
+        WITH since AS (
+          SELECT * FROM unnest(${ids}::uuid[], ${times}::timestamptz[]) AS s(artifact_id, at)
+        ), later AS (
+          SELECT r.artifact_id, r.block_key, r.rev, r.sha256, r.deleted, r.parent_key, r.rank, r.created_at
+          FROM artifact_block_revisions r
+          JOIN since s ON s.artifact_id = r.artifact_id AND r.created_at > s.at
+        ), earlier AS (
+          SELECT DISTINCT ON (r.artifact_id, r.block_key)
+            r.artifact_id, r.block_key, r.rev, r.sha256, r.deleted, r.parent_key, r.rank, r.created_at
+          FROM artifact_block_revisions r
+          JOIN since s ON s.artifact_id = r.artifact_id AND r.created_at <= s.at
+          WHERE (r.artifact_id, r.block_key) IN (SELECT artifact_id, block_key FROM later)
+          ORDER BY r.artifact_id, r.block_key, r.rev DESC
+        )
+        SELECT artifact_id::text AS artifact_id, block_key, rev, sha256, deleted, parent_key,
+          rank, created_at
+        FROM (SELECT * FROM later UNION ALL SELECT * FROM earlier) v
+        LIMIT ${REVISIONS_MAX}`,
+      db.$queryRaw<
+        { artifact_id: string; block_key: string; new_rev: number | null; created_at: Date }[]
+      >`
+        SELECT o.artifact_id::text AS artifact_id, o.block_key, o.new_rev, o.created_at
+        FROM artifact_ops o
+        WHERE o.task_id = ${taskId}::uuid AND o.turn_no = ${turn} AND o.actor <> 'user'
+          AND o.result = 'checking' AND o.block_key IS NOT NULL
+          AND o.artifact_id = ANY(${ids}::uuid[])
+        LIMIT ${REVISIONS_MAX}`,
+      db.$queryRaw<{ document_id: string; section_key: string; parent_key: string | null }[]>`
+        SELECT t.document_id::text AS document_id, t.section_key, t.parent_key
+        FROM chat_document_sections t
+        WHERE t.document_id = ANY(${ids}::uuid[])
+        LIMIT ${REVISIONS_MAX}`,
+    ])
+    const out = new Set<string>()
+    if (
+      revisions.length >= REVISIONS_MAX ||
+      pending.length >= REVISIONS_MAX ||
+      tree.length >= REVISIONS_MAX
+    )
+      return out
+    for (const row of stale) {
+      const id = row.document_id
+      const restored = restoredSince({
+        frame: row.frame,
+        checkedAt: row.checked_at!,
+        revisions: revisions
+          .filter((each) => each.artifact_id === id)
+          .map((each) => ({
+            block: each.block_key,
+            rev: each.rev,
+            sha256: each.sha256,
+            deleted: each.deleted,
+            parent: each.parent_key,
+            rank: each.rank,
+            at: each.created_at,
+          })),
+        pending: pending
+          .filter((each) => each.artifact_id === id)
+          .map((each) => ({ block: each.block_key, rev: each.new_rev, at: each.created_at })),
+        parents: new Map(
+          tree
+            .filter((each) => each.document_id === id)
+            .map((each) => [each.section_key, each.parent_key] as const),
+        ),
+      })
+      if (restored) out.add(`${id}/${row.frame}`)
+    }
+    return out
   }
 
   async #sources(taskId: string, turn: number): Promise<SourceEvidence | null> {

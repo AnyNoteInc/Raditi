@@ -335,12 +335,16 @@ const READ_PAGE =
  * How the agent researches (docs/plan/101-harness-reliability.md, Б3, ОН3): a turn of 22.11.2026
  * spent its searches and then guessed addresses for half an hour. Static, so the prefix cache
  * keeps it; it names no tool of one CLI. The line on search engines holds only when
- * `raditi_search_web` is there: without it the open internet of 26.10.2026 stands as it is.
+ * `raditi_search_web` is there: without it the open internet of 26.10.2026 stands as it is. A
+ * remembered address is searched for first (docs/plan/106-harness-followups.md, Н1, НР1): 10 of 11
+ * refusals of a live run were addresses from memory — no ban on them, only the order.
  */
 const RESEARCH =
   '\n## Research\n' +
   '- Before the first search, list the questions the answer needs and plan one search for each, ' +
   'the most important first. What you remember is a lead to check, not a source.\n' +
+  '- An address you only remember: search for the page first while searches are left; open it ' +
+  'from memory only when no search is left.\n' +
   '- Prefer the source itself: the report, the law, the statistics or the announcement of whoever ' +
   'made it. A blog, a news story, Wikipedia or a search excerpt is a retelling: cite it as a ' +
   'retelling, or find the original.\n' +
