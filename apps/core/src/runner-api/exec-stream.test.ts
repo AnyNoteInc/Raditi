@@ -4,6 +4,7 @@ import {
   runnerLimits,
   type AgentEvent,
   type TurnOutputBatch,
+  type TurnRawOutput,
 } from '@repo/domain'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -154,5 +155,103 @@ describe('ExecStream', () => {
     expect(await stream.wait()).toEqual({ code: 0, reason: 'exited' })
     await stream.deliver(batch(0, 10))
     expect(await refusal(stream.deliver(batch(10, 20)))).toEqual({ error: 'COMMAND_CLOSED' })
+  })
+
+  it('hands raw output to the sealed log once, before the batch is journaled (plan 101, К2)', async () => {
+    const stream = new ExecStream(start, ['synthetic-llm-secret'])
+    const order: string[] = []
+    const told: TurnRawOutput[] = []
+    const ended = stream.consume(
+      async (value) => {
+        order.push(`record ${value.to.stdout}`)
+      },
+      (output) => {
+        order.push('raw')
+        told.push(output)
+      },
+    )
+    // Unmasked, as a local executor tells it: the receiver masks the turn credentials itself.
+    const raw = { stdout: ['{"a":1}'], stderr: 'synthetic-llm-secret in stderr\n' }
+    await stream.deliver({ ...batch(0, 10), raw })
+    // A replay of the same batch tells nothing again, nor does a batch without raw output.
+    await stream.deliver({ ...batch(0, 10), raw })
+    await stream.deliver(batch(10, 20))
+    // A gap is refused before anything is told.
+    await refusal(stream.deliver({ ...batch(30, 40), raw: { stderr: 'gap' } }))
+    await stream.exited({ code: 0, reason: 'exited' }, { stdout: ['tail'] })
+    // A retried exit tells nothing again.
+    await stream.exited({ code: 0, reason: 'exited' }, { stdout: ['tail'] })
+    await ended
+    expect(order).toEqual(['raw', 'record 10', 'record 20', 'raw'])
+    expect(told).toEqual([raw, { stdout: ['tail'] }])
+  })
+
+  it('keeps an exit’s raw tail that came before the output was read (re-attach)', async () => {
+    const stream = new ExecStream(start, [])
+    await stream.exited({ code: 0, reason: 'exited' }, { stderr: 'tail\n' })
+    const told: TurnRawOutput[] = []
+    await stream.consume(
+      async () => {},
+      (output) => told.push(output),
+    )
+    expect(told).toEqual([{ stderr: 'tail\n' }])
+  })
+
+  it('passes on a runner’s line cut and counts, and on failure its tail, then the end (plan 102, И5)', async () => {
+    const stream = new ExecStream(start, [])
+    const told: TurnRawOutput[] = []
+    const ended = stream.consume(
+      async () => {},
+      (output) => told.push(output),
+    )
+    await stream.deliver({
+      ...batch(0, 10),
+      raw: { stderr: 'whole\n', stderrCut: true, skipped: { stdoutLines: 2, stderrBytes: 9 } },
+    })
+    stream.fail(new Error('exec lost'), { stderr: 'last\nunfinished' })
+    // A failure told once: a later one, or an exit, tells nothing.
+    stream.fail(new Error('again'), { stderr: 'more' })
+    await stream.exited({ code: 0, reason: 'exited' }, { stderr: 'late' })
+    await expect(ended).rejects.toThrow('exec lost')
+    expect(told).toEqual([
+      { stderr: 'whole\n', stderrCut: 'batch_limit', skipped: { stdoutLines: 2, stderrBytes: 9 } },
+      { stderr: 'last\nunfinished' },
+      { stderrCut: 'ended' },
+    ])
+  })
+
+  it('tells the end of a refused output, but not the refused batch', async () => {
+    const stream = new ExecStream(start, ['synthetic-llm-secret'])
+    const told: TurnRawOutput[] = []
+    const ended = stream.consume(
+      async () => {},
+      (output) => told.push(output),
+    )
+    ended.catch(() => {})
+    await refusal(
+      stream.deliver({
+        ...batch(0, 10, [message('synthetic-llm-secret')]),
+        raw: { stderr: 'synthetic-llm-secret\n' },
+      }),
+    )
+    expect(told).toEqual([{ stderrCut: 'ended' }])
+  })
+
+  it('goes on when the raw receiver throws or none is given', async () => {
+    const stream = new ExecStream(start, [])
+    const record = vi.fn(async () => {})
+    const ended = stream.consume(record, () => {
+      throw new Error('receiver broke')
+    })
+    await stream.deliver({ ...batch(0, 10), raw: { stderr: 'x' } })
+    await stream.exited({ code: 0, reason: 'exited' }, { stderr: 'y' })
+    await ended
+    expect(record).toHaveBeenCalledOnce()
+
+    const { stream: plain, record: plainRecord, ended: plainEnded } = reading()
+    await plain.deliver({ ...batch(0, 10), raw: { stderr: 'x' } })
+    await plain.exited({ code: 0, reason: 'exited' }, { stderr: 'y' })
+    await plainEnded
+    expect(plainRecord).toHaveBeenCalledOnce()
   })
 })

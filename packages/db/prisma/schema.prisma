@@ -209,6 +209,7 @@ model Workspace {
   attachments        Attachment[]
   browserSessions    BrowserSession[]
   webSearchCalls     WebSearchCall[]
+  webPageReads       WebPageRead[]
   pages              Page[]
   pageTrees          PageTree[]
   artifacts          Artifact[]
@@ -1010,13 +1011,18 @@ model Task {
   @@index([projectId, updatedAt(sort: Desc), id(sort: Desc)], map: "tasks_project_updated_idx", where: raw("project_id IS NOT NULL AND deleted_at IS NULL"))
   /// One live quick task per person and workspace (docs/plan/98-quick-edits.md, БПр2).
   @@unique([workspaceId, createdById], map: "tasks_quick_edits_owner_key", where: raw("kind = 'quick_edits' AND deleted_at IS NULL"))
+  /// One live service task «Проверка ответов агента» per workspace (docs/plan/101-harness-reliability.md, К3, ОН20).
+  @@unique([workspaceId], map: "tasks_claims_audit_key", where: raw("kind = 'claims_audit' AND deleted_at IS NULL"))
   @@map("tasks")
 }
 
-/// Must equal taskKinds in @repo/domain.
+/// Must equal taskKinds in @repo/domain. `claims_audit` — the service task «Проверка ответов агента»
+/// of a workspace: the keys of the audits of claims, never billed (docs/plan/101-harness-reliability.md,
+/// К3, ОН20; CHECK tasks_kind_check).
 enum TaskKind {
   chat
   quick_edits
+  claims_audit
 }
 
 /// Must equal taskStatuses in @repo/domain (checked by a test).
@@ -2375,8 +2381,10 @@ model BrowserCheckpoint {
 /// One call of the agent's web search (`raditi_search_web`, spec §20, «Веб-поиск агента —
 /// 08.11.2026»): a row is written, under one lock, before the request leaves for the search
 /// service, so the limits of a turn and of the whole service hold for parallel calls; the calls
-/// of a workspace are counted, not limited (its credits are). Neither the query nor what came
-/// back is kept: only who asked, when, how it ended and how long.
+/// of a workspace are counted, not limited (its credits are). A call refused by a limit or for
+/// want of credits is a row too (`refused_*`, plan 101 С5), which no limit counts. Neither the
+/// query nor what came back is kept: only who asked, when, how it ended and how long, and the
+/// hashes of the result addresses (plan 102, finding B).
 model WebSearchCall {
   id          String    @id @default(uuid(7)) @db.Uuid
   workspaceId String    @map("workspace_id") @db.Uuid
@@ -2385,9 +2393,13 @@ model WebSearchCall {
   sessionId   String    @map("session_id") @db.VarChar(64)
   turnNo      Int       @map("turn_no")
   firstEpoch  Int       @map("first_epoch")
-  /// webSearchStatuses; NULL while the request is out.
+  /// webSearchStatuses, webSearchRefusalStatuses or `refused_busy` (latency 0); NULL while out.
   status      String?   @db.VarChar(24)
   latencyMs   Int?      @map("latency_ms")
+  /// sha256 (hex) of each result address of an `ok` call, normalised (webSearchResultKey of
+  /// @repo/domain): core tells a link of the answer «known from the results» only when it is
+  /// among them (plan 102, finding B; ВП4). Never the phrase, the excerpts or a clear address.
+  resultUrlHashes String[] @default([]) @map("result_url_hashes")
   createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   finishedAt  DateTime? @map("finished_at") @db.Timestamptz(6)
 
@@ -2397,6 +2409,60 @@ model WebSearchCall {
   @@index([workspaceId, createdAt])
   @@index([createdAt])
   @@map("web_search_calls")
+}
+
+/// The journal of `raditi_read_page` (docs/plan/102-harness-eval.md, И2): one row a read, written
+/// best effort by mcp — the host, the HTTP status, the bytes, the code and the time; never the
+/// path, the query or the text of a page. Goes with its workspace; core's sweep deletes rows after
+/// 180 days (the retention of raditi-logs, spec §14).
+model WebPageRead {
+  id          String   @id @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  /// The turn of the read, as its key names it; no foreign key to the task.
+  taskId      String   @map("task_id") @db.Uuid
+  turnNo      Int      @map("turn_no")
+  host        String   @db.VarChar(253)
+  /// The HTTP status of the last answer; 0 — none came.
+  status      Int
+  bytes       Int
+  /// `ok` or a ReadPageCode.
+  code        String   @db.VarChar(40)
+  ms          Int
+  /// Waited for a slot of the reader past its deadline and never left.
+  busy        Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, turnNo])
+  @@index([workspaceId, createdAt])
+  @@index([createdAt])
+  @@map("web_page_reads")
+}
+
+/// A segment of the raw output of a turn's CLI in raditi-logs (docs/plan/101-harness-reliability.md,
+/// К2, ОН19; spec §14): stdout without `raditi_draft` rows and stderr, masked, sealed by core with a
+/// data key of Transit `ws-<workspaceId>`. Only where the objects lie and their size, no text. No
+/// foreign keys: the row outlives its task, and core's sweep removes the objects after 180 days,
+/// then the row.
+model TurnRawLog {
+  id          String    @id @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  taskId      String    @map("task_id") @db.Uuid
+  turnNo      Int       @map("turn_no")
+  /// The lease epoch of the attempt that read the output; `seq` counts its segments from 0.
+  epoch       Int
+  seq         Int
+  /// `tasks/<taskId>/turns/<turnNo>/<id>/` in raditi-logs.
+  prefix      String    @db.VarChar(200)
+  /// Sealed bytes of the parts and the manifest; set with `written_at` once the manifest is stored.
+  sizeBytes   Int?      @map("size_bytes")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  writtenAt   DateTime? @map("written_at") @db.Timestamptz(6)
+
+  @@index([taskId, turnNo])
+  @@index([createdAt])
+  @@map("turn_raw_logs")
 }
 
 /// A published page of a workspace (docs/plan/69-pages.md): one address `<slug>.<PAGES_BASE_DOMAIN>`,
@@ -2872,6 +2938,28 @@ model ArtifactOp {
   @@index([taskId, turnNo])
   @@index([createdAt])
   @@map("artifact_ops")
+}
+
+/// The frames `artifact_layout` drew in a turn and what it found (docs/plan/101-harness-reliability.md,
+/// С7, С2): written by mcp after each render; a frame whose key is unchanged since is not drawn
+/// again in that turn, and core compares them with the frames the turn changed. Only keys and a
+/// count: no report text, nothing of the client. No foreign keys: like `web_search_calls`, the rows
+/// are facts of a turn, and they go with their age.
+model ArtifactLayoutCheck {
+  taskId     String   @map("task_id") @db.Uuid
+  turnNo     Int      @map("turn_no")
+  artifactId String   @map("artifact_id") @db.Uuid
+  frame      String   @db.VarChar(40)
+  /// `canvasThumbKey` of the frame as the turn saw it before the render.
+  thumbKey   String   @map("thumb_key") @db.Char(26)
+  /// ok | problems (CHECK artifact_layout_checks_outcome_check, with `problems`).
+  outcome    String   @db.VarChar(8)
+  problems   Int
+  checkedAt  DateTime @default(now()) @map("checked_at") @db.Timestamptz(6)
+
+  @@id([taskId, turnNo, artifactId, frame])
+  @@index([checkedAt])
+  @@map("artifact_layout_checks")
 }
 
 /// The chats an artifact is in (§7.1, Ар21): created, attached, mentioned or edited there, and the

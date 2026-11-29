@@ -4,7 +4,9 @@ import {
   agentOutputLimits,
   agentTodoLimits,
   agentTodoStatuses,
+  joinDraft,
   type AgentEvent,
+  type JoinedDraft,
 } from '@repo/domain'
 import { z } from 'zod'
 
@@ -28,6 +30,12 @@ import { accessibleTask, taskNotFound } from './access.ts'
  * events' text. A row is given whole, and a journal row is at most 1 MiB (TaskEventTurnJournal).
  */
 export const activityLimits = Object.freeze({ rows: 40, events: 400, text: 256 * 1024 })
+
+/**
+ * How far back a draft a page ends on is looked for its start (plan 101, Б8): rows of one read,
+ * and of all reads. A part of at most a message's length takes a few hundred pieces, one a row.
+ */
+export const draftLookBack = Object.freeze({ rows: 100, total: 400 })
 
 const shownEvent = z.discriminatedUnion('type', [
   z.strictObject({
@@ -224,6 +232,67 @@ const textOf = (event: z.output<typeof shownEvent>): number => {
   }
 }
 
+type DraftKind = JoinedDraft['kind']
+
+/** The finished event of a draft's kind: a piece of an earlier part is never joined across it. */
+const FINISHED: Readonly<Record<DraftKind, AgentEvent['type']>> = {
+  text: 'message',
+  reasoning: 'reasoning',
+}
+
+/** The draft a page shows of what is joined: the answer of a result, never the object itself. */
+const shownDraft = (draft: JoinedDraft) =>
+  shownActivity({ type: 'draft', kind: draft.kind, text: draft.text })
+
+type Page = (where: {
+  id: { gt: bigint } | { lt: bigint }
+  order: 'asc' | 'desc'
+}) => Promise<{ id: bigint; payload: unknown }[]>
+
+const eventsOf = (payload: unknown): unknown[] => {
+  const events = (payload as { events?: unknown } | null)?.events
+  return Array.isArray(events) ? events : []
+}
+
+/**
+ * The draft a page ends on, joined with the pieces of its part journaled before `before` — the
+ * row its first piece read is in (plan 101, Б8): back from there, each piece that ends where the
+ * held text begins, up to the part's start. A gap, the finished event of an earlier part, or
+ * draftLookBack.total rows read leave the draft as far as it is held: a viewer sees its later words.
+ */
+async function draftFromStart(page: Page, held: JoinedDraft, before: bigint): Promise<JoinedDraft> {
+  let draft = held
+  let read = 0
+  let below = before
+  while (read < draftLookBack.total) {
+    const rows = await page({ id: { lt: below }, order: 'desc' })
+    if (rows.length === 0) return draft
+    for (const row of rows) {
+      read += 1
+      below = row.id
+      const list = eventsOf(row.payload)
+      for (let index = list.length - 1; index >= 0; index -= 1) {
+        const parsed = agentEventSchema.safeParse(list[index])
+        if (!parsed.success) continue
+        const event = parsed.data
+        if (event.type === FINISHED[draft.kind]) return draft
+        if (event.type !== 'draft' || event.kind !== draft.kind) continue
+        const from = event.from ?? 0
+        if (
+          from + event.text.length !== draft.start ||
+          event.text.length + draft.text.length > agentOutputLimits.messageText
+        )
+          return draft
+        draft = { ...draft, text: event.text + draft.text, start: from }
+        if (from === 0) return draft
+      }
+      if (read >= draftLookBack.total) return draft
+    }
+    if (rows.length < draftLookBack.rows) return draft
+  }
+  return draft
+}
+
 /**
  * `task.activity`: the agent's events of one turn after the cursor, for a member of the task's
  * workspace. A row or an event that no longer reads is passed over; the cursor still moves past
@@ -248,24 +317,47 @@ export async function readTurnActivity(
     where: { taskId_turnNo: { taskId: task.id, turnNo: input.turn } },
     select: { id: true },
   })
-  const page = (where: Prisma.TaskEventWhereInput) =>
+  const ofSource = (
+    where: Prisma.TaskEventWhereInput,
+    id: { gt: bigint } | { lt: bigint },
+    order: 'asc' | 'desc',
+    count: number,
+  ) =>
     db.taskEvent.findMany({
-      where: { ...where, type: 'turn.output', id: { gt: after } },
-      orderBy: { id: 'asc' },
-      take,
+      where: { ...where, type: 'turn.output', id },
+      orderBy: { id: order },
+      take: count,
       select: { id: true, payload: true },
     })
-  const [ofTurn, turnless] = await Promise.all([
-    turn === null ? [] : page({ turnId: turn.id }),
-    page({ taskId: task.id, turnId: null, payload: { path: ['turn'], equals: input.turn } }),
-  ])
-  const rows = [...ofTurn, ...turnless]
-    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-    .slice(0, take)
+  /** Rows of the turn and its turnless rows, in `order`, at most `count`. */
+  const rowsOfTurn = async (
+    id: { gt: bigint } | { lt: bigint },
+    order: 'asc' | 'desc',
+    count: number,
+  ) => {
+    const [ofTurn, turnless] = await Promise.all([
+      turn === null ? [] : ofSource({ turnId: turn.id }, id, order, count),
+      ofSource(
+        { taskId: task.id, turnId: null, payload: { path: ['turn'], equals: input.turn } },
+        id,
+        order,
+        count,
+      ),
+    ])
+    const sign = order === 'asc' ? 1 : -1
+    return [...ofTurn, ...turnless]
+      .sort((a, b) => (a.id < b.id ? -sign : a.id > b.id ? sign : 0))
+      .slice(0, count)
+  }
+  const rows = await rowsOfTurn({ gt: after }, 'asc', take)
   let more = rows.length > activityLimits.rows
   const events: ActivityEvent[] = []
   let cursor = input.after
   let text = 0
+  // What is joined of each kind's draft, and the row its first piece on this page is in.
+  const held: Partial<Record<DraftKind, { draft: JoinedDraft; since: bigint }>> = {}
+  // A draft stands only until the next event the page shows: it gets the last one, not each.
+  let trailing: { kind: DraftKind; id: string } | null = null
   for (const row of rows.slice(0, activityLimits.rows)) {
     // A row is given whole: once a page holds enough, the next row waits for the next page.
     if (events.length >= activityLimits.events || text >= activityLimits.text) {
@@ -273,21 +365,43 @@ export async function readTurnActivity(
       break
     }
     cursor = String(row.id)
-    const payload = row.payload as { events?: unknown } | null
-    const list = Array.isArray(payload?.events) ? payload.events : []
-    list.forEach((raw, index) => {
+    eventsOf(row.payload).forEach((raw, index) => {
       const parsed = agentEventSchema.safeParse(raw)
-      const shown = parsed.success ? shownActivity(parsed.data) : null
-      if (shown === null) return
-      // A draft stands only until the next event: the page gets the last one, not each.
-      const last = events.at(-1)
-      if (last?.type === 'draft') {
-        events.pop()
-        text -= textOf(last)
+      if (!parsed.success) return
+      const event = parsed.data
+      if (event.type === 'draft') {
+        // A piece of a part (plan 101, Б8): the page shows the part's text joined so far.
+        const before = held[event.kind]
+        const draft = joinDraft(before?.draft ?? null, event)
+        const joined = before !== undefined && draft.start === before.draft.start
+        held[event.kind] = { draft, since: joined ? before.since : row.id }
+        trailing = { kind: event.kind, id: `${row.id}:${index}` }
+        return
       }
+      if (event.type === FINISHED.text) delete held.text
+      if (event.type === FINISHED.reasoning) delete held.reasoning
+      const shown = shownActivity(event)
+      if (shown === null) return
+      trailing = null
       events.push({ id: `${row.id}:${index}`, ...shown })
       text += textOf(shown)
     })
+  }
+  const ending = trailing as { kind: DraftKind; id: string } | null
+  const open = ending === null ? undefined : held[ending.kind]
+  if (ending !== null && open !== undefined) {
+    // Its part began before this page: the text is looked for back from there.
+    const draft =
+      open.draft.start === 0
+        ? open.draft
+        : await draftFromStart(
+            ({ id, order }) => rowsOfTurn(id, order, draftLookBack.rows),
+            open.draft,
+            open.since,
+          )
+    // Words without their start may be the middle of a result object: only a thought is shown so.
+    const shown = draft.start === 0 || draft.kind === 'reasoning' ? shownDraft(draft) : null
+    if (shown !== null) events.push({ id: ending.id, ...shown })
   }
   return { events, cursor, more }
 }

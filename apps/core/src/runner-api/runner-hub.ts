@@ -723,7 +723,7 @@ export class RunnerHub implements OnApplicationShutdown {
         const exec = live.exec
         if (!exec || exec.execId !== report.execId) throw RunnerApiError.of('COMMAND_CLOSED')
         if (report.type === 'output') await exec.deliver(report)
-        else await exec.exited(report.exit)
+        else await exec.exited(report.exit, report.raw)
         return
       }
       case 'quiesced':
@@ -792,7 +792,7 @@ export class RunnerHub implements OnApplicationShutdown {
           this.#reject(open, error)
           live.commands.delete(report.commandId)
           live.answered.add(report.commandId)
-        } else if (live.exec) live.exec.fail(error)
+        } else if (live.exec) live.exec.fail(error, report.raw)
         else
           for (const open of live.commands.values())
             if (open.command.type !== 'destroy') this.#reject(open, error)

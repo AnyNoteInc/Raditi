@@ -49,6 +49,27 @@ describe('feedEntries', () => {
     expect(liveSteps(rows, headOf({ status: 'awaiting_user', task: { turnNo: 1 } }))).toEqual([])
   })
 
+  it('shows a line of the platform written after the client’s next words in its turn (plan 102, И4)', () => {
+    const audit: FeedRow = {
+      id: '4',
+      at: '2026-10-17T09:03:00.000Z',
+      type: 'feed.facts',
+      layout: null,
+      sources: null,
+      claims: [{ kind: 'unsourced', quote: '29,6 ГВт' }],
+      turn: 1,
+    }
+    const rows: FeedRow[] = [requestRow('1'), resultRow('2', 1), requestRow('3'), audit]
+    expect(feedEntries(rows, null).map((entry) => entry.key)).toEqual(['1', '2', '4', '3'])
+    // A row of an older writer, without its turn, keeps the place of its id.
+    const { turn: _turn, ...old } = audit
+    expect(
+      feedEntries([requestRow('1'), resultRow('2', 1), requestRow('3'), old], null).map(
+        (entry) => entry.key,
+      ),
+    ).toEqual(['1', '2', '3', '4'])
+  })
+
   it('puts the agent’s answer before the card of the changes it made', () => {
     // The platform writes the candidate of a pass just before its result.
     const rows: FeedRow[] = [requestRow('1'), candidateRow('2', 1), resultRow('3', 1)]

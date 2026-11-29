@@ -19,21 +19,24 @@ type Row = {
   purgeAfter: string | null
 }
 
-const { list, create, trash, restore, push, projects, keep, thumbs } = vi.hoisted(() => ({
-  list: vi.fn<(input: { filter: string; query?: string; cursor?: unknown }) => Promise<Row[]>>(),
-  create: vi.fn(async (_input: unknown) => ({ id: '019f1a21-1800-7f00-8abc-0000000000aa' })),
-  trash: vi.fn(async (_input: unknown) => ({ purgeAfter: '2026-12-20T10:00:00.000Z' })),
-  restore: vi.fn(async (_input: unknown) => true),
-  push: vi.fn(),
-  projects: vi.fn(async () => ({
-    items: [{ id: '019f1a21-1800-7f00-8abc-0000000000bb', name: 'Пекарня', archived: false }],
-  })),
-  keep: vi.fn(),
-  thumbs: vi.fn(async (_input: { artifactId: string }) => ({
-    thumbs: [{ frame: 'home', width: 1280, url: '/api/artifact-thumbs/a/home-1280.jpg' }],
-    pending: false,
-  })),
-}))
+const { list, create, trash, restore, emptyTrash, push, projects, keep, thumbs } = vi.hoisted(
+  () => ({
+    list: vi.fn<(input: { filter: string; query?: string; cursor?: unknown }) => Promise<Row[]>>(),
+    create: vi.fn(async (_input: unknown) => ({ id: '019f1a21-1800-7f00-8abc-0000000000aa' })),
+    trash: vi.fn(async (_input: unknown) => ({ purgeAfter: '2026-12-20T10:00:00.000Z' })),
+    restore: vi.fn(async (_input: unknown) => true),
+    emptyTrash: vi.fn(async (_input: unknown) => ({ purged: 1 })),
+    push: vi.fn(),
+    projects: vi.fn(async () => ({
+      items: [{ id: '019f1a21-1800-7f00-8abc-0000000000bb', name: 'Пекарня', archived: false }],
+    })),
+    keep: vi.fn(),
+    thumbs: vi.fn(async (_input: { artifactId: string }) => ({
+      thumbs: [{ frame: 'home', width: 1280, url: '/api/artifact-thumbs/a/home-1280.jpg' }],
+      pending: false,
+    })),
+  }),
+)
 
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }))
 vi.mock('@/components/chat/chat-draft', () => ({ keepChatDraft: keep }))
@@ -77,6 +80,7 @@ vi.mock('@/trpc/client', () => ({
       create: mutation(create),
       trash: mutation(trash),
       restore: mutation(restore),
+      emptyTrash: mutation(emptyTrash),
       // Invitations (plan 88, 88.16-2): none here.
       myInvites: {
         queryKey: () => ['artifact', 'myInvites'],
@@ -284,6 +288,31 @@ describe('«Артефакты» (plan 88, Ар50; plan 93, АТ9)', () => {
     expect(screen.getByText(/Удалится 20 декабря/)).toBeTruthy()
     fireEvent.click(back)
     await waitFor(() => expect(restore).toHaveBeenCalled())
+  })
+
+  it('empties the trash only after the confirmation', async () => {
+    list.mockImplementation(async (input) =>
+      input.filter === 'trash' ? [row({ purgeAfter: '2026-12-20T10:00:00.000Z' })] : [row()],
+    )
+    show()
+    // Not offered outside the trash.
+    await screen.findByRole('button', { name: 'Действия с «Тексты для сайта»' })
+    expect(screen.queryByRole('button', { name: 'Очистить корзину' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Корзина' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Очистить корзину' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Очистить корзину?' })
+    expect(within(dialog).getByText(/удалятся навсегда/)).toBeTruthy()
+    // «Не очищать» changes nothing.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Не очищать' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(emptyTrash).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Очистить корзину' }))
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Удалить навсегда' }),
+    )
+    await waitFor(() => expect(emptyTrash).toHaveBeenCalledTimes(1))
+    expect(await screen.findByText('Корзина очищена. Удалено артефактов: 1.')).toBeTruthy()
   })
 
   it('offers the four kinds and one request, and the agent starts in a new chat', async () => {

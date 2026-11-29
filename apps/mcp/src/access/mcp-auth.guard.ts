@@ -10,6 +10,7 @@ import { MCP_ACCESS, type McpAccessStore, type McpTurnAccess } from './mcp-acces
 import {
   MCP_SECURITY,
   MCP_UNATTENDED_REFUSAL,
+  mcpArgumentsRefusal,
   mcpBodyAllowed,
   mcpCallNeedsClient,
   mcpHeadersAllowed,
@@ -90,8 +91,13 @@ export class McpAuthGuard implements CanActivate {
     // the body is judged by its family.
     if (req.method === 'POST' && authorized.unattended && mcpCallNeedsClient(req.body))
       throw new McpToolRefusal(mcpErrorId(req.body), MCP_UNATTENDED_REFUSAL)
-    if (req.method === 'POST' && !mcpBodyAllowed(req.body, families))
+    if (req.method === 'POST' && !mcpBodyAllowed(req.body, families)) {
+      // A tool of the turn whose arguments alone are wrong: its own refusal with the fields to fix,
+      // in the words of the platform's schema (plan 101, С3, ОН15); anything else — a bare 400.
+      const refusal = mcpArgumentsRefusal(req.body, families)
+      if (refusal) throw new McpToolRefusal(mcpErrorId(req.body), refusal)
       fail(400, 'Invalid MCP request')
+    }
     // The SDK's Node/Web adapter rejects noncanonical IPv6 spellings when constructing a
     // Request URL. Only after exact-host validation, forward the same canonical authority.
     req.headers.host = new URL(`http://${req.headers.host}`).host

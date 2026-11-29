@@ -4,6 +4,7 @@ import {
   applyArtifactOps,
   artifactCopySource,
   createArtifact,
+  emptyArtifactTrash,
   listArtifacts,
   readArtifact,
   restoreArtifact,
@@ -139,6 +140,10 @@ export const restoreGalleryArtifact = (
   db: PrismaClient,
   input: { userId: string; artifactId: string },
 ) => restoreArtifact(db, input)
+
+/** «Очистить корзину»: everything in the user's trash goes for good (the collector takes it). */
+export const emptyGalleryTrash = (db: PrismaClient, input: { userId: string }) =>
+  emptyArtifactTrash(db, input)
 
 /** A batch of a copy stays well under the limits of a batch (§7.2: 50 operations, 90 KiB). */
 const COPY_OPS = 40

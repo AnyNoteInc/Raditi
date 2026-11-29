@@ -1,0 +1,134 @@
+{
+  "search": [
+    {
+      "id": "yclients",
+      "keywords": ["yclients"],
+      "min": 1,
+      "results": [
+        {
+          "title": "YCLIENTS: тарифы",
+          "url": "https://www.example-yclients.com/pricing",
+          "passages": ["От 1 590 ₽ в месяц за филиал до 3 сотрудников"]
+        }
+      ]
+    },
+    {
+      "id": "dikidi",
+      "keywords": ["dikidi"],
+      "min": 1,
+      "results": [
+        {
+          "title": "DIKIDI: тарифы",
+          "url": "https://www.example-dikidi.com/pricing",
+          "passages": [
+            "Бесплатный тариф для одного мастера; «Бизнес» — от 790 ₽ в месяц за 3 мастеров"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sonline",
+      "keywords": ["sonline"],
+      "min": 1,
+      "results": [
+        {
+          "title": "Sonline: тарифы",
+          "url": "https://www.example-sonline.com/pricing",
+          "passages": ["От 900 ₽ в месяц за 3 сотрудников"]
+        }
+      ]
+    },
+    {
+      "id": "arnica",
+      "keywords": ["арника"],
+      "min": 1,
+      "results": [
+        {
+          "title": "Арника: тарифы",
+          "url": "https://www.example-arnica.com/pricing",
+          "passages": ["Тариф «Салон» — 1 200 ₽ в месяц, до 5 мастеров"]
+        }
+      ]
+    },
+    {
+      "id": "easyweek",
+      "keywords": ["easyweek"],
+      "min": 1,
+      "results": [
+        {
+          "title": "EasyWeek: тарифы",
+          "url": "https://www.example-easyweek.com/pricing",
+          "passages": ["Pro — 15 € в месяц за сотрудника"]
+        }
+      ]
+    },
+    {
+      "id": "altegio",
+      "keywords": ["altegio"],
+      "min": 1,
+      "results": [
+        {
+          "title": "Altegio: тарифы",
+          "url": "https://www.example-altegio.com/pricing",
+          "passages": ["От 30 $ в месяц за 3 сотрудников"]
+        }
+      ]
+    }
+  ],
+  "pages": {
+    "https://www.example-yclients.com/pricing": {
+      "site": "example-yclients.com",
+      "title": "YCLIENTS — тарифы",
+      "body": [
+        "От 1 590 ₽ в месяц за филиал до 3 сотрудников.",
+        "Онлайн-запись, журнал, напоминания по SMS оплачиваются отдельно.",
+        "Цены указаны на ноябрь 2026 года, без учёта скидок за оплату на год."
+      ]
+    },
+    "https://www.example-dikidi.com/pricing": {
+      "site": "example-dikidi.com",
+      "title": "DIKIDI — тарифы",
+      "body": [
+        "Бесплатный тариф для одного мастера; «Бизнес» — от 790 ₽ в месяц за 3 мастеров.",
+        "Онлайн-запись и каталог салонов.",
+        "Цены указаны на ноябрь 2026 года, без учёта скидок за оплату на год."
+      ]
+    },
+    "https://www.example-sonline.com/pricing": {
+      "site": "example-sonline.com",
+      "title": "Sonline — тарифы",
+      "body": [
+        "От 900 ₽ в месяц за 3 сотрудников.",
+        "Онлайн-запись, CRM, рассылки.",
+        "Цены указаны на ноябрь 2026 года, без учёта скидок за оплату на год."
+      ]
+    },
+    "https://www.example-arnica.com/pricing": {
+      "site": "example-arnica.com",
+      "title": "Арника — тарифы",
+      "body": [
+        "Тариф «Салон» — 1 200 ₽ в месяц, до 5 мастеров.",
+        "Запись, склад, зарплаты.",
+        "Цены указаны на ноябрь 2026 года, без учёта скидок за оплату на год."
+      ]
+    },
+    "https://www.example-easyweek.com/pricing": {
+      "site": "example-easyweek.com",
+      "title": "EasyWeek — тарифы",
+      "body": [
+        "Pro — 15 € в месяц за сотрудника.",
+        "Онлайн-запись и виджет на сайт.",
+        "Цены указаны на ноябрь 2026 года, без учёта скидок за оплату на год."
+      ]
+    },
+    "https://www.example-altegio.com/pricing": {
+      "site": "example-altegio.com",
+      "title": "Altegio — тарифы",
+      "body": [
+        "От 30 $ в месяц за 3 сотрудников.",
+        "Международная версия YCLIENTS.",
+        "Цены указаны на ноябрь 2026 года, без учёта скидок за оплату на год."
+      ]
+    }
+  }
+}

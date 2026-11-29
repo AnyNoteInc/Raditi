@@ -81,8 +81,10 @@ async function treeListing(rt, stand) {
   const listed = await rt.run('git', ['-C', rt.root, 'ls-files', '-co', '--exclude-standard', '-z'])
   const present = []
   const entries = []
-  // The stand itself is no part of what the copy builds: editing it keeps the builds.
-  const own = (path) => path.startsWith(stand.own)
+  // The stand itself is no part of what the copy builds: editing it keeps the builds. `own` is a
+  // folder, or a list of path prefixes for a stand whose files lie in more than one place.
+  const owns = [stand.own].flat()
+  const own = (path) => owns.some((prefix) => path.startsWith(prefix))
   for (const path of listed.output.split('\0').filter((path) => copyablePath(path) && !own(path))) {
     const entry = await lstat(join(rt.root, path)).catch(() => null)
     if (entry === null || entry.isDirectory()) continue

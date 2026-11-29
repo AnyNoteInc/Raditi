@@ -138,8 +138,15 @@ export const runnerTimings = Object.freeze({
 export const runnerLimits = Object.freeze({
   /** Serialized events of one output report. */
   outputBatchBytes: 1024 * 1024,
-  /** A JSON request body: an output batch plus its envelope. */
-  bodyBytes: 1024 * 1024 + 64 * 1024,
+  /**
+   * Serialized raw output one output or exit report carries for the sealed log
+   * (docs/plan/101-harness-reliability.md, К2): the runner drops what does not fit, with a marker.
+   */
+  rawBatchBytes: 1024 * 1024,
+  /** Raw stdout lines of one report: bounds the parse, the bytes bound the rest. */
+  rawLines: 16_384,
+  /** A JSON request body: an output batch, its raw output and their envelope. */
+  bodyBytes: 2 * 1024 * 1024 + 64 * 1024,
   commands: 64,
   /**
    * The turns one runner may hold: not a limit of turns but of the protocol's lists (owner's
@@ -558,6 +565,51 @@ export const runnerFailureCodes = [
 ] as const
 export type RunnerFailureCode = (typeof runnerFailureCodes)[number]
 
+/**
+ * The raw output of the agent's CLI an output, exit or failure report carries for core's sealed log
+ * (TurnRawOutput, docs/plan/101-harness-reliability.md, К2; docs/plan/102-harness-eval.md, И5):
+ * complete stdout lines without the wrapper's draft rows, and stderr text as read — an unfinished
+ * last line included — since the runner's previous report; unmasked, as a local executor hands
+ * them over; core masks them before they are stored. Optional: an older runner sends none, and
+ * core then logs nothing of that exec.
+ *
+ * `stderrCut`: the runner dropped stderr at the batch limit, so the stderr line in progress there
+ * is cut. Core masks stderr by whole lines and holds an unfinished line until its newline; on this
+ * signal it discards that line — never flushes its start, which may be half of a secret no mask
+ * matches — and marks the drop itself. The next stderr the runner sends starts a new line.
+ * `skipped`: what the runner dropped at the batch limit, for core's metric. Both optional (И5): an
+ * older runner sends neither, and an older core refuses them (deploy core first).
+ */
+export const runnerRawOutputSchema = z
+  .object({
+    stdout: z.array(z.string()).min(1).max(runnerLimits.rawLines).optional(),
+    stderr: z.string().min(1).optional(),
+    stderrCut: z.literal(true).optional(),
+    skipped: z
+      .object({
+        stdoutLines: z.number().int().positive().optional(),
+        stderrBytes: z.number().int().positive().optional(),
+      })
+      .strict()
+      .refine((value) => value.stdoutLines !== undefined || value.stderrBytes !== undefined, {
+        message: 'skipped names nothing',
+      })
+      .optional(),
+  })
+  .strict()
+  .superRefine((value, ctx) => {
+    if (
+      value.stdout === undefined &&
+      value.stderr === undefined &&
+      value.stderrCut === undefined &&
+      value.skipped === undefined
+    )
+      ctx.addIssue({ code: 'custom', message: 'raw output carries nothing' })
+    if (new TextEncoder().encode(JSON.stringify(value)).byteLength > runnerLimits.rawBatchBytes)
+      ctx.addIssue({ code: 'custom', message: 'raw output exceeds its limit' })
+  })
+export type RunnerRawOutput = z.infer<typeof runnerRawOutputSchema>
+
 const report = <K extends string, T extends z.ZodRawShape>(type: K, shape: T) =>
   z
     .object({
@@ -591,8 +643,14 @@ export const runnerReportSchema = z
       from: execCursorSchema,
       to: execCursorSchema,
       events: z.array(agentEventSchema).max(runnerLimits.events),
+      raw: runnerRawOutputSchema.optional(),
     }),
-    report('exited', { execId: sandboxRef, exit: execExitSchema }),
+    /** `raw`: what the runner read after its last output batch. */
+    report('exited', {
+      execId: sandboxRef,
+      exit: execExitSchema,
+      raw: runnerRawOutputSchema.optional(),
+    }),
     report('quiesced', { commandId: uuid }),
     /**
      * Sent after both candidate parts of a capture with `baseSha` (docs/plan/84-projects.md,
@@ -619,6 +677,12 @@ export const runnerReportSchema = z
       commandId: uuid.optional(),
       code: z.enum(runnerFailureCodes),
       /**
+       * A failed exec (no command): the raw output read after the last accepted output batch
+       * (docs/plan/102-harness-eval.md, И5); core masks it, and drops the unfinished last stderr
+       * line, as the output ended without it.
+       */
+      raw: runnerRawOutputSchema.optional(),
+      /**
        * Answers a prepare: it created no container, or its provider removed the one it created.
        * Core may then free the site at once (spec §8).
        */
@@ -633,6 +697,8 @@ export const runnerReportSchema = z
       ctx.addIssue({ code: 'custom', message: 'expected both candidate parts or neither' })
     if (value.type === 'failed' && value.absent && value.commandId === undefined)
       ctx.addIssue({ code: 'custom', message: 'only the answer to a prepare can be absent' })
+    if (value.type === 'failed' && value.raw !== undefined && value.commandId !== undefined)
+      ctx.addIssue({ code: 'custom', message: 'only a failed exec carries raw output' })
     if (value.type !== 'output') return
     if (value.to.stdout < value.from.stdout || value.to.stderr < value.from.stderr)
       ctx.addIssue({ code: 'custom', message: 'the output cursor moved backwards' })

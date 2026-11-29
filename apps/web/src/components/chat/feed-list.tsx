@@ -22,6 +22,7 @@ import {
   feedFailureOpenTextOf,
   feedFileLeftText,
   feedArtifactLeftText,
+  feedFactsText,
   feedDocLeftText,
   feedMemoryLeftText,
   feedRepoLeftText,
@@ -1065,6 +1066,12 @@ const RowView = memo(function RowView({
     // Writes of the turn the check sent back (docs/plan/88-artifacts.md, Ар19): never why.
     case 'feed.artifact_left':
       return <Note text={feedArtifactLeftText(row)} />
+    // What the platform found unchecked in the turn (plan 101, С2, ОН13): its own line below the
+    // answer, never the agent's words; nothing when the row has nothing to tell.
+    case 'feed.facts': {
+      const text = feedFactsText(row)
+      return text === '' ? null : <Note text={text} />
+    }
     // What the end of a pass did with the memory (docs/plan/84-projects.md, ПР18; P-chat).
     case 'feed.memory_change':
       return <FeedMemoryChange entryId={row.entryId} action={row.action} text={row.text} />

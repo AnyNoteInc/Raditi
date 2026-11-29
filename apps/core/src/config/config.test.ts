@@ -168,6 +168,14 @@ describe('loadConfig — development', () => {
       )
   })
 
+  it('audits the claims of a turn by default outside production, off in it (plan 101, К3)', () => {
+    expect(loadConfig(devEnv).claimsAudit).toBe(true)
+    expect(loadConfig({ ...devEnv, CLAIMS_AUDIT: 'off' }).claimsAudit).toBe(false)
+    expect(loadConfig(prodEnv()).claimsAudit).toBe(false)
+    expect(loadConfig(prodEnv({ CLAIMS_AUDIT: 'on' })).claimsAudit).toBe(true)
+    expect(problemsOf({ ...devEnv, CLAIMS_AUDIT: 'yes' })[0]).toMatch(/^CLAIMS_AUDIT:/)
+  })
+
   it('keeps the container of a completed turn warm for SANDBOX_WARM_MINUTES, only in core', () => {
     expect(loadConfig(devEnv).sandboxWarmMs).toBe(10 * 60_000)
     expect(loadConfig({ ...devEnv, SANDBOX_WARM_MINUTES: '3' }).sandboxWarmMs).toBe(3 * 60_000)

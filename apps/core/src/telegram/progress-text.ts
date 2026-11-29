@@ -39,7 +39,7 @@ export function elapsedText(ms: number): string {
 function toolText(tool: string): string {
   const name = tool.replace(/^raditi_/, '')
   if (name === 'search_web') return 'Ищет в интернете'
-  if (name === 'webfetch') return 'Читает страницу в интернете'
+  if (name === 'webfetch' || name === 'read_page') return 'Читает страницу в интернете'
   if (name === 'web_open') return 'Открывает страницу'
   if (name === 'web_upload') return 'Загружает файл на сайт'
   if (name === 'web_download') return 'Скачивает файл с сайта'

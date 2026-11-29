@@ -98,6 +98,7 @@ export {
   artifactExcerpt,
   artifactGalleryFilters,
   artifactGallerySorts,
+  emptyArtifactTrash,
   listArtifacts,
   type ArtifactGalleryCursor,
   type ArtifactGalleryFilter,
@@ -365,6 +366,7 @@ export {
 } from './scheduled-tasks.ts'
 export {
   admitInWindow,
+  countInWindow,
   hashPagePassword,
   pagePasswordProblem,
   verifyPagePassword,
@@ -625,3 +627,27 @@ export {
   type QuickEditRow,
   type QuickTaskAttempt,
 } from './quick-edits.ts'
+export {
+  TURN_RAW_LOG_RETENTION_DAYS,
+  deleteTurnRawLog,
+  listExpiredTurnRawLogs,
+  listOrphanTurnRawLogs,
+  listTurnRawLogs,
+  markTurnRawLogWritten,
+  openTurnRawLog,
+  turnRawLogPrefix,
+  type OpenedTurnRawLog,
+  type StoredTurnRawLog,
+} from './turn-raw-logs.ts'
+export {
+  ARTIFACT_LAYOUT_CHECK_RETENTION_DAYS,
+  WEB_SEARCH_CALL_RETENTION_DAYS,
+  deleteExpiredLayoutChecks,
+  deleteExpiredWebSearchCalls,
+} from './usage-retention.ts'
+export {
+  WEB_PAGE_READ_RETENTION_DAYS,
+  deleteExpiredWebPageReads,
+  recordWebPageRead,
+  type WebPageReadInput,
+} from './web-page-reads.ts'

@@ -165,6 +165,8 @@ export const OPERATOR_SCRIPTS = {
     'billing-refunds-needed.mjs',
     'billing-settle-payment.mjs',
     'billing-stop-renewal.mjs',
+    // The metrics of the harness before and after a release (docs/plan/106-harness-followups.md, Н5).
+    'harness-metrics.mjs',
     // The pool and the windows of the workspaces (docs/plan/71-usage-limits.md, §4.4).
     'llm-plan-rates.mjs',
     'llm-usage.mjs',
@@ -175,6 +177,10 @@ export const OPERATOR_SCRIPTS = {
     // The support's take-down and return of a site of pages (docs/plan/73-pages-sites.md, Дер18).
     'pages-return.mjs',
     'pages-take-down.mjs',
+    // The post-mortem of a task's turns and the reading of the sealed raw log of a turn
+    // (docs/plan/101-harness-reliability.md, С6, К2).
+    'turn-postmortem.mjs',
+    'turn-raw-log.mjs',
   ],
   llm: [
     'subscription-login.mjs',

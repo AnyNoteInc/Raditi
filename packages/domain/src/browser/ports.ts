@@ -49,7 +49,7 @@ type ByRef<T> = Omit<T, 'observation'>
  * worker's own (`observe`, the tab methods, its state, `verify`, `screenshot`, `downloads`).
  */
 export type CloudBrowserAction =
-  | ActionOf<'web_open'>
+  | Omit<ActionOf<'web_open'>, 'observe'>
   | ByRef<ActionOf<'web_click'>>
   | ByRef<ActionOf<'web_fill'>>
   | ActionOf<'web_type'>

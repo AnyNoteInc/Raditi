@@ -9,6 +9,7 @@ import {
   runnerCandidatePath,
   runnerHeaders,
   runnerKeyPath,
+  runnerLimits,
   SANDBOX_SECRETS_DIR,
   outboxLimits,
   type RunnerCommand,
@@ -239,7 +240,9 @@ describe('RunnerApiServer', () => {
       debug: true,
     })
     expect(extra.status).toBe(400)
-    const huge = await f.json(runnerApiPaths.reports, { padding: 'x'.repeat(2 * 1024 * 1024) })
+    const huge = await f.json(runnerApiPaths.reports, {
+      padding: 'x'.repeat(runnerLimits.bodyBytes + 1),
+    })
     expect(huge.status).toBe(413)
     expect(await huge.json()).toEqual({ error: 'TOO_LARGE' })
   })

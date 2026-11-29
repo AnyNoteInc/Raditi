@@ -18,18 +18,29 @@ import { artifactLimits } from './limits.ts'
  */
 
 const rev = z.number().int().min(0).max(2_147_483_647)
+/** `null` here is the first place (or the top level), never «absent». */
 const after = artifactBlockKeySchema.nullable()
+
+/**
+ * An optional field where `null` means the same as leaving it out (plan 101, Б6, ОН7): a model
+ * often writes `content: null` for «no content». The type stays `T | undefined` — the database and
+ * tRPC never see a null —, and the JSON schema the model reads still names only `T`. Not for a field
+ * where null means something (`after`, `project`).
+ */
+export function absentIfNull<T extends z.ZodType>(schema: T) {
+  return z.preprocess((value) => (value === null ? undefined : value), schema.optional())
+}
 
 export const artifactInsertOpSchema = z.strictObject({
   op: z.literal('insert'),
   /** The block's own id by the rule of `section_key`; otherwise the server gives one. */
-  block: artifactBlockKeySchema.optional(),
+  block: absentIfNull(artifactBlockKeySchema),
   after,
-  parent: artifactBlockKeySchema.optional(),
+  parent: absentIfNull(artifactBlockKeySchema),
   kind: artifactBlockKindSchema,
-  content: z.string().optional(),
-  props: artifactPropsSchema.optional(),
-  intent: artifactIntentSchema.optional(),
+  content: absentIfNull(z.string()),
+  props: absentIfNull(artifactPropsSchema),
+  intent: absentIfNull(artifactIntentSchema),
 })
 export const artifactReplaceOpSchema = z.strictObject({
   op: z.literal('replace'),
@@ -37,7 +48,7 @@ export const artifactReplaceOpSchema = z.strictObject({
   ifRev: rev,
   content: z.string(),
   /** Text properties (a heading, a name of a frame) change here, under `ifRev` (Ар15). */
-  props: artifactPropsSchema.optional(),
+  props: absentIfNull(artifactPropsSchema),
 })
 export const artifactEditOpSchema = z.strictObject({
   op: z.literal('edit'),
@@ -50,7 +61,7 @@ export const artifactMoveOpSchema = z.strictObject({
   block: artifactBlockKeySchema,
   ifRev: rev,
   after,
-  parent: artifactBlockKeySchema.optional(),
+  parent: absentIfNull(artifactBlockKeySchema),
 })
 export const artifactDeleteOpSchema = z.strictObject({
   op: z.literal('delete'),

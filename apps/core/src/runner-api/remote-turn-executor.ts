@@ -34,6 +34,7 @@ import {
   type TurnExecutor,
   type TurnOutputBatch,
   type TurnPrepareInput,
+  type TurnRawOutput,
   type TurnRestoreSource,
   type TurnSealInput,
   type TurnTakeover,
@@ -487,8 +488,11 @@ class RemoteAgentExec implements TurnAgentExec {
     return this.stream.execId
   }
 
-  output(record: (batch: TurnOutputBatch) => Promise<void>): Promise<void> {
-    return this.stream.consume(record)
+  output(
+    record: (batch: TurnOutputBatch) => Promise<void>,
+    raw?: (output: TurnRawOutput) => void,
+  ): Promise<void> {
+    return this.stream.consume(record, raw)
   }
 
   wait() {

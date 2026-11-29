@@ -115,9 +115,10 @@ export const DIALOG_SEARCH_TEXT = 100
 
 /**
  * A chat that is shown (К34): not deleted, and not of a project in the trash — its chats go there
- * with it (docs/plan/84-projects.md, ПР20).
+ * with it (docs/plan/84-projects.md, ПР20), and not the service task of the audit of claims of
+ * the workspace: no chat, nobody opens it (docs/plan/101-harness-reliability.md, К3, ОН20).
  */
-const SHOWN = Prisma.sql`t.deleted_at IS NULL AND (t.project_id IS NULL OR EXISTS (
+const SHOWN = Prisma.sql`t.deleted_at IS NULL AND t.kind <> 'claims_audit' AND (t.project_id IS NULL OR EXISTS (
   SELECT 1 FROM projects p WHERE p.id = t.project_id AND p.deleted_at IS NULL))`
 
 /** The project of the chat `t` that is shown, as two columns. */

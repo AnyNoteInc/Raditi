@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util'
 
 import {
   agentOutputLimits,
+  COMMAND_OUTPUT_GAP,
   containsEnvValue,
   preparedRunExposesSecret,
   preparedRunSchema,
@@ -661,6 +662,10 @@ async function inside() {
         toolOutputsTail: (chat.messages ?? [])
           .filter((message) => message.role === 'tool')
           .map((message) => text(message.content).slice(-400)),
+        // The whole size of each, in bytes: what the CLI kept of an output for the model (13b).
+        toolOutputBytes: (chat.messages ?? [])
+          .filter((message) => message.role === 'tool')
+          .map((message) => Buffer.byteLength(text(message.content), 'utf8')),
         // Where a picture stands in the request, as `<role>:<type of the part>` (Ар32).
         pictures: (chat.messages ?? []).flatMap((message) =>
           Array.isArray(message.content)
@@ -775,6 +780,15 @@ async function inside() {
       (line) => line !== '' && !/^(node --input-type|\/usr\/bin\/tini |tini |sleep )/.test(line),
     ),
     files: scan(['/agent-home', '/tmp', '/workspace', '/run/raditi']),
+    // The outputs the CLI saved for the model to read (13b): the size and the end of each.
+    savedOutputs: (() => {
+      const dir = '/agent-home/opencode/.local/share/opencode/tool-output'
+      if (!fs.existsSync(dir)) return []
+      return fs.readdirSync(dir).map((name) => {
+        const bytes = fs.readFileSync(`${dir}/${name}`)
+        return { name, size: bytes.length, end: bytes.subarray(-24).toString() }
+      })
+    })(),
     secretFiles: fs.readdirSync('/run/raditi/secrets'),
     workingTree: git('status', '--porcelain', '--untracked-files=all').split('\n').filter(Boolean),
     // One line for every planted file whose top-level code ran, in any process.
@@ -1140,7 +1154,7 @@ async function turn({
           contract: 'End the turn with one JSON object',
           summary: SUMMARY,
           todo: TODO,
-          platformAgent: 'You are the Raditi website agent.',
+          platformAgent: 'You are the Raditi agent: you help a small business owner in a chat.',
           workdir: 'Working directory: /workspace/repo',
           prior: PRIOR,
           ...hostile,
@@ -1204,9 +1218,10 @@ function expectRequests(run, count, tools = TOOLS) {
     )
     assert.equal(record.stream, true, at)
     assert.equal(record.usage, true, at)
-    // OpenCode 2 asks for the output limit of the model it is told: 32 000, the gateway's own
-    // ceiling (zaiMaxOutputTokens, docs/plan/104-opencode-v2.md, ОК19).
-    assert.ok(record.maxTokens >= 1 && record.maxTokens <= 32_000, `max_tokens: ${at}`)
+    // OpenCode 2 asks for the output limit of the model it is told: 65 536, the gateway's own
+    // ceiling (zaiMaxOutputTokens, docs/plan/104-opencode-v2.md, ОК19); less near the end of the
+    // context.
+    assert.ok(record.maxTokens >= 1 && record.maxTokens <= 65_536, `max_tokens: ${at}`)
     assert.deepEqual(record.tools, tools, `Declared tools: ${at}`)
     assert.equal(record.agent, `opencode/latest/${CLI_VERSION}/cli`, `User agent: ${at}`)
     assert.equal(record.system.platform, true, `Platform instructions of this turn: ${at}`)
@@ -1360,6 +1375,25 @@ function expectCompactionFailed(run, expectedRequests, reason) {
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`
 const bash = (command) => ({ name: 'shell', arguments: { command, description: 'Synthetic step' } })
 const pass = (line) => process.stdout.write(`PASS: ${line}\n`)
+/**
+ * Tool calls as the stand compares them: the type, the tool and the result. The operator-only
+ * details of plan 101 (С1: `code`, `durationMs`, `host`) are checked for shape here and left out
+ * of the comparison, since a duration differs from run to run.
+ */
+const toolCalls = (events) =>
+  events
+    .filter((event) => event.type === 'tool_call')
+    .map(({ type, tool, ok, durationMs, ...rest }) => {
+      assert.ok(
+        durationMs === undefined || (Number.isInteger(durationMs) && durationMs >= 0),
+        `A tool call with a bad duration: ${JSON.stringify(durationMs)}`,
+      )
+      assert.ok(
+        Object.keys(rest).every((key) => key === 'code' || key === 'host'),
+        `A tool call with unknown fields: ${JSON.stringify(rest)}`,
+      )
+      return { type, tool, ok }
+    })
 
 /**
  * The skills of the account (docs/plan/97-skills.md, Нв13–Нв17): the files of an own skill under
@@ -1661,7 +1695,9 @@ try {
       { type: 'completed' },
     ])
       assert.ok(
-        events.some((event) => JSON.stringify(event) === JSON.stringify(expected)),
+        [...events.filter((event) => event.type !== 'tool_call'), ...toolCalls(events)].some(
+          (event) => JSON.stringify(event) === JSON.stringify(expected),
+        ),
         `No ${expected.type} event: ${describe()}`,
       )
     // Nothing of the CLI's own in the working copy: capture would publish it to the site.
@@ -1706,7 +1742,7 @@ try {
       describe(),
     )
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'read', ok: true },
         // Outside the working copy only the inbox is readable.
@@ -1727,8 +1763,12 @@ try {
   // pipe must not cost the result.
   {
     const long = 'x'.repeat(200 * 1024)
-    const mark = '\n[Вывод обрезан]'
-    const clipped = long.slice(0, agentOutputLimits.messageText - mark.length) + mark
+    // The start and the end of the thought (plan 101, Б8): three quarters and a quarter of what
+    // fits beside the gap, as a command's output is clipped.
+    const keep = agentOutputLimits.messageText - COMMAND_OUTPUT_GAP.length
+    const head = Math.ceil(keep * 0.75)
+    const clipped =
+      long.slice(0, head) + COMMAND_OUTPUT_GAP + long.slice(long.length - (keep - head))
     const times = 5
     for (let attempt = 1; attempt <= times; attempt += 1) {
       const run = await turn({
@@ -1913,7 +1953,7 @@ try {
     assert.equal(output.llm[0].body.prior, true, `No history of the first turn: ${describe()}`)
     assert.ok(output.llm.every((record) => record.otherCredential === undefined))
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'read', ok: false },
         { type: 'tool_call', tool: 'webfetch', ok: false },
@@ -2033,10 +2073,7 @@ try {
     assert.equal(rejected.output.code, 0, rejected.describe())
     assert.equal(rejected.output.llm.length, 2, rejected.describe())
     assert.ok(!rejected.events.some((event) => event.type === 'failed'), rejected.describe())
-    assert.deepEqual(
-      rejected.events.filter((event) => event.type === 'tool_call'),
-      [{ type: 'tool_call', tool: 'shell', ok: false }],
-    )
+    assert.deepEqual(toolCalls(rejected.events), [{ type: 'tool_call', tool: 'shell', ok: false }])
     // The command did not run, and the model was told so before it answered.
     assert.ok(
       rejected.output.llm[1].toolOutputs.every((text) => !text.includes('denied-marker\n')),
@@ -2482,7 +2519,7 @@ try {
     expectSuccess(tools, result('Инструменты'))
     const { output, events, describe } = tools
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'shell', ok: true },
         // The CLI let the command at the tools' home, outside the working copy.
@@ -2548,16 +2585,17 @@ try {
     )
   }
 
-  // 13b. An output too long for the model: OpenCode 2 shows the model the last 2000 lines, saves
-  // the whole output of every command in its data directory and names the file; the agent reads
-  // it there, and the snapshot of the session takes none of it (docs/plan/105-opencode-v2-spike.md).
+  // 13b. An output too long for the model: OpenCode 2 shows the model the last 2000 lines (at most
+  // `tool_output.max_bytes`, plan 101, С4), saves the whole output of every command in its data
+  // directory and names the file; the agent reads it there, and the snapshot of the session takes
+  // none of it (docs/plan/105-opencode-v2-spike.md).
   {
     const saved = `${DATA}/shell`
     const long = await turn({
       label: 'a long output',
       steps: [
         { calls: [bash('seq 1 30000')] },
-        { calls: [{ name: 'grep', arguments: { pattern: '^30000$', path: saved } }] },
+        { calls: [{ name: 'grep', arguments: { pattern: '^[0-9]+$', path: saved } }] },
         { text: JSON.stringify(result('Длинный вывод')) },
       ],
     })
@@ -2565,7 +2603,7 @@ try {
     expectSuccess(long, result('Длинный вывод'))
     const { output, events, describe } = long
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'shell', ok: true },
         // Outside the working copy, in the CLI's home: the platform's configuration allows it.
@@ -2586,6 +2624,9 @@ try {
       /^\/[0-9a-f]+\/sh_[A-Za-z0-9]+\.out$/,
       `Saved as: ${file}`,
     )
+    // At most `tool_output.max_bytes` of the configuration (plan 101, С4) for the model.
+    const kept = output.llm[1].toolOutputBytes[0]
+    assert.ok(kept > 8_192 && kept <= 16_384 + 512, `The CLI kept ${kept} bytes for the model`)
     const found = output.llm[2].toolOutputs.at(-1)
     assert.ok(found.includes('30000'), `Grep found: ${found}`)
     // In the CLI's home, gone with the container; the snapshot took the session database only.
@@ -2595,7 +2636,7 @@ try {
       describe(),
     )
     pass(
-      `a long output — the CLI showed the last 2000 lines and saved the whole output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read; the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
+      `a long output — the CLI showed the last 2000 lines (${kept} bytes) and saved the whole output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read; the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
     )
   }
 

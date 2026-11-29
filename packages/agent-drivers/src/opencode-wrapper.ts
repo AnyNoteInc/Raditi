@@ -138,10 +138,14 @@ export interface OpencodeWrapperSettings {
  * then. The stream the CLI reads from the gateway has every piece, so the wrapper stands between
  * the two on loopback: it passes the bytes as they are — the turn key in the request included,
  * which this process holds anyway — and reads the deltas of a stream of chat completions. What a
- * part holds so far is printed whole, as a `raditi_draft` row, at most every DRAFT_EVERY_MS and
- * before the bytes that end the part reach the CLI: a draft never comes after its finished row.
- * The tail of a draft that could be the start of a value of the client's variables waits until
- * the value is whole or ruled out: core masks values only whole. The CLI's own rows pass through
+ * part has gained since its last draft is printed as a `raditi_draft` row with `from`, where the
+ * piece begins in the part's text (plan 101, Б8: the text from the start each time made 98% of a
+ * turn's journal), at most every DRAFT_EVERY_MS and before the bytes that end the part reach the
+ * CLI: a draft never comes after its finished row. The tail of a draft that could be the start of
+ * any spelling of a value of the client's variables (valueForms) waits until the value is whole
+ * or ruled out: core masks values only whole, so a value never spans two pieces. A part whose
+ * text holds a whole value is printed whole from then on, without `from`: the mask changes the
+ * length of the text, and the offsets of later pieces would no longer fit. The CLI's own rows pass through
  * the wrapper line by line, so that a draft never splits one of them. A command of the turn that
  * reaches the relay gets what it would get from the gateway, which it reaches anyway.
  */
@@ -167,35 +171,54 @@ const endCli = () => {
   cliRest = Buffer.alloc(0);
   for (const line of queuedRows.splice(0)) process.stdout.write(line);
 };
-/** How many characters at the end of a text could begin a value that is masked. */
-const heldTail = (text) => {
+/**
+ * Where the text may be cut for a draft: before any end that could begin a spelling of a value
+ * that is masked, never inside a whole spelling (the tail held for one value may begin inside
+ * another, or inside the same value when it repeats itself), and never after half of a pair of
+ * UTF-16 units: a lone one is no text the journal can keep. Each piece is masked alone, so a
+ * value cut between two pieces would reach a reader whole.
+ */
+const draftCut = (text, forms) => {
   let keep = 0;
-  for (const [, value] of variables) {
-    if (Buffer.byteLength(value, 'utf8') < MASK_MIN_BYTES) continue;
-    for (let length = Math.min(value.length - 1, text.length); length > keep; length -= 1)
-      if (text.endsWith(value.slice(0, length))) { keep = length; break; }
+  for (const form of forms)
+    for (let length = Math.min(form.length - 1, text.length); length > keep; length -= 1)
+      if (text.endsWith(form.slice(0, length))) { keep = length; break; }
+  let cut = text.length - keep;
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const form of forms) {
+      const at = text.indexOf(form, Math.max(0, cut - form.length + 1));
+      if (at !== -1 && at < cut) { cut = at; moved = true; }
+    }
   }
-  return keep;
+  const last = text.charCodeAt(cut - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut - 1 : cut;
 };
 const draftSink = (limit) => {
   let kind = null;
   let text = '';
   let shown = '';
+  /** The part holds a whole value: it is printed whole from then on. */
+  let whole = false;
   let timer;
   const flush = () => {
     clearTimeout(timer);
     timer = undefined;
     if (kind === null || text.length > limit) return;
-    const visible = text.slice(0, text.length - heldTail(text));
-    if (visible === shown || visible.trim() === '') return;
+    const forms = valueForms();
+    const visible = text.slice(0, draftCut(text, forms));
+    if (visible.length <= shown.length || visible.trim() === '') return;
+    const piece = visible.slice(shown.length);
+    whole ||= forms.some((form) => piece.includes(form));
     shown = visible;
-    emitRow({ type: 'raditi_draft', kind, text: visible });
+    emitRow(whole ? { type: 'raditi_draft', kind, text: visible } : { type: 'raditi_draft', kind, from: visible.length - piece.length, text: piece });
   };
   const close = () => {
     flush();
     kind = null;
     text = '';
     shown = '';
+    whole = false;
   };
   const add = (next, piece) => {
     if (kind !== next) {

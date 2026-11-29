@@ -1113,37 +1113,7 @@ export class WorkerSession {
       case 'web_observe': {
         if (action.ref !== undefined && !this.#observation?.refs.has(action.ref))
           throw browserTaskError('BROWSER_STALE_OBSERVATION')
-        const epoch = this.#control.controlEpoch
-        const observed = await browser.observe(action.ref === undefined ? {} : { ref: action.ref })
-        this.#observationSeq = (this.#observationSeq % OBSERVATION_MAX) + 1
-        const id = `o${this.#observationSeq}`
-        // A tree read while the client took the browser is answered but not kept: its
-        // references come back stale (Б16).
-        this.#observation =
-          this.#control.controlEpoch === epoch
-            ? {
-                id,
-                pageId: observed.page.pageId,
-                tree: observed.tree,
-                refs: browserTreeRefs(observed.tree),
-              }
-            : null
-        // The links lose their secret parameters before the cut: a marker may be longer than
-        // the value it hides, and the cut tree must stay within its bound.
-        const clipped = clipTree(
-          redactTreeAddresses(observed.tree),
-          action.maxChars ?? browserObservationLimits.defaultChars,
-        )
-        return this.#checked({
-          tool: 'web_observe',
-          observation: id,
-          page: observed.page,
-          tabs: browser.tabs(),
-          controller: this.#control.controller,
-          tree: clipped.text,
-          truncated: clipped.truncated,
-          ...this.#waiting(observed.page),
-        })
+        return this.#checked({ tool: 'web_observe', ...(await this.#observe(browser, action)) })
       }
       case 'web_open': {
         if (!this.#opens(action.url)) throw browserTaskError('BROWSER_ADDRESS_DENIED')
@@ -1154,7 +1124,15 @@ export class WorkerSession {
           if (target === null || !this.#checkpoints.has(checkpointKey(target)))
             throw browserTaskError('BROWSER_CHECKPOINT_UNVERIFIED')
         }
-        return this.#outcome('web_open', await browser.act(action))
+        const { observe, ...open } = action
+        const landed = await browser.act(open)
+        if (!observe) return this.#outcome('web_open', landed)
+        // One call instead of two (plan 101, Б9): the observation of the page it landed on, read,
+        // kept and cut as `web_observe` would. The page did open even when the read fails: the
+        // answer then says where it landed, without a tree, and the agent observes again.
+        const observed = await this.#observe(browser, {}).catch(() => null)
+        if (observed === null) return this.#outcome('web_open', landed)
+        return this.#checked({ tool: 'web_open', ...observed })
       }
       case 'web_click': {
         const { observation, ...rest } = action
@@ -1405,6 +1383,43 @@ export class WorkerSession {
       page: tabs.find((tab) => tab.pageId === shown) ?? null,
       tabs: tabs.slice(0, 8),
     })
+  }
+
+  /**
+   * Reads the shown page (or the subtree of `ref`) as `web_observe` answers it, and keeps the
+   * observation whose references the next actions name.
+   */
+  async #observe(browser: CloudBrowserSession, args: { ref?: string; maxChars?: number }) {
+    const epoch = this.#control.controlEpoch
+    const observed = await browser.observe(args.ref === undefined ? {} : { ref: args.ref })
+    this.#observationSeq = (this.#observationSeq % OBSERVATION_MAX) + 1
+    const id = `o${this.#observationSeq}`
+    // A tree read while the client took the browser is answered but not kept: its
+    // references come back stale (Б16).
+    this.#observation =
+      this.#control.controlEpoch === epoch
+        ? {
+            id,
+            pageId: observed.page.pageId,
+            tree: observed.tree,
+            refs: browserTreeRefs(observed.tree),
+          }
+        : null
+    // The links lose their secret parameters before the cut: a marker may be longer than
+    // the value it hides, and the cut tree must stay within its bound.
+    const clipped = clipTree(
+      redactTreeAddresses(observed.tree),
+      args.maxChars ?? browserObservationLimits.defaultChars,
+    )
+    return {
+      observation: id,
+      page: observed.page,
+      tabs: browser.tabs(),
+      controller: this.#control.controller,
+      tree: clipped.text,
+      truncated: clipped.truncated,
+      ...this.#waiting(observed.page),
+    }
   }
 
   /** Where an action left the browser, and what now waits for the agent. */

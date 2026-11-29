@@ -51,7 +51,21 @@ import { ScheduleNotify } from '../schedules/schedule-notify.ts'
 import { TaskSweep, TaskSweepRuntime } from './task-sweep.ts'
 import { TurnCapacity } from './turn-capacity.ts'
 import { TurnsProcessor } from './turns.processor.ts'
+import { TurnFacts } from './turn-facts.ts'
+import { createClaimsAudit, type ClaimsAudit } from '../claims-audit/claims-audit.ts'
+import { CLAIMS_AUDIT } from '../claims-audit/claims-audit.tokens.ts'
 import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
+
+/** The facts of a turn below its answer (plan 101, С2): the cabinet's host and its pages are ours. */
+function turnFactsOf(prisma: PrismaClient, config: CoreConfig): TurnFacts {
+  let ownHosts: string[] = []
+  try {
+    ownHosts = [new URL(config.billing.appUrl).hostname.toLowerCase().replace(/^www\./, '')]
+  } catch {
+    // No cabinet address: every link is compared.
+  }
+  return new TurnFacts({ db: prisma, ownHosts, logger: new Logger('TurnFacts') })
+}
 
 /**
  * The passes of chats, the worker of `agent-turns` and the sweep of chats, over the turn engine
@@ -59,6 +73,21 @@ import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
  */
 export const taskProviders: Provider[] = [
   LivePasses,
+  {
+    // The audit of the claims of a completed turn, paid by the platform (plan 101, К3, ОН20); a
+    // provider of its own so that core's shutdown drains the audits under way (onModuleDestroy).
+    provide: CLAIMS_AUDIT,
+    useFactory: (prisma: PrismaClient, config: CoreConfig, registry: Registry) =>
+      createClaimsAudit({
+        db: prisma,
+        enabled: config.claimsAudit,
+        gatewayOrigin: config.llmControlUrl,
+        backends: llmBackends,
+        logger: new Logger('ClaimsAudit'),
+        registry,
+      }),
+    inject: [PRISMA, CORE_CONFIG, METRICS_REGISTRY],
+  },
   {
     provide: PassSettlement,
     useFactory: (prisma: PrismaClient, browser: BrowserSessions | null, registry: Registry) => {
@@ -95,6 +124,7 @@ export const taskProviders: Provider[] = [
       gitJobs: GitJobs | null,
       workspace: GitWorkspaceService | null,
       poolProbe: PoolProbeClient | null,
+      claimsAudit: ClaimsAudit,
     ) => {
       // What the pool told a pass (plan 71, §4.4): the limits of the agent out.
       const limitsOut = new Counter({
@@ -134,6 +164,11 @@ export const taskProviders: Provider[] = [
           logger: new Logger('ArtifactChecks'),
           pages: new PagePublications({ db: prisma, logger: new Logger('Pages') }),
         }),
+        // What the platform found unchecked in a completed turn (docs/plan/101, С2, ОН13).
+        turnFacts: turnFactsOf(prisma, config),
+        // The audit of the claims of a completed turn, paid by the platform (plan 101, К3, ОН20);
+        // not on the sweep's recovery path.
+        claimsAudit,
         // What a turn asked of its pages besides versions (docs/plan/73-pages-sites.md, Дер23).
         pageChanges: new PageChanges({ db: prisma, logger: new Logger('PageChanges') }),
         // What a turn asked of the memory of its chat (docs/plan/84-projects.md, ПР18).
@@ -174,6 +209,7 @@ export const taskProviders: Provider[] = [
       { token: GIT_JOBS, optional: true },
       { token: GIT_WORKSPACE, optional: true },
       { token: POOL_PROBE, optional: true },
+      CLAIMS_AUDIT,
     ],
   },
   {
@@ -223,6 +259,7 @@ export const taskProviders: Provider[] = [
       registry: Registry,
       workspace: GitWorkspaceService | null,
       credentials: TurnCredentialSource,
+      config: CoreConfig,
     ) => {
       const pageMetrics = new PageMetrics(prisma)
       pageMetrics.register(registry)
@@ -251,6 +288,7 @@ export const taskProviders: Provider[] = [
           pages: new PagePublications({ db: prisma, logger: new Logger('Pages') }),
         }),
         values: credentials,
+        turnFacts: turnFactsOf(prisma, config),
         // The cards of what a recovered turn proposed for VK (docs/plan/99-vk-community.md).
         vk: new VkChanges({ db: prisma, logger: new Logger('VkChanges') }),
         // The card of a commit recovery published (docs/plan/84-projects.md, ПР12).
@@ -279,6 +317,7 @@ export const taskProviders: Provider[] = [
       METRICS_REGISTRY,
       { token: GIT_WORKSPACE, optional: true },
       TURN_CREDENTIALS,
+      CORE_CONFIG,
     ],
   },
   {

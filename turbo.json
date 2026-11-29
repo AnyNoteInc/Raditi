@@ -69,6 +69,7 @@
         "BROWSER_WORKER_PORT",
         "BROWSER_WORKER_TOKEN",
         "BROWSER_WORKER_URL",
+        "CLAIMS_AUDIT",
         "CORE_PORT",
         "DATABASE_URL",
         "RADITI_FAKE_GITHUB_API_URL",

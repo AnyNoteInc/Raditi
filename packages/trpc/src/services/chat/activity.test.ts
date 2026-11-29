@@ -1,7 +1,13 @@
 import type { PrismaClient } from '@repo/db'
 import { describe, expect, it, vi } from 'vitest'
 
-import { activityLimits, draftAnswer, readTurnActivity, shownActivity } from './activity.ts'
+import {
+  activityLimits,
+  draftAnswer,
+  draftLookBack,
+  readTurnActivity,
+  shownActivity,
+} from './activity.ts'
 
 const userId = '0199a3f2-0000-7000-8000-0000000000a1'
 const taskId = '0199a3f2-0000-7000-8000-0000000000b1'
@@ -18,8 +24,25 @@ function setup(rows: Row[], options: { task?: boolean; turn?: boolean; turnless?
       findUnique: vi.fn(async () => (options.turn === false ? null : { id: turnId })),
     },
     taskEvent: {
-      findMany: vi.fn(async ({ take, where }: { take: number; where: { turnId: unknown } }) =>
-        (where.turnId === null ? (options.turnless ?? []) : rows).slice(0, take),
+      // The rows of the source past the bound of `id`, in the order asked.
+      findMany: vi.fn(
+        async ({
+          take,
+          where,
+          orderBy,
+        }: {
+          take: number
+          where: { turnId: unknown; id?: { gt?: bigint; lt?: bigint } }
+          orderBy?: { id: 'asc' | 'desc' }
+        }) => {
+          const source = where.turnId === null ? (options.turnless ?? []) : rows
+          const { gt, lt } = where.id ?? {}
+          const within = source.filter(
+            (row) => (gt === undefined || row.id > gt) && (lt === undefined || row.id < lt),
+          )
+          const ordered = orderBy?.id === 'desc' ? [...within].reverse() : within
+          return ordered.slice(0, take)
+        },
       ),
     },
   }
@@ -114,7 +137,15 @@ describe('readTurnActivity', () => {
       output(9n, [
         { type: 'file_change', path: 'wp-content/themes/a/style.css', change: 'update' },
         { type: 'command', command: 'php -l x.php', exitCode: 255 },
-        { type: 'tool_call', tool: 'raditi_wp_rest', ok: false },
+        // The operator-only details of a call (plan 101, С1) never reach the client.
+        {
+          type: 'tool_call',
+          tool: 'raditi_wp_rest',
+          ok: false,
+          code: 'http_404',
+          durationMs: 1200,
+          host: 'example.com',
+        },
         { type: 'question', text: 'Какой цвет?', options: ['Синий'] },
         { type: 'failed', reason: 'provider said 500' },
         { type: 'completed' },
@@ -306,5 +337,98 @@ describe('drafts of the agent', () => {
       { id: '4:0', type: 'draft', kind: 'text', text: 'Откры' },
     ])
     expect(page.cursor).toBe('4')
+  })
+})
+
+describe('drafts in pieces (plan 101, Б8)', () => {
+  const piece = (kind: 'text' | 'reasoning', from: number, text: string) => ({
+    type: 'draft',
+    kind,
+    from,
+    text,
+  })
+
+  it('joins the pieces of a part on a page into its text', async () => {
+    const { read } = setup([
+      output(1n, [piece('reasoning', 0, 'Let ')]),
+      output(2n, [piece('reasoning', 4, 'me ')]),
+      output(3n, [piece('reasoning', 7, 'open it')]),
+    ])
+    expect((await read()).events).toEqual([
+      { id: '3:0', type: 'draft', kind: 'reasoning', text: 'Let me open it' },
+    ])
+  })
+
+  it('looks back past the cursor for the start of the part a page ends on', async () => {
+    const { db, read } = setup([
+      output(1n, [{ type: 'message', text: 'Готово.' }]),
+      output(2n, [piece('text', 0, 'Открываю ')]),
+      output(3n, [{ type: 'usage', inputTokens: 1, outputTokens: 1 }]),
+      output(4n, [piece('text', 9, 'сайт ')]),
+      output(5n, [piece('text', 14, 'клиента')]),
+    ])
+    const page = await read('4')
+    expect(page.events).toEqual([
+      { id: '5:0', type: 'draft', kind: 'text', text: 'Открываю сайт клиента' },
+    ])
+    expect(page.cursor).toBe('5')
+    // The look-back reads down from the row of the first piece on the page, newest first.
+    expect(db.taskEvent.findMany.mock.calls.at(-1)?.[0]).toMatchObject({
+      where: { id: { lt: 5n } },
+      orderBy: { id: 'desc' },
+      take: draftLookBack.rows,
+    })
+  })
+
+  it('gives the answer of a result written in pieces, never the object', async () => {
+    const head = '{"summary":"x","client_message":"Сайт '
+    const { read } = setup([
+      output(1n, [piece('text', 0, head)]),
+      output(2n, [piece('text', head.length, 'открыт')]),
+    ])
+    expect((await read('1')).events).toEqual([
+      { id: '2:0', type: 'draft', kind: 'answer', text: 'Сайт открыт' },
+    ])
+  })
+
+  it('starts again from a piece after a gap: a thought from there, words not at all', async () => {
+    const thought = setup([
+      output(1n, [piece('reasoning', 0, 'Let ')]),
+      output(2n, [piece('reasoning', 9, 'open it')]),
+    ])
+    expect((await thought.read()).events).toEqual([
+      { id: '2:0', type: 'draft', kind: 'reasoning', text: 'open it' },
+    ])
+    const words = setup([output(2n, [piece('text', 30, '"client_message":"x')])])
+    expect((await words.read()).events).toEqual([])
+  })
+
+  it('never joins a piece across the finished event of an earlier part', async () => {
+    const { read } = setup([
+      output(1n, [piece('text', 0, 'Готово.')]),
+      output(2n, [{ type: 'message', text: 'Готово.' }]),
+      output(3n, [piece('text', 7, ' Ещё')]),
+    ])
+    expect((await read('2')).events).toEqual([])
+  })
+
+  it('reads a draft without an offset, journaled before, as the whole text', async () => {
+    const { read } = setup([
+      output(1n, [{ type: 'draft', kind: 'text', text: 'Откры' }]),
+      output(2n, [piece('text', 5, 'ваю')]),
+    ])
+    expect((await read('1')).events).toEqual([
+      { id: '2:0', type: 'draft', kind: 'text', text: 'Открываю' },
+    ])
+  })
+
+  it('drops the draft once the page shows a later event', async () => {
+    const { read } = setup([
+      output(1n, [piece('text', 0, 'Открываю')]),
+      output(2n, [{ type: 'tool_call', tool: 'webfetch', ok: true }]),
+    ])
+    expect((await read()).events).toEqual([
+      { id: '2:0', type: 'tool_call', tool: 'webfetch', ok: true },
+    ])
   })
 })

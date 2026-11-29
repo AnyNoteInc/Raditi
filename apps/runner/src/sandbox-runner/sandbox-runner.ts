@@ -6,6 +6,7 @@ import { Logger } from '@nestjs/common'
 import {
   DomainError,
   isDomainError,
+  isRawDraftLine,
   isSnapshotCredential,
   MAX_PRESIGN_TTL_MS,
   runnerCommandSchema,
@@ -23,6 +24,7 @@ import {
   type RunnerCommand,
   type RunnerFailureCode,
   type RunnerPollRequest,
+  type RunnerRawOutput,
   type RunnerReport,
   type runnerAssignmentPhases,
   type SandboxInfo,
@@ -35,6 +37,7 @@ import {
   type TurnInboxFile,
   type TurnExecution,
   type TurnExecutor,
+  type TurnRawOutput,
   type TurnRestoreSource,
 } from '@repo/domain'
 import { throttledLogger, type ThrottledLog } from '@repo/observability'
@@ -936,18 +939,30 @@ export class SandboxRunner {
     return pump
   }
 
-  /** Output batches in order, each only after core journaled the one before; then the exit. */
+  /**
+   * Output batches in order, each only after core journaled the one before; then the exit. The
+   * raw output read since the previous report rides with each, and with the exec's `failed`
+   * (RawOutbox, plan 101, К2; plan 102, И5); a re-attach reads it again from core's cursor, so
+   * what a batch core refused carried is not kept.
+   */
   #drain(held: Held, pump: Pump): void {
+    const raw = new RawOutbox()
     void (async () => {
       try {
         await pump.agent.output(async (batch) => {
           if (pump.stop.signal.aborted) throw STOP
           if (Buffer.byteLength(JSON.stringify(batch.events)) > runnerLimits.outputBatchBytes)
             throw turnOutputTooLarge('Agent output batch exceeds its limit')
+          const carried = raw.take()
           const sent = await this.#report(
             held,
             pump.epoch,
-            { type: 'output', execId: pump.execId, ...batch },
+            {
+              type: 'output',
+              execId: pump.execId,
+              ...batch,
+              ...(carried && { raw: carried }),
+            },
             pump.stop.signal,
           )
           if (sent.ok) {
@@ -961,15 +976,16 @@ export class SandboxRunner {
           // Core no longer reads this exec here: a lost lease, a newer fence or a closed exec.
           pump.stop.abort()
           throw STOP
-        })
+        }, raw.add)
         if (pump.stop.signal.aborted) return
         const exit = await pump.agent.wait()
         pump.done = true
         held.phase = 'exited'
+        const tail = raw.take()
         await this.#report(
           held,
           pump.epoch,
-          { type: 'exited', execId: pump.execId, exit },
+          { type: 'exited', execId: pump.execId, exit, ...(tail && { raw: tail }) },
           pump.stop.signal,
         )
       } catch (error) {
@@ -979,9 +995,13 @@ export class SandboxRunner {
         pump.done = true
         pump.stop.abort()
         await pump.agent.kill().catch(() => {})
+        // What was read after the last accepted batch, the refused one's included: core masks it
+        // and drops the unfinished last stderr line (plan 102, И5).
+        const tail = raw.take()
         await this.#report(held, pump.epoch, {
           type: 'failed',
           code: runnerFailureCode(error, 'EXEC_LOST', passes.output),
+          ...(tail && { raw: tail }),
         })
       }
     })()
@@ -1206,4 +1226,122 @@ export class SandboxRunner {
 function remember(set: Set<string>, value: string, limit: number): void {
   set.add(value)
   if (set.size > limit) set.delete(set.values().next().value!)
+}
+
+// --- Raw output -----------------------------------------------------------------------------------
+
+// The raw output of the agent's CLI on its way to core's sealed log (docs/plan/101-harness-
+// reliability.md, К2, ОН19): what the local executor hands over between two reports of the runner
+// rides with the next output batch, with the exit, or with the failure of the exec
+// (docs/plan/102-harness-eval.md, И5). The wrapper's draft rows stay here, as the sealed log keeps
+// none of them; nothing is masked here — core masks the raw output as it masks a local executor's,
+// with the client's variables and the turn credentials both.
+
+/** Left of the stdout lines one report could not carry: JSON, so the part stays JSONL. */
+export const rawBatchSkippedLine = (lines: number): string =>
+  JSON.stringify({ type: 'raditi_raw_log', skipped: 'batch_limit', lines })
+
+/** Kept free of the limit: the object's own syntax, the markers and the counts. */
+const RESERVE_BYTES = 1024
+
+/** Bytes an item adds to the serialized report: its JSON plus a separator. */
+const jsonBytes = (text: string) => Buffer.byteLength(JSON.stringify(text)) + 1
+
+/**
+ * The raw output read since the last report, bounded by runnerLimits: past the limit the rest of
+ * stdout or stderr until the next report is dropped and counted (`skipped`); stdout ends with a
+ * marker line, stderr with the `stderrCut` signal. Never throws: the sealed log is evidence, never
+ * a reason to stop a turn.
+ *
+ * stderr goes as it was read, an unfinished last line included: core holds that line until its
+ * newline (it masks stderr by whole lines). When the limit cuts stderr, the kept text ends at its
+ * last newline, `stderrCut` tells core to discard the start of the cut line it may already hold
+ * from an earlier report (И5), and stderr resumes only past the next newline, in this report or a
+ * later one — core never stores a part of a line, so never half of a secret no mask matches.
+ */
+export class RawOutbox {
+  #stdout: string[] = []
+  #stderr: string[] = []
+  #bytes = 0
+  #skippedLines = 0
+  #skippedStderrBytes = 0
+  #stderrCut = false
+  /** A dropped stderr line has not ended yet: kept across reports. */
+  #stderrResync = false
+
+  /** The receiver of TurnAgentExec.output. */
+  readonly add = (output: TurnRawOutput): void => {
+    for (const line of output.stdout ?? []) {
+      if (isRawDraftLine(line)) continue
+      // Once a line is dropped, so are the rest until the next report: the part keeps its order.
+      if (
+        this.#skippedLines > 0 ||
+        !this.#admit(jsonBytes(line), this.#stdout.length < runnerLimits.rawLines - 1)
+      ) {
+        this.#skippedLines++
+        continue
+      }
+      this.#stdout.push(line)
+    }
+    let stderr = output.stderr ?? ''
+    if (stderr && this.#stderrResync) {
+      // Still the line part of which was dropped: the rest of it goes too, up to its newline.
+      const newline = stderr.indexOf('\n')
+      const rest = newline < 0 ? '' : stderr.slice(newline + 1)
+      this.#skippedStderrBytes += Buffer.byteLength(stderr) - Buffer.byteLength(rest)
+      stderr = rest
+      if (newline >= 0) this.#stderrResync = false
+    }
+    if (!stderr) return
+    if (!this.#stderrCut && this.#admit(jsonBytes(stderr), true)) {
+      this.#stderr.push(stderr)
+      return
+    }
+    if (!this.#stderrCut) this.#cutStderr()
+    this.#skippedStderrBytes += Buffer.byteLength(stderr)
+    this.#stderrResync = !stderr.endsWith('\n')
+  }
+
+  /** The kept stderr ends at its last newline; the unfinished line after it is dropped. */
+  #cutStderr(): void {
+    const kept = this.#stderr.join('')
+    const newline = kept.lastIndexOf('\n')
+    const whole = newline < 0 ? '' : kept.slice(0, newline + 1)
+    this.#skippedStderrBytes += Buffer.byteLength(kept) - Buffer.byteLength(whole)
+    this.#stderr = whole ? [whole] : []
+    this.#stderrCut = true
+  }
+
+  /** What the next report carries, or nothing; the outbox starts over. */
+  take(): RunnerRawOutput | undefined {
+    const stdout = this.#skippedLines
+      ? [...this.#stdout, rawBatchSkippedLine(this.#skippedLines)]
+      : this.#stdout
+    const stderr = this.#stderr.join('')
+    const skipped = {
+      ...(this.#skippedLines > 0 && { stdoutLines: this.#skippedLines }),
+      ...(this.#skippedStderrBytes > 0 && { stderrBytes: this.#skippedStderrBytes }),
+    }
+    const cut = this.#stderrCut
+    this.#stdout = []
+    this.#stderr = []
+    this.#bytes = 0
+    this.#skippedLines = 0
+    this.#skippedStderrBytes = 0
+    this.#stderrCut = false
+    if (stdout.length === 0 && stderr.length === 0 && !cut && Object.keys(skipped).length === 0)
+      return undefined
+    return {
+      ...(stdout.length > 0 && { stdout }),
+      ...(stderr.length > 0 && { stderr }),
+      ...(cut && { stderrCut: true as const }),
+      ...(Object.keys(skipped).length > 0 && { skipped }),
+    }
+  }
+
+  #admit(bytes: number, room: boolean): boolean {
+    if (!room || this.#bytes + bytes > runnerLimits.rawBatchBytes - RESERVE_BYTES) return false
+    this.#bytes += bytes
+    return true
+  }
 }

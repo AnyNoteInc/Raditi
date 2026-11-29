@@ -27,6 +27,7 @@ import {
   type SnapshotMetadata,
   type SnapshotReference,
   type TurnAgentExec,
+  type TurnRawOutput,
   type TurnAssignment,
   type TurnAssignmentOutcome,
   type TurnAssignmentStore,
@@ -47,6 +48,7 @@ import type {
   SealedElsewhere,
   SnapshotParts,
 } from '../sessions/snapshot.service.ts'
+import type { RawTurnLogMasks, RawTurnLogRef } from '../turn-logs/raw-turn-logs.ts'
 import { holdForRecovery, type LeaseGuard } from './lease-guard.ts'
 import { maskTurnEvents } from './turn-events-mask.ts'
 import { textRefusal } from './text-refusal.ts'
@@ -85,7 +87,23 @@ export interface TurnAttemptDependencies {
    * repository is refused (gitNotConfigured).
    */
   repository?: TurnRepositoryWorkspace | null
+  /**
+   * The sealed raw log of each attempt in raditi-logs (docs/plan/101-harness-reliability.md, К2,
+   * ОН19); absent — none is written. Its appends never wait and never throw.
+   */
+  rawLogs?: TurnRawLogs | null
   logger?: { warn(message: string): void }
+}
+
+/**
+ * The raw logs of attempts: what the attempt needs of RawTurnLogs (turn-logs/raw-turn-logs.ts),
+ * typed by it so that the two never part.
+ */
+export interface TurnRawLogs {
+  open(
+    ref: RawTurnLogRef,
+    masks: RawTurnLogMasks,
+  ): { append(output: TurnRawOutput): void; close(): Promise<void> }
 }
 
 /** What a turn with a repository left (docs/plan/84-projects.md, ПР12, §4.3, step 8). */
@@ -349,29 +367,43 @@ export class TurnAttempt {
    * before a restart: the result and the failure check span both.
    */
   async follow(agent: TurnAgentExec, journaled: readonly AgentEvent[] = []): Promise<AgentEvent[]> {
-    const { guard } = this.init
+    const { guard, plan, lease } = this.init
     const kill = () => {
       void agent.kill().catch(() => {})
     }
     guard.signal.addEventListener('abort', kill, { once: true })
     const events = [...journaled]
+    // The operator's sealed log of this attempt (plan 101, К2): a recovery epoch writes its own.
+    const labels = plan.sandbox.labels
+    const rawLog = this.deps.rawLogs?.open(
+      {
+        workspaceId: labels.workspaceId,
+        taskId: labels.taskId,
+        turnNo: labels.turn,
+        epoch: lease.epoch,
+      },
+      { envValues: this.envValues, credentials: this.credentials },
+    )
     try {
       const [exit] = await guard.interruptible(
         Promise.all([
           agent.wait(),
-          agent.output(async (batch) => {
-            // Like the periodic probe: only an explicit loss stops the agent here, a read
-            // error just warns. The journal INSERT below is fenced by itself.
-            await guard.checkFence()
-            // Operational evidence, never shown verbatim: a `failed` event's reason is raw
-            // CLI/provider text; the chat shows a Russian text chosen by the event type.
-            const masked = maskTurnEvents(batch.events, this.envValues)
-            await this.record('output', {
-              cursor: batch.to,
-              ...(masked.length ? { events: masked } : {}),
-            })
-            events.push(...masked)
-          }),
+          agent.output(
+            async (batch) => {
+              // Like the periodic probe: only an explicit loss stops the agent here, a read
+              // error just warns. The journal INSERT below is fenced by itself.
+              await guard.checkFence()
+              // Operational evidence, never shown verbatim: a `failed` event's reason is raw
+              // CLI/provider text; the chat shows a Russian text chosen by the event type.
+              const masked = maskTurnEvents(batch.events, this.envValues)
+              await this.record('output', {
+                cursor: batch.to,
+                ...(masked.length ? { events: masked } : {}),
+              })
+              events.push(...masked)
+            },
+            rawLog ? (output) => rawLog.append(output) : undefined,
+          ),
         ]),
       )
       if (
@@ -391,6 +423,8 @@ export class TurnAttempt {
       throw error
     } finally {
       guard.signal.removeEventListener('abort', kill)
+      // Never awaited: the turn does not wait for its log (close() is bounded and never throws).
+      void rawLog?.close()
     }
     return events
   }

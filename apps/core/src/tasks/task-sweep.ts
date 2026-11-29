@@ -35,6 +35,7 @@ import {
 import { throttledLogger, type ThrottledLog } from '@repo/observability'
 
 import type { ArtifactChecks } from '../artifacts/artifact-checks.ts'
+import type { TurnFacts } from './turn-facts.ts'
 import { readBrowserTaskFacts } from '../browser/browser-facts.ts'
 import type { BrowserSessions } from '../browser/browser-sessions.ts'
 import { recoveredTextRefusal } from '../turns/text-refusal.ts'
@@ -151,6 +152,8 @@ export interface TaskSweepDependencies {
   artifacts?:
     | (Pick<ArtifactChecks, 'settle' | 'fail' | 'sweep'> & Partial<Pick<ArtifactChecks, 'tell'>>)
     | null
+  /** The facts of the platform below the answer of a recovered turn (plan 101, С2), as live. */
+  turnFacts?: Pick<TurnFacts, 'tell'> | null
   /**
    * The current values of the variables of a chat's workspace (БП4): what the changes of a turn
    * the sweep ends are refused for. Absent or unanswered — the memory of that turn is closed
@@ -328,8 +331,10 @@ export class TaskSweep {
     else await this.deps.artifacts?.fail(task.id, assignment.turnNo, refusesText)
     const answer = await this.deps.settlement.settle(ref, ending)
     // The artifacts the turn made or changed below its answer (Ар46).
-    if (answer === 'moved' && ending.kind === 'completed')
+    if (answer === 'moved' && ending.kind === 'completed') {
       await this.deps.artifacts?.tell?.(task.id, ending.turn)
+      await this.deps.turnFacts?.tell(task.id, ending.turn)
+    }
     if (answer === 'moved' && ending.kind === 'completed' && swept)
       await this.#applyChanges(assignment, ending.turn, swept, refusesText)
     if (answer === 'moved' && ending.kind === 'completed' && published)

@@ -19,6 +19,7 @@ import {
   chatRequestSummary,
   createBudget,
   createStreamSearch,
+  fiveHourReport,
   guardImport,
   LIVE_LIMITS,
   liveServices,
@@ -323,6 +324,31 @@ test('the growth of the five-hour window is read across a reset as well', () => 
   assert.equal(windowGrowth(at(40, reset), at(3, '2026-10-10T17:00:05.000Z')), 3)
   assert.throws(() => windowGrowth(at(1, reset), null), /not known/)
   assert.throws(() => windowGrowth(at(1, reset), at(Number.NaN, reset)), /not known/)
+})
+
+test('a run that only reports the five-hour window names an unknown one instead of failing', () => {
+  const reset = '2026-10-10T12:00:00.000Z'
+  const windows = (usedPct) => [
+    { name: '5h', usedPct, resetsAt: reset },
+    { name: 'week', usedPct: 5, resetsAt: null },
+  ]
+  assert.deepEqual(fiveHourReport(windows(10), windows(12.5)), {
+    startPct: 10,
+    endPct: 12.5,
+    grownPct: 2.5,
+  })
+  // The quota probe stored nothing at the end (or at all): known halves are kept, nothing throws.
+  assert.deepEqual(fiveHourReport(windows(10), null), {
+    startPct: 10,
+    endPct: null,
+    grownPct: null,
+  })
+  assert.deepEqual(fiveHourReport(null, []), { startPct: null, endPct: null, grownPct: null })
+  assert.deepEqual(fiveHourReport(windows(10), [{ name: 'week', usedPct: 6 }]), {
+    startPct: 10,
+    endPct: null,
+    grownPct: null,
+  })
 })
 
 // Both offers of Z.ai declare the one origin: the role reaches it, and a stand points it, once.

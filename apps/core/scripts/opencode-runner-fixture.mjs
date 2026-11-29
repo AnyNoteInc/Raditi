@@ -362,7 +362,7 @@ export async function startOpencodeRunnerFixture() {
       check(body.response_format === undefined, 'Unexpected output schema flag')
       // The subscription gateway caps what one answer of this provider may ask for.
       check(
-        Number.isInteger(body.max_tokens) && body.max_tokens >= 1 && body.max_tokens <= 32_000,
+        Number.isInteger(body.max_tokens) && body.max_tokens >= 1 && body.max_tokens <= 65_536,
         'Turn output limit exceeds the gateway policy',
       )
       check(

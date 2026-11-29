@@ -199,7 +199,7 @@ export async function verifyZaiApi(ctx) {
     // The profile of the turn key sets the level, as on the plan: one body policy for both.
     assert.equal(body.reasoning_effort, 'high')
     assert.deepEqual(body.thinking, { type: 'enabled', clear_thinking: false })
-    assert.ok(body.max_tokens <= 32_000)
+    assert.ok(body.max_tokens <= 65_536)
     assert.equal(body.stream, true)
     assert.equal(body.stream_options?.include_usage, true)
     assert.ok(body.tools.some((tool) => tool.function?.name === 'raditi_site_info'))
