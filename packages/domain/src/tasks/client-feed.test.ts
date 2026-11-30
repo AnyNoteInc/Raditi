@@ -462,6 +462,21 @@ const samples: Record<FeedEventType, Record<string, unknown>[]> = {
       state: 'lost',
     },
   ],
+  'feed.mail_sent': [
+    {
+      v: 1,
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d08',
+      subject: 'Отчёт о продажах за неделю',
+      preview: 'Выручка выросла на 12 %…',
+    },
+  ],
+  'feed.mail_left': [
+    { v: 1, reason: 'secret' },
+    { v: 1, reason: 'unverified' },
+    { v: 1, reason: 'limit' },
+    { v: 1, reason: 'off' },
+    { v: 1, reason: 'failed' },
+  ],
 }
 
 const accepts = (type: FeedEventType, payload: unknown) =>
@@ -510,6 +525,8 @@ describe('feed vocabulary', () => {
       'feed.schedule_left',
       'feed.vk_proposal',
       'feed.vk_action',
+      'feed.mail_sent',
+      'feed.mail_left',
       'feed.facts',
     ])
     expect(Object.keys(feedPayloadSchemas)).toEqual([...feedEventTypes])
@@ -610,6 +627,10 @@ describe('free text is allowed in four fields, the agent words of a browser ques
       'feed.failure.objects[].title',
       // The name of a file the agent made, as it had it: shown, never read as markup.
       'feed.file.name',
+      // The subject and a short excerpt of an email the agent sent to the chat author
+      // (docs/plan/107-agent-mail.md, Пч5): shown as text, never the address.
+      'feed.mail_sent.preview',
+      'feed.mail_sent.subject',
       // A note of memory (docs/plan/84-projects.md, ПР18): the client reads it, as text.
       'feed.memory_change.text',
       // The title the agent gave its page: shown as text.
@@ -1530,6 +1551,11 @@ describe('reading stored rows', () => {
       'feed.vk_action': [
         { v: 1, actionId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d05', kind: 'post', state: 'done' },
       ],
+      'feed.mail_sent': [
+        { v: 1, reservedId: 'нет', subject: 'а', preview: 'а' },
+        { v: 1, reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d08', subject: '', preview: 'а' },
+      ],
+      'feed.mail_left': [{ v: 1 }],
       'feed.facts': [
         { v: 1, layout: { unit: 'slide', changed: 0, checked: 0, flagged: 0 }, sources: null },
         { v: 1, layout: null, sources: { unopened: -1, snippet: 0 } },

@@ -452,7 +452,9 @@ describe('TelegramJobs.deliver of a row told alone (docs/plan/82-scheduled-tasks
           id: 31n,
           taskId: TASK,
           clientVisible: true,
-          type: { in: ['feed.schedule_change', 'feed.schedule_left'] },
+          type: {
+            in: ['feed.schedule_change', 'feed.schedule_left', 'feed.mail_sent', 'feed.mail_left'],
+          },
         },
       }),
     )
@@ -477,6 +479,48 @@ describe('TelegramJobs.deliver of a row told alone (docs/plan/82-scheduled-tasks
       }),
     ).toBe('skipped')
     expect(none.sent).toEqual([])
+  })
+})
+
+describe('TelegramJobs.deliver of an email of the agent (docs/plan/107-agent-mail.md, Пч5)', () => {
+  const told = async (type: string, payload: Record<string, unknown>) => {
+    const h = harness({})
+    h.prisma.taskEvent.findFirst.mockResolvedValueOnce({
+      id: 41n,
+      type,
+      payload,
+      createdAt: new Date('2026-11-30T09:00:00Z'),
+    } as never)
+    expect(
+      await h.jobs.deliver({
+        taskId: TASK,
+        kind: 'answered',
+        attempt: 1,
+        turnNo: 2,
+        eventId: '41',
+      }),
+    ).toBe('sent')
+    expect(h.sent).toHaveLength(1)
+    return h.sent[0]!.text
+  }
+
+  it('tells the email sent in one line, its subject escaped, never the address', async () => {
+    const text = await told('feed.mail_sent', {
+      v: 1,
+      reservedId: '0199a000-0000-7000-8000-0000000000e1',
+      subject: 'Цены <b>новые</b> & скидки',
+      preview: 'Здравствуйте! Вот новые цены.',
+    })
+    expect(text).toBe(
+      '✉️ Письмо «Цены &lt;b&gt;новые&lt;/b&gt; &amp; скидки» уходит на вашу почту.',
+    )
+    expect(text).not.toContain('@')
+  })
+
+  it('tells why an email was not sent', async () => {
+    expect(await told('feed.mail_left', { v: 1, reason: 'limit' })).toBe(
+      'Письмо не отправлено: исчерпан суточный лимит писем.',
+    )
   })
 })
 

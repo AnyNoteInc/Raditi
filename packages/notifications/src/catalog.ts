@@ -75,6 +75,13 @@ export const notificationCatalog = {
     deliver: ({ to, ...data }, { mailer }) =>
       mailer.sendMail({ kind: 'artifact-invite', to, data }),
   }),
+  // A letter the agent composed at the client's request (docs/plan/107-agent-mail.md, Пч3): core
+  // enqueues it only to the verified address of the chat's author, after its checks for secrets.
+  'agent.letter': defineNotification({
+    channel: 'email',
+    payload: mailDataSchemas['agent-letter'].extend(recipient),
+    deliver: ({ to, ...data }, { mailer }) => mailer.sendMail({ kind: 'agent-letter', to, data }),
+  }),
   'billing.subscription_ended': defineNotification({
     channel: 'email',
     payload: mailDataSchemas['subscription-ended'].extend(recipient),

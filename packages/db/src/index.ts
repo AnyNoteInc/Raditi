@@ -613,6 +613,18 @@ export {
   type VkCommunityRow,
 } from './vk.ts'
 export {
+  agentMailEnabled,
+  agentMailRecipient,
+  agentMailWithinDailyLimits,
+  closeAgentMail,
+  closeStaleAgentMails,
+  failAgentMailTurn,
+  pendingAgentMails,
+  reserveAgentMail,
+  type AgentMailRecipient,
+  type PendingAgentMail,
+} from './agent-mail.ts'
+export {
   QUICK_TASK_TITLE,
   claimQuickEdit,
   claimStaleQuickEdit,

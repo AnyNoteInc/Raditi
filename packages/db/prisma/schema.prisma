@@ -67,6 +67,7 @@ model User {
   builtinMcpChanges           WorkspaceBuiltinMcp[]        @relation("BuiltinMcpUpdater")
   vkCommunities               VkCommunity[]                @relation("VkCommunityCreator")
   vkActions                   VkAction[]                   @relation("VkActionCreator")
+  mailReservations            MailReservation[]
   memoryEntries               MemoryEntry[]
   scheduledTasks              ScheduledTask[]
   artifactExports             ArtifactExport[]
@@ -227,6 +228,7 @@ model Workspace {
   vkCommunities      VkCommunity[]
   vkReservations     VkReservation[]
   vkActions          VkAction[]
+  mailReservations   MailReservation[]
   scheduledTasks     ScheduledTask[]
   scheduleChanges    ScheduleReservation[]
 
@@ -993,6 +995,7 @@ model Task {
   repoActions            RepoAction[]
   vkReservations         VkReservation[]
   vkActions              VkAction[]
+  mailReservations       MailReservation[]
   /// The run of a scheduled task this chat was started by (docs/plan/82-scheduled-tasks.md, Зп17).
   scheduledRun           ScheduledRun?
   /// Scheduled tasks its agent set up (Зп33), and the changes of them its turns reserved.
@@ -1000,6 +1003,10 @@ model Task {
   scheduleChanges        ScheduleReservation[]
   quickEdits             ArtifactQuickEdit[]
 
+  /// One live quick task per person and workspace (docs/plan/98-quick-edits.md, БПр2).
+  @@unique([workspaceId, createdById], map: "tasks_quick_edits_owner_key", where: raw("kind = 'quick_edits' AND deleted_at IS NULL"))
+  /// One live service task «Проверка ответов агента» per workspace (docs/plan/101-harness-reliability.md, К3, ОН20).
+  @@unique([workspaceId], map: "tasks_claims_audit_key", where: raw("kind = 'claims_audit' AND deleted_at IS NULL"))
   @@index([workspaceId, createdAt(sort: Desc)])
   @@index([workspaceId, updatedAt(sort: Desc), id(sort: Desc)], map: "tasks_workspace_updated_idx")
   @@index([workspaceId, pinnedAt(sort: Desc)], map: "tasks_workspace_pinned_idx", where: raw("pinned_at IS NOT NULL"))
@@ -1009,10 +1016,6 @@ model Task {
   @@index([revertsTaskId])
   @@index([pricingRuleId])
   @@index([projectId, updatedAt(sort: Desc), id(sort: Desc)], map: "tasks_project_updated_idx", where: raw("project_id IS NOT NULL AND deleted_at IS NULL"))
-  /// One live quick task per person and workspace (docs/plan/98-quick-edits.md, БПр2).
-  @@unique([workspaceId, createdById], map: "tasks_quick_edits_owner_key", where: raw("kind = 'quick_edits' AND deleted_at IS NULL"))
-  /// One live service task «Проверка ответов агента» per workspace (docs/plan/101-harness-reliability.md, К3, ОН20).
-  @@unique([workspaceId], map: "tasks_claims_audit_key", where: raw("kind = 'claims_audit' AND deleted_at IS NULL"))
   @@map("tasks")
 }
 
@@ -2386,22 +2389,22 @@ model BrowserCheckpoint {
 /// query nor what came back is kept: only who asked, when, how it ended and how long, and the
 /// hashes of the result addresses (plan 102, finding B).
 model WebSearchCall {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  workspaceId String    @map("workspace_id") @db.Uuid
+  id              String    @id @default(uuid(7)) @db.Uuid
+  workspaceId     String    @map("workspace_id") @db.Uuid
   /// The turn of the call, as its key names it; no foreign keys: the counts outlive the task.
-  taskId      String    @map("task_id") @db.Uuid
-  sessionId   String    @map("session_id") @db.VarChar(64)
-  turnNo      Int       @map("turn_no")
-  firstEpoch  Int       @map("first_epoch")
+  taskId          String    @map("task_id") @db.Uuid
+  sessionId       String    @map("session_id") @db.VarChar(64)
+  turnNo          Int       @map("turn_no")
+  firstEpoch      Int       @map("first_epoch")
   /// webSearchStatuses, webSearchRefusalStatuses or `refused_busy` (latency 0); NULL while out.
-  status      String?   @db.VarChar(24)
-  latencyMs   Int?      @map("latency_ms")
+  status          String?   @db.VarChar(24)
+  latencyMs       Int?      @map("latency_ms")
   /// sha256 (hex) of each result address of an `ok` call, normalised (webSearchResultKey of
   /// @repo/domain): core tells a link of the answer «known from the results» only when it is
   /// among them (plan 102, finding B; ВП4). Never the phrase, the excerpts or a clear address.
-  resultUrlHashes String[] @default([]) @map("result_url_hashes")
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(6)
+  resultUrlHashes String[]  @default([]) @map("result_url_hashes")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt      DateTime? @map("finished_at") @db.Timestamptz(6)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
@@ -3742,6 +3745,34 @@ model VkReservation {
   @@index([workspaceId])
   @@index([communityId])
   @@map("vk_reservations")
+}
+
+/// A letter the agent reserved in a turn by `mail_send` (docs/plan/107-agent-mail.md, Пч2–Пч8): core
+/// checks it at the end of a completed pass and puts `agent.letter` into the outbox — always to the
+/// verified email of `user_id`, the chat's author; the model never names a recipient. Outcome —
+/// done, refused or failed (CHECK); NULL — open.
+model MailReservation {
+  id          String    @id @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  taskId      String    @map("task_id") @db.Uuid
+  turnNo      Int       @map("turn_no")
+  userId      String    @map("user_id") @db.Uuid
+  /// mailReservationPayloadSchema.
+  payload     Json
+  outcome     String?   @db.VarChar(8)
+  reason      String?   @db.VarChar(24)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt    DateTime? @map("closed_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, turnNo], map: "mail_reservations_open_idx", where: raw("outcome IS NULL"))
+  @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@index([taskId])
+  @@map("mail_reservations")
 }
 
 /// What the client pressed on a card of VK, and only that (plan 99, §3.3, rule 4): the row holds

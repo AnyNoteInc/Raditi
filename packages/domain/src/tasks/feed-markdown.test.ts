@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 
 import { feedFailureKeptText, feedFailureOpenText } from './client-feed-labels.ts'
 import type { FeedItem } from './client-feed.ts'
-import { feedFileName, feedMarkdown } from './feed-markdown.ts'
+import { feedFileName, feedMarkdown, feedRowMarkdown } from './feed-markdown.ts'
 
 const AUTHOR = '0199a3f2-0000-7000-8000-0000000000a1'
 const REQUEST = '0199a3f2-0000-7000-8000-0000000000b1'
@@ -354,6 +354,21 @@ describe('the chat as a Markdown file', () => {
         row({ type: 'feed.redo', turn: 2, files: true, open: false }),
         ['Отменённый запрос и его файлы возвращены.'],
       ],
+      [
+        'an email the agent sent',
+        row({
+          type: 'feed.mail_sent',
+          reservedId: REQUEST,
+          subject: 'Отчёт за неделю',
+          preview: 'Выручка выросла',
+        }),
+        ['✉️ Письмо «Отчёт за неделю» уходит на вашу почту.'],
+      ],
+      [
+        'an email that was not sent',
+        row({ type: 'feed.mail_left', reason: 'unverified' }),
+        ['Письмо не отправлено: почта не подтверждена — подтвердите её в настройках аккаунта.'],
+      ],
     ]
 
     it.each(cases)('%s', (_name, shown, words) => {
@@ -414,6 +429,35 @@ describe('the chat as a Markdown file', () => {
     // The platform may have lost them itself: the row does not guess why.
     expect(out([refused])).not.toMatch(/слишком|проверк/)
     expect(out([refused])).toContain('Попросите агента сделать файл ещё раз')
+  })
+})
+
+describe('one row for a channel of the chat', () => {
+  it('tells an email the agent sent in one line, without who and when', () => {
+    expect(
+      feedRowMarkdown(
+        row({
+          type: 'feed.mail_sent',
+          reservedId: REQUEST,
+          subject: 'Отчёт за неделю',
+          preview: 'Выручка выросла',
+        }),
+        false,
+      ),
+    ).toBe('✉️ Письмо «Отчёт за неделю» уходит на вашу почту.')
+  })
+
+  it('tells why an email was not sent, for every reason', () => {
+    const reasons = {
+      secret: 'Письмо не отправлено: в письме нашлись данные, похожие на пароль или ключ.',
+      unverified:
+        'Письмо не отправлено: почта не подтверждена — подтвердите её в настройках аккаунта.',
+      limit: 'Письмо не отправлено: исчерпан суточный лимит писем.',
+      off: 'Письмо не отправлено: отправка писем выключена в разделе настроек «Встроенные MCP».',
+      failed: 'Письмо не отправлено: ответ агента оборвался или произошла ошибка.',
+    } as const
+    for (const [reason, text] of Object.entries(reasons))
+      expect(feedRowMarkdown(row({ type: 'feed.mail_left', reason }), false)).toBe(text)
   })
 })
 

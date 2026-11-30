@@ -30,6 +30,7 @@ import type { MemoryChanges } from './memory-changes.ts'
 import type { PageChanges } from './page-changes.ts'
 import type { RepoChanges, RepoTurnPreparer } from './repo-turns.ts'
 import type { VkChanges } from './vk-turns.ts'
+import type { AgentMailChanges } from './agent-mail-changes.ts'
 import type { ScheduleChanges } from './schedule-changes.ts'
 import type { LivePasses } from './live-passes.ts'
 import { readPassFacts } from './pass-facts.ts'
@@ -129,6 +130,11 @@ export interface PassRunnerDependencies {
   repoChanges?: Pick<RepoChanges, 'apply' | 'fail'>
   /** The posts and replies a turn proposed for VK, shown as cards (docs/plan/99-vk-community.md). */
   vkChanges?: Pick<VkChanges, 'apply' | 'fail'>
+  /**
+   * The letters a turn reserved by `mail_send` (docs/plan/107-agent-mail.md, Пч3, Пч8): sent after a
+   * completed pass, closed unsent and told after one that failed or was cancelled.
+   */
+  agentMailChanges?: Pick<AgentMailChanges, 'apply' | 'fail'>
   /**
    * What the turn asked of the scheduled tasks of its author (docs/plan/82-scheduled-tasks.md,
    * Зп33): applied after a completed turn, refused at once after one that failed or was cancelled.
@@ -462,6 +468,8 @@ export class PassRunner {
         this.deps.repoChanges?.fail(job.taskId, ending.turn),
         // And its proposals for VK: no card of a pass that broke off (plan 99, §3.3).
         this.deps.vkChanges?.fail(job.taskId, ending.turn),
+        // And the letters it reserved (plan 107, Пч8): told as not sent.
+        this.deps.agentMailChanges?.fail(job.taskId, ending.turn),
         // And the changes of the scheduled tasks it reserved (Зп33): «ответ агента оборвался».
         this.deps.scheduleChanges?.failTurn(job.taskId, ending.turn),
       ])
@@ -509,8 +517,16 @@ export class PassRunner {
       })
     // Last, the cards of the posts and replies it proposed for VK (docs/plan/99-vk-community.md,
     // §3.3): they stand below the answer, and publish only by the client's button.
-    if (ending.kind === 'completed' && answer === 'moved')
+    if (ending.kind === 'completed' && answer === 'moved') {
       await this.deps.vkChanges?.apply(job.taskId, ending.turn)
+      // And the letters it reserved (docs/plan/107-agent-mail.md, Пч3, Пч4): checked with what only
+      // the turn knew; without the values of the client none is sent.
+      await this.deps.agentMailChanges?.apply(job.taskId, ending.turn, refusesText)
+    }
+    // A completed pass another end came before (a cancel) sends none of its letters, and says so:
+    // the agent told the client one would come.
+    if (ending.kind === 'completed' && answer !== 'moved')
+      await this.deps.agentMailChanges?.fail(job.taskId, ending.turn)
     if (ending.kind === 'busy') {
       // Another end of the task came first (a cancel, which wakes nobody): this one ended it.
       if (answer !== 'moved') return 'ended'

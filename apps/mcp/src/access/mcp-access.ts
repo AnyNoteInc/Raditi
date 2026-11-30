@@ -1,5 +1,6 @@
 import { passUnattended, type PrismaClient } from '@repo/db'
 import {
+  builtinMcpEnabledOf,
   builtinMcpServerSchema,
   DomainError,
   taskRequirementsSchema,
@@ -112,8 +113,9 @@ export class PostgresMcpAccess implements McpAccessStore {
         a.plan->'repository' AS "repository",
         a.plan->>'committedAt' AS "answeredAt", a.deadline_at AS "deadlineAt",
         (k.vision_model_id IS NOT NULL) AS vision,
-        ARRAY(SELECT b.server::text FROM workspace_builtin_mcp b
-          WHERE b.workspace_id = t.workspace_id AND b.enabled ORDER BY b.server) AS "builtinMcp"
+        COALESCE((SELECT json_agg(json_build_object('server', b.server, 'enabled', b.enabled))
+          FROM workspace_builtin_mcp b WHERE b.workspace_id = t.workspace_id), '[]'::json)
+          AS "builtinMcpRows"
       FROM llm_keys k JOIN tasks t ON t.id = k.task_id
       LEFT JOIN users u ON u.id = t.created_by_id
       LEFT JOIN projects p ON p.id = t.project_id
@@ -218,6 +220,7 @@ function accessOf(row: unknown): unknown {
     repository,
     answeredAt: _answeredAt,
     deadlineAt: _deadlineAt,
+    builtinMcpRows,
     ...access
   } = row as Record<string, unknown>
   const memory =
@@ -239,5 +242,18 @@ function accessOf(row: unknown): unknown {
     requirements: { repository: repo !== null, browser: needsBrowser },
     memory,
     repository: repo,
+    builtinMcp: builtinMcpOf(builtinMcpRows),
   }
+}
+
+const builtinMcpRowsSchema = z.array(z.object({ server: z.string(), enabled: z.boolean() }))
+
+/**
+ * The switches of the workspace with the defaults of the servers no switch decided yet
+ * (docs/plan/107-agent-mail.md, Пч1): «Почта» is on until the workspace turns it off. A broken
+ * value is no server at all — the scope is refused by its schema only for what it holds.
+ */
+function builtinMcpOf(rows: unknown): string[] {
+  const parsed = builtinMcpRowsSchema.safeParse(rows)
+  return parsed.success ? builtinMcpEnabledOf(parsed.data) : []
 }

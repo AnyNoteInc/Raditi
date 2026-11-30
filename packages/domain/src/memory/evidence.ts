@@ -15,6 +15,7 @@ const inside = new Set([
   'memory_save',
   'memory_update',
   'memory_forget',
+  'mail_send',
   'site_info',
   'read',
   'write',

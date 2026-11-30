@@ -352,6 +352,32 @@ describe('documents and pages (docs/plan/69-pages.md, Ст18, Ст20, Ст21)', 
   })
 })
 
+describe('a letter to the client (docs/plan/107-agent-mail.md, Пч2, Пч4, Пч6)', () => {
+  it('tells every kind of turn how to send a letter, only to the client, after the answer', () => {
+    for (const text of [
+      openTaskInstructions({ skills: [] }, { browser: false, inbox: null }),
+      openTaskInstructions({ skills: [] }, { browser: true, inbox: null }),
+    ]) {
+      expect(text).toContain('## A letter to the client')
+      expect(text).toContain('When `raditi_mail_send` is among your tools')
+      expect(text).toContain("only to the client's own\n  confirmed email")
+      expect(text).toContain('never ask for an address')
+      expect(text).toContain('at most three in one answer')
+      expect(text).toContain('never that it is sent or delivered')
+      expect(text).toContain('such a letter is not\n  sent')
+      expect(text).not.toMatch(/`mail_send`/)
+      expect(text.indexOf('## A letter to the client')).toBeGreaterThan(
+        text.indexOf('## Scheduled tasks'),
+      )
+    }
+  })
+
+  it('lets a pass without its client send the letter its instructions ask for', () => {
+    const text = unattendedSection('Сводка')
+    expect(text).toContain('A letter to the client by `raditi_mail_send` is allowed')
+  })
+})
+
 describe('scheduled tasks (docs/plan/82-scheduled-tasks.md, Зп29, Зп31, Зп33, Зп34, Зп53)', () => {
   it('tells every kind of turn how to set up a task in a chat, by the tools it may have', () => {
     for (const text of [

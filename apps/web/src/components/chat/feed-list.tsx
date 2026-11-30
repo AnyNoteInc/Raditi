@@ -85,6 +85,7 @@ import { FeedFile } from './feed-file'
 import { legacyRowText, type LegacyRow } from './feed-legacy'
 import { FeedMemoryChange } from './feed-memory'
 import { FeedRepoAction, FeedRepoChanges, FeedRepoProposal } from './feed-repo'
+import { FeedMailLeft, FeedMailSent } from './feed-mail'
 import { FeedVkAction, FeedVkProposal, VkPressed, vkPressedOf } from './feed-vk'
 import { FeedPage, FeedPageChange, FeedPageWarnings } from './feed-page'
 import { FeedScheduleChange, FeedScheduleLeft } from './feed-schedule'
@@ -1095,6 +1096,12 @@ const RowView = memo(function RowView({
       return <FeedVkProposal row={row} />
     case 'feed.vk_action':
       return <FeedVkAction row={row} />
+    // An email the agent sent to the client's verified address, or why it was not sent
+    // (docs/plan/107-agent-mail.md, Пч5): never the address.
+    case 'feed.mail_sent':
+      return <FeedMailSent row={row} />
+    case 'feed.mail_left':
+      return <FeedMailLeft row={row} />
     case 'feed.rewind':
       return (
         <>

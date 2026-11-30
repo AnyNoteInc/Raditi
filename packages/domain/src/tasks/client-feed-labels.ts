@@ -32,8 +32,9 @@ import {
 } from '../repo/feed.ts'
 import { vkRefusalText } from '../vk/errors.ts'
 import type { VkActionKind, VkActionState } from '../vk/feed.ts'
+import type { MailLeftReason } from '../agent-mail/feed.ts'
 
-export type { VkActionKind, VkActionState }
+export type { MailLeftReason, VkActionKind, VkActionState }
 // The line of the platform below an answer (`feed.facts`, plan 101, С2): its words live with it.
 export { feedFactsText } from './feed-facts.ts'
 
@@ -470,6 +471,31 @@ export const feedScheduleLeftReasonText: Readonly<Record<ScheduleLeftReason, str
 /** «Задачу не удалось сохранить: <причина>» — the card offers «Настроить вручную». */
 export const feedScheduleLeftText = (row: { reason: ScheduleLeftReason }): string =>
   `Задачу не удалось сохранить: ${feedScheduleLeftReasonText[row.reason]}`
+
+/**
+ * An email the agent sent to the chat author (`feed.mail_sent`, docs/plan/107-agent-mail.md, Пч5):
+ * never the address — it is always the author's own verified email.
+ */
+export const feedMailSentTitle = 'Письмо уходит на вашу почту'
+
+/** The row in one line, for a note and a channel: «Письмо «Отчёт» уходит на вашу почту.» */
+export const feedMailSentText = (row: { subject: string }): string =>
+  `Письмо «${row.subject}» уходит на вашу почту.`
+
+/** Why a reserved email was not sent (`feed.mail_left`, Пч4): never its words. */
+export const feedMailLeftReasonText: Readonly<Record<MailLeftReason, string>> = Object.freeze({
+  secret: 'в письме нашлись данные, похожие на пароль или ключ',
+  unverified: 'почта не подтверждена — подтвердите её в настройках аккаунта',
+  limit: 'исчерпан суточный лимит писем',
+  off: 'отправка писем выключена в разделе настроек «Встроенные MCP»',
+  failed: 'ответ агента оборвался или произошла ошибка',
+})
+
+export const feedMailLeftTitle = 'Письмо не отправлено'
+
+/** «Письмо не отправлено: <причина>.» */
+export const feedMailLeftText = (row: { reason: MailLeftReason }): string =>
+  `${feedMailLeftTitle}: ${feedMailLeftReasonText[row.reason]}.`
 
 /** A document the agent set up (`feed.doc`, Ст22), until the card of slice 69.9. */
 export const feedDocText = (): string => 'Агент пишет документ'

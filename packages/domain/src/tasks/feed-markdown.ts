@@ -32,6 +32,8 @@ import {
   feedRepoActionText,
   feedRepoProposalText,
   feedVkActionText,
+  feedMailLeftText,
+  feedMailSentText,
   feedVkProposalText,
   feedPageLeftText,
   feedPageText,
@@ -330,6 +332,12 @@ function rowBlock(row: FeedItem, withSite: boolean, h: Heading = heading): strin
       return block([h(feedExportText.agent, row.at), feedVkProposalText(row), row.text])
     case 'feed.vk_action':
       return block([h(feedExportText.agent, row.at), feedVkActionText(row), row.url ?? null])
+    // An email the agent sent to the chat author, or why it was not sent (plan 107, Пч5): never
+    // the address, and never the words of a letter that was not sent.
+    case 'feed.mail_sent':
+      return block([h(feedExportText.agent, row.at), `✉️ ${feedMailSentText(row)}`])
+    case 'feed.mail_left':
+      return block([h(feedExportText.agent, row.at), feedMailLeftText(row)])
     case 'feed.rewind':
       return feedRewindText(row)
     case 'feed.redo':

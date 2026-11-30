@@ -1,5 +1,5 @@
 import {
-  builtinMcpServers,
+  builtinMcpEnabledOf,
   VK_COMMENT_NOTICE_PAUSE_MS,
   vkJobNames,
   vkLimits,
@@ -22,17 +22,16 @@ type Tx = Prisma.TransactionClient
 
 // --- the built-in MCP servers (ВК15) ------------------------------------------------------------
 
-/** The built-in servers a workspace has on, in the order of `builtinMcpServers`. */
+/** The built-in servers a workspace has on, in the order of `builtinMcpServers`, defaults included. */
 export async function enabledBuiltinMcp(
   db: Pick<Tx, 'workspaceBuiltinMcp'>,
   workspaceId: string,
 ): Promise<BuiltinMcpServer[]> {
   const rows = await db.workspaceBuiltinMcp.findMany({
-    where: { workspaceId, enabled: true },
-    select: { server: true },
+    where: { workspaceId },
+    select: { server: true, enabled: true },
   })
-  const on = new Set(rows.map((row) => row.server))
-  return builtinMcpServers.filter((server) => on.has(server))
+  return builtinMcpEnabledOf(rows)
 }
 
 /** Turns a built-in server of a workspace on or off. */

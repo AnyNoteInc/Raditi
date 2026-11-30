@@ -679,6 +679,68 @@ describe('the built-in server «ВКонтакте» (plan 99, ВК6, ВК15)', 
   })
 })
 
+describe('the built-in server «Почта» (plan 107, Пч1, Пч2, Пч6)', () => {
+  const access: McpTurnAccess = {
+    keyId: '01960000-0000-7000-8000-000000000001',
+    taskId: '01960000-0000-7000-8000-000000000002',
+    workspaceId: '01960000-0000-7000-8000-000000000003',
+    sessionId: 'synthetic',
+    turn: 1,
+    firstEpoch: 1,
+    epoch: 1,
+    requirements: { repository: false, browser: false },
+  }
+  const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
+  const security: McpSecurity = { ...base, vkTools: true, mailTools: true }
+  const call = (args?: unknown, name = 'mail_send') => ({
+    jsonrpc: '2.0',
+    id: 9,
+    method: 'tools/call',
+    params: { name, ...(args === undefined ? {} : { arguments: args }) },
+  })
+  const letter = { subject: 'Сводка за неделю', body: '# Итоги\n\n- заказов: 12' }
+
+  it('is offered only while the workspace has it on, a pass without its client too', () => {
+    expect(mcpSecurityOf(testMcpConfig()).mailTools).toBe(true)
+    expect(mcpToolFamiliesOf(access, security)).toEqual([])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk'] }, security)).toEqual(['vk'])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['mail'] }, security)).toEqual(['mail'])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk', 'mail'] }, security)).toEqual([
+      'vk',
+      'mail',
+    ])
+    // A scheduled run may mail the chat's author (Пч6).
+    expect(
+      mcpToolFamiliesOf({ ...access, builtinMcp: ['mail'], unattended: true }, security),
+    ).toEqual(['mail'])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['mail'] }, base)).toEqual([])
+    // Never a call that needs the client's word.
+    expect(mcpCallNeedsClient(call(letter))).toBe(false)
+  })
+
+  it('calls mail_send only in the family, with a subject and a body alone', () => {
+    expect(mcpBodyAllowed(call(letter), ['mail'])).toBe(true)
+    // Off: not even called.
+    expect(mcpBodyAllowed(call(letter), [])).toBe(false)
+    expect(mcpBodyAllowed(call(letter), ['vk'])).toBe(false)
+    for (const body of [
+      call(),
+      call({ ...letter, to: 'someone@example.com' }),
+      call({ ...letter, bcc: 'someone@example.com' }),
+      call({ ...letter, html: '<b>x</b>' }),
+      call({ ...letter, subject: 'Тема\r\nBcc: someone@example.com' }),
+      call({ ...letter, subject: 'Тема\u0000' }),
+      call({ ...letter, subject: '' }),
+      call({ ...letter, subject: 'x'.repeat(201) }),
+      call({ ...letter, body: 'x'.repeat(20_001) }),
+      call({ ...letter, body: 'Текст\u0007' }),
+      call({ subject: letter.subject }),
+      call(letter, 'mail_send_to'),
+    ])
+      expect(mcpBodyAllowed(body, ['mail']), JSON.stringify(body)).toBe(false)
+  })
+})
+
 describe('the precise refusal of the arguments of artifact_* (plan 101, С3, ОН15)', () => {
   const artifactId = '7b8f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b'
   const body = (name: string, args?: unknown, extra: Record<string, unknown> = {}) => ({

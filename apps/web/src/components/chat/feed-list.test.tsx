@@ -26,6 +26,8 @@ import {
   SCHEDULE_ID,
   scheduleChangeRow,
   scheduleLeftRow,
+  mailLeftRow,
+  mailSentRow,
   stepRow,
   verdicts,
 } from './testing'
@@ -957,6 +959,26 @@ describe('scheduled tasks in the feed (docs/plan/82-scheduled-tasks.md, Зп35, 
     expect(onEditSchedule).toHaveBeenCalledWith({ id: SCHEDULE_ID })
     fireEvent.click(within(feed).getByRole('button', { name: 'Настроить вручную' }))
     expect(onNewSchedule).toHaveBeenCalledOnce()
+  })
+})
+
+describe('emails of the agent in the feed (docs/plan/107-agent-mail.md, Пч5)', () => {
+  it('draws the sent email under the answer and the one left unsent as a note', () => {
+    const { feed } = showFeed(
+      [
+        requestRow('1'),
+        resultRow('2', 1, 'Отчёт готов, отправил его вам на почту.'),
+        mailSentRow('3'),
+        mailLeftRow('4', { reason: 'secret' }),
+      ],
+      headOf({ status: 'awaiting_user' }),
+    )
+    const sent = feed.querySelector('[data-feed-mail="sent"]')
+    expect(sent).not.toBeNull()
+    expect(within(sent as HTMLElement).getByText('Письмо уходит на вашу почту')).toBeTruthy()
+    expect(
+      feed.querySelector('[data-feed-mail="left"]')?.textContent?.replace(/\u00a0/g, ' '),
+    ).toContain('в письме нашлись данные, похожие на пароль или ключ')
   })
 })
 

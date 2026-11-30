@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 
 import { findPersonalWorkspace, setBuiltinMcp, type PrismaClient } from '@repo/db'
 import {
+  builtinMcpEnabledOf,
   builtinMcpServerInfo,
   builtinMcpServers,
   DomainError,
@@ -86,6 +87,8 @@ export interface BuiltinMcpServerView {
   title: string
   summary: string
   needsKey: boolean
+  /** On until the workspace turns it off (docs/plan/107-agent-mail.md, Пч1). */
+  defaultEnabled: boolean
   enabled: boolean
   /** «ВКонтакте» alone has them; [] for any other. */
   communities: VkCommunityView[]
@@ -153,7 +156,8 @@ async function viewOf(
             },
           }),
         ])
-  const on = new Set(switches.filter((row) => row.enabled).map((row) => row.server))
+  // A server without a row is as its default: «Почта» is on out of the box (plan 107, Пч1).
+  const on = new Set<string>(builtinMcpEnabledOf(switches))
   const vk = communities.map((row) => ({
     id: row.id,
     name: row.name,
