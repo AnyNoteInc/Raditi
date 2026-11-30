@@ -124,7 +124,7 @@ describe('«Фон» (docs/plan/109, §B.2, §E.7)', () => {
   it('keeps every preview still until it is hovered or focused', async () => {
     show({ v: 1, background: { kind: 'motion', preset: 'aurora' } })
     const layers = screen.getAllByTestId('backdrop-layer')
-    expect(layers.length).toBe(9)
+    expect(layers).toHaveLength(9)
     for (const layer of layers) expect(layer).toHaveAttribute('data-pauses', 'user')
     fireEvent.focus(currentPreview())
     expect(within(currentPreview()).getByTestId('backdrop-layer')).toHaveAttribute(

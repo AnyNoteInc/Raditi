@@ -69,7 +69,7 @@ function isAnimatedPng(bytes: Uint8Array): boolean {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   for (let offset = 8; offset + 8 <= bytes.byteLength;) {
     const length = view.getUint32(offset)
-    const type = String.fromCharCode(...bytes.subarray(offset + 4, offset + 8))
+    const type = String.fromCodePoint(...bytes.subarray(offset + 4, offset + 8))
     if (type === 'acTL') return true
     if (type === 'IDAT' || type === 'IEND') return false
     offset += 12 + length
@@ -172,17 +172,24 @@ export async function processBackgroundImage(value: unknown): Promise<ProcessedB
       if ((metadata.pages ?? 1) > 1)
         throw new AppearanceImageError(400, ANIMATED_BACKGROUND_MESSAGE)
 
+      // The best quality that fits: one encoding after the other, the first to fit ends it.
+      let fitted: { bytes: Uint8Array; width: number; height: number } | null = null
       for (const quality of QUALITIES) {
-        const { data, info } = await source()
+        const { data, info } = await source() // NOSONAR: in order: a lower quality only when a higher one did not fit
           .rotate()
           .resize(BACKGROUND_SIDE, BACKGROUND_SIDE, { fit: 'inside', withoutEnlargement: true })
           .webp({ quality, effort: 4 })
           .toBuffer({ resolveWithObject: true })
         if (data.byteLength > MAX_STORED_BACKGROUND_BYTES) continue
-        const webp = new Uint8Array(data)
-        return { bytes: webp, width: info.width, height: info.height, ...(await coloursOf(webp)) }
+        fitted = { bytes: new Uint8Array(data), width: info.width, height: info.height }
+        break
       }
-      throw new AppearanceImageError(400, 'Не удалось подготовить картинку. Выберите другой файл.')
+      if (!fitted)
+        throw new AppearanceImageError(
+          400,
+          'Не удалось подготовить картинку. Выберите другой файл.',
+        )
+      return { ...fitted, ...(await coloursOf(fitted.bytes)) }
     } catch (error) {
       if (error instanceof AppearanceImageError) throw error
       throw new AppearanceImageError(400, 'Не удалось прочитать картинку. Проверьте файл.')

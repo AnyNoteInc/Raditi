@@ -42,7 +42,7 @@ export async function generateViewport(): Promise<Viewport> {
  * for the service worker and remembers the zone of the browser (docs/plan/82, Зп12, Зп41); the
  * appearance bridge keeps the account's look in step (docs/plan/109-appearance.md, §C.5).
  */
-export default function ProtectedLayout({ children }: { children: ReactNode }) {
+export default function ProtectedLayout({ children }: Readonly<{ children: ReactNode }>) {
   return (
     <UiProviders appearance>
       <Cabinet>{children}</Cabinet>
@@ -50,7 +50,7 @@ export default function ProtectedLayout({ children }: { children: ReactNode }) {
   )
 }
 
-async function Cabinet({ children }: { children: ReactNode }) {
+async function Cabinet({ children }: Readonly<{ children: ReactNode }>) {
   const session = await requireSession()
   if (session === UNAVAILABLE) return <ServiceUnavailable />
   const consents = await hasRequiredConsents()

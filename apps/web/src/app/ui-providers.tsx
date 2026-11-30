@@ -19,10 +19,10 @@ import { Providers } from './providers'
 export async function UiProviders({
   children,
   appearance = false,
-}: {
+}: Readonly<{
   children: ReactNode
   appearance?: boolean
-}) {
+}>) {
   const themeCookie = (await cookies()).get(THEME_COOKIE)?.value
   const look = appearance ? await firstPaintAppearance() : null
   const themePreference = themePreferenceOf(look, themeCookie)

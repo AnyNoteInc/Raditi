@@ -348,7 +348,7 @@ describe('MotionEngine loop', () => {
     expect(motion.pendingFrames).toBe(0)
     const requested = vi.mocked(requestAnimationFrame).mock.calls.length
     steps(20, 40)
-    expect(vi.mocked(requestAnimationFrame).mock.calls.length).toBe(requested)
+    expect(vi.mocked(requestAnimationFrame).mock.calls).toHaveLength(requested)
     setHidden(false)
     expect(motion.state.kind).toBe('running')
     expect(frames.size).toBe(1)

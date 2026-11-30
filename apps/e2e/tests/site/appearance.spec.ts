@@ -407,7 +407,7 @@ test('under reduced motion a moving background stays a still frame and asks for 
   const layer = page.locator('[data-backdrop-layer][data-backdrop-kind="motion"]')
   await expect(layer).toBeAttached()
   // Past the idle moment the engine would start after (IDLE_TIMEOUT_MS).
-  await page.waitForTimeout(3500)
+  await page.waitForTimeout(3500) // NOSONAR: proves an absence — nothing starts after the idle moment
   expect(await framesIn(page, 1500)).toBe(0)
   await expect(layer).not.toHaveAttribute('data-motion-state', 'running')
 })

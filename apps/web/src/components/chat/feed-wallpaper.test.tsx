@@ -92,10 +92,10 @@ describe('the answers of the agent on a card', () => {
 
   it('names only the answers of the agent', () => {
     expect(plainSurfaceOf({ kind: 'row', key: 'a', row: resultRow('2', 1) }, 'card')).toBe('card')
-    expect(plainSurfaceOf({ kind: 'row', key: 'a', row: resultRow('2', 1) }, 'plain')).toBe(
-      undefined,
-    )
-    expect(plainSurfaceOf({ kind: 'row', key: 'b', row: requestRow('1') }, 'card')).toBe(undefined)
-    expect(plainSurfaceOf({ kind: 'documents', key: 'c', fileIds: [] }, 'card')).toBe(undefined)
+    expect(
+      plainSurfaceOf({ kind: 'row', key: 'a', row: resultRow('2', 1) }, 'plain'),
+    ).toBeUndefined()
+    expect(plainSurfaceOf({ kind: 'row', key: 'b', row: requestRow('1') }, 'card')).toBeUndefined()
+    expect(plainSurfaceOf({ kind: 'documents', key: 'c', fileIds: [] }, 'card')).toBeUndefined()
   })
 })

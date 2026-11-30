@@ -237,7 +237,7 @@ export async function getAppearanceImage(
     )
       throw new AppearanceImageError(404, NOT_FOUND_MESSAGE)
     const row = await deps.findImage(params.userId, imageId)
-    if (!row || row.storageKey !== objectKey(params.userId, imageId))
+    if (row?.storageKey !== objectKey(params.userId, imageId))
       throw new AppearanceImageError(404, NOT_FOUND_MESSAGE)
     // The address names one picture, whose bytes never change.
     const cache = {

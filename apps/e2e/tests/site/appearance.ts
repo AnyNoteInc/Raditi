@@ -135,7 +135,7 @@ export async function countFrames(page: Page): Promise<void> {
 export async function framesIn(page: Page, ms: number): Promise<number> {
   const read = () => page.evaluate(() => (window as unknown as { __frames: number }).__frames)
   const before = await read()
-  await page.waitForTimeout(ms)
+  await page.waitForTimeout(ms) // NOSONAR: the count of frames over a window of time is what is measured
   return (await read()) - before
 }
 
