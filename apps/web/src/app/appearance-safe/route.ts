@@ -20,7 +20,7 @@ function secure(): boolean {
  * from anywhere can at most switch the look off; nothing is read or written in the database.
  * `?off` — «Включить» of the banner: the cookie is cleared and the look is back.
  */
-export const GET = cabinetOnly(async (request: Request) => {
+export const GET = cabinetOnly((request: Request) => {
   const off = new URL(request.url).searchParams.has('off')
   const cookie = [
     off ? `${APPEARANCE_SAFE_COOKIE}=; Max-Age=0` : `${APPEARANCE_SAFE_COOKIE}=1`,
@@ -29,12 +29,14 @@ export const GET = cabinetOnly(async (request: Request) => {
     'SameSite=Lax',
     ...(secure() ? ['Secure'] : []),
   ].join('; ')
-  return new Response(null, {
-    status: 303,
-    headers: {
-      location: APPEARANCE_SETTINGS_PATH,
-      'set-cookie': cookie,
-      'cache-control': 'no-store',
-    },
-  })
+  return Promise.resolve(
+    new Response(null, {
+      status: 303,
+      headers: {
+        location: APPEARANCE_SETTINGS_PATH,
+        'set-cookie': cookie,
+        'cache-control': 'no-store',
+      },
+    }),
+  )
 })
