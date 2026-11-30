@@ -67,6 +67,7 @@ import {
   browserScreenshotLimits,
   browserSessionLimits,
 } from '../browser/session.ts'
+import { chatModelSchema, defaultChatModel } from '../llm/chat-model.ts'
 import { reasoningEffortSchema, reasoningEfforts } from '../llm/model-class.ts'
 import { agentOutputLimits } from '../ports/agent-driver.ts'
 import { historicFeedCommandIds } from '../chat/chat-commands.ts'
@@ -2020,6 +2021,11 @@ export const feedTaskHeadSchema = z.strictObject({
    * built without it thinks at `high`, the default of a new dialog.
    */
   effort: reasoningEffortSchema.default('high'),
+  /**
+   * The model of the next turns (docs/plan/108-chat-models.md, `task.setModel`); a head built
+   * without it — the default model.
+   */
+  model: chatModelSchema.default(defaultChatModel),
   /**
    * The project the chat is in (docs/plan/84-projects.md, ПР2); null — a chat without a project,
    * or a head built before projects.

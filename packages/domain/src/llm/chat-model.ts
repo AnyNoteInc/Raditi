@@ -1,0 +1,33 @@
+import { z } from 'zod'
+
+import type { ModelClass } from './model-class.ts'
+
+/**
+ * The models a client picks for a chat (docs/plan/108-chat-models.md): ids of the provider's API,
+ * the same on the plan and on the pay-per-token API. The level of reasoning stays the chat's class
+ * (`modelClassOfEffort`): a profile is the pair of a model and a class.
+ */
+export const chatModels = ['glm-5.3', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const
+export const chatModelSchema = z.enum(chatModels)
+export type ChatModel = z.infer<typeof chatModelSchema>
+
+/** The model of a chat that never picked one: every chat before plan 108. */
+export const defaultChatModel: ChatModel = 'glm-5.3'
+
+/** The model of a chat as the database keeps it: NULL is the default model. */
+export const chatModelOf = (stored: string | null | undefined): ChatModel => {
+  const parsed = chatModelSchema.safeParse(stored ?? defaultChatModel)
+  return parsed.success ? parsed.data : defaultChatModel
+}
+
+/** The slug of the profile of a model at a class: `glm-5.3-flash-standard`. */
+export const chatProfileSlug = (model: ChatModel, modelClass: ModelClass): string =>
+  `${model}-${modelClass}`
+
+/** How a model is named to the client and in the catalogue. */
+export const chatModelNames = Object.freeze({
+  'glm-5.3': 'GLM-5.3',
+  'glm-5.3-flashx': 'GLM-5.3-FlashX',
+  'glm-5.3-flash': 'GLM-5.3-Flash',
+  'glm-4.7-flash': 'GLM-4.7-Flash',
+} satisfies Record<ChatModel, string>)

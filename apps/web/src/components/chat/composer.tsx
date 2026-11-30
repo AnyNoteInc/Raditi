@@ -234,6 +234,7 @@ export function Composer({
   onSend,
   commands,
   project,
+  footnote,
   effort,
   attachments,
   noSecrets = feedInputText.noSecrets,
@@ -268,8 +269,10 @@ export function Composer({
    * (docs/plan/84-projects.md, ПР30); absent — the field has none.
    */
   project?: ReactNode
-  /** «Размышление»: the menu of how hard the model thinks, after the pill of the project. */
+  /** The model and «Размышление» (`ModelMenu`): under the field on the right. */
   effort?: ReactNode
+  /** A quiet line under the field between the two («Радити — ИИ и может ошибаться.»). */
+  footnote?: ReactNode
   /** The files of the message (docs/plan/57-browser-tasks.md, Б26); absent — no files here. */
   attachments?: AttachmentsControl
   /** The reminder about passwords: read aloud with the field, not shown under it. */
@@ -1011,8 +1014,6 @@ export function Composer({
                 <AppIcon name="slash" size={18} />
               </IconButton>
             ) : null}
-            {project}
-            {effort}
           </Box>
           {filesWait !== null ? (
             <Typography
@@ -1058,6 +1059,39 @@ export function Composer({
         </Box>
       </Box>
 
+      {project || effort || footnote ? (
+        // Under the field, as in the owner's design of 30.11.2026 (docs/plan/108-chat-models.md):
+        // the project on the left, a quiet note in the middle, the model on the right.
+        <Box
+          sx={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 1,
+            mt: -1,
+            px: 0.5,
+            minWidth: 0,
+          }}
+        >
+          <Box sx={{ display: 'flex', alignItems: 'center', minWidth: 0, flex: '1 1 0' }}>
+            {project}
+          </Box>
+          {footnote ? (
+            <Typography
+              variant="body2"
+              color="text.secondary"
+              sx={{
+                fontSize: '0.75rem',
+                textAlign: 'center',
+                display: { xs: 'none', sm: 'block' },
+              }}
+            >
+              {footnote}
+            </Typography>
+          ) : null}
+          <Box sx={{ display: 'flex', justifyContent: 'flex-end', flex: '1 1 0' }}>{effort}</Box>
+        </Box>
+      ) : null}
       {disabled ? (
         <Box id={reasonId} sx={offScreen}>
           {disabledReason}

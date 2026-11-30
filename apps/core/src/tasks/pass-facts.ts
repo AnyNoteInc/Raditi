@@ -17,7 +17,9 @@ import {
 import {
   DomainError,
   isDomainError,
+  chatModelOf,
   modelClassSchema,
+  type ChatModel,
   readFeedRow,
   repoMirrorStates,
   repoModes,
@@ -130,6 +132,7 @@ export async function readPassFacts(
       id: true,
       workspaceId: true,
       modelClass: true,
+      chatModel: true,
       billable: true,
       needsBrowser: true,
       workspace: {
@@ -296,7 +299,7 @@ export async function readPassFacts(
     // backend in the order of the registry: the plan first, the API when the plan has its limits
     // out (owner's answer of 13.11.2026, docs/plan/70-turn-without-time-limit.md, ВР24). With every
     // pool out the first stays, and the issue of its key tells the client so (plan 68).
-    profileWithRoom(deps, modelClass.data),
+    profileWithRoom(deps, modelClass.data, chatModelOf(task.chatModel)),
     task.billable
       ? attemptCreditBudget(db, { taskId: task.id, attempt: input.attempt, now: input.now })
       : null,
@@ -535,10 +538,11 @@ const attachmentFactsOf = (
 async function profileWithRoom(
   { db, backends, poolProbe }: PassFactsDependencies,
   modelClass: ModelClass,
+  chatModel: ChatModel,
 ): Promise<Awaited<ReturnType<typeof classProfile<LlmBackendId>>>> {
   let first: Awaited<ReturnType<typeof classProfile<LlmBackendId>>> = null
   for (const backend of backends) {
-    const profile = await classProfile(db, { modelClass, backends: [backend.id] })
+    const profile = await classProfile(db, { modelClass, chatModel, backends: [backend.id] })
     if (!profile) continue
     first ??= profile
     // One backend: no other to go to, and the issue decides under its lock as before.

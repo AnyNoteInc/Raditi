@@ -40,6 +40,7 @@ import {
   type TelegramMedia,
 } from '../services/telegram/intake.ts'
 import { readTelegramUpdate } from '@repo/telegram'
+import { readChatModelChoices } from '../services/chat/models.ts'
 
 // The procedures of a dialog on PostgreSQL (docs/plan/53-chat-preview-release.md, R2): what one
 // transaction writes together, what a repeat writes again (nothing), and what a refusal leaves
@@ -134,6 +135,8 @@ interface PricedModel {
   priceFrom?: Date
   /** false — its provider is left as the seeds have it: switched off. */
   provider?: boolean
+  /** The model of a chat whose profile is priced (docs/plan/108-chat-models.md); GLM-5.3 if absent. */
+  chatModel?: string
 }
 
 /**
@@ -151,7 +154,12 @@ async function underPricedModel<T>(
   options: PricedModel = {},
 ): Promise<T> {
   const model = await tx.llmModel.findFirst({
-    where: { modelClass, providerModelId: { not: null }, vision: false },
+    where: {
+      modelClass,
+      providerModelId: options.chatModel ?? 'glm-5.3',
+      vision: false,
+      quick: false,
+    },
     orderBy: [{ slug: 'asc' }, { provider: { slug: 'asc' } }],
     select: { id: true, enabled: true, provider: { select: { id: true, enabled: true } } },
   })
@@ -198,6 +206,35 @@ function underRateAndHeavy(db: PrismaClient, heavy: PricedModel = {}): PrismaCli
                 (tx) =>
                   underPrivateCreditRate(tx, () =>
                     priced(tx, () => (work as (client: typeof tx) => Promise<unknown>)(tx)),
+                  ),
+                options,
+              )
+            : target.$transaction(work as never, options as never)
+      }
+      const value: unknown = Reflect.get(target, property)
+      return typeof value === 'function' ? value.bind(target) : value
+    },
+  })
+}
+
+/** `underRate` with GLM-5.3 and another model of a chat priced at `standard` (plan 108). */
+function underRateAndModel(db: PrismaClient, chatModel: string): PrismaClient {
+  return new Proxy(db, {
+    get(target, property) {
+      if (property === '$transaction') {
+        return (work: unknown, options?: { isolationLevel?: Prisma.TransactionIsolationLevel }) =>
+          typeof work === 'function' && options?.isolationLevel === 'ReadCommitted'
+            ? target.$transaction(
+                (tx) =>
+                  underPrivateCreditRate(tx, () =>
+                    underPricedModel(tx, 'standard', () =>
+                      underPricedModel(
+                        tx,
+                        'standard',
+                        () => (work as (client: typeof tx) => Promise<unknown>)(tx),
+                        { chatModel },
+                      ),
+                    ),
                   ),
                 options,
               )
@@ -1110,6 +1147,86 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       })
       await expect(stranger.task.remove({ taskId })).rejects.toMatchObject({ code: 'NOT_FOUND' })
       expect((await db.task.findUniqueOrThrow({ where: { id: taskId } })).deletedAt).toBeNull()
+    })
+  })
+
+  describe('task.setModel and the model of a new chat (docs/plan/108-chat-models.md)', () => {
+    it('starts a chat on the model picked, refused while its profile has no price', async () => {
+      const { owner } = await chatOwner()
+      // Switched off by the seeds and unpriced: the first pass would fail, so the chat is refused.
+      const create = (caller: ReturnType<typeof callerOf>) =>
+        caller.task.create({
+          taskId: chatId(),
+          text: 'Предложите пять названий',
+          model: 'glm-5.3-flash',
+        })
+      await expect(create(callerOf(owner))).rejects.toMatchObject({
+        cause: { code: 'TASK_NOT_ACCEPTED', details: { reason: 'class_unavailable' } },
+      })
+      const flash = callerOf(owner, { client: underRateAndModel(db, 'glm-5.3-flash') })
+      const { taskId } = await create(flash)
+      const row = await db.task.findUniqueOrThrow({ where: { id: taskId } })
+      expect({ chatModel: row.chatModel, modelClass: row.modelClass }).toEqual({
+        chatModel: 'glm-5.3-flash',
+        modelClass: 'standard',
+      })
+      expect((await flash.task.feed({ taskId })).task.model).toBe('glm-5.3-flash')
+    })
+
+    it('lists the models that could run now and the levels of each (task.models)', async () => {
+      const choices = await db.$transaction(async (tx) => {
+        const read = () => readChatModelChoices(tx, new Date())
+        const none = await read()
+        const priced = await underPricedModel(tx, 'standard', () =>
+          underPricedModel(tx, 'heavy', read, { chatModel: 'glm-5.3-flashx' }),
+        )
+        return { none, priced }
+      })
+      // The seeds switch every profile off: nothing could run.
+      expect(choices.none).toEqual([
+        { model: 'glm-5.3', efforts: [] },
+        { model: 'glm-5.3-flashx', efforts: [] },
+        { model: 'glm-5.3-flash', efforts: [] },
+        { model: 'glm-4.7-flash', efforts: [] },
+      ])
+      // A profile switched on and priced runs at its level alone.
+      expect(choices.priced).toEqual([
+        { model: 'glm-5.3', efforts: ['high'] },
+        { model: 'glm-5.3-flashx', efforts: ['max'] },
+        { model: 'glm-5.3-flash', efforts: [] },
+        { model: 'glm-4.7-flash', efforts: [] },
+      ])
+    })
+
+    it('changes the model of a dialog that waits, keeping its level, NULL for GLM-5.3', async () => {
+      const { owner } = await chatOwner()
+      const { taskId } = await newDialog(callerOf(owner))
+      const flashx = callerOf(owner, { client: underRateAndModel(db, 'glm-5.3-flashx') })
+      // Core plans the turn of a queued or running pass with the profile it read.
+      await expect(flashx.task.setModel({ taskId, model: 'glm-5.3-flashx' })).rejects.toMatchObject(
+        { cause: { code: 'TASK_BUSY' } },
+      )
+      await db.task.update({ where: { id: taskId }, data: { status: 'awaiting_user' } })
+      expect((await callerOf(owner).task.feed({ taskId })).task.model).toBe('glm-5.3')
+      // No price for the profile of the model: refused, nothing written.
+      await expect(
+        callerOf(owner).task.setModel({ taskId, model: 'glm-5.3-flashx' }),
+      ).rejects.toMatchObject({
+        cause: { code: 'TASK_NOT_ACCEPTED', details: { reason: 'class_unavailable' } },
+      })
+      expect(await flashx.task.setModel({ taskId, model: 'glm-5.3-flashx' })).toEqual({
+        model: 'glm-5.3-flashx',
+      })
+      const stored = () => db.task.findUniqueOrThrow({ where: { id: taskId } })
+      expect((await stored()).chatModel).toBe('glm-5.3-flashx')
+      expect((await stored()).modelClass).toBe('standard')
+      // The level changes on the model chosen; back on GLM-5.3 the column is NULL again.
+      await expect(flashx.task.setEffort({ taskId, effort: 'max' })).rejects.toMatchObject({
+        cause: { code: 'TASK_NOT_ACCEPTED', details: { reason: 'class_unavailable' } },
+      })
+      expect(await flashx.task.setModel({ taskId, model: 'glm-5.3' })).toEqual({ model: 'glm-5.3' })
+      expect((await stored()).chatModel).toBeNull()
+      expect((await callerOf(owner).task.feed({ taskId })).task.model).toBe('glm-5.3')
     })
   })
 

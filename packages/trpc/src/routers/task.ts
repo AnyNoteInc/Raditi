@@ -8,6 +8,7 @@ import {
   feedReadCursorSchema,
   feedTaskHeadSchema,
   pullRequestStates,
+  chatModelSchema,
   reasoningEffortSchema,
   repoBranchStates,
   scheduledRunTriggers,
@@ -47,10 +48,12 @@ import {
   removeDialog,
   renameDialog,
   setDialogEffort,
+  setDialogModel,
 } from '../services/chat/dialog-manage.ts'
 import { dialogCommands, dialogFacts } from '../services/chat/dialog-facts.ts'
 import { accessibleTask, taskNotFound } from '../services/chat/access.ts'
 import { readChatInfo } from '../services/chat/info.ts'
+import { readChatModelChoices } from '../services/chat/models.ts'
 import {
   cancelDialog,
   continueDialog,
@@ -194,6 +197,8 @@ export const taskRouter = router({
         attachments: attachmentIdsSchema.optional(),
         /** How hard the model thinks: `low`, `high` (the default) or `max`. */
         effort: reasoningEffortSchema.optional(),
+        /** The model of the chat (docs/plan/108-chat-models.md); the default model when absent. */
+        model: chatModelSchema.optional(),
         /**
          * The project the chat starts in (docs/plan/84-projects.md, ПР30); null or absent — none.
          * Fixed with the first message: later only `moveToProject` changes it.
@@ -209,6 +214,7 @@ export const taskRouter = router({
         text: input.text,
         ...(input.attachments === undefined ? {} : { attachments: input.attachments }),
         ...(input.effort === undefined ? {} : { effort: input.effort }),
+        ...(input.model === undefined ? {} : { model: input.model }),
         projectId: input.projectId ?? null,
         now: new Date(),
       }),
@@ -406,6 +412,24 @@ export const taskRouter = router({
     .output(z.strictObject({ effort: reasoningEffortSchema }))
     .mutation(({ ctx, input }) =>
       setDialogEffort(ctx.prisma, { ...input, userId: ctx.user.id, now: new Date() }),
+    ),
+
+  /**
+   * The models a client may pick now and the levels each runs at (docs/plan/108-chat-models.md):
+   * the menu switches the others off.
+   */
+  models: consentedProcedure
+    .output(
+      z.array(z.strictObject({ model: chatModelSchema, efforts: z.array(reasoningEffortSchema) })),
+    )
+    .query(({ ctx }) => readChatModelChoices(ctx.prisma, new Date())),
+
+  /** The model of a dialog that goes on: from its next turn (docs/plan/108-chat-models.md). */
+  setModel: consentedProcedure
+    .input(z.strictObject({ taskId: z.uuid(), model: chatModelSchema }))
+    .output(z.strictObject({ model: chatModelSchema }))
+    .mutation(({ ctx, input }) =>
+      setDialogModel(ctx.prisma, { ...input, userId: ctx.user.id, now: new Date() }),
     ),
 
   /** The head of the dialog and its rows after the cursor, from one snapshot. */

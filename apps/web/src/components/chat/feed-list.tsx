@@ -232,6 +232,21 @@ function Paragraph({ children }: { children: ReactNode }) {
   )
 }
 
+/**
+ * The words of the agent in a serif (docs/plan/108-chat-models.md, the owner's design of
+ * 30.11.2026): set apart from the client's own, which stay in the body font. Code keeps its mono.
+ */
+const REPLY_TYPE = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: 1.5,
+  minWidth: 0,
+  fontFamily: 'var(--look-font-reply)',
+  '& .MuiTypography-root:not(code), & p, & li, & h1, & h2, & h3, & h4, & blockquote': {
+    fontFamily: 'var(--look-font-reply)',
+  },
+} as const
+
 /** What the agent says: its words straight on the page, no mark and no frame around them. */
 function AgentMessage({
   title,
@@ -255,7 +270,8 @@ function AgentMessage({
       <Typography component="h2" sx={offScreen}>
         {title}
       </Typography>
-      {children}
+      {/* The platform's look on a locked surface (plan 107, §E.4): no serif there. */}
+      {locked ? children : <Box sx={REPLY_TYPE}>{children}</Box>}
       {actions ? (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 0.5 }}>{actions}</Box>
       ) : null}

@@ -779,8 +779,10 @@ export async function priceDialogClass(): Promise<() => Promise<void>> {
   const model = await prisma.llmModel.findFirst({
     where: {
       modelClass: 'standard',
-      providerModelId: { not: null },
+      // The default model of a chat (docs/plan/108-chat-models.md): a chat names its profile.
+      providerModelId: 'glm-5.3',
       vision: false,
+      quick: false,
       // The seeded providers are the backends of Z.ai, both of the kind the planner takes.
       provider: { kind: 'subscription' },
     },

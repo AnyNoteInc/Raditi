@@ -289,6 +289,16 @@ describe('creditRatePreview', () => {
     expect(mixed([model('a', 'standard', SOL), model('b', 'standard', dearer)])).toEqual([
       'standard',
     ])
+    // Two models a client picks (docs/plan/108-chat-models.md) are two profiles of the class:
+    // their prices differ by design; the same model at two prices still is «mixed».
+    const of = (name: string, providerModelId: string, prices: object) => ({
+      ...(model(name, 'standard', prices) as object),
+      providerModelId,
+    })
+    expect(mixed([of('a', 'glm-5.3', SOL), of('b', 'glm-5.3-flash', dearer)] as never)).toEqual([])
+    expect(mixed([of('a', 'glm-5.3', SOL), of('b', 'glm-5.3', dearer)] as never)).toEqual([
+      'standard',
+    ])
     // Equal prices, however they are written; a cache price left out is the input price.
     expect(
       mixed([
@@ -537,6 +547,7 @@ describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
           modelClass: 'standard',
           listed: true,
           vision: false,
+          providerModelId: null,
           creditsPer1m: {
             input: '38.75',
             cacheRead: '3.88',
@@ -931,6 +942,7 @@ describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
             modelClass: 'standard',
             listed: false,
             vision: false,
+            providerModelId: null,
             creditsPer1m: {
               input: '42.27',
               cacheRead: '4.23',

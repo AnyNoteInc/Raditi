@@ -1,5 +1,6 @@
 'use client'
 
+import { chatModelSchema, defaultChatModel, type ChatModel } from '@repo/domain/llm/chat-model'
 import { reasoningEffortSchema, type ReasoningEffort } from '@repo/domain/llm/model-class'
 import { useCallback, useSyncExternalStore } from 'react'
 
@@ -48,4 +49,46 @@ export function useRememberedEffort(): [ReasoningEffort, (effort: ReasoningEffor
   const effort = useSyncExternalStore(subscribe, read, () => defaultEffort)
   const choose = useCallback((next: ReasoningEffort) => rememberEffort(next), [])
   return [effort, choose]
+}
+
+// The model this viewer chose last (docs/plan/108-chat-models.md), kept the same way: a new chat
+// starts with it; a chat already started keeps its own model on the server.
+
+const MODEL_KEY = 'raditi-chat-model'
+const modelListeners = new Set<() => void>()
+let heldModel: ChatModel | null = null
+
+function readModel(): ChatModel {
+  if (heldModel !== null) return heldModel
+  try {
+    const parsed = chatModelSchema.safeParse(window.localStorage.getItem(MODEL_KEY))
+    return parsed.success ? parsed.data : defaultChatModel
+  } catch {
+    return defaultChatModel
+  }
+}
+
+/** Remembers the model for the next new chat of this browser. */
+export function rememberModel(model: ChatModel): void {
+  try {
+    window.localStorage.setItem(MODEL_KEY, model)
+    heldModel = null
+  } catch {
+    heldModel = model
+  }
+  for (const listener of modelListeners) listener()
+}
+
+function subscribeModel(listener: () => void) {
+  modelListeners.add(listener)
+  return () => {
+    modelListeners.delete(listener)
+  }
+}
+
+/** The remembered model and its setter; the server draws the default. */
+export function useRememberedModel(): [ChatModel, (model: ChatModel) => void] {
+  const model = useSyncExternalStore(subscribeModel, readModel, () => defaultChatModel)
+  const choose = useCallback((next: ChatModel) => rememberModel(next), [])
+  return [model, choose]
 }

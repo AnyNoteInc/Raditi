@@ -29,6 +29,8 @@ import {
   looksLikeSecret,
   maxTaskAttempts,
   modelClassOfEffort,
+  defaultChatModel,
+  type ChatModel,
   taskHoldExpiry,
   terminalTaskStatuses,
   workspaceTransitKey,
@@ -119,6 +121,8 @@ export interface CreateDialogInput {
   attachments?: readonly string[]
   /** How hard the model thinks (owner's request of 26.10.2026); absent — `high`, as before. */
   effort?: ReasoningEffort
+  /** The model of the chat (docs/plan/108-chat-models.md); the default model when absent. */
+  model?: ChatModel
   /**
    * The project the chat starts in (docs/plan/84-projects.md, ПР2, ПР30), lowercase; null or
    * absent — a chat without a project.
@@ -218,6 +222,7 @@ export async function createDialog(
   const browser = browserConfigured({ chat })
   await ensureWorkspaceKey(chat, workspaceId)
   const modelClass = modelClassOfEffort(input.effort ?? 'high')
+  const chatModel = input.model ?? defaultChatModel
 
   return db.$transaction(async (tx) => {
     if (binding) {
@@ -230,7 +235,7 @@ export async function createDialog(
       throw scheduledRunClosed()
     // The pass would fail `unavailable` without a profile of the chosen class or its price:
     // refused before anything is written, as «Попробовать ещё» refuses it.
-    if (!(await modelClassPriced(tx, { modelClass, backends: llmBackendIds, now })))
+    if (!(await modelClassPriced(tx, { modelClass, chatModel, backends: llmBackendIds, now })))
       throw taskNotAccepted('class_unavailable')
     // Archived or put into the trash meanwhile: refused in the client's words, not by the trigger.
     if (projectId !== null) await projectForChat(tx, projectId, userId)
@@ -244,6 +249,8 @@ export async function createDialog(
           createdById: userId,
           status: 'queued',
           modelClass,
+          // NULL keeps the default model, as every chat before plan 108 has it.
+          chatModel: chatModel === defaultChatModel ? null : chatModel,
           billable: true,
           ...(title === null
             ? { title: dialogTitle(text) }

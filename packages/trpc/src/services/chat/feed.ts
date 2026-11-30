@@ -1,5 +1,6 @@
 import { Prisma, type PrismaClient } from '@repo/db'
 import {
+  chatModelOf,
   effortOfModelClass,
   factsInTheirTurns,
   FEED_CURSOR_OPEN_TRANSACTIONS,
@@ -76,6 +77,7 @@ export async function readDialogFeed(
           waiting: true,
           needsBrowser: true,
           modelClass: true,
+          chatModel: true,
           projectId: true,
           kind: true,
           workspace: {
@@ -117,6 +119,7 @@ export async function feedHead(
     needsBrowser: boolean
     /** The database's class; one the domain does not know (`service`) reads as the default. */
     modelClass: string | null
+    chatModel: string | null
     /** The project of the chat (docs/plan/84-projects.md, ПР2). */
     projectId: string | null
     /**
@@ -176,6 +179,7 @@ export async function feedHead(
     requirements: { repository: false, browser: task.needsBrowser },
     // A task older than the classes thinks at the level of `standard` (`createDialog`'s default).
     effort: effortOfModelClass(modelClassSchema.catch('standard').parse(task.modelClass)),
+    model: chatModelOf(task.chatModel),
     project,
     quick: task.kind === 'quick_edits',
   })
@@ -338,6 +342,7 @@ export async function readDialogHead(
           waiting: true,
           needsBrowser: true,
           modelClass: true,
+          chatModel: true,
           projectId: true,
           kind: true,
           createdAt: true,

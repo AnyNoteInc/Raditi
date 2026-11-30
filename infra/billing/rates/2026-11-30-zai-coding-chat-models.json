@@ -1,0 +1,96 @@
+{
+  "rubPerCredit": "6.00",
+  "basis": "Ставки профилей моделей чата (docs/plan/108-chat-models.md) провайдера zai-coding (план GLM Coding Plan; по П3 — публичная цена той же модели при оплате за токены) при марже 10 % плана 72: цена Z.ai за 1 млн токенов входа, кэша и выхода (https://docs.z.ai/guides/overview/pricing, прочитано 30.11.2026) × курс ЦБ РФ 83.6177 ₽ за 1 USD на 17.10.2026 × 1.30 × k, HALF_UP до 6 знаков. k держит 10 % у модели дешевле GLM-5.3, где на кредит приходится больше работы компьютера: k = max(1; (6.41 + 1.58 / r) / 7.99), r — цена модели относительно GLM-5.3 на смеси вход 1 : кэш 9 : выход 0,3. GLM-5.3-FlashX 0.37 / 0.075 / 1.25 $, k = 1.51; GLM-5.3-Flash 0.15 / 0.03 / 0.50 $, k = 2.56; GLM-4.7-Flash у Z.ai бесплатна — её ставка покрывает работу компьютера: цены GLM-5.3 1.40 / 0.26 / 4.40 $ × 0.20. НДС 0; курс кредита 6.00 ₽ (П85). Утверждено владельцем 30.11.2026.",
+  "prices": [
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flashx-light",
+      "inputPer1m": "60.732372",
+      "cacheReadPer1m": "12.310616",
+      "cacheWritePer1m": null,
+      "outputPer1m": "205.176931",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flashx-standard",
+      "inputPer1m": "60.732372",
+      "cacheReadPer1m": "12.310616",
+      "cacheWritePer1m": null,
+      "outputPer1m": "205.176931",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flashx-heavy",
+      "inputPer1m": "60.732372",
+      "cacheReadPer1m": "12.310616",
+      "cacheWritePer1m": null,
+      "outputPer1m": "205.176931",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flash-light",
+      "inputPer1m": "41.741956",
+      "cacheReadPer1m": "8.348391",
+      "cacheWritePer1m": null,
+      "outputPer1m": "139.139853",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flash-standard",
+      "inputPer1m": "41.741956",
+      "cacheReadPer1m": "8.348391",
+      "cacheWritePer1m": null,
+      "outputPer1m": "139.139853",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flash-heavy",
+      "inputPer1m": "41.741956",
+      "cacheReadPer1m": "8.348391",
+      "cacheWritePer1m": null,
+      "outputPer1m": "139.139853",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-4.7-flash-light",
+      "inputPer1m": "30.436843",
+      "cacheReadPer1m": "5.652557",
+      "cacheWritePer1m": null,
+      "outputPer1m": "95.658649",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-4.7-flash-standard",
+      "inputPer1m": "30.436843",
+      "cacheReadPer1m": "5.652557",
+      "cacheWritePer1m": null,
+      "outputPer1m": "95.658649",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-4.7-flash-heavy",
+      "inputPer1m": "30.436843",
+      "cacheReadPer1m": "5.652557",
+      "cacheWritePer1m": null,
+      "outputPer1m": "95.658649",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    }
+  ]
+}

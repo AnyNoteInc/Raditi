@@ -11,8 +11,12 @@ import {
   hasVisibleText,
   llmBackendIds,
   looksLikeSecret,
+  chatModelOf,
+  defaultChatModel,
   modelClassOfEffort,
   terminalTaskStatuses,
+  type ChatModel,
+  type ModelClass,
   type ReasoningEffort,
 } from '@repo/domain'
 import { modelClassPriced } from '@repo/billing'
@@ -146,19 +150,22 @@ export function moveDialogToProject(
 }
 
 /**
- * «Размышление» of a dialog that waits for the client: its class from the agent's next turn on.
- * The credits already set aside stay as they are, and so does the step of the attempt they were set
- * aside for — the step of the next turns is the new class's (`attemptCreditBudget`), the next
- * reserve («Продолжить», a new attempt) too. Refused while the agent works (TASK_BUSY: core has
- * planned its turn with the class it read), while a release goes on, in a dialog that has ended,
- * and when no priced model of the class is enabled — the next pass would fail `unavailable` (as
- * `task.create` refuses it).
+ * «Размышление» and the model of a dialog that waits for the client (owner, 26.10.2026; the model —
+ * docs/plan/108-chat-models.md): its profile from the agent's next turn on. The credits already set
+ * aside stay as they are, and so does the step of the attempt they were set aside for — the step of
+ * the next turns is the new profile's (`attemptCreditBudget`), the next reserve («Продолжить», a new
+ * attempt) too. Refused while the agent works (TASK_BUSY: core has planned its turn with the profile
+ * it read), while a release goes on, in a dialog that has ended, and when no priced profile of the
+ * pair is enabled — the next pass would fail `unavailable` (as `task.create` refuses it).
  */
-export async function setDialogEffort(
+async function setDialogProfile(
   db: PrismaClient,
-  input: { userId: string; taskId: string; effort: ReasoningEffort; now: Date },
-): Promise<{ effort: ReasoningEffort }> {
-  const modelClass = modelClassOfEffort(input.effort)
+  input: { userId: string; taskId: string; now: Date },
+  pick: (current: { modelClass: ModelClass; chatModel: ChatModel }) => {
+    modelClass: ModelClass
+    chatModel: ChatModel
+  },
+): Promise<{ modelClass: ModelClass; chatModel: ChatModel }> {
   const visible = await db.task.findFirst({
     where: accessibleTask(input.userId, input.taskId),
     select: { id: true },
@@ -171,13 +178,51 @@ export async function setDialogEffort(
     if (terminalTaskStatuses.includes(task.status)) throw taskFinished()
     if ((RELEASING as readonly string[]).includes(task.status)) throw releaseInProgress()
     if (!(WAITING as readonly string[]).includes(task.status)) throw taskBusy()
-    if (!(await modelClassPriced(tx, { modelClass, backends: llmBackendIds, now: input.now })))
+    const stored = await tx.task.findUniqueOrThrow({
+      where: { id: task.id },
+      select: { modelClass: true, chatModel: true },
+    })
+    const next = pick({
+      modelClass:
+        stored.modelClass === null || stored.modelClass === 'service'
+          ? modelClassOfEffort('high')
+          : stored.modelClass,
+      chatModel: chatModelOf(stored.chatModel),
+    })
+    if (
+      !(await modelClassPriced(tx, {
+        modelClass: next.modelClass,
+        chatModel: next.chatModel,
+        backends: llmBackendIds,
+        now: input.now,
+      }))
+    )
       throw taskNotAccepted('class_unavailable')
+    const chatModel = next.chatModel === defaultChatModel ? null : next.chatModel
     await tx.$executeRaw`
-      UPDATE tasks SET model_class = ${modelClass}::"ModelClass"
+      UPDATE tasks SET model_class = ${next.modelClass}::"ModelClass", chat_model = ${chatModel}
       WHERE id = ${task.id}::uuid`
-    return { effort: input.effort }
+    return next
   }, WRITE)
+}
+
+/** «Размышление» of a dialog that waits for the client: its class from the next turn on. */
+export async function setDialogEffort(
+  db: PrismaClient,
+  input: { userId: string; taskId: string; effort: ReasoningEffort; now: Date },
+): Promise<{ effort: ReasoningEffort }> {
+  const modelClass = modelClassOfEffort(input.effort)
+  await setDialogProfile(db, input, (current) => ({ ...current, modelClass }))
+  return { effort: input.effort }
+}
+
+/** The model of a dialog that waits for the client: its profile from the next turn on. */
+export async function setDialogModel(
+  db: PrismaClient,
+  input: { userId: string; taskId: string; model: ChatModel; now: Date },
+): Promise<{ model: ChatModel }> {
+  await setDialogProfile(db, input, (current) => ({ ...current, chatModel: input.model }))
+  return { model: input.model }
 }
 
 /**

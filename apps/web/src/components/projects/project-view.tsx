@@ -12,13 +12,14 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { UsageWindowHint } from '@/components/billing/usage-window-hint'
-import { useRememberedEffort } from '@/components/chat/chat-effort'
+import { useRememberedEffort, useRememberedModel } from '@/components/chat/chat-effort'
 import { riseIn } from '@/components/chat/chat-motion'
 import { composerText, taskWayText } from '@/components/chat/chat-texts'
 import { isPageCommand, useClientCommands } from '@/components/chat/client-commands'
 import { Composer } from '@/components/chat/composer'
 import { ProjectChats } from '@/components/chat/dialog-list'
-import { EffortMenu, type EffortMenuHandle } from '@/components/chat/effort-menu'
+import type { EffortMenuHandle } from '@/components/chat/effort-menu'
+import { ModelMenu, usableModel, useChatModelChoices } from '@/components/chat/model-menu'
 import { readPromptHistory } from '@/components/chat/prompt-history'
 import { useAttachments } from '@/components/chat/use-attachments'
 import { useStartChat } from '@/components/chat/use-start-chat'
@@ -60,8 +61,12 @@ export function ProjectView({
   })
   const project = query.data
   const [effort, setEffort] = useRememberedEffort()
+  // …and the model (docs/plan/108-chat-models.md).
+  const [remembered, setModel] = useRememberedModel()
+  // A model the server cannot run now gives way to the default one (docs/plan/108-chat-models.md).
+  const model = usableModel(useChatModelChoices(), remembered, effort)
   const attachments = useAttachments()
-  const { start, error, busy } = useStartChat({ userId, effort })
+  const { start, error, busy } = useStartChat({ userId, effort, model })
   const [history, setHistory] = useState<readonly string[]>([])
   const [notice, setNotice] = useState<string | null>(null)
   const [editing, setEditing] = useState(false)
@@ -207,7 +212,15 @@ export function ProjectView({
               fieldRef={field}
               history={history}
               speech={speech}
-              effort={<EffortMenu value={effort} onChange={setEffort} handle={effortMenu} />}
+              effort={
+                <ModelMenu
+                  model={model}
+                  effort={effort}
+                  onModelChange={setModel}
+                  onEffortChange={setEffort}
+                  handle={effortMenu}
+                />
+              }
             />
             <Typography variant="body2" color="text.secondary" sx={{ px: 1 }}>
               {projectPageText.appliesHere}

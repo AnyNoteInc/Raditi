@@ -150,6 +150,12 @@ export function lookVariables(input: AppThemeTokens): Record<`--look-${string}`,
   return {
     '--look-font-body': FONT_STACKS[tokens.fonts.body as FontStackId],
     '--look-font-heading': FONT_STACKS[tokens.fonts.heading as FontStackId],
+    // The words of the agent in a chat (docs/plan/108-chat-models.md): Literata under the
+    // platform's look, the account's own body font when it chose one.
+    '--look-font-reply':
+      tokens.fonts.body === defaultAppThemeTokens.fonts.body
+        ? FONT_STACKS.literata
+        : FONT_STACKS[tokens.fonts.body as FontStackId],
     // The platform's code font is no font of its own: the code text of the cabinet always fell
     // back to the browser's monospace (И8), and `initial` keeps it there, on a locked surface too.
     // The overline names its own fallback, so it stays in JetBrains Mono either way.
