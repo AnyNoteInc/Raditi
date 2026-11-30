@@ -136,6 +136,8 @@ const paths = {
   canvas: 'M3 5h10v10H3V5ZM16 9h5v10h-5V9ZM6 18h4',
   /** «Презентация»: a board on its stand. */
   slides: 'M3 4h18v11H3V4ZM12 15v5M8 20h8',
+  /** An email the agent sent to the client (docs/plan/107-agent-mail.md): an envelope. */
+  mail: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM22 6l-10 7L2 6',
   /** «История версий». */
   history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 8v4l3 2',
 } as const

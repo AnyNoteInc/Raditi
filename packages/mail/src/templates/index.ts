@@ -1,3 +1,4 @@
+import { renderAgentLetter } from './agent-letter.ts'
 import { renderArtifactInvite } from './artifact-invite.ts'
 import { renderArtifactNotice } from './artifact-notice.ts'
 import { renderChatWaiting } from './chat-waiting.ts'
@@ -21,6 +22,7 @@ const renderers: { [K in MailKind]: (data: MailData[K], now: Date) => RenderedEm
   'chat-waiting': renderChatWaiting,
   'artifact-invite': renderArtifactInvite,
   'artifact-notice': renderArtifactNotice,
+  'agent-letter': renderAgentLetter,
 }
 
 /**

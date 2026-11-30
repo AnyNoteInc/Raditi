@@ -58,7 +58,12 @@ export type TelegramSendJob = z.infer<typeof telegramSendJobSchema>
  * writes them after the pass was settled and its rows were sent — the cards of the changes of the
  * scheduled tasks a turn asked for (docs/plan/82-scheduled-tasks.md, Зп33, Зп35).
  */
-export const telegramRowsToldAlone = ['feed.schedule_change', 'feed.schedule_left'] as const
+export const telegramRowsToldAlone = [
+  'feed.schedule_change',
+  'feed.schedule_left',
+  'feed.mail_sent',
+  'feed.mail_left',
+] as const
 
 /**
  * A pass of a chat bound to Telegram ended: core sends its rows there. `eventId` — one row of the

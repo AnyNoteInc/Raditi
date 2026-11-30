@@ -4,6 +4,7 @@ import { chargeTask, expireTaskHolds } from '@repo/billing'
 import {
   cancelWaitingTask,
   clearStaleUncheckedSections,
+  closeStaleAgentMails,
   closeStaleRepoProposals,
   closeStaleVkProposals,
   dropAbandonedPages,
@@ -42,6 +43,7 @@ import { recoveredTextRefusal } from '../turns/text-refusal.ts'
 import { readTurnResult } from '../turns/turn-result.ts'
 import { sweepLostVkActions } from '../vk/vk-actions.ts'
 import type { VkChanges } from './vk-turns.ts'
+import type { AgentMailChanges } from './agent-mail-changes.ts'
 import {
   replayedTurn,
   type JournaledEvidence,
@@ -175,6 +177,11 @@ export interface TaskSweepDependencies {
    * turn the sweep ends shows their cards as the live end does; one that failed closes them.
    */
   vk?: Pick<VkChanges, 'apply' | 'fail'> | null
+  /**
+   * The letters a turn reserved by `mail_send` (docs/plan/107-agent-mail.md, Пч8): the keys of a
+   * turn the sweep ends are gone, so none is sent — each is closed failed and told.
+   */
+  mail?: Pick<AgentMailChanges, 'apply' | 'fail'> | null
   logger?: { log(message: string): void; warn(message: string): void }
   now?: () => Date
 }
@@ -343,6 +350,11 @@ export class TaskSweep {
     if (answer === 'moved' && ending.kind === 'completed')
       await this.deps.vk?.apply(task.id, ending.turn)
     else if (answer === 'moved') await this.deps.vk?.fail(task.id, assignment.turnNo)
+    // And its letters (plan 107, Пч8): never sent unchecked — without the keys of the turn each is
+    // closed failed and told, as after a failed pass.
+    if (answer === 'moved' && ending.kind === 'completed')
+      await this.deps.mail?.apply(task.id, ending.turn, null)
+    else if (answer === 'moved') await this.deps.mail?.fail(task.id, assignment.turnNo)
     return answer
   }
 
@@ -710,6 +722,9 @@ export class TaskSweep {
     // And their proposals for VK (docs/plan/99-vk-community.md, §3.3): never shown.
     const vk = await closeStaleVkProposals(this.deps.db, before)
     if (vk > 0) this.#logger.log(`task_sweep_vk_proposals failed=${vk}`)
+    // And their letters (docs/plan/107-agent-mail.md, Пч8): never sent.
+    const letters = await closeStaleAgentMails(this.deps.db, before)
+    if (letters > 0) this.#logger.log(`task_sweep_agent_mails failed=${letters}`)
     // And the presses of VK cards whose process died in the call (ВК9): `lost`, told in the chat.
     const lost = await sweepLostVkActions(this.deps.db, { now: this.#now })
     if (lost > 0) this.#logger.log(`task_sweep_vk_actions lost=${lost}`)

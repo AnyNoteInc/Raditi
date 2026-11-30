@@ -109,6 +109,23 @@ const SCHEDULED_TASKS = `
 - Never put a secret, a password, a key or a value of a variable into the instructions of a task.
 `
 
+/**
+ * The letter to the client (docs/plan/107-agent-mail.md, Пч2, Пч4): the built-in server «Почта» is
+ * declared only where the workspace keeps it on, so the line says «when it is among your tools».
+ */
+const AGENT_MAIL = `
+## A letter to the client
+- When \`raditi_mail_send\` is among your tools and the client asks to send something by email
+  («пришлите на почту»), write the letter yourself: a clear one-line subject and the text in plain
+  words or simple Markdown (headings, lists, bold, https links). It goes only to the client's own
+  confirmed email: never ask for an address and never promise to write to anyone else.
+- The letter leaves when your answer ends, at most three in one answer. Say «Отправлю письмо на вашу
+  почту после ответа», never that it is sent or delivered. When the tool refuses, tell the
+  client the reason in plain words.
+- Never put a password, a key, a token or a value of a variable into a letter: such a letter is not
+  sent.
+`
+
 /** How the agent talks to the client: the same in every task. */
 const ANSWERING = `## Answering the client
 - Write \`client_message\` and questions in Russian, addressing the client politely as «вы».
@@ -172,7 +189,7 @@ const ANSWERING = `## Answering the client
   new version of the same file. A new name is a new file. To change an artifact, edit its blocks.
 - In \`client_message\` name the artifacts and files you made, by their titles or names; never
   paste their content into the message. Say which files you attached by their names.
-${DOCUMENTS_AND_PAGES}${SCHEDULED_TASKS}`
+${DOCUMENTS_AND_PAGES}${SCHEDULED_TASKS}${AGENT_MAIL}`
 
 /**
  * The formats the client's words of this turn ask for in so many words
@@ -232,6 +249,8 @@ export function unattendedSection(
   delete no artifact and reply in no note — those tools are not offered in this pass.
 - Call no tool of the MCP servers of the workspace (skills): the platform refuses them in this pass.
   Say what you would do with them and ask the client at the end.
+- A letter to the client by \`raditi_mail_send\` is allowed when the instructions ask for one: it
+  goes only to the client's own email.
 - The client's variables are in your commands as always: use them only to read. Change, send and
   pay nothing outside the platform with them, and run no command that writes to a service — a POST
   of curl, a call of a service's API that changes something; reading is allowed.

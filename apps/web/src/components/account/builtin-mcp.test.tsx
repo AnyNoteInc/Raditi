@@ -36,7 +36,18 @@ const vk = (patch: Partial<BuiltinMcpView['servers'][number]> = {}) => ({
   title: 'ВКонтакте',
   summary: 'Агент готовит посты и ответы на комментарии в вашей группе.',
   needsKey: true,
+  defaultEnabled: false,
   enabled: false,
+  communities: [],
+  ...patch,
+})
+const mail = (patch: Partial<BuiltinMcpView['servers'][number]> = {}) => ({
+  server: 'mail' as const,
+  title: 'Почта',
+  summary: 'Агент формирует письмо и отправляет его на вашу подтверждённую почту.',
+  needsKey: false,
+  defaultEnabled: true,
+  enabled: true,
   communities: [],
   ...patch,
 })
@@ -125,6 +136,34 @@ describe('«Встроенные MCP»', () => {
   it('says a group tells of no comments when its key had no right «Управление»', () => {
     show(view({ servers: [vk({ enabled: true, communities: [{ ...group, notices: false }] })] }))
     expect(screen.getByText(builtinMcpText.noNotices)).toBeInTheDocument()
+  })
+
+  it("switches «Почта» by the switch alone: no key, no groups, the address is the client's own", async () => {
+    calls.switch.mockResolvedValue(view({ servers: [vk(), mail({ enabled: false })] }))
+    show(view({ servers: [vk(), mail()] }))
+    const mailToggle = screen.getByRole('switch', { name: builtinMcpText.switchLabel('Почта') })
+    expect(mailToggle).toBeChecked()
+    expect(
+      screen.getByText(
+        (_text, node) =>
+          node?.tagName === 'SPAN' &&
+          node.textContent?.replace(/\u00a0/g, ' ') === builtinMcpText.serverNote.mail,
+      ),
+    ).toBeInTheDocument()
+    fireEvent.click(mailToggle)
+    expect(screen.queryByLabelText(builtinMcpText.keyTitle)).toBeNull()
+    await waitFor(() =>
+      expect(calls.switch).toHaveBeenCalledWith(
+        { workspaceId: WORKSPACE_ID, server: 'mail', enabled: false },
+        expect.anything(),
+      ),
+    )
+    await waitFor(() =>
+      expect(
+        screen.getByRole('switch', { name: builtinMcpText.switchLabel('Почта') }),
+      ).not.toBeChecked(),
+    )
+    expect(screen.queryByText(builtinMcpText.groupsTitle)).toBeNull()
   })
 
   it('shows a member the switches without changing them', () => {

@@ -17,8 +17,15 @@ const scope = () => ({
   firstEpoch: 1,
   epoch: 2,
 })
-/** The admission row: the scope and whether the chat has the browser. */
-const row = (base = scope(), needsBrowser: unknown = false) => ({ ...base, needsBrowser })
+/**
+ * The admission row: the scope, whether the chat has the browser, and the switches of the built-in
+ * MCP servers of the workspace (none: the defaults alone).
+ */
+const row = (base = scope(), needsBrowser: unknown = false) => ({
+  ...base,
+  needsBrowser,
+  builtinMcpRows: [],
+})
 
 /** The instant the run wrote its instructions: the first `feed.request` of its chat. */
 const RUN_STARTED = new Date('2026-11-16T06:00:00.123456Z')
@@ -66,6 +73,7 @@ describe('MCP token access', () => {
       requirements: { repository: false, browser: false },
       memory: null,
       repository: null,
+      builtinMcp: ['mail'],
       unattended: false,
     })
     expect(JSON.stringify($queryRaw.mock.calls)).not.toContain(token)
@@ -83,12 +91,33 @@ describe('MCP token access', () => {
       requirements: { repository: false, browser: true },
       memory: null,
       repository: null,
+      builtinMcp: ['mail'],
       unattended: false,
     })
     $queryRaw.mockResolvedValueOnce([row(scope(), null)])
     await expect(store.authenticate(token)).rejects.toMatchObject({
       code: 'MCP_ACCESS_SCOPE_INVALID',
     })
+  })
+
+  it('carries the built-in MCP servers the workspace has on, with their defaults (plan 107, Пч1)', async () => {
+    const $queryRaw = vi.fn()
+    const store = new PostgresMcpAccess(dbOf($queryRaw))
+    const builtinOf = async (builtinMcpRows: unknown) => {
+      $queryRaw.mockResolvedValueOnce([{ ...row(), builtinMcpRows }])
+      return (await store.authenticate(token))?.builtinMcp
+    }
+    expect(await builtinOf([])).toEqual(['mail'])
+    expect(await builtinOf([{ server: 'mail', enabled: false }])).toEqual([])
+    expect(
+      await builtinOf([
+        { server: 'mail', enabled: true },
+        { server: 'vk', enabled: true },
+      ]),
+    ).toEqual(['vk', 'mail'])
+    expect(await builtinOf([{ server: 'telegram', enabled: true }])).toEqual(['mail'])
+    // A broken value is no server at all.
+    expect(await builtinOf('broken')).toEqual([])
   })
 
   it('carries the memory of the chat while its author has it on and its project is not in the trash (plan 84, ПР18)', async () => {

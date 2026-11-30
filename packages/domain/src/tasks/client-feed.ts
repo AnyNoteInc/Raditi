@@ -74,6 +74,12 @@ import {
   vkActionStates,
 } from '../vk/feed.ts'
 import { vkLimits } from '../vk/limits.ts'
+import {
+  feedMailLeftPayloadSchema,
+  feedMailSentPayloadSchema,
+  mailLeftReasons,
+} from '../agent-mail/feed.ts'
+import { agentMailLimits } from '../agent-mail/limits.ts'
 import { PLAIN_CHAT, taskRequirementsSchema } from './task-requirements.ts'
 import { taskStatuses } from './task-status.ts'
 import { feedFactsPayloadSchema, readFeedFacts } from './feed-facts.ts'
@@ -153,6 +159,10 @@ export const feedEventTypes = [
   // (docs/plan/99-vk-community.md, §3.3).
   'feed.vk_proposal',
   'feed.vk_action',
+  // An email the agent composed and core queued to the chat author's verified email, or why one
+  // was not sent (docs/plan/107-agent-mail.md, Пч4, Пч5).
+  'feed.mail_sent',
+  'feed.mail_left',
   // What the platform itself found unchecked in a completed turn: frames the layout check did not
   // pass since their change, links to pages the agent did not open (plan 101, С2, ОН13).
   'feed.facts',
@@ -1025,6 +1035,8 @@ export const feedPayloadSchemas = Object.freeze({
   'feed.schedule_left': feedScheduleLeftPayloadSchema,
   'feed.vk_proposal': feedVkProposalPayloadSchema,
   'feed.vk_action': feedVkActionPayloadSchema,
+  'feed.mail_sent': feedMailSentPayloadSchema,
+  'feed.mail_left': feedMailLeftPayloadSchema,
   'feed.facts': feedFactsPayloadSchema,
 }) satisfies Record<FeedEventType, z.ZodType>
 
@@ -1078,6 +1090,8 @@ export const feedRowSchemaWithin = (maxBytes: number) =>
       row('feed.schedule_left', feedScheduleLeftPayloadSchema),
       row('feed.vk_proposal', feedVkProposalPayloadSchema),
       row('feed.vk_action', feedVkActionPayloadSchema),
+      row('feed.mail_sent', feedMailSentPayloadSchema),
+      row('feed.mail_left', feedMailLeftPayloadSchema),
       row('feed.facts', feedFactsPayloadSchema),
     ])
     .superRefine((value, ctx) => {
@@ -1569,6 +1583,17 @@ const readVkAction = z.object({
     .catch(undefined),
 })
 
+// An email the agent sent to the chat author (docs/plan/107-agent-mail.md, Пч5).
+const readMailSent = z.object({
+  reservedId: z.uuid(),
+  subject: shownText(agentMailLimits.subjectChars),
+  preview: shownText(agentMailLimits.previewChars),
+})
+// An email the end of a pass did not send: an unknown reason becomes `failed`.
+const readMailLeft = z.object({
+  reason: known(mailLeftReasons, 'failed' as const),
+})
+
 const readCancelled = z.object({
   turn: turnNo.nullable(),
   /** null — a way of cancelling added later: the plate is shown without a reason. */
@@ -1643,6 +1668,8 @@ export type FeedEvent =
   | ({ type: 'feed.schedule_left' } & z.infer<typeof readScheduleLeft>)
   | ({ type: 'feed.vk_proposal' } & z.infer<typeof readVkProposal>)
   | ({ type: 'feed.vk_action' } & z.infer<typeof readVkAction>)
+  | ({ type: 'feed.mail_sent' } & z.infer<typeof readMailSent>)
+  | ({ type: 'feed.mail_left' } & z.infer<typeof readMailLeft>)
   | ({ type: 'feed.facts' } & z.infer<typeof readFeedFacts>)
   | { type: 'newer' }
   | { type: 'unreadable' }
@@ -1849,6 +1876,14 @@ const readers: Record<FeedEventType, Record<number, Reader>> = {
   'feed.vk_action': {
     1: (payload) =>
       readWith(readVkAction, payload, (data) => ({ type: 'feed.vk_action', ...data })),
+  },
+  'feed.mail_sent': {
+    1: (payload) =>
+      readWith(readMailSent, payload, (data) => ({ type: 'feed.mail_sent', ...data })),
+  },
+  'feed.mail_left': {
+    1: (payload) =>
+      readWith(readMailLeft, payload, (data) => ({ type: 'feed.mail_left', ...data })),
   },
   'feed.facts': {
     1: (payload) => readWith(readFeedFacts, payload, (data) => ({ type: 'feed.facts', ...data })),

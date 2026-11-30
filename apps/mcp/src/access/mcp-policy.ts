@@ -32,6 +32,7 @@ import {
   docSectionMoveArgumentsSchema,
   docSectionRemoveArgumentsSchema,
   docSectionWriteShapeSchema,
+  mailSendArgumentsSchema,
   vkCommentsArgumentsSchema,
   vkCommunitiesArgumentsSchema,
   vkPostProposeArgumentsSchema,
@@ -123,6 +124,10 @@ const vkCall = z.discriminatedUnion('name', [
   call('vk_post_propose', vkPostProposeArgumentsSchema),
   call('vk_reply_propose', vkReplyProposeArgumentsSchema),
 ])
+// The letters of the agent (docs/plan/107-agent-mail.md, Пч2, Пч6): only a subject and a body, never
+// a recipient — the letter goes to the verified email of the chat's author, so a pass without its
+// client may reserve one too.
+const mailCall = call('mail_send', mailSendArgumentsSchema)
 // The artifacts of the workspace (docs/plan/88-artifacts.md, Ар22, §7.5): each tool its own branch.
 const artifactsCall = z.discriminatedUnion('name', [
   call('artifact_list', artifactListArgumentsSchema.optional()),
@@ -280,6 +285,11 @@ export interface McpSecurity {
    * whose workspace has it on.
    */
   vkTools?: boolean
+  /**
+   * The built-in server «Почта» (docs/plan/107-agent-mail.md, Пч1): every composition, a turn whose
+   * workspace has it on (on by default).
+   */
+  mailTools?: boolean
 }
 
 /** The security of the role's MCP endpoint, as the profiles of its configuration make it. */
@@ -297,6 +307,7 @@ export function mcpSecurityOf(config: McpConfig): McpSecurity {
     ...(config.pages ? { pagesTools: true } : {}),
     scheduleTools: true,
     vkTools: true,
+    mailTools: true,
   }
 }
 
@@ -313,7 +324,9 @@ export function mcpSecurityOf(config: McpConfig): McpSecurity {
  * `schedule` — the scheduled tasks of the chat's author, read by any turn; `schedule_changes` —
  * their creation, change and deletion, only by a turn the client watches: a pass of a scheduled
  * run without its client sees the lists alone (Зп31, Зп32). `vk` — the VK community of the
- * workspace, while its built-in server is on (docs/plan/99-vk-community.md, ВК15).
+ * workspace, while its built-in server is on (docs/plan/99-vk-community.md, ВК15). `mail` — the
+ * letters of the agent to the chat's author, while its built-in server is on, a pass without its
+ * client too (docs/plan/107-agent-mail.md, Пч1, Пч6).
  */
 export const mcpToolFamilies = [
   'web',
@@ -331,6 +344,7 @@ export const mcpToolFamilies = [
   'schedule',
   'schedule_changes',
   'vk',
+  'mail',
 ] as const
 export type McpToolFamily = (typeof mcpToolFamilies)[number]
 
@@ -375,6 +389,8 @@ function chatFamiliesOf(access: McpTurnAccess, security: McpSecurity): McpToolFa
   }
   // A built-in server that is off is not in the turn at all (ВК15).
   if (security.vkTools && access.builtinMcp?.includes('vk')) families.push('vk')
+  // A letter goes only to the author's verified email: a scheduled run may send one too (Пч6).
+  if (security.mailTools && access.builtinMcp?.includes('mail')) families.push('mail')
   return families
 }
 
@@ -453,7 +469,8 @@ export function mcpBodyAllowed(body: unknown, families: readonly McpToolFamily[]
       (families.includes('schedule') && scheduleCall.safeParse(request.params).success) ||
       (families.includes('schedule_changes') &&
         scheduleChangeCall.safeParse(request.params).success) ||
-      (families.includes('vk') && vkCall.safeParse(request.params).success)
+      (families.includes('vk') && vkCall.safeParse(request.params).success) ||
+      (families.includes('mail') && mailCall.safeParse(request.params).success)
     )
   return true
 }

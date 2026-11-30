@@ -6,6 +6,7 @@ import { McpConfigModule } from './config/config.module.ts'
 import { McpHealthModule } from './health/health.module.ts'
 import { InfraModule } from './infra/infra.module.ts'
 import { ArtifactsModule } from './artifacts/artifacts.module.ts'
+import { MailModule } from './mail/mail.module.ts'
 import { MemoryModule } from './memory/memory.module.ts'
 import { assertMcpNestToolAuthorization } from './server/mcp-runtime.ts'
 import { PagesModule } from './pages/pages.module.ts'
@@ -36,8 +37,10 @@ import { WebModule } from './web/web.module.ts'
  * docs/plan/84-projects.md, ПР18) — always, offered to a turn whose chat has its memory on. The
  * repository of a chat's project (repo_*, RepoModule, §4.4) — always, offered to a turn whose plan
  * names one. The built-in server «ВКонтакте» (vk_*, VkModule, docs/plan/99-vk-community.md) — always,
- * offered to a turn whose workspace has it on. The modules come in this order — site_info, web,
- * search, reader, artifacts, pages, memory, repo, schedule, vk — and so do their tools.
+ * offered to a turn whose workspace has it on; so is the built-in server «Почта» (mail_send,
+ * MailModule, docs/plan/107-agent-mail.md), on by default. The modules come in this order —
+ * site_info, web, search, reader, artifacts, pages, memory, repo, schedule, vk, mail — and so do
+ * their tools.
  */
 @Module({})
 export class AppModule {
@@ -65,6 +68,7 @@ export class AppModule {
         RepoModule,
         ScheduleModule,
         VkModule,
+        MailModule,
       ],
     }
   }

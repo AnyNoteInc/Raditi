@@ -61,11 +61,18 @@ const samples: MailData = {
     kindWord: 'документ',
     url: 'https://raditi.ru/artifacts?invites=1',
   },
+  'agent-letter': {
+    subject: 'Сводка продаж за неделю',
+    body: 'Здравствуйте!\n\nПродажи выросли на 12%.',
+    chatUrl: 'https://raditi.ru/chats/0199a3f2-0000-7000-8000-000000000001',
+    settingsUrl: 'https://raditi.ru/settings/builtin-mcp',
+  },
 }
 
 function linkOf(kind: MailKind): string {
   const data = samples[kind]
   if ('url' in data) return data.url
+  if ('chatUrl' in data) return data.chatUrl
   // The welcome letter opens the app itself, the billing letters its «Тарифы» page.
   return kind === 'welcome' ? data.appUrl : `${data.appUrl}/settings/plans`
 }
@@ -73,7 +80,10 @@ function linkOf(kind: MailKind): string {
 describe.each(mailKinds)('%s', (kind) => {
   const out = renderTemplate(kind, samples[kind])
 
-  it('starts with a greeting in both versions', () => {
+  // The agent's letter begins with the agent's own words (docs/plan/107-agent-mail.md, Пч7).
+  const ours = kind !== 'agent-letter'
+
+  it.runIf(ours)('starts with a greeting in both versions', () => {
     expect(out.text).toMatch(/^Здравствуйте(, Анна)?!/)
     expect(out.html).toContain('Здравствуйте')
   })
@@ -89,7 +99,7 @@ describe.each(mailKinds)('%s', (kind) => {
     expect(out.html).toContain(`<title>${out.subject}</title>`)
   })
 
-  it('greets without a name when the name is empty', () => {
+  it.runIf(ours)('greets without a name when the name is empty', () => {
     const anonymous = renderTemplate(kind, { ...samples[kind], name: '  ' })
     expect(anonymous.text.startsWith('Здравствуйте!')).toBe(true)
   })

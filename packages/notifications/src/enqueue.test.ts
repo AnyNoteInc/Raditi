@@ -268,3 +268,41 @@ describe('billing notifications', () => {
     expect(createMany).not.toHaveBeenCalled()
   })
 })
+
+describe('the letter of the agent (docs/plan/107-agent-mail.md, Пч3)', () => {
+  const letter = {
+    to: 'owner@example.ru',
+    subject: 'Сводка за неделю',
+    body: '# Итоги\n\nПродажи выросли.',
+    chatUrl: 'https://raditi.ru/chats/0199a3f2-0000-7000-8000-000000000001',
+    settingsUrl: 'https://raditi.ru/settings/builtin-mcp',
+  }
+
+  it('writes the letter to the notifications topic under the key of its reservation', async () => {
+    const { db, rows } = fakeDb()
+
+    await enqueueNotification('agent.letter', letter, {
+      db,
+      dedupeKey: 'agent.letter:0199a3f2-0000-7000-8000-000000000009',
+    })
+
+    expect(rows()[0]).toMatchObject({
+      topic: 'notifications',
+      type: 'agent.letter',
+      payload: letter,
+      dedupeKey: 'agent.letter:0199a3f2-0000-7000-8000-000000000009',
+    })
+  })
+
+  it('refuses a subject of two lines and a link that is not http(s) before writing', async () => {
+    const { db, createMany } = fakeDb()
+
+    await expect(
+      enqueueNotification('agent.letter', { ...letter, subject: 'Тема\nBcc: x@y.ru' }, { db }),
+    ).rejects.toThrow()
+    await expect(
+      enqueueNotification('agent.letter', { ...letter, chatUrl: 'javascript:alert(1)' }, { db }),
+    ).rejects.toThrow()
+    expect(createMany).not.toHaveBeenCalled()
+  })
+})

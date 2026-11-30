@@ -8,6 +8,7 @@ import Skeleton from '@mui/material/Skeleton'
 import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import type { BuiltinMcpServer } from '@repo/domain/builtin-mcp'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useId, useState, type FormEvent, type ReactNode } from 'react'
 
@@ -43,11 +44,15 @@ export const builtinMcpText = Object.freeze({
   full: 'Подключено максимальное число групп.',
   loadFailed: 'Не удалось загрузить встроенные MCP. Обновите страницу.',
   loading: 'Загружаем встроенные MCP',
+  /** A line under the card of a server, where it has one (docs/plan/107-agent-mail.md, Пч1). */
+  serverNote: Object.freeze({
+    mail: 'Письмо уходит только на вашу подтверждённую почту. Агент не может выбрать другой адрес.',
+  }) as Readonly<Partial<Record<BuiltinMcpServer, string>>>,
 })
 
 export interface BuiltinMcpView {
   servers: {
-    server: 'vk'
+    server: BuiltinMcpServer
     title: string
     summary: string
     needsKey: boolean
@@ -190,6 +195,15 @@ export function BuiltinMcp({ initial }: { initial: BuiltinMcpView }) {
                   <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>
                     {nbsp(server.summary)}
                   </Typography>
+                  {builtinMcpText.serverNote[server.server] && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ display: 'block', mt: 0.5 }}
+                    >
+                      {nbsp(builtinMcpText.serverNote[server.server]!)}
+                    </Typography>
+                  )}
                 </Box>
                 <Switch
                   checked={server.enabled || open}

@@ -22,6 +22,7 @@ const builtinMcpOutput = z.strictObject({
       title: z.string(),
       summary: z.string(),
       needsKey: z.boolean(),
+      defaultEnabled: z.boolean(),
       enabled: z.boolean(),
       communities: z.array(
         z.strictObject({

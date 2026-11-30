@@ -199,10 +199,28 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
         needsKey: true,
         communities: [],
       }),
+      // «Почта» needs no key and is on out of the box (docs/plan/107-agent-mail.md, Пч1).
+      expect.objectContaining({
+        server: 'mail',
+        title: 'Почта',
+        enabled: true,
+        needsKey: false,
+        communities: [],
+      }),
     ])
     expect(await refusal(() => caller.builtinMcp.switch({ server: 'vk', enabled: true }))).toBe(
       'BUILTIN_MCP_NEEDS_KEY',
     )
+  })
+
+  it('switches «Почта» off and on again by its switch alone', async () => {
+    const { caller } = await owner()
+    const off = await caller.builtinMcp.switch({ server: 'mail', enabled: false })
+    expect(off.servers.find((server) => server.server === 'mail')!.enabled).toBe(false)
+    await expect(enabledBuiltinMcp(db, off.workspaceId!)).resolves.toEqual([])
+    const on = await caller.builtinMcp.switch({ server: 'mail', enabled: true })
+    expect(on.servers.find((server) => server.server === 'mail')!.enabled).toBe(true)
+    await expect(enabledBuiltinMcp(db, on.workspaceId!)).resolves.toEqual(['mail'])
   })
 
   it('connects a community by its key, keeps the key in Vault alone and turns «ВКонтакте» on', async () => {
@@ -246,7 +264,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
         typeof value === 'bigint' ? String(value) : value,
       ),
     ).not.toContain('coffee-key')
-    await expect(enabledBuiltinMcp(db, workspaceId)).resolves.toEqual(['vk'])
+    await expect(enabledBuiltinMcp(db, workspaceId)).resolves.toEqual(['vk', 'mail'])
   })
 
   it('replaces the key of a community connected already, and adds another', async () => {
@@ -294,7 +312,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
     expect(
       (await caller.builtinMcp.switch({ server: 'vk', enabled: false })).servers[0]!.enabled,
     ).toBe(false)
-    await expect(enabledBuiltinMcp(db, workspaceId!)).resolves.toEqual([])
+    await expect(enabledBuiltinMcp(db, workspaceId!)).resolves.toEqual(['mail'])
     expect(
       (await caller.builtinMcp.switch({ server: 'vk', enabled: true })).servers[0]!.enabled,
     ).toBe(true)

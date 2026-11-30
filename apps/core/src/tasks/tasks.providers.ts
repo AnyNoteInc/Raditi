@@ -31,6 +31,7 @@ import { ChatFiles } from './chat-files.ts'
 import { MemoryChanges } from './memory-changes.ts'
 import { RepoChanges, RepoTurnPreparer } from './repo-turns.ts'
 import { VkChanges } from './vk-turns.ts'
+import { AgentMailChanges } from './agent-mail-changes.ts'
 import type { GitJobs } from '../git/git-jobs.ts'
 import { GIT_JOBS } from '../git/git.tokens.ts'
 import type { GitWorkspaceService } from '../git-workspace/git-workspace.service.ts'
@@ -55,6 +56,15 @@ import { TurnFacts } from './turn-facts.ts'
 import { createClaimsAudit, type ClaimsAudit } from '../claims-audit/claims-audit.ts'
 import { CLAIMS_AUDIT } from '../claims-audit/claims-audit.tokens.ts'
 import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
+
+/** The letters of the built-in MCP «Почта» (plan 107): links under the cabinet's APP_URL. */
+function agentMailChangesOf(prisma: PrismaClient, config: CoreConfig): AgentMailChanges {
+  return new AgentMailChanges({
+    db: prisma,
+    appUrl: config.billing.appUrl,
+    logger: new Logger('AgentMailChanges'),
+  })
+}
 
 /** The facts of a turn below its answer (plan 101, С2): the cabinet's host and its pages are ours. */
 function turnFactsOf(prisma: PrismaClient, config: CoreConfig): TurnFacts {
@@ -188,6 +198,8 @@ export const taskProviders: Provider[] = [
         scheduleChanges: new ScheduleChanges({ db: prisma, logger: new Logger('ScheduleChanges') }),
         // The posts and replies a turn proposed for VK (docs/plan/99-vk-community.md, §3.3).
         vkChanges: new VkChanges({ db: prisma, logger: new Logger('VkChanges') }),
+        // The letters a turn reserved by `mail_send` (docs/plan/107-agent-mail.md, Пч3).
+        agentMailChanges: agentMailChangesOf(prisma, config),
         // Docs/plan/70-turn-without-time-limit.md, ВР13 and ВР17.
         workspaceTurnLimit: config.workspaceTurnLimit,
         capacity: new TurnCapacity(executor),
@@ -291,6 +303,8 @@ export const taskProviders: Provider[] = [
         turnFacts: turnFactsOf(prisma, config),
         // The cards of what a recovered turn proposed for VK (docs/plan/99-vk-community.md).
         vk: new VkChanges({ db: prisma, logger: new Logger('VkChanges') }),
+        // The letters of a turn the sweep ends (docs/plan/107-agent-mail.md, Пч8).
+        mail: agentMailChangesOf(prisma, config),
         // The card of a commit recovery published (docs/plan/84-projects.md, ПР12).
         repositories: workspace
           ? {

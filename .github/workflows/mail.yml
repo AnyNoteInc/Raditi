@@ -1,0 +1,51 @@
+name: Mail
+
+# The built-in MCP server «Почта» (docs/plan/107-agent-mail.md, Пч10): the tool `mail_send` of mcp,
+# the letter core sends at the end of a completed pass, its checks (secrets, the switch, a verified
+# address, the limits), the template and the delivery to the fake of api.sendsay.ru of
+# infra/dev/mail-verify, on a disposable PostgreSQL with every migration and the seeds. Synthetic
+# data only: no repository secrets, no real SendSay.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/mail.yml
+      - .github/actions/setup/**
+      - .nvmrc
+      - package.json
+      - pnpm-lock.yaml
+      - pnpm-workspace.yaml
+      # The stand, its fake of SendSay and the helpers it shares with the browser-task stand.
+      - infra/dev/mail-verify/**
+      - infra/dev/browser-task-verify/runtime.mjs
+      - infra/dev/browser-task-verify/services.mjs
+      - infra/dev/browser-task-verify/stand.mjs
+      - infra/dev/db-verify/command.mjs
+      # What the stand runs: core and mcp from their dist, the packages from their sources.
+      - apps/core/**
+      - apps/mcp/**
+      - packages/**
+  workflow_dispatch:
+
+concurrency:
+  group: mail-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  verify-mail:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Setup toolchain
+        uses: ./.github/actions/setup
+      # The stand never pulls: the image of browser-task-verify/stand.mjs, pinned by digest.
+      - name: Pull the pinned image
+        run: docker pull --quiet postgres:17.11-alpine3.24@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24
+      - name: Verify the letters of the agent on built core and mcp
+        run: pnpm verify:mail

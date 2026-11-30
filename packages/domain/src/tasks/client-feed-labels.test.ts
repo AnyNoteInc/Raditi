@@ -286,7 +286,8 @@ describe('every text of the catalogue', () => {
     expect(text.trim()).toBe(text)
     expect(text).not.toBe('')
     // Rule 10 and the design: no Latin letter, no code name, no service marker.
-    expect(text).not.toMatch(/[A-Za-z_]/)
+    // «MCP» is the name of a settings section the client sees («Настройки → Встроенные MCP»).
+    expect(text.replaceAll('«Встроенные MCP»', '«»')).not.toMatch(/[A-Za-z_]/)
     expect(text).not.toContain('[[')
     expect(text).not.toMatch(/\s{2,}|\n/)
     // What a feed row may show: no invisible or control characters.
