@@ -100,11 +100,11 @@ systemctl start raditi-secrets
 
 [План 110](../../docs/plan/110-business-dashboards.md). Grafana 13.2 на `https://grafana.raditi.ru`: маршрут появляется, когда в `.env` задан `GRAFANA_HOST=grafana.raditi.ru` (после A-записи на этот сервер; затем `docker compose up -d traefik grafana`), до того Grafana работает без входа снаружи; папка «Бизнес» — «Прибыль и убытки», «Клиенты», «Воронка и удержание», «Кредиты», «Модель». Вход — администратор `admin`, пароль — `kv/platform/app/grafana`: `curl -s -H "X-Vault-Token: $(cat /etc/raditi/openbao/root-token)" http://127.0.0.1:8200/v1/kv/data/platform/app/grafana | jq -r '.data.data.admin_password'`. Grafana — только во внутренних сетях `grafana-edge` и `grafana-data`, наружу не ходит; базу читает ролью `raditi_analytics` (только представления `analytics_*`, только чтение, 30 с на запрос). Роль и секреты заводит `deploy.sh`; правки дашбордов из интерфейса не сохраняются — меняются файлы `grafana/dashboards/`.
 
-Что база сама не знает, вводит оператор в образе `core`:
+Что база сама не знает, вводит оператор в работающем `core` (`compose run` здесь не годится: второй контейнер `core` не получит его закреплённый адрес в `core-egress`):
 
 ```sh
 cd /opt/raditi/app
-run() { docker compose run --rm --no-deps --entrypoint node core "scripts/$@"; }
+run() { docker compose exec -T core node --env-file=/run/raditi/app.env "scripts/$@"; }
 run ops-costs.mjs add --month 2026-11 --category model_plan --amount 1611.15 --account zai-coding-1 --note "Z.ai 20 $ по курсу ЦБ на 01.11, API внутри" --operator <имя>
 run ops-costs.mjs add --month 2026-11 --category model_api --amount 0 --account zai-api-1 --operator <имя>   # API входит в 20 $: оценки нет
 run ops-costs.mjs add --month 2026-11 --category infra --amount 3200 --note "Selectel" --operator <имя>
