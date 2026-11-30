@@ -132,11 +132,14 @@ export async function readPostmortemFacts(
         ELSE payload END AS payload
     FROM task_events WHERE task_id = ${taskId}::uuid ORDER BY id`
   const usage = await db.$queryRaw<PostmortemFacts['usage']>`
-    SELECT turn_id::text AS "turnId", occurred_at AS "occurredAt",
-      input_uncached_tokens AS "inputUncached", cache_read_tokens AS "cacheRead",
-      output_tokens AS output, reasoning_tokens AS reasoning, cost_rub::text AS "costRub",
-      estimated
-    FROM token_usage WHERE task_id = ${taskId}::uuid ORDER BY occurred_at`
+    SELECT COALESCE(u.turn_id, tt.id)::text AS "turnId", u.occurred_at AS "occurredAt",
+      u.input_uncached_tokens AS "inputUncached", u.cache_read_tokens AS "cacheRead",
+      u.output_tokens AS output, u.reasoning_tokens AS reasoning, u.cost_rub::text AS "costRub",
+      u.estimated
+    FROM token_usage u
+    LEFT JOIN llm_keys k ON k.id = u.key_id
+    LEFT JOIN task_turns tt ON tt.task_id = k.task_id AND tt.turn_no = k.turn_no
+    WHERE u.task_id = ${taskId}::uuid ORDER BY u.occurred_at`
   const calls = await db.$queryRaw<PostmortemFacts['calls']>`
     SELECT k.turn_no AS "turnNo", c.started_at AS "startedAt", c.finished_at AS "finishedAt",
       c.route, c.state::text, c.upstream_status AS "upstreamStatus", c.signal

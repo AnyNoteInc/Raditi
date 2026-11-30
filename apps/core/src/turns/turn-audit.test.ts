@@ -1,4 +1,10 @@
 import { Registry } from '@prometheus-io/client'
+import {
+  inRolledBackTransaction,
+  writeModelCall,
+  writeModelPool,
+  writeModelPrice,
+} from '@repo/billing/testing'
 import { createPrismaClient, PostgresSiteLeaseStore, type PrismaClient } from '@repo/db'
 import type { SiteLeaseGrant, TurnEvidence } from '@repo/domain'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -345,5 +351,64 @@ describe.skipIf(!databaseUrl)('turn audit and post-mortem in the database', () =
     expect(text).toContain('phase   completed')
     expect(text).toContain('message (6 зн.)')
     expect(text).toContain('turn.audit: записан')
+  })
+
+  it('sums the usage of the keys of the turn, which the gateway writes with no turn_id', async () => {
+    const ws = await db.workspace.create({ data: { name: 'Synthetic turn audit usage' } })
+    workspaces.push(ws.id)
+    const task = await db.task.create({ data: { workspaceId: ws.id } })
+    const audit = await inRolledBackTransaction(db, async (tx) => {
+      const pool = await writeModelPool(tx)
+      const occurredAt = new Date('2026-11-30T11:26:30.000Z')
+      const price = await writeModelPrice(tx, pool, {
+        effectiveFrom: new Date('2026-11-01T00:00:00.000Z'),
+      })
+      const image = 'registry.invalid/billing-verification@sha256:0'
+      const turns = await Promise.all(
+        [1, 2].map((turnNo) =>
+          tx.taskTurn.create({
+            data: { taskId: task.id, turnNo, status: 'completed', driverId: pool.driverId, image },
+          }),
+        ),
+      )
+      // Two calls of turn 1 and one of turn 2, as production writes them: no turn_id.
+      for (const [turnNo, seconds, costRub] of [
+        [1, 0, '1.5000000000'],
+        [1, 5, '2.2500000000'],
+        [2, 60, '9.0000000000'],
+      ] as const)
+        await writeModelCall(tx, {
+          taskId: task.id,
+          pool,
+          priceId: price.id,
+          turnNo,
+          costRub,
+          occurredAt: new Date(occurredAt.getTime() + seconds * 1_000),
+        })
+      const target = {
+        taskId: task.id,
+        turnId: turns[0]!.id,
+        turn: 1,
+        outcome: 'completed' as const,
+      }
+      await expect(new TurnAudits(tx, { metrics: null }).write(target)).resolves.toBe(true)
+      const [row] = await tx.taskEvent.findMany({
+        where: { turnId: turns[0]!.id, type: 'turn.audit' },
+      })
+      const facts = await readPostmortemFacts(tx, task.id)
+      return { payload: row!.payload, usage: facts.usage, turns: turns.map(({ id }) => id) }
+    })
+    expect(audit.payload).toMatchObject({
+      steps: 2,
+      maxContext: 1_000,
+      outputTokens: 100,
+      costRub: '3.7500000000',
+    })
+    // The post-mortem puts each row under its turn.
+    expect(audit.usage.map((row) => row.turnId)).toEqual([
+      audit.turns[0],
+      audit.turns[0],
+      audit.turns[1],
+    ])
   })
 })
