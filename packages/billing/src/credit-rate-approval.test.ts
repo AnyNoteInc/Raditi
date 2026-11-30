@@ -547,6 +547,7 @@ describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
           modelClass: 'standard',
           listed: true,
           vision: false,
+          providerModelId: null,
           creditsPer1m: {
             input: '38.75',
             cacheRead: '3.88',
@@ -941,6 +942,7 @@ describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
             modelClass: 'standard',
             listed: false,
             vision: false,
+            providerModelId: null,
             creditsPer1m: {
               input: '42.27',
               cacheRead: '4.23',
