@@ -13,6 +13,10 @@
       "dependsOn": ["^build", "^db:generate", "db:generate"],
       "outputs": [".next/**", "!.next/cache/**", "dist/**"]
     },
+    "web#build": {
+      "dependsOn": ["^build", "^db:generate", "db:generate", "typecheck"],
+      "outputs": [".next/**", "!.next/cache/**", "dist/**"]
+    },
     "transit": {
       "dependsOn": ["^transit"]
     },
