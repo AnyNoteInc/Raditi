@@ -20,6 +20,17 @@ http:
       tls:
         certResolver: le
         domains: [{ main: '{{ env "DASHBOARD_HOST" }}' }]
+    # The business dashboards (docs/plan/110-business-dashboards.md, ЭК1, ЭК2): Grafana with its own
+    # sign-in, no basic auth in front. Empty GRAFANA_HOST — no router: it waits for the A record
+    # {{ if env "GRAFANA_HOST" }}
+    grafana:
+      entryPoints: [websecure]
+      rule: 'Host(`{{ env "GRAFANA_HOST" }}`)'
+      service: grafana
+      tls:
+        certResolver: le
+        domains: [{ main: '{{ env "GRAFANA_HOST" }}' }]
+    # {{ end }}
     # {{ if env "PAGES_ROOT_HOST" }}
     pages-root:
       entryPoints: [websecure]
@@ -42,6 +53,9 @@ http:
         realm: Raditi
         removeHeader: true
   services:
+    grafana:
+      loadBalancer:
+        servers: [{ url: 'http://grafana:3000' }]
     browser-stream:
       loadBalancer:
         servers: [{ url: 'http://preview:8091' }]

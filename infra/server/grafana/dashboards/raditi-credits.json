@@ -1,0 +1,401 @@
+{
+  "uid": "raditi-credits",
+  "title": "Кредиты",
+  "description": "Движение кредитов по счетам, остатки и обязательство за оплаченные кредиты; подарки и корректировки — расход на маркетинг в рублях себестоимости (docs/plan/110, §5).",
+  "tags": ["raditi", "business"],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "timezone": "Europe/Moscow",
+  "refresh": "",
+  "time": {
+    "from": "now-3M",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "internal",
+        "label": "Свои пространства",
+        "type": "custom",
+        "query": "Без своих : false, Со своими : true",
+        "current": {
+          "text": "Без своих",
+          "value": "false"
+        },
+        "options": [
+          {
+            "text": "Без своих",
+            "value": "false",
+            "selected": true
+          },
+          {
+            "text": "Со своими",
+            "value": "true",
+            "selected": false
+          }
+        ],
+        "hide": 0
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["business"],
+      "asDropdown": false,
+      "title": "Бизнес",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Обязательство за оплаченные кредиты",
+      "description": "Остаток кредитов тарифа и пакетов по цене покупки и кошелёк: работа, за которую уже заплатили. Подарки сюда не входят.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COALESCE(SUM(liability_rub), 0) FROM analytics_credit_balances WHERE (NOT internal OR ${internal:raw})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Подарки и корректировки, израсходовано",
+      "description": "Подарочные кредиты, списанные за период, × фактическая себестоимость кредита за период: во сколько платформе обошлись подарки.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH spent AS ( SELECT -SUM(credits) AS credits FROM analytics_credit_flow_daily WHERE kind = 'charge' AND unit = 'credit_gift' AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw}) ), price AS ( SELECT SUM(plan_share_rub + api_rub) / NULLIF(SUM(customer_credits), 0) AS rub FROM analytics_model_cost_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ) SELECT spent.credits * price.rub FROM spent, price"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Подарено кредитов",
+      "description": "Подарок при регистрации и ручные начисления за период.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COALESCE(SUM(credits), 0) FROM analytics_credit_flow_daily WHERE unit = 'credit_gift' AND kind IN ('grant', 'adjust') AND credits > 0 AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Движение кредитов по дням",
+      "description": "Начисления — вверх, списания и сгорание — вниз.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE 'Europe/Moscow') AS time, CASE kind WHEN 'grant' THEN 'Начислено' WHEN 'topup' THEN 'Пополнено' WHEN 'charge' THEN 'Списано' WHEN 'refund' THEN 'Возвращено' WHEN 'expire' THEN 'Сгорело' ELSE 'Корректировки' END AS metric, SUM(credits) AS value FROM analytics_credit_flow_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw}) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "barAlignment": 0
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "table",
+      "title": "За период по счетам",
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT CASE unit WHEN 'credit_tariff' THEN 'Тариф' WHEN 'credit_pack' THEN 'Пакет' WHEN 'credit_gift' THEN 'Подарок' ELSE 'Кошелёк, ₽' END AS \"Счёт\", SUM(credits) FILTER (WHERE kind IN ('grant', 'topup')) AS \"Начислено\", SUM(credits) FILTER (WHERE kind = 'adjust') AS \"Корректировки\", -SUM(credits) FILTER (WHERE kind = 'charge') AS \"Списано\", SUM(credits) FILTER (WHERE kind = 'refund') AS \"Возвращено\", -SUM(credits) FILTER (WHERE kind = 'expire') AS \"Сгорело\" FROM analytics_credit_flow_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw}) GROUP BY unit ORDER BY unit"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Счёт"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Остатки сейчас",
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT CASE unit WHEN 'credit_tariff' THEN 'Тариф' WHEN 'credit_pack' THEN 'Пакет' WHEN 'credit_gift' THEN 'Подарок' ELSE 'Кошелёк, ₽' END AS \"Счёт\", SUM(balance) AS \"Остаток\", SUM(held) AS \"В резерве\", SUM(debt) AS \"Долг\", SUM(liability_rub) AS \"Обязательство, ₽\" FROM analytics_credit_balances WHERE (NOT internal OR ${internal:raw}) GROUP BY unit ORDER BY unit"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Счёт"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Обязательство, ₽"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "suffix: ₽"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 12,
+        "y": 14,
+        "w": 12,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    }
+  ]
+}

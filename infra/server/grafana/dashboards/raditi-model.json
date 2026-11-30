@@ -1,0 +1,520 @@
+{
+  "uid": "raditi-model",
+  "title": "Модель",
+  "description": "Расход модели: план против API, кредиты окон плана, учётная и фактическая стоимость, работа, которую никто не оплатил (docs/plan/110, §5).",
+  "tags": ["raditi", "business"],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "timezone": "Europe/Moscow",
+  "refresh": "",
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "internal",
+        "label": "Свои пространства",
+        "type": "custom",
+        "query": "Без своих : false, Со своими : true",
+        "current": {
+          "text": "Без своих",
+          "value": "false"
+        },
+        "options": [
+          {
+            "text": "Без своих",
+            "value": "false",
+            "selected": true
+          },
+          {
+            "text": "Со своими",
+            "value": "true",
+            "selected": false
+          }
+        ],
+        "hide": 0
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["business"],
+      "asDropdown": false,
+      "title": "Бизнес",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Учётная стоимость",
+      "description": "Цена API Z.ai × курс ЦБ × 1,30 — то, из чего считаются кредиты клиента.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COALESCE(SUM(accounting_rub), 0) FROM analytics_model_usage_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Доля вызовов через API",
+      "description": "API оплачивается за токены; план — фиксированной абонентской платой.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT 100.0 * SUM(calls) FILTER (WHERE account_kind = 'api') / NULLIF(SUM(calls), 0) FROM analytics_model_usage_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "unit": "percent",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Не оплачено клиентами",
+      "description": "Учётная стоимость вызовов, не попавших ни в одно списание.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COALESCE(SUM(accounting_rub), 0) FROM analytics_unbilled_work_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "red"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Кредитов окон плана",
+      "description": "Сколько окон плана Z.ai израсходовано (token_usage.plan_credits).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COALESCE(SUM(plan_credits), 0) FROM analytics_model_usage_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Учётная стоимость по дням: план и API",
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE 'Europe/Moscow') AS time, CASE account_kind WHEN 'plan' THEN 'План' ELSE 'API' END AS metric, SUM(accounting_rub) AS value FROM analytics_model_usage_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw}) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "barAlignment": 0
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Кредиты окон плана по дням",
+      "description": "Нагрузка на план: когда растёт к пределу окон, пора на тариф Pro или Max (business.md §5).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE 'Europe/Moscow') AS time, account AS metric, SUM(plan_credits) AS value FROM analytics_model_usage_daily WHERE account_kind = 'plan' AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw}) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "barAlignment": 0
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Не оплачено клиентами, по причинам",
+      "description": "Учётная стоимость. «Ещё не списано» — работа живых чатов до конца их прохода.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE 'Europe/Moscow') AS time, CASE reason WHEN 'charge_gap' THEN 'Упавшие проходы (правило до 22.11)' WHEN 'not_billable' THEN 'Оборвала платформа' WHEN 'never_charged' THEN 'Отменённые чаты' ELSE 'Ещё не списано' END AS metric, SUM(accounting_rub) AS value FROM analytics_unbilled_work_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw}) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "barAlignment": 0
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Учётная и фактическая стоимость по месяцам",
+      "description": "Фактическая — абонентская плата плана и API (выписка или оценка). Все пространства.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT to_char(month, 'YYYY-MM') AS \"Месяц\", accounting_rub AS \"Учётная\", model_plan_rub + model_api_rub AS \"Фактическая\", CASE WHEN accounting_rub > 0 THEN round(100 * (model_plan_rub + model_api_rub) / accounting_rub, 0) END AS \"Фактическая от учётной, %\", CASE WHEN model_api_is_estimate THEN 'API — оценка' ELSE '' END AS \"Примечание\" FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ORDER BY month"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Месяц"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Примечание"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Фактическая от учётной, %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 8,
+      "gridPos": {
+        "x": 12,
+        "y": 13,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    }
+  ]
+}

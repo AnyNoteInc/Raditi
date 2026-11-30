@@ -1,0 +1,508 @@
+{
+  "uid": "raditi-pnl",
+  "title": "Прибыль и убытки",
+  "description": "Выходим ли мы в плюс: выручка без своих пространств минус комиссия, налог, модель и постоянные расходы по месяцам (docs/plan/110, §5). Комиссия, налог и API — оценки, пока факт месяца не введён командой ops:costs.",
+  "tags": ["raditi", "business"],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "timezone": "Europe/Moscow",
+  "refresh": "",
+  "time": {
+    "from": "now-6M/M",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "fee_pct",
+        "label": "Комиссия ЮKassa, %",
+        "type": "textbox",
+        "query": "3.5",
+        "current": {
+          "text": "3.5",
+          "value": "3.5"
+        },
+        "options": [
+          {
+            "text": "3.5",
+            "value": "3.5",
+            "selected": true
+          }
+        ],
+        "hide": 0
+      },
+      {
+        "name": "tax_pct",
+        "label": "Налог, %",
+        "type": "textbox",
+        "query": "4",
+        "current": {
+          "text": "4",
+          "value": "4"
+        },
+        "options": [
+          {
+            "text": "4",
+            "value": "4",
+            "selected": true
+          }
+        ],
+        "hide": 0
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["business"],
+      "asDropdown": false,
+      "title": "Бизнес",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Выручка за период",
+      "description": "Оплаты минус возвраты, по дате оплаты; без своих пространств.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT COALESCE(SUM(net_revenue_rub), 0) FROM q"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Расходы за период",
+      "description": "Комиссия, налог, модель (план и API) и постоянные расходы.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT COALESCE(SUM(net_revenue_rub - result), 0) FROM q"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Итог за период",
+      "description": "Выручка минус все расходы.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT COALESCE(SUM(result), 0) FROM q"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Сколько платящих нужно для нуля",
+      "description": "Постоянные расходы месяца (план модели, инфраструктура, прочее) ÷ средний вклад одного платящего клиента в месяц. Пусто, пока платящих нет.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ), payers AS ( SELECT date_trunc('month', day)::date AS month, count(DISTINCT workspace_id) AS n FROM analytics_revenue_daily WHERE NOT internal AND paid_rub > 0 GROUP BY 1 ), t AS ( SELECT SUM(model_plan_rub + infra_rub + other_rub) / NULLIF(count(*), 0) AS fixed, SUM(net_revenue_rub - fee - tax - model_api_rub) AS contribution, (SELECT SUM(n) FROM payers JOIN q USING (month)) AS client_months FROM q ) SELECT CASE WHEN client_months > 0 AND contribution > 0 THEN ceil(fixed / (contribution / client_months)) END FROM t"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "orange"
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "barchart",
+      "title": "По месяцам",
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT to_char(month, 'YYYY-MM') AS \"Месяц\", net_revenue_rub AS \"Выручка\", net_revenue_rub - result AS \"Расходы\", result AS \"Итог\" FROM q ORDER BY month"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "fillOpacity": 80,
+            "lineWidth": 1
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "xField": "Месяц",
+        "orientation": "vertical",
+        "groupWidth": 0.7,
+        "barWidth": 0.9,
+        "stacking": "none",
+        "showValue": "never",
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "none"
+        }
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Отчёт по месяцам",
+      "description": "«Оценки» — статьи месяца, посчитанные по константам дашборда, а не по введённому факту.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT to_char(month, 'YYYY-MM') AS \"Месяц\", payments AS \"Платежей\", net_revenue_rub AS \"Выручка\", fee AS \"Комиссия\", tax AS \"Налог\", model_plan_rub AS \"Модель: план\", model_api_rub AS \"Модель: API\", gross AS \"Валовая маржа\", infra_rub AS \"Серверы\", other_rub AS \"Прочее\", result AS \"Итог\", concat_ws(', ', CASE WHEN fee_estimate THEN 'комиссия' END, CASE WHEN tax_estimate THEN 'налог' END, CASE WHEN model_api_is_estimate THEN 'API' END) AS \"Оценки\" FROM q ORDER BY month"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Месяц"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Оценки"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Платежей"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 0,
+        "y": 14,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Введённые расходы",
+      "description": "Что введено командой ops:costs. Пустой месяц — постоянные расходы ещё не введены.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT to_char(month, 'YYYY-MM') AS \"Месяц\", CASE category WHEN 'model_plan' THEN 'Модель, план' WHEN 'model_api' THEN 'Модель, API' WHEN 'infra' THEN 'Серверы и сервисы' WHEN 'payment_fee' THEN 'Комиссия за платежи' WHEN 'tax' THEN 'Налог' WHEN 'marketing' THEN 'Маркетинг' WHEN 'team' THEN 'Команда' ELSE 'Прочее' END AS \"Статья\", amount_rub AS \"Сумма\", entries AS \"Записей\" FROM analytics_operating_costs_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ORDER BY month DESC, category"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Месяц"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Статья"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Записей"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    }
+  ]
+}

@@ -1,0 +1,271 @@
+{
+  "uid": "raditi-funnel",
+  "title": "Воронка и удержание",
+  "description": "Путь зарегистрировавшихся за период: первый чат, списание, подарок, оплата, повторная оплата; когорты по неделям регистрации (docs/plan/110, §5).",
+  "tags": ["raditi", "business"],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "timezone": "Europe/Moscow",
+  "refresh": "",
+  "time": {
+    "from": "now-3M",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "internal",
+        "label": "Свои пространства",
+        "type": "custom",
+        "query": "Без своих : false, Со своими : true",
+        "current": {
+          "text": "Без своих",
+          "value": "false"
+        },
+        "options": [
+          {
+            "text": "Без своих",
+            "value": "false",
+            "selected": true
+          },
+          {
+            "text": "Со своими",
+            "value": "true",
+            "selected": false
+          }
+        ],
+        "hide": 0
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["business"],
+      "asDropdown": false,
+      "title": "Бизнес",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "type": "table",
+      "title": "Воронка",
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT step AS \"Шаг\", n AS \"Человек\", round(100.0 * n / NULLIF(first_value(n) OVER (ORDER BY ord), 0), 0) AS \"От регистраций, %\" FROM ( SELECT 1 AS ord, 'Зарегистрировались' AS step, count(*) AS n FROM analytics_funnel WHERE $__timeFilter(registered_at) AND (NOT internal OR ${internal:raw}) UNION ALL SELECT 2, 'Начали чат', count(first_chat_at) FROM analytics_funnel WHERE $__timeFilter(registered_at) AND (NOT internal OR ${internal:raw}) UNION ALL SELECT 3, 'Потратили кредиты', count(first_charge_at) FROM analytics_funnel WHERE $__timeFilter(registered_at) AND (NOT internal OR ${internal:raw}) UNION ALL SELECT 4, 'Израсходовали подарок', count(gift_spent_at) FROM analytics_funnel WHERE $__timeFilter(registered_at) AND (NOT internal OR ${internal:raw}) UNION ALL SELECT 5, 'Оплатили', count(first_paid_at) FROM analytics_funnel WHERE $__timeFilter(registered_at) AND (NOT internal OR ${internal:raw}) UNION ALL SELECT 6, 'Платили 2 раза и больше', count(*) FILTER (WHERE paid_orders >= 2) FROM analytics_funnel WHERE $__timeFilter(registered_at) AND (NOT internal OR ${internal:raw}) ) s ORDER BY ord"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Шаг"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "От регистраций, %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "gauge",
+                  "mode": "basic"
+                }
+              },
+              {
+                "id": "max",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Когорты по неделям регистрации",
+      "description": "«Вернулись через неделю» — последний чат начат не раньше чем через 7 дней после регистрации.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT to_char(date_trunc('week', registered_at AT TIME ZONE 'Europe/Moscow'), 'DD.MM.YYYY') AS \"Неделя\", count(*) AS \"Зарегистрировались\", round(100.0 * count(first_chat_at) / count(*), 0) AS \"Начали чат, %\", round(100.0 * count(*) FILTER (WHERE last_chat_at >= registered_at + interval '7 days') / count(*), 0) AS \"Вернулись через неделю, %\", round(100.0 * count(gift_spent_at) / count(*), 0) AS \"Израсходовали подарок, %\", round(100.0 * count(first_paid_at) / count(*), 0) AS \"Оплатили, %\", round(100.0 * count(*) FILTER (WHERE paid_orders >= 2) / count(*), 0) AS \"Платили 2+ раза, %\" FROM analytics_funnel WHERE $__timeFilter(registered_at) AND (NOT internal OR ${internal:raw}) GROUP BY date_trunc('week', registered_at AT TIME ZONE 'Europe/Moscow') ORDER BY date_trunc('week', registered_at AT TIME ZONE 'Europe/Moscow') DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Неделя"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*, %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Регистрации и первые оплаты по дням",
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT date_trunc('day', registered_at AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow' AS time, 'Регистрации' AS metric, count(*) AS value FROM analytics_funnel WHERE $__timeFilter(registered_at) AND (NOT internal OR ${internal:raw}) GROUP BY 1 UNION ALL SELECT date_trunc('day', first_paid_at AT TIME ZONE 'Europe/Moscow') AT TIME ZONE 'Europe/Moscow', 'Первые оплаты', count(*) FROM analytics_funnel WHERE $__timeFilter(first_paid_at) AND (NOT internal OR ${internal:raw}) GROUP BY 1 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "barAlignment": 0
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 0,
+        "y": 17,
+        "w": 24,
+        "h": 8
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    }
+  ]
+}

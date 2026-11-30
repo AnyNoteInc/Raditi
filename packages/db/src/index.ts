@@ -521,6 +521,7 @@ export {
   LlmProviderKind,
   MemberRole,
   ModelClass,
+  OperatingCostCategory,
   OrderKind,
   OrderStatus,
   OutboxEventStatus,
@@ -555,6 +556,7 @@ export type {
   LlmModelPrice,
   LlmProvider,
   Member,
+  OperatingCost,
   Order,
   OutboxEvent,
   Plan,
@@ -624,6 +626,16 @@ export {
   type AgentMailRecipient,
   type PendingAgentMail,
 } from './agent-mail.ts'
+export {
+  addOperatingCost,
+  listOperatingCosts,
+  operatingCostTotals,
+  removeOperatingCost,
+  setWorkspaceInternal,
+  type OperatingCostMonth,
+  type OperatingCostRow,
+  type OperatingCostTotal,
+} from './operating-costs.ts'
 export {
   QUICK_TASK_TITLE,
   claimQuickEdit,

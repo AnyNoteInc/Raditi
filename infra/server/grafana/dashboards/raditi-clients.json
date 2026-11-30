@@ -1,0 +1,496 @@
+{
+  "uid": "raditi-clients",
+  "title": "Клиенты",
+  "description": "Кто из клиентов приносит деньги и во что обходится: оплаты, списанные кредиты и фактическая себестоимость модели (доля плана по его кредитам и API) за период (docs/plan/110, §5).",
+  "tags": ["raditi", "business"],
+  "schemaVersion": 41,
+  "version": 1,
+  "editable": false,
+  "graphTooltip": 1,
+  "timezone": "Europe/Moscow",
+  "refresh": "",
+  "time": {
+    "from": "now-3M/M",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "internal",
+        "label": "Свои пространства",
+        "type": "custom",
+        "query": "Без своих : false, Со своими : true",
+        "current": {
+          "text": "Без своих",
+          "value": "false"
+        },
+        "options": [
+          {
+            "text": "Без своих",
+            "value": "false",
+            "selected": true
+          },
+          {
+            "text": "Со своими",
+            "value": "true",
+            "selected": false
+          }
+        ],
+        "hide": 0
+      }
+    ]
+  },
+  "annotations": {
+    "list": []
+  },
+  "links": [
+    {
+      "type": "dashboards",
+      "tags": ["business"],
+      "asDropdown": false,
+      "title": "Бизнес",
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Платящих клиентов",
+      "description": "Пространства с оплатой за период.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH rev AS ( SELECT workspace_id, SUM(paid_rub - refunded_rub) AS rub FROM analytics_revenue_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), cost AS ( SELECT workspace_id, SUM(plan_share_rub + api_rub) AS rub, bool_or(api_is_estimate OR plan_missing) AS estimate FROM analytics_model_cost_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), charged AS ( SELECT workspace_id, -SUM(credits) AS credits, -SUM(credits) FILTER (WHERE unit IN ('credit_tariff', 'credit_pack')) AS paid_credits FROM analytics_credit_flow_daily WHERE kind = 'charge' AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), quota AS ( SELECT workspace_id, SUM(credits) AS credits FROM analytics_credit_flow_daily WHERE kind IN ('grant', 'topup') AND unit IN ('credit_tariff', 'credit_pack') AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), seen AS ( SELECT workspace_id, max(day) AS day FROM analytics_model_usage_daily GROUP BY 1 ), c AS ( SELECT w.workspace_id, w.owner_name, w.workspace_name, w.tariff, w.internal, COALESCE(rev.rub, 0) AS revenue, COALESCE(charged.credits, 0) AS charged, COALESCE(charged.paid_credits, 0) AS paid_charged, COALESCE(cost.rub, 0) AS cost, cost.estimate, quota.credits AS quota, seen.day AS seen FROM analytics_workspaces w LEFT JOIN rev USING (workspace_id) LEFT JOIN cost USING (workspace_id) LEFT JOIN charged USING (workspace_id) LEFT JOIN quota USING (workspace_id) LEFT JOIN seen USING (workspace_id) WHERE (NOT w.internal OR ${internal:raw}) ) SELECT count(*) FROM c WHERE revenue > 0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 1,
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Средний чек",
+      "description": "Выручка на платящего клиента за период.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH rev AS ( SELECT workspace_id, SUM(paid_rub - refunded_rub) AS rub FROM analytics_revenue_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), cost AS ( SELECT workspace_id, SUM(plan_share_rub + api_rub) AS rub, bool_or(api_is_estimate OR plan_missing) AS estimate FROM analytics_model_cost_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), charged AS ( SELECT workspace_id, -SUM(credits) AS credits, -SUM(credits) FILTER (WHERE unit IN ('credit_tariff', 'credit_pack')) AS paid_credits FROM analytics_credit_flow_daily WHERE kind = 'charge' AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), quota AS ( SELECT workspace_id, SUM(credits) AS credits FROM analytics_credit_flow_daily WHERE kind IN ('grant', 'topup') AND unit IN ('credit_tariff', 'credit_pack') AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), seen AS ( SELECT workspace_id, max(day) AS day FROM analytics_model_usage_daily GROUP BY 1 ), c AS ( SELECT w.workspace_id, w.owner_name, w.workspace_name, w.tariff, w.internal, COALESCE(rev.rub, 0) AS revenue, COALESCE(charged.credits, 0) AS charged, COALESCE(charged.paid_credits, 0) AS paid_charged, COALESCE(cost.rub, 0) AS cost, cost.estimate, quota.credits AS quota, seen.day AS seen FROM analytics_workspaces w LEFT JOIN rev USING (workspace_id) LEFT JOIN cost USING (workspace_id) LEFT JOIN charged USING (workspace_id) LEFT JOIN quota USING (workspace_id) LEFT JOIN seen USING (workspace_id) WHERE (NOT w.internal OR ${internal:raw}) ) SELECT AVG(revenue) FROM c WHERE revenue > 0"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 2,
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Себестоимость модели",
+      "description": "Все пространства за период: доля абонентской платы плана и API.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH rev AS ( SELECT workspace_id, SUM(paid_rub - refunded_rub) AS rub FROM analytics_revenue_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), cost AS ( SELECT workspace_id, SUM(plan_share_rub + api_rub) AS rub, bool_or(api_is_estimate OR plan_missing) AS estimate FROM analytics_model_cost_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), charged AS ( SELECT workspace_id, -SUM(credits) AS credits, -SUM(credits) FILTER (WHERE unit IN ('credit_tariff', 'credit_pack')) AS paid_credits FROM analytics_credit_flow_daily WHERE kind = 'charge' AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), quota AS ( SELECT workspace_id, SUM(credits) AS credits FROM analytics_credit_flow_daily WHERE kind IN ('grant', 'topup') AND unit IN ('credit_tariff', 'credit_pack') AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), seen AS ( SELECT workspace_id, max(day) AS day FROM analytics_model_usage_daily GROUP BY 1 ), c AS ( SELECT w.workspace_id, w.owner_name, w.workspace_name, w.tariff, w.internal, COALESCE(rev.rub, 0) AS revenue, COALESCE(charged.credits, 0) AS charged, COALESCE(charged.paid_credits, 0) AS paid_charged, COALESCE(cost.rub, 0) AS cost, cost.estimate, quota.credits AS quota, seen.day AS seen FROM analytics_workspaces w LEFT JOIN rev USING (workspace_id) LEFT JOIN cost USING (workspace_id) LEFT JOIN charged USING (workspace_id) LEFT JOIN quota USING (workspace_id) LEFT JOIN seen USING (workspace_id) WHERE (NOT w.internal OR ${internal:raw}) ) SELECT COALESCE(SUM(cost), 0) FROM c"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 3,
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Маржа на модели",
+      "description": "Выручка минус себестоимость модели, в процентах от выручки. Прогноз business.md — 67,6 %.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH rev AS ( SELECT workspace_id, SUM(paid_rub - refunded_rub) AS rub FROM analytics_revenue_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), cost AS ( SELECT workspace_id, SUM(plan_share_rub + api_rub) AS rub, bool_or(api_is_estimate OR plan_missing) AS estimate FROM analytics_model_cost_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), charged AS ( SELECT workspace_id, -SUM(credits) AS credits, -SUM(credits) FILTER (WHERE unit IN ('credit_tariff', 'credit_pack')) AS paid_credits FROM analytics_credit_flow_daily WHERE kind = 'charge' AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), quota AS ( SELECT workspace_id, SUM(credits) AS credits FROM analytics_credit_flow_daily WHERE kind IN ('grant', 'topup') AND unit IN ('credit_tariff', 'credit_pack') AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), seen AS ( SELECT workspace_id, max(day) AS day FROM analytics_model_usage_daily GROUP BY 1 ), c AS ( SELECT w.workspace_id, w.owner_name, w.workspace_name, w.tariff, w.internal, COALESCE(rev.rub, 0) AS revenue, COALESCE(charged.credits, 0) AS charged, COALESCE(charged.paid_credits, 0) AS paid_charged, COALESCE(cost.rub, 0) AS cost, cost.estimate, quota.credits AS quota, seen.day AS seen FROM analytics_workspaces w LEFT JOIN rev USING (workspace_id) LEFT JOIN cost USING (workspace_id) LEFT JOIN charged USING (workspace_id) LEFT JOIN quota USING (workspace_id) LEFT JOIN seen USING (workspace_id) WHERE (NOT w.internal OR ${internal:raw}) ) SELECT CASE WHEN SUM(revenue) > 0 THEN 100 * (SUM(revenue) - SUM(cost)) / SUM(revenue) END FROM c"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "blue"
+          },
+          "unit": "percent",
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 4,
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 5
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Клиенты за период",
+      "description": "Убыточные сверху. «Модель, ₽» — фактическая себестоимость модели; «оценка» — в месяце нет введённой абонентской платы плана или выписки API. «Квота, %» — доля оплаченных кредитов тарифа и пакетов, списанная за период; «Активность» — день последнего вызова модели.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH rev AS ( SELECT workspace_id, SUM(paid_rub - refunded_rub) AS rub FROM analytics_revenue_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), cost AS ( SELECT workspace_id, SUM(plan_share_rub + api_rub) AS rub, bool_or(api_is_estimate OR plan_missing) AS estimate FROM analytics_model_cost_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), charged AS ( SELECT workspace_id, -SUM(credits) AS credits, -SUM(credits) FILTER (WHERE unit IN ('credit_tariff', 'credit_pack')) AS paid_credits FROM analytics_credit_flow_daily WHERE kind = 'charge' AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), quota AS ( SELECT workspace_id, SUM(credits) AS credits FROM analytics_credit_flow_daily WHERE kind IN ('grant', 'topup') AND unit IN ('credit_tariff', 'credit_pack') AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), seen AS ( SELECT workspace_id, max(day) AS day FROM analytics_model_usage_daily GROUP BY 1 ), c AS ( SELECT w.workspace_id, w.owner_name, w.workspace_name, w.tariff, w.internal, COALESCE(rev.rub, 0) AS revenue, COALESCE(charged.credits, 0) AS charged, COALESCE(charged.paid_credits, 0) AS paid_charged, COALESCE(cost.rub, 0) AS cost, cost.estimate, quota.credits AS quota, seen.day AS seen FROM analytics_workspaces w LEFT JOIN rev USING (workspace_id) LEFT JOIN cost USING (workspace_id) LEFT JOIN charged USING (workspace_id) LEFT JOIN quota USING (workspace_id) LEFT JOIN seen USING (workspace_id) WHERE (NOT w.internal OR ${internal:raw}) ) SELECT owner_name AS \"Владелец\", workspace_name AS \"Пространство\", COALESCE(tariff, '—') AS \"Тариф\", revenue AS \"Заплатил\", charged AS \"Списано, кр.\", cost AS \"Модель, ₽\", revenue - cost AS \"Маржа\", CASE WHEN revenue > 0 THEN round(100 * (revenue - cost) / revenue, 1) END AS \"Маржа, %\", CASE WHEN quota > 0 THEN round(100 * LEAST(paid_charged, quota) / quota, 0) END AS \"Квота, %\", to_char(seen, 'DD.MM.YYYY') AS \"Активность\", CASE WHEN estimate THEN 'оценка' ELSE '' END AS \"Оценка\" FROM c WHERE revenue <> 0 OR cost <> 0 OR charged <> 0 ORDER BY revenue - cost"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Владелец"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Пространство"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Тариф"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Активность"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Оценка"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Списано, кр."
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": ".*, %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "Маржа",
+            "desc": false
+          }
+        ]
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 14
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "table",
+      "title": "По тарифам",
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "WITH rev AS ( SELECT workspace_id, SUM(paid_rub - refunded_rub) AS rub FROM analytics_revenue_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), cost AS ( SELECT workspace_id, SUM(plan_share_rub + api_rub) AS rub, bool_or(api_is_estimate OR plan_missing) AS estimate FROM analytics_model_cost_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), charged AS ( SELECT workspace_id, -SUM(credits) AS credits, -SUM(credits) FILTER (WHERE unit IN ('credit_tariff', 'credit_pack')) AS paid_credits FROM analytics_credit_flow_daily WHERE kind = 'charge' AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), quota AS ( SELECT workspace_id, SUM(credits) AS credits FROM analytics_credit_flow_daily WHERE kind IN ('grant', 'topup') AND unit IN ('credit_tariff', 'credit_pack') AND day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date GROUP BY 1 ), seen AS ( SELECT workspace_id, max(day) AS day FROM analytics_model_usage_daily GROUP BY 1 ), c AS ( SELECT w.workspace_id, w.owner_name, w.workspace_name, w.tariff, w.internal, COALESCE(rev.rub, 0) AS revenue, COALESCE(charged.credits, 0) AS charged, COALESCE(charged.paid_credits, 0) AS paid_charged, COALESCE(cost.rub, 0) AS cost, cost.estimate, quota.credits AS quota, seen.day AS seen FROM analytics_workspaces w LEFT JOIN rev USING (workspace_id) LEFT JOIN cost USING (workspace_id) LEFT JOIN charged USING (workspace_id) LEFT JOIN quota USING (workspace_id) LEFT JOIN seen USING (workspace_id) WHERE (NOT w.internal OR ${internal:raw}) ) SELECT COALESCE(tariff, 'Без тарифа') AS \"Тариф\", count(*) AS \"Клиентов\", SUM(revenue) AS \"Выручка\", SUM(cost) AS \"Себестоимость модели\", CASE WHEN SUM(revenue) > 0 THEN round(100 * (SUM(revenue) - SUM(cost)) / SUM(revenue), 1) END AS \"Маржа, %\" FROM c WHERE revenue <> 0 OR cost <> 0 GROUP BY 1 ORDER BY 3 DESC"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Тариф"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Клиентов"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "none"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Маржа, %"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "percent"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 0,
+        "y": 19,
+        "w": 24,
+        "h": 7
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    }
+  ]
+}

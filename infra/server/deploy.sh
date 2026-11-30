@@ -174,12 +174,24 @@ trap 'rm -rf "${config:-}" "$token"' EXIT
 rm -rf "$prev"
 COMPOSE_PROFILES=$profiles compose run --rm migrate
 COMPOSE_PROFILES=$profiles compose run --rm seed || say "seed failed: web and core keep running (infra/app/README.md, step 7)"
+# The reader of the business dashboards (docs/plan/110-business-dashboards.md, 110.3): init-roles.sh
+# — repeatable, otherwise run at initdb only — makes the role and grants it the analytics_* views
+# the migrations above made. The password reaches it through the container's tmpfs, by stdin: a
+# render of postgres would swap the directory the running database has mounted (it is rendered at
+# boot only). Grafana's own files are rendered here and it is recreated in step 6.
+/usr/local/lib/raditi/platform-secrets.mjs render grafana >/dev/null
+# One exec: the file is removed whatever the script answers
+compose exec -T postgres sh -c 'umask 077; f=/tmp/analytics-password; cat >"$f";
+  ANALYTICS_PASSWORD_FILE=$f sh /docker-entrypoint-initdb.d/10-roles.sh >/dev/null; rc=$?;
+  rm -f "$f"; exit $rc' </run/raditi/grafana/db-password
 
 # 6. Everything else; the runner reads its labels only at start. web and core are rendered again
 # first, so a key the owner set (SpeechKit, Web Push: docs/plan/75-chat-input-output.md, ВВ8, ВВ18)
 # reaches their app.env; the render replaces their SecretIDs, so both are recreated at once
 /usr/local/lib/raditi/platform-secrets.mjs render web core >/dev/null
 compose up -d --wait --no-deps --force-recreate web core
+# Grafana's files were rendered again in step 5: its mount of the old directory is gone
+compose up -d --wait --no-deps --force-recreate grafana
 # --remove-orphans: a service this release no longer has (gitea, gitea-runner since plan 83) is
 # stopped and removed with its container
 compose up -d --wait --remove-orphans

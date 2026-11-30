@@ -19,6 +19,7 @@
 | Файл | Что это |
 | --- | --- |
 | `docker-compose.server.yml` | Наложение: S3, `mcp`, `browser`, шлюз трансляции (`preview`), раннер, watchdog, `llm` без узла выхода, маршруты сервера в Traefik |
+| `grafana/` | Бизнес-дашборды ([план 110](../../docs/plan/110-business-dashboards.md)): источник данных `raditi_analytics` и пять дашбордов, `deploy.sh` кладёт их рядом с compose |
 | `traefik/server.yml` | `deploy.sh` копирует его в `traefik/dynamic/` рядом с `raditi.yml`. Панель Traefik `traefik.raditi.ru` с basic auth, поток браузера `wss://raditi.ru/v1/browser/stream` → шлюз трансляции |
 | `env.example` | Образец `/opt/raditi/app/.env`: только несекретное; `*_IMAGE` и `APP_REVISION` пишет `deploy.sh` |
 | `preflight.sh` | Проверки хоста перед стартом (часть `infra/app/preflight.sh`, которая верна для одной машины, плюс адрес, firewall, OpenBao, gVisor) |
@@ -94,6 +95,24 @@ systemctl start raditi-secrets
 Бэкенд — `zai-coding`, план GLM Coding Plan (указание владельца от 09.11.2026: «используй провайдер zai-coding»; уровень `lite` — значение по умолчанию П4): `model-setup.sh key zai-coding lite` (ключ со stdin) и `model-setup.sh enable zai-coding` (провайдер, профили, ставки `2026-11-06-zai-coding.json`, курс 6,00 с `--confirm-exposure`, аккаунт). `zai-api` — запасной путь (П88): его аккаунт импортирован, провайдер, профили и аккаунт выключены. Клиренс (`model-setup.sh clearance <бэкенд> …`) записан для обоих: уведомление по ст. 22 — рег. № 76439/77 от 14.05.2026, по ст. 12 — «подаётся», передача — решение владельца от 09.11.2026.
 
 **Быстрые правки** ([план 98](../../docs/plan/98-quick-edits.md)) ходят только на `zai-api` (условия плана Z.ai не разрешают собственные вызовы платформы, БПр1). Им нужен свой аккаунт драйвера `quick` на том же ключе API: `model-setup.sh quick-key` (ключ со stdin; аккаунт `zai-api-quick-1`, 4 хода и 4 запроса) и `model-setup.sh quick` (агентский аккаунт `zai-api` — до 12 запросов, чтобы вместе с быстрыми правками не превысить 16 запросов ключа, БПр16; ставка `2026-11-28-zai-api-quick.json`, утверждена владельцем 28.11.2026, курс 6,00 с `--confirm-exposure`; драйвер `quick`, профиль `glm-5.3-quick` и аккаунты драйвера). При ротации ключа API повторный вход нужен обоим аккаунтам `zai-api`. Провайдер `zai-api` и разрешение на передачу для него должны быть включены заранее (с выключенным провайдером `quick` отказывает), `core` — в `LLM_GATEWAY_CLIENTS`.
+
+## Бизнес-дашборды (Grafana)
+
+[План 110](../../docs/plan/110-business-dashboards.md). Grafana 13.2 на `https://grafana.raditi.ru`: маршрут появляется, когда в `.env` задан `GRAFANA_HOST=grafana.raditi.ru` (после A-записи на этот сервер; затем `docker compose up -d traefik grafana`), до того Grafana работает без входа снаружи; папка «Бизнес» — «Прибыль и убытки», «Клиенты», «Воронка и удержание», «Кредиты», «Модель». Вход — администратор `admin`, пароль — `kv/platform/app/grafana`: `curl -s -H "X-Vault-Token: $(cat /etc/raditi/openbao/root-token)" http://127.0.0.1:8200/v1/kv/data/platform/app/grafana | jq -r '.data.data.admin_password'`. Grafana — только во внутренних сетях `grafana-edge` и `grafana-data`, наружу не ходит; базу читает ролью `raditi_analytics` (только представления `analytics_*`, только чтение, 30 с на запрос). Роль и секреты заводит `deploy.sh`; правки дашбордов из интерфейса не сохраняются — меняются файлы `grafana/dashboards/`.
+
+Что база сама не знает, вводит оператор в образе `core`:
+
+```sh
+cd /opt/raditi/app
+run() { docker compose run --rm --no-deps --entrypoint node core "scripts/$@"; }
+run ops-costs.mjs add --month 2026-11 --category model_plan --amount <₽ списания за 20 $> --account zai-coding-1 --note "Z.ai, API внутри" --operator <имя>
+run ops-costs.mjs add --month 2026-11 --category model_api --amount 0 --account zai-api-1 --operator <имя>   # API входит в 20 $: оценки нет
+run ops-costs.mjs add --month 2026-11 --category infra --amount 3200 --note "Selectel" --operator <имя>
+run ops-costs.mjs list --month 2026-11
+run ops-internal.mjs <UUID пространства> on --operator <имя>    # своё пространство: не выручка
+```
+
+Статьи: `model_plan`, `model_api`, `infra`, `payment_fee`, `tax`, `marketing`, `team`, `other`. Пока за месяц нет `payment_fee`, `tax` и `model_api`, дашборды считают их оценкой (3,5 %, 4 % и `cost_rub ÷ 1,30`) и так и подписывают.
 
 ## Выкладка
 

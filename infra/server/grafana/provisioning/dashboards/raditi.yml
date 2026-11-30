@@ -1,0 +1,15 @@
+# The business dashboards (docs/plan/110-business-dashboards.md, §5): files of the release, the
+# classic JSON model (file provisioning of Grafana 13 takes no v2 export). What is changed in the
+# interface is not kept: the next start reads the files again.
+apiVersion: 1
+providers:
+  - name: raditi-business
+    orgId: 1
+    folder: Бизнес
+    folderUid: raditi-business
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards
