@@ -15,7 +15,6 @@ import {
   type DiagramView,
 } from '@repo/domain/artifacts'
 
-import { diagramRetryWindow, keptDiagramView } from './artifact-diagrams.ts'
 import { accessibleTasks } from './chat-access.ts'
 import type { PrismaClient } from './generated/prisma/client.ts'
 import { enqueueOutbox, type OutboxWriter } from './outbox.ts'
@@ -24,6 +23,32 @@ import { enqueueOutbox, type OutboxWriter } from './outbox.ts'
 // kept by the SHA-256 of the engine and the normalised text within the workspace. The cabinet names
 // a row of the feed and the place of a diagram in it — never the text: the server reads the text of
 // the answer itself, so the cabinet is no open renderer.
+
+/**
+ * How long one job of a diagram stands for its text (docs/plan/91-chat-diagrams.md, Д5). A job that
+ * drew nothing — no browser worker, or its attempts spent while the worker was down — must not leave
+ * the diagram undrawn for good: once the window passes, the next ask of the cabinet puts the job again.
+ */
+export const DIAGRAM_RETRY_MS = 2 * 60_000
+
+/** The window of `now`: a part of the dedupe key of a diagram job. */
+export const diagramRetryWindow = (now: Date) => Math.floor(now.getTime() / DIAGRAM_RETRY_MS)
+
+/** What a person is shown of a kept picture or error; null — none kept yet. */
+export function keptDiagramView(
+  kept: {
+    ok: boolean
+    svg: string | null
+    width: number | null
+    height: number | null
+    errorLine: number | null
+  } | null,
+): Exclude<DiagramView, { state: 'drawing' }> | null {
+  if (kept?.ok && kept.svg && kept.width && kept.height)
+    return { state: 'drawn', svg: kept.svg, width: kept.width, height: kept.height }
+  if (kept && !kept.ok) return { state: 'failed', line: kept.errorLine }
+  return null
+}
 
 /** The rows of the feed whose `message` is the agent's answer. */
 const ANSWER_ROWS = ['feed.result', 'feed.question']

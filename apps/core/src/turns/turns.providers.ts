@@ -1,4 +1,5 @@
 import { Logger, type Provider } from '@nestjs/common'
+import type { Registry } from '@prometheus-io/client'
 import type { AgentDriverRegistry } from '@repo/agent-drivers'
 import type { PrismaClient } from '@repo/db'
 import type {
@@ -17,15 +18,18 @@ import type { CoreConfig } from '../config/config.ts'
 import { BACKGROUND_JOBS, CORE_CONFIG } from '../config/config.tokens.ts'
 import { AGENT_DRIVERS } from '../drivers/drivers.tokens.ts'
 import { OBJECT_STORAGE } from '../infra/infra.tokens.ts'
+import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
 import { SITE_LEASES, TURN_ASSIGNMENTS } from '../leases/leases.tokens.ts'
 import { TURN_CREDENTIALS } from '../llm/llm.tokens.ts'
 import { RemoteTurnExecutor } from '../runner-api/remote-turn-executor.ts'
 import { SANDBOX_PROVIDER } from '../sandbox/sandbox.tokens.ts'
 import { SnapshotService } from '../sessions/snapshot.service.ts'
 import { LiveTurns } from './live-turns.ts'
+import { TurnAudits, turnAuditMetrics } from './turn-audit.ts'
 import { TurnExecRecovery } from './turn-exec-recovery.ts'
 import { TaskInboxFiles } from './turn-inbox.ts'
 import { TaskProjectFiles } from './turn-project-files.ts'
+import { TaskSkillFiles } from './turn-skill-files.ts'
 import { TaskEventTurnJournal } from './turn-journal.ts'
 import { TurnReconciler } from './turn-reconciler.ts'
 import { TurnRuntime } from './turn-runtime.ts'
@@ -34,6 +38,7 @@ import { TURN_EXECUTOR, WARM_SANDBOXES } from './turns.tokens.ts'
 import { CoreWarmSandboxes } from './warm-turn-sandboxes.ts'
 import type { GitWorkspaceService } from '../git-workspace/git-workspace.service.ts'
 import { GIT_WORKSPACE } from '../git-workspace/git-workspace.tokens.ts'
+import { RawTurnLogs } from '../turn-logs/raw-turn-logs.ts'
 
 type RecoveryAssignments = ConstructorParameters<typeof TurnExecRecovery>[0]['assignments']
 
@@ -89,8 +94,14 @@ export const turnEngineProviders: Provider[] = [
   },
   {
     provide: TaskEventTurnJournal,
-    useFactory: (prisma: PrismaClient) => new TaskEventTurnJournal(prisma),
-    inject: [PRISMA],
+    // The audit of a turn that ended (docs/plan/101-harness-reliability.md, С6): its event and
+    // the histograms of the registry of the process, when the process has one.
+    useFactory: (prisma: PrismaClient, registry: Registry | null) =>
+      new TaskEventTurnJournal(
+        prisma,
+        new TurnAudits(prisma, { metrics: registry ? turnAuditMetrics(registry) : null }),
+      ),
+    inject: [PRISMA, { token: METRICS_REGISTRY, optional: true }],
   },
   {
     provide: TurnSupervisor,
@@ -106,6 +117,7 @@ export const turnEngineProviders: Provider[] = [
       prisma: PrismaClient,
       storage: ObjectStorage,
       repository: GitWorkspaceService | null,
+      rawLogs: RawTurnLogs | null,
     ): TurnSupervisor | null => {
       const [driver] = drivers.list()
       if (!driver) return null
@@ -120,8 +132,11 @@ export const turnEngineProviders: Provider[] = [
         credentials,
         inbox: new TaskInboxFiles(prisma, storage),
         projectFiles: new TaskProjectFiles(prisma, storage),
+        skillFiles: new TaskSkillFiles(prisma, storage),
         // The trusted git of the repositories of projects (docs/plan/84-projects.md, ПР12).
         repository,
+        // The sealed raw log of each attempt (docs/plan/101-harness-reliability.md, К2).
+        rawLogs,
       })
     },
     inject: [
@@ -136,6 +151,8 @@ export const turnEngineProviders: Provider[] = [
       PRISMA,
       OBJECT_STORAGE,
       { token: GIT_WORKSPACE, optional: true },
+      // Optional: the stands compose the engine without the module of raw logs.
+      { token: RawTurnLogs, optional: true },
     ],
   },
   {
@@ -150,8 +167,10 @@ export const turnEngineProviders: Provider[] = [
       live: LiveTurns,
       credentials: TurnCredentialSource,
       repository: GitWorkspaceService | null,
+      rawLogs: RawTurnLogs | null,
     ): TurnExecRecovery =>
       new TurnExecRecovery({
+        rawLogs,
         leases,
         assignments,
         executor,
@@ -172,6 +191,7 @@ export const turnEngineProviders: Provider[] = [
       LiveTurns,
       TURN_CREDENTIALS,
       { token: GIT_WORKSPACE, optional: true },
+      { token: RawTurnLogs, optional: true },
     ],
   },
   {

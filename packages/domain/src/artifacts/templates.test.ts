@@ -31,6 +31,53 @@ describe('the templates of the gallery (Ар50)', () => {
     }
   })
 
+  it('bring their own colours, never the variables of a brand (docs/plan/93-artifacts-trim.md, АТ5)', () => {
+    for (const template of artifactTemplates)
+      for (const block of template.blocks) expect(block.content).not.toContain('--brand-')
+  })
+
+  it('make «Калькулятор стоимости» a canvas of one screen, its settings at the top (АТ6)', () => {
+    const calculator = artifactTemplateOf('cost-calculator')
+    expect(calculator?.kind).toBe('canvas')
+    const frames = calculator?.blocks.filter((block) => block.kind === 'frame') ?? []
+    expect(frames).toHaveLength(1)
+    expect(frames[0]?.props).toMatchObject({ path: '/' })
+    for (const block of calculator?.blocks ?? []) {
+      if (block.kind === 'settings') expect(block.parent).toBeUndefined()
+      if (['html', 'style', 'script'].includes(block.kind)) expect(block.parent).toBe('calc')
+    }
+  })
+
+  // Plan 102, И7: a fresh canvas of the template passes `artifact_layout` with no finding — the
+  // button's words at 4.5:1 at least (normal text) and the links of the header 24 px high on a
+  // phone. The full check is the render of verify:artifacts; this guards the two numbers.
+  it('give «Холст для нового сайта» a readable button and touch targets of 24 px', () => {
+    const style = artifactTemplateOf('new-site')?.blocks.find((b) => b.kind === 'style')?.content
+    expect(style).toBeDefined()
+    const css = style ?? ''
+    const vars = new Map([...css.matchAll(/--([a-z]+):(#[0-9a-f]{6})/gu)].map((m) => [m[1], m[2]]))
+    const rule = (selector: string) =>
+      new RegExp(`(?:^|\\})${selector.replace('.', '\\.')}\\{([^}]*)\\}`, 'mu').exec(css)?.[1] ?? ''
+    const value = (body: string, property: string) => {
+      const raw = new RegExp(`(?:^|;)${property}:([^;]+)`, 'u').exec(body)?.[1]?.trim() ?? ''
+      const named = /^var\(--([a-z]+)\)$/u.exec(raw)
+      return named ? (vars.get(named[1] ?? '') ?? '') : raw
+    }
+    const luminance = (hex: string) => {
+      const channel = (at: number) => {
+        const v = Number.parseInt(hex.slice(at, at + 2), 16) / 255
+        return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4
+      }
+      return 0.2126 * channel(1) + 0.7152 * channel(3) + 0.0722 * channel(5)
+    }
+    const button = rule('.button')
+    const [a, b] = [value(button, 'background'), value(button, 'color')].map((hex) =>
+      luminance(hex === '#fff' ? '#ffffff' : hex),
+    )
+    expect((Math.max(a!, b!) + 0.05) / (Math.min(a!, b!) + 0.05)).toBeGreaterThanOrEqual(4.5)
+    expect(Number.parseFloat(value(rule('.top a'), 'min-height'))).toBeGreaterThanOrEqual(24)
+  })
+
   it('are found by their id', () => {
     expect(artifactTemplateOf('faq')?.title).toBe('Ответы на частые вопросы')
     expect(artifactTemplateOf('nothing')).toBeNull()

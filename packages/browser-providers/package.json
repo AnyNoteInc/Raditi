@@ -20,8 +20,7 @@
     "jsdom": "catalog:",
     "mermaid": "catalog:",
     "@plantuml/core": "catalog:",
-    "playwright-core": "catalog:",
-    "zod": "catalog:"
+    "playwright-core": "catalog:"
   },
   "devDependencies": {
     "@repo/eslint-config": "workspace:*",

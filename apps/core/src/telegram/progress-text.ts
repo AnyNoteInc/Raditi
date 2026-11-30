@@ -39,7 +39,7 @@ export function elapsedText(ms: number): string {
 function toolText(tool: string): string {
   const name = tool.replace(/^raditi_/, '')
   if (name === 'search_web') return 'Ищет в интернете'
-  if (name === 'webfetch') return 'Читает страницу в интернете'
+  if (name === 'webfetch' || name === 'read_page') return 'Читает страницу в интернете'
   if (name === 'web_open') return 'Открывает страницу'
   if (name === 'web_upload') return 'Загружает файл на сайт'
   if (name === 'web_download') return 'Скачивает файл с сайта'
@@ -50,6 +50,9 @@ function toolText(tool: string): string {
   if (artifact) return artifact
   if (name === 'wp_rest' || name === 'restore') return 'Работает с содержимым сайта'
   if (name === 'site_info') return 'Смотрит сведения о сайте'
+  // The look of the client's own cabinet (docs/plan/109-appearance.md, §C.6).
+  if (name === 'appearance_get' || name === 'appearance_check') return 'Смотрит оформление кабинета'
+  if (name === 'appearance_set' || name === 'appearance_reset') return 'Готовит оформление кабинета'
   return 'Работает с инструментами'
 }
 

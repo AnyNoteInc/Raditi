@@ -9,7 +9,6 @@ import {
   type DiagramRawResult,
 } from './diagram-renderer.ts'
 import { renderFontFaces } from './fonts.ts'
-import { printOn, type PrintJob } from './print-renderer.ts'
 import { LAYOUT_PROBE_SOURCE } from './probe-source.ts'
 
 // The server render of a saved frame of an artifact (docs/plan/88-artifacts.md, Ар32, §7.12,
@@ -112,12 +111,10 @@ export interface FrameRenderResult {
 export interface FrameRenderer {
   render(job: FrameRenderJob): Promise<FrameRenderResult>
   /**
-   * A diagram on the page of its workspace and engine (88.24а; plan 91, Д2): the SVG Mermaid or
-   * PlantUML drew, uncleaned.
+   * A diagram of a chat answer (plan 91, Д2) on the page of its workspace and engine: the SVG
+   * Mermaid or PlantUML drew, uncleaned.
    */
   diagram(job: DiagramJob): Promise<DiagramRawResult>
-  /** A page without scripts printed into a PDF, A4 (88.32): «Скачать PDF» of «Отчёт». */
-  print(job: PrintJob): Promise<Uint8Array>
   /** False after the browser went away: the pool replaces it. */
   connected(): boolean
   close(): Promise<void>
@@ -263,7 +260,10 @@ async function renderOn(browser: Browser, job: FrameRenderJob): Promise<FrameRen
     timezoneId: 'Europe/Moscow',
     colorScheme: 'light',
     acceptDownloads: false,
-    serviceWorkers: 'block',
+    // No `serviceWorkers: 'block'` (plan 101, Б1): Playwright then injects a script that reads
+    // `navigator.serviceWorker`, which throws a SecurityError in the opaque origin of the frame and
+    // put a false script error into every report. A service worker cannot start there anyway: the
+    // frame's CSP is `sandbox allow-scripts` and `worker-src 'none'` (@repo/domain/artifacts, frame.ts).
   })
   let deadlineTimer: NodeJS.Timeout | undefined
   const deadline = new Promise<never>((_, reject) => {
@@ -487,7 +487,6 @@ export async function createPlaywrightFrameRenderer(
   return {
     render: (job) => renderOn(browser, job),
     diagram: (job) => diagrams.render(job),
-    print: (job) => printOn(browser, job),
     connected: () => browser.isConnected(),
     close: async () => {
       await diagrams.close()

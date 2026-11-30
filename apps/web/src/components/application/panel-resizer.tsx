@@ -10,6 +10,7 @@ import {
   clampCabinetPanelWidth,
   serializeCabinetPanelWidthCookie,
 } from '@/lib/cabinet-panel'
+import { motionMs } from '@/lib/look'
 
 // The right edge of the panel beside the rail, dragged to make it wider or narrower
 // (docs/plan/64-cabinet-navigation.md, owner's answer of 07.11.2026): with a pointer, or with the
@@ -129,7 +130,7 @@ export function PanelResizer({ label = 'Ширина левой панели' }:
           height: 44,
           borderRadius: '999px',
           bgcolor: 'transparent',
-          transition: 'background-color 120ms',
+          transition: `background-color ${motionMs(120)}`,
         },
         '&:hover::after, &:active::after': { bgcolor: 'divider' },
         '&:focus-visible::after': { bgcolor: 'primary.main' },

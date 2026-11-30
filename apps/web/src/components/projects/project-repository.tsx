@@ -28,6 +28,7 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import type { ProjectDetails } from './project-types'
 import { repositoryHref, RepositoryRunsLine } from './repo-runs'
@@ -69,7 +70,7 @@ function WindowFrame({
             m: { sm: 2 },
             border: { sm: 1 },
             borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: '14px' },
+            borderRadius: { xs: 0, sm: radius(14) },
           },
         },
       }}
@@ -138,7 +139,7 @@ export function ProjectRepositoryRow({
           sx={{
             flex: '0 1 auto',
             minWidth: 0,
-            fontSize: 14,
+            fontSize: '0.875rem',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -158,7 +159,7 @@ export function ProjectRepositoryRow({
           {repoText.open}
         </Button>
       </Box>
-      <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+      <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
         {how}
         {repo.mirrorState === 'syncing' ? ' · Получаем репозиторий…' : ''}
       </Typography>
@@ -270,10 +271,12 @@ function LinkForm({
       onSubmit={(event: FormEvent) => void submit(event)}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: { xs: 2.5, sm: 3 } }}
     >
-      <Typography id={titleId} component="h2" sx={{ fontSize: 20, fontWeight: 600 }}>
+      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
         {repoText.linkTitle}
       </Typography>
-      <Typography sx={{ color: 'text.secondary', fontSize: 14 }}>{repoText.linkLead}</Typography>
+      <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
+        {repoText.linkLead}
+      </Typography>
       <TextField
         label={repoText.linkField}
         placeholder={repoText.linkPlaceholder}
@@ -476,10 +479,10 @@ function ConnectForm({
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
         <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-          <Typography id={titleId} component="h2" sx={{ fontSize: 20, fontWeight: 600 }}>
+          <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
             {repoText.connectTitle}
           </Typography>
-          <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: 14 }}>
+          <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: '0.875rem' }}>
             {repoText.connectLead(project.name)}
           </Typography>
         </Box>
@@ -490,7 +493,7 @@ function ConnectForm({
 
       {connections.length > 0 ? (
         <Box component="section" aria-label={repoText.yours}>
-          <Typography component="h3" sx={{ fontSize: 14, fontWeight: 600, mb: 1 }}>
+          <Typography component="h3" sx={{ fontSize: '0.875rem', fontWeight: 600, mb: 1 }}>
             {repoText.yours}
           </Typography>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -510,7 +513,7 @@ function ConnectForm({
                   gap: 1,
                   minHeight: 44,
                   px: 1.5,
-                  borderRadius: '10px',
+                  borderRadius: radius(10),
                   border: 1,
                   borderColor: 'divider',
                   '&:hover': { bgcolor: 'action.hover' },
@@ -521,10 +524,13 @@ function ConnectForm({
                   name={repoProviderBrands[gitConnectionProviders[connection.kind]].icon}
                   size={16}
                 />
-                <Box component="span" sx={{ fontSize: 14 }}>
+                <Box component="span" sx={{ fontSize: '0.875rem' }}>
                   {repoText.account(connection.login, connection.host)}
                 </Box>
-                <Box component="span" sx={{ ml: 'auto', fontSize: 12.5, color: 'text.secondary' }}>
+                <Box
+                  component="span"
+                  sx={{ ml: 'auto', fontSize: '0.78125rem', color: 'text.secondary' }}
+                >
                   {connection.state === 'reauth_needed'
                     ? repoText.signInAgain
                     : repoText.connectionState[connection.state]}
@@ -540,7 +546,7 @@ function ConnectForm({
         aria-label={repoText.where}
         sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
       >
-        <Typography component="h3" sx={{ fontSize: 14, fontWeight: 600 }}>
+        <Typography component="h3" sx={{ fontSize: '0.875rem', fontWeight: 600 }}>
           {repoText.where}
         </Typography>
         {ways.map((item) => {
@@ -559,7 +565,7 @@ function ConnectForm({
                 gap: 1.5,
                 p: 1.5,
                 minHeight: 56,
-                borderRadius: '12px',
+                borderRadius: radius(12),
                 border: 1,
                 borderColor: checked ? 'primary.main' : 'divider',
                 opacity: item.soon ? 0.6 : 1,
@@ -568,8 +574,8 @@ function ConnectForm({
             >
               <AppIcon name={item.icon} size={20} />
               <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-                <Typography sx={{ fontSize: 14, fontWeight: 500 }}>{item.title}</Typography>
-                <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+                <Typography sx={{ fontSize: '0.875rem', fontWeight: 500 }}>{item.title}</Typography>
+                <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
                   {item.hint}
                 </Typography>
               </Box>
@@ -580,7 +586,7 @@ function ConnectForm({
                     px: 1,
                     py: 0.25,
                     borderRadius: '999px',
-                    fontSize: 12,
+                    fontSize: '0.75rem',
                     bgcolor: 'action.selected',
                     color: 'text.secondary',
                   }}
@@ -634,7 +640,7 @@ function ConnectForm({
               },
             }}
           />
-          <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: -1 }}>
+          <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary', mt: -1 }}>
             {repoText.tokenAdvice}
           </Typography>
           {(() => {
@@ -650,7 +656,7 @@ function ConnectForm({
                   minHeight: 44,
                   display: 'inline-flex',
                   alignItems: 'center',
-                  fontSize: 13,
+                  fontSize: '0.8125rem',
                   color: 'primary.main',
                 }}
               >
@@ -662,7 +668,7 @@ function ConnectForm({
       ) : null}
 
       <Box component="section" aria-label={repoText.can}>
-        <Typography component="h3" sx={{ fontSize: 14, fontWeight: 600, mb: 1 }}>
+        <Typography component="h3" sx={{ fontSize: '0.875rem', fontWeight: 600, mb: 1 }}>
           {repoText.can}
         </Typography>
         <Box
@@ -677,7 +683,7 @@ function ConnectForm({
           }}
         >
           {repoText.canItems.map((item) => (
-            <Box component="li" key={item} sx={{ display: 'flex', gap: 1, fontSize: 14 }}>
+            <Box component="li" key={item} sx={{ display: 'flex', gap: 1, fontSize: '0.875rem' }}>
               <Box sx={{ display: 'flex', color: 'text.secondary', pt: 0.25 }} aria-hidden>
                 <AppIcon name="check" size={16} />
               </Box>
@@ -685,7 +691,7 @@ function ConnectForm({
             </Box>
           ))}
         </Box>
-        <Typography sx={{ mt: 1, fontSize: 12.5, color: 'text.secondary' }}>
+        <Typography sx={{ mt: 1, fontSize: '0.78125rem', color: 'text.secondary' }}>
           {repoText.ciVariables}
         </Typography>
       </Box>
@@ -817,12 +823,12 @@ function PickForm({
       onSubmit={(event: FormEvent) => void submit(event)}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: { xs: 2.5, sm: 3 } }}
     >
-      <Typography id={titleId} component="h2" sx={{ fontSize: 20, fontWeight: 600 }}>
+      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
         {repoText.pickTitle}
       </Typography>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
         <AppIcon name="gitlab" size={18} />
-        <Typography sx={{ flex: '1 1 auto', fontSize: 14 }}>
+        <Typography sx={{ flex: '1 1 auto', fontSize: '0.875rem' }}>
           {connection ? repoText.account(connection.login, connection.host) : repoText.checking}
         </Typography>
         <Button size="small" onClick={onBack} sx={{ minHeight: 44 }}>
@@ -833,7 +839,7 @@ function PickForm({
       {state === 'syncing' || repos.isPending ? (
         <Box role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, py: 2 }}>
           <CircularProgress size={18} />
-          <Typography sx={{ fontSize: 14 }}>{repoText.checking}</Typography>
+          <Typography sx={{ fontSize: '0.875rem' }}>{repoText.checking}</Typography>
         </Box>
       ) : state === 'failed' ? (
         <Alert
@@ -865,11 +871,11 @@ function PickForm({
             slotProps={{ htmlInput: { maxLength: 100 } }}
           />
           <Box component="section" aria-label={repoText.listed(items.length)}>
-            <Typography sx={{ fontSize: 13, color: 'text.secondary', mb: 1 }}>
+            <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary', mb: 1 }}>
               {repoText.listed(items.length)}
             </Typography>
             {items.length === 0 ? (
-              <Typography sx={{ fontSize: 14, color: 'text.secondary' }}>
+              <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
                 {query.trim() ? repoText.nothingFound : repoText.none}
               </Typography>
             ) : (
@@ -895,7 +901,7 @@ function PickForm({
                         gap: 1,
                         p: 1.25,
                         minHeight: 52,
-                        borderRadius: '10px',
+                        borderRadius: radius(10),
                         bgcolor: checked ? 'action.selected' : 'transparent',
                         '&:hover': { bgcolor: checked ? 'action.selected' : 'action.hover' },
                         '&.Mui-focusVisible': {
@@ -905,16 +911,21 @@ function PickForm({
                       }}
                     >
                       <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-                        <Typography sx={{ fontSize: 14, fontWeight: 500 }}>
+                        <Typography sx={{ fontSize: '0.875rem', fontWeight: 500 }}>
                           {item.name}{' '}
                           <Box
                             component="span"
-                            sx={{ ml: 0.5, fontSize: 12, color: 'text.secondary', fontWeight: 400 }}
+                            sx={{
+                              ml: 0.5,
+                              fontSize: '0.75rem',
+                              color: 'text.secondary',
+                              fontWeight: 400,
+                            }}
                           >
                             {item.visibility === 'public' ? repoText.public : repoText.private}
                           </Box>
                         </Typography>
-                        <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+                        <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
                           {item.path}
                         </Typography>
                       </Box>
@@ -942,7 +953,7 @@ function PickForm({
                   </MenuItem>
                 ))}
               </TextField>
-              <Typography sx={{ mt: 1, fontSize: 12.5, color: 'text.secondary' }}>
+              <Typography sx={{ mt: 1, fontSize: '0.78125rem', color: 'text.secondary' }}>
                 {repoText.agentBranches(main)}
               </Typography>
             </Box>

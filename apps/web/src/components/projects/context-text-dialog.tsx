@@ -12,6 +12,7 @@ import useMediaQuery from '@mui/material/useMediaQuery'
 import { useId, useState, type FormEvent } from 'react'
 
 import { callErrorText } from '@/components/chat/call-error'
+import { radius } from '@/lib/look'
 
 import { contextText } from './project-texts'
 
@@ -48,7 +49,7 @@ export function ContextTextDialog({
             m: { sm: 2 },
             border: { sm: 1 },
             borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: '14px' },
+            borderRadius: { xs: 0, sm: radius(14) },
           },
         },
       }}
@@ -101,7 +102,7 @@ function TextForm({
       onSubmit={(event: FormEvent) => void submit(event)}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: { xs: 2.5, sm: 3 } }}
     >
-      <Typography id={titleId} component="h2" sx={{ fontSize: 20, fontWeight: 600 }}>
+      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
         {contextText.textTitle}
       </Typography>
       <TextField

@@ -4,7 +4,9 @@ import { chargeTask, expireTaskHolds } from '@repo/billing'
 import {
   cancelWaitingTask,
   clearStaleUncheckedSections,
+  closeStaleAgentMails,
   closeStaleRepoProposals,
+  closeStaleVkProposals,
   dropAbandonedPages,
   insertFeedEvent,
   latestPassRequestId,
@@ -34,10 +36,14 @@ import {
 import { throttledLogger, type ThrottledLog } from '@repo/observability'
 
 import type { ArtifactChecks } from '../artifacts/artifact-checks.ts'
+import type { TurnFacts } from './turn-facts.ts'
 import { readBrowserTaskFacts } from '../browser/browser-facts.ts'
 import type { BrowserSessions } from '../browser/browser-sessions.ts'
 import { recoveredTextRefusal } from '../turns/text-refusal.ts'
 import { readTurnResult } from '../turns/turn-result.ts'
+import { sweepLostVkActions } from '../vk/vk-actions.ts'
+import type { VkChanges } from './vk-turns.ts'
+import type { AgentMailChanges } from './agent-mail-changes.ts'
 import {
   replayedTurn,
   type JournaledEvidence,
@@ -47,6 +53,7 @@ import { collectExpiredAttachments, expiredAttachmentsIn } from './attachment-co
 import type { LivePasses } from './live-passes.ts'
 import type { PageMetrics } from '../pages/page-metrics.ts'
 import type { MemoryChanges } from './memory-changes.ts'
+import { APPEARANCE_SWEEP_AFTER_MS, type AppearanceChanges } from './appearance-changes.ts'
 import type { ProjectTrash } from '../projects/project-trash.ts'
 import type { PageChanges } from './page-changes.ts'
 import type { PagePublications } from './page-publications.ts'
@@ -131,6 +138,12 @@ export interface TaskSweepDependencies {
    */
   memory?: Pick<MemoryChanges, 'sweep' | 'apply'> | null
   /**
+   * The look of the cabinet a turn asked for (docs/plan/109-appearance.md, §C.3): a turn the sweep
+   * ends settles or leaves it as the live end does; a reserved change no end reached is closed
+   * failed two hours on, without a card. Absent — not swept.
+   */
+  appearance?: Pick<AppearanceChanges, 'apply' | 'fail' | 'sweep'> | null
+  /**
    * The changes of the scheduled tasks no end of a turn reached (docs/plan/82-scheduled-tasks.md,
    * Зп33): closed and told once the turn is over. Absent — not swept.
    */
@@ -148,6 +161,8 @@ export interface TaskSweepDependencies {
   artifacts?:
     | (Pick<ArtifactChecks, 'settle' | 'fail' | 'sweep'> & Partial<Pick<ArtifactChecks, 'tell'>>)
     | null
+  /** The facts of the platform below the answer of a recovered turn (plan 101, С2), as live. */
+  turnFacts?: Pick<TurnFacts, 'tell'> | null
   /**
    * The current values of the variables of a chat's workspace (БП4): what the changes of a turn
    * the sweep ends are refused for. Absent or unanswered — the memory of that turn is closed
@@ -164,6 +179,16 @@ export interface TaskSweepDependencies {
     changes: Pick<RepoChanges, 'apply'>
     workspace: Pick<GitWorkspaceService, 'buildSettingsChange'>
   } | null
+  /**
+   * The posts and replies a turn proposed for VK (docs/plan/99-vk-community.md, §3.3): a completed
+   * turn the sweep ends shows their cards as the live end does; one that failed closes them.
+   */
+  vk?: Pick<VkChanges, 'apply' | 'fail'> | null
+  /**
+   * The letters a turn reserved by `mail_send` (docs/plan/107-agent-mail.md, Пч8): the keys of a
+   * turn the sweep ends are gone, so none is sent — each is closed failed and told.
+   */
+  mail?: Pick<AgentMailChanges, 'apply' | 'fail'> | null
   logger?: { log(message: string): void; warn(message: string): void }
   now?: () => Date
 }
@@ -200,6 +225,7 @@ export class TaskSweep {
       ['artifacts', () => this.deps.artifacts?.sweep({ busy: (id) => this.deps.live.has(id) })],
       ['projects', () => this.deps.projects?.sweep()],
       ['memory', () => this.sweepMemory()],
+      ['appearance', () => this.sweepAppearance()],
       ['schedules', () => this.sweepSchedules()],
       ['manual runs', () => this.closeStaleManualRuns()],
     ] as const) {
@@ -216,6 +242,8 @@ export class TaskSweep {
    * their turn, or — a pass whose handler was lost before it opened a turn — put back in the
    * queue. Every row on its own: one that throws is logged and the batch goes on.
    */
+  // The quick task is never swept here: its own sweeper settles a lost quick edit, and a turn
+  // put in its queue would start a chain of snapshots there (docs/plan/98-quick-edits.md, БПр3).
   async settleOrphans(): Promise<number> {
     const { db } = this.deps
     const now = this.#now()
@@ -233,7 +261,7 @@ export class TaskSweep {
     >`
       SELECT t.id, t.attempt, t.turn_no, t.status::text AS status, t.updated_at, t.needs_browser
       FROM tasks t
-      WHERE t.status IN ('preparing', 'running')
+      WHERE t.status IN ('preparing', 'running') AND t.kind = 'chat'
         AND NOT (t.id = ANY(${[...this.#paused.keys()]}::uuid[]))
         AND NOT EXISTS (
           SELECT 1 FROM turn_assignments a WHERE a.task_id = t.id AND a.finished_at IS NULL)
@@ -318,12 +346,26 @@ export class TaskSweep {
     else await this.deps.artifacts?.fail(task.id, assignment.turnNo, refusesText)
     const answer = await this.deps.settlement.settle(ref, ending)
     // The artifacts the turn made or changed below its answer (Ар46).
-    if (answer === 'moved' && ending.kind === 'completed')
+    if (answer === 'moved' && ending.kind === 'completed') {
       await this.deps.artifacts?.tell?.(task.id, ending.turn)
+      await this.deps.turnFacts?.tell(task.id, ending.turn)
+    }
     if (answer === 'moved' && ending.kind === 'completed' && swept)
       await this.#applyChanges(assignment, ending.turn, swept, refusesText)
     if (answer === 'moved' && ending.kind === 'completed' && published)
       await this.#tellPublished(task.id, ending.turn, published)
+    // Last, as the live end: the cards of what the turn proposed for VK, or none of a failed one.
+    if (answer === 'moved' && ending.kind === 'completed')
+      await this.deps.vk?.apply(task.id, ending.turn)
+    else if (answer === 'moved') await this.deps.vk?.fail(task.id, assignment.turnNo)
+    // And its letters (plan 107, Пч8): never sent unchecked — without the keys of the turn each is
+    // closed failed and told, as after a failed pass.
+    if (answer === 'moved' && ending.kind === 'completed')
+      await this.deps.mail?.apply(task.id, ending.turn, null)
+    else if (answer === 'moved') await this.deps.mail?.fail(task.id, assignment.turnNo)
+    // And its change of the look (plan 109, §C.3): none of a turn that failed.
+    if (answer === 'moved' && ending.kind !== 'completed')
+      await this.deps.appearance?.fail(task.id, assignment.turnNo)
     return answer
   }
 
@@ -353,6 +395,8 @@ export class TaskSweep {
       evidence: swept.evidence,
       repository: swept.repository,
     })
+    // The look: the client's words are not read again, so a change is only proposed (§C.3).
+    await this.deps.appearance?.apply(taskId, turn, { asked: false })
   }
 
   /**
@@ -552,7 +596,9 @@ export class TaskSweep {
       Array<{ id: string; status: Waiting; attempt: number; needs_browser: boolean }>
     >`
       SELECT t.id, t.status::text AS status, t.attempt, t.needs_browser FROM tasks t
-      WHERE t.status IN ('queued', 'awaiting_user', 'awaiting_approval')
+      -- The quick task is never cancelled: its reserve left by a charge put off is charged by
+      -- chargeLater or at its next click (docs/plan/98-quick-edits.md, БПр2).
+      WHERE t.status IN ('queued', 'awaiting_user', 'awaiting_approval') AND t.kind = 'chat'
         AND EXISTS (SELECT 1 FROM credit_holds h WHERE h.task_id = t.id AND h.status = 'active')
         AND NOT EXISTS (SELECT 1 FROM credit_holds h
           WHERE h.task_id = t.id AND h.status = 'active' AND h.expires_at > now())
@@ -686,9 +732,32 @@ export class TaskSweep {
     // And the proposals of a merge request of such turns (ревью C11).
     const proposals = await closeStaleRepoProposals(this.deps.db, before)
     if (proposals > 0) this.#logger.log(`task_sweep_repo_proposals failed=${proposals}`)
+    // And their proposals for VK (docs/plan/99-vk-community.md, §3.3): never shown.
+    const vk = await closeStaleVkProposals(this.deps.db, before)
+    if (vk > 0) this.#logger.log(`task_sweep_vk_proposals failed=${vk}`)
+    // And their letters (docs/plan/107-agent-mail.md, Пч8): never sent.
+    const letters = await closeStaleAgentMails(this.deps.db, before)
+    if (letters > 0) this.#logger.log(`task_sweep_agent_mails failed=${letters}`)
+    // And the presses of VK cards whose process died in the call (ВК9): `lost`, told in the chat.
+    const lost = await sweepLostVkActions(this.deps.db, { now: this.#now })
+    if (lost > 0) this.#logger.log(`task_sweep_vk_actions lost=${lost}`)
     if (!memory) return 0
     const closed = await memory.sweep(before)
     if (closed > 0) this.#logger.log(`task_sweep_memory failed=${closed}`)
+    return closed
+  }
+
+  /**
+   * Changes of the look of turns that never ended, two hours on (docs/plan/109-appearance.md,
+   * §C.3): left failed without a card.
+   */
+  async sweepAppearance(): Promise<number> {
+    const { appearance } = this.deps
+    if (!appearance) return 0
+    const closed = await appearance.sweep(
+      new Date(this.#now().getTime() - APPEARANCE_SWEEP_AFTER_MS),
+    )
+    if (closed > 0) this.#logger.log(`task_sweep_appearance failed=${closed}`)
     return closed
   }
 
@@ -741,7 +810,7 @@ export class TaskSweep {
     const { db } = this.deps
     const rows = await db.$queryRaw<Array<{ id: string; attempt: number; updated_at: Date }>>`
       SELECT t.id, t.attempt, t.updated_at FROM tasks t
-      WHERE t.status = 'queued' AND (
+      WHERE t.status = 'queued' AND t.kind = 'chat' AND (
         (t.waiting IS NOT NULL
           AND t.updated_at < now() - make_interval(secs => ${LOST_RETRY_MS / 1000}))
         OR (t.waiting IS NULL

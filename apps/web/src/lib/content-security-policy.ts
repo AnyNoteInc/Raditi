@@ -9,7 +9,8 @@
 
 /**
  * Directives that need no allowlist of scripts. Images come only from the site itself (the
- * avatar route, a chosen photo's preview as blob:) and the captcha, so a stored external
+ * avatar route, the background pictures, a chosen photo's preview as blob:) and the captcha;
+ * fonts only from the site (self-hosted, docs/plan/109-appearance.md, §E.8), so a stored external
  * address can never make the browser call another host. Frames: the captcha and the pages the
  * agent makes (`pagesOriginOf`, docs/plan/67, Д3) only; the cabinet itself is never framed.
  * TODO(M8): full CSP (script-src with per-request nonces from the proxy, plus
@@ -22,6 +23,7 @@ export function contentSecurityPolicy(pages: string | null = null): string {
     "base-uri 'self'",
     "form-action 'self'",
     "img-src 'self' data: blob: https://smartcaptcha.cloud.yandex.ru",
+    "font-src 'self'",
     `frame-src 'self' https://smartcaptcha.cloud.yandex.ru${pages ? ` ${pages}` : ''}`,
   ].join('; ')
 }

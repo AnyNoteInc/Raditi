@@ -78,5 +78,10 @@ export function serializeCabinetPanelWidthCookie(
 
 /** The gap between the cards of the cabinet and around them, from `md` (Н1). */
 export const CABINET_GAP = 10
+/**
+ * The gap as the shell of the cabinet sets it (plan 109, §A.10): `CABINET_GAP` at the platform's
+ * look, the appearance's «Поля вокруг карточек» otherwise; `0px` below `md`. Read inside the shell.
+ */
+export const CABINET_GAP_VAR = 'var(--cabinet-gap)'
 /** The rail of the cabinet from `sm`. */
 export const CABINET_RAIL_WIDTH = 72

@@ -52,7 +52,12 @@ export function ScheduledEmpty({
       <Typography
         id="scheduled-empty-title"
         component="h2"
-        sx={{ mt: 2.5, fontSize: { xs: 22, md: 26 }, fontWeight: 600, lineHeight: 1.3 }}
+        sx={{
+          mt: 2.5,
+          fontSize: { xs: '1.375rem', md: '1.625rem' },
+          fontWeight: 600,
+          lineHeight: 1.3,
+        }}
       >
         {scheduledEmptyTexts.title}
       </Typography>
@@ -61,7 +66,7 @@ export function ScheduledEmpty({
           mt: 1.25,
           maxWidth: 480,
           color: 'text.secondary',
-          fontSize: { xs: 15, md: 16 },
+          fontSize: { xs: '0.9375rem', md: '1rem' },
           textWrap: 'pretty',
         }}
       >

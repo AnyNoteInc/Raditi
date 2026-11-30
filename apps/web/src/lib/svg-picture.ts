@@ -1,5 +1,5 @@
-// A clean SVG the server drew — of «Схема» and of a diagram of the chat — shown as `<img>` and
-// saved as SVG or PNG (docs/plan/88-artifacts.md, §7.13; docs/plan/91-chat-diagrams.md, Д1).
+// A clean SVG the server drew — a diagram of the chat — shown as `<img>` and saved as SVG or PNG
+// (docs/plan/91-chat-diagrams.md, Д1).
 
 export const svgDataUrl = (svg: string) =>
   `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`

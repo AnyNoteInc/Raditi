@@ -9,6 +9,7 @@ import type { ChatDocument, ChatFile } from '@repo/domain/tasks/chat-documents'
 import { useCallback, useEffect, useState, type RefObject } from 'react'
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { useAgentDocument } from './agent-document'
 import { fileSizeText } from './chat-format'
@@ -116,7 +117,7 @@ export function ResultsToggle({
         sx={{
           width: 40,
           height: 40,
-          borderRadius: '10px',
+          borderRadius: radius(10),
           color: shown ? 'text.primary' : 'text.secondary',
           bgcolor: shown ? 'var(--mui-palette-action-selected)' : 'transparent',
         }}
@@ -160,7 +161,7 @@ function ResultLine({
         px: 1,
         py: 0.75,
         minHeight: 40,
-        borderRadius: '10px',
+        borderRadius: radius(10),
         textAlign: 'left',
         color: 'text.primary',
         bgcolor: current ? 'var(--mui-palette-action-selected)' : 'transparent',
@@ -175,7 +176,7 @@ function ResultLine({
         sx={{
           flex: '1 1 auto',
           minWidth: 0,
-          fontSize: 14,
+          fontSize: '0.875rem',
           overflow: 'hidden',
           textOverflow: 'ellipsis',
           whiteSpace: 'nowrap',
@@ -185,7 +186,7 @@ function ResultLine({
       </Box>
       <Box
         component="span"
-        sx={{ flexShrink: 0, fontSize: 12, color: 'text.secondary', whiteSpace: 'nowrap' }}
+        sx={{ flexShrink: 0, fontSize: '0.75rem', color: 'text.secondary', whiteSpace: 'nowrap' }}
       >
         {state}
       </Box>
@@ -263,14 +264,21 @@ export function ResultsCard({
         p: 1,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '16px',
+        borderRadius: radius(16),
         bgcolor: 'background.paper',
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
       }}
     >
       <Typography
         component="h2"
-        sx={{ px: 1, pt: 0.5, pb: 0.75, fontSize: 13, fontWeight: 500, color: 'text.secondary' }}
+        sx={{
+          px: 1,
+          pt: 0.5,
+          pb: 0.75,
+          fontSize: '0.8125rem',
+          fontWeight: 500,
+          color: 'text.secondary',
+        }}
       >
         {resultsText.title}
       </Typography>

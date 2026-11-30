@@ -42,6 +42,12 @@ vi.mock('./attachment-upload', async (original) => ({
 
 vi.mock('@/trpc/client', () => ({
   useTRPC: () => ({
+    // The skills of the window of commands (docs/plan/97-skills.md, Нв18): none here.
+    accountSkills: {
+      slashNames: {
+        queryOptions: () => ({ queryKey: ['accountSkills.slashNames'], queryFn: async () => [] }),
+      },
+    },
     // `@` names the artifacts of the client too (docs/plan/88-artifacts.md, Ар47).
     artifact: {
       list: {
@@ -169,6 +175,17 @@ describe('new chat', () => {
       if (line !== heading.textContent) expect(screen.queryByText(line)).toBeNull()
     expect(field().tagName).toBe('TEXTAREA')
     expect(field().getAttribute('placeholder')).toBe('Что нужно сделать?')
+  })
+
+  it('keeps the measure «Ширина ленты» of the look sets (plan 109, §A.6)', () => {
+    showChat({})
+    const heading = screen.getByRole('heading', { level: 1 })
+    const measured = [...document.querySelectorAll<HTMLElement>('*')].filter((element) =>
+      getComputedStyle(element).maxWidth.includes('--look-chat-width'),
+    )
+    expect(measured).toHaveLength(1)
+    expect(measured[0]?.contains(heading)).toBe(true)
+    expect(getComputedStyle(measured[0]!).maxWidth).toBe('var(--look-chat-width, 780px)')
   })
 
   it('takes the level below beside a list that heads the page', () => {

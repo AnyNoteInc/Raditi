@@ -10,6 +10,7 @@ import Typography from '@mui/material/Typography'
 import { useId, useRef, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { toolText } from './chat-texts'
 import { offScreen } from './composer'
@@ -54,9 +55,9 @@ const tileSx = {
   gap: 1.5,
   pl: 1.75,
   pr: 1.5,
-  borderRadius: '12px',
+  borderRadius: radius(12),
   bgcolor: 'action.hover',
-  fontSize: 15,
+  fontSize: '0.9375rem',
   '&:hover': { bgcolor: 'action.selected', '@media (hover: none)': { bgcolor: 'action.hover' } },
 } as const
 
@@ -75,7 +76,7 @@ const sheetTileSx = {
   columnGap: 1,
   minHeight: { xs: 92 },
   p: 1.75,
-  borderRadius: '16px',
+  borderRadius: radius(16),
   lineHeight: 1.3,
   whiteSpace: 'normal',
 } as const
@@ -91,7 +92,7 @@ const markSx = (open: boolean) =>
     borderRadius: '999px',
     bgcolor: open ? 'action.selected' : 'divider',
     color: open ? 'text.primary' : 'text.secondary',
-    fontSize: 12.5,
+    fontSize: '0.78125rem',
     fontWeight: 500,
     fontVariantNumeric: 'tabular-nums',
     whiteSpace: 'nowrap',
@@ -102,7 +103,7 @@ const cardSx = {
   display: 'flex',
   flexDirection: 'column',
   gap: 1.5,
-  borderRadius: '18px',
+  borderRadius: radius(18),
   border: 1,
   borderColor: 'divider',
 } as const
@@ -141,7 +142,13 @@ export function ToolsMenu({
         {/* The title names the menu from outside it: a menu holds its items alone (axe). */}
         <Typography
           id={titleId}
-          sx={{ flex: '1 1 auto', px: 0.5, fontSize: 15, fontWeight: 500, lineHeight: 1.5 }}
+          sx={{
+            flex: '1 1 auto',
+            px: 0.5,
+            fontSize: '0.9375rem',
+            fontWeight: 500,
+            lineHeight: 1.5,
+          }}
         >
           {toolText.label}
         </Typography>
@@ -149,7 +156,7 @@ export function ToolsMenu({
           <IconButton
             aria-label={toolText.closeMenu}
             onClick={close}
-            sx={{ width: 44, height: 44, borderRadius: '12px', color: 'text.secondary' }}
+            sx={{ width: 44, height: 44, borderRadius: radius(12), color: 'text.secondary' }}
           >
             <AppIcon name="close" size={18} />
           </IconButton>
@@ -192,7 +199,7 @@ export function ToolsMenu({
                       gridColumn: '1 / -1',
                       px: 0.5,
                       pt: 0.5,
-                      fontSize: 12.5,
+                      fontSize: '0.78125rem',
                       fontWeight: 500,
                       color: 'text.secondary',
                       listStyle: 'none',
@@ -272,13 +279,13 @@ export function ToolsMenu({
           width: 44,
           height: 44,
           flex: 'none',
-          borderRadius: '12px',
+          borderRadius: radius(12),
           color: 'text.primary',
           '&::before': {
             content: '""',
             position: 'absolute',
             inset: 4,
-            borderRadius: '10px',
+            borderRadius: radius(10),
             border: 1,
             borderColor: 'divider',
             pointerEvents: 'none',
@@ -331,7 +338,7 @@ export function ToolsMenu({
                 pt: 1,
                 pb: 'max(24px, env(safe-area-inset-bottom))',
                 borderBottom: 0,
-                borderRadius: '24px 24px 0 0',
+                borderRadius: `${radius(24)} ${radius(24)} 0 0`,
               },
             },
           }}

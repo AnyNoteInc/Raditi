@@ -321,8 +321,8 @@ test('the CLI image is the production agent runtime with the verified CLI, run a
   assert.equal(RUNTIME_IMAGE, `raditi-p3verify-runtime:${imageTag()}`)
   assert.match(source, /^FROM \$\{RUNTIME_IMAGE\}$/m)
   assert.doesNotMatch(source, /npm (install|i|ci)\b/)
-  assert.deepEqual(CLI_VERSIONS, { opencode: '1.18.34' })
-  const packages = { opencode: 'opencode-ai' }
+  assert.deepEqual(CLI_VERSIONS, { opencode: '2.4.2' })
+  const packages = { opencode: '@opencode/cli' }
   for (const [name, version] of Object.entries(CLI_VERSIONS)) {
     // The build fails unless the runtime holds exactly the verified version.
     assert.ok(source.includes(`npm ls ${packages[name]}@${version} `), packages[name])

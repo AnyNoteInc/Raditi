@@ -126,7 +126,7 @@ try {
       { timeoutMs: 600_000 },
     )
     // The stand lists the tools of the mcp app's production profile (verify-llm-mcp-tools.mjs).
-    await run('pnpm', ['--filter', 'core', '--filter', 'llm', '--filter', 'mcp', 'build'])
+    await run('pnpm', ['--filter', 'core...', '--filter', 'llm...', '--filter', 'mcp...', 'build'])
     await run(
       'docker',
       [
@@ -363,7 +363,7 @@ try {
       'A private marker reached platform storage or logs',
     )
   passed('no prompt, turn key or subscription value in platform logs, audit or SQL')
-  console.log(`Synthetic gateway verification passed: ${checks} checks; CLI OpenCode 1.18.34.`)
+  console.log(`Synthetic gateway verification passed: ${checks} checks; CLI OpenCode 2.4.2.`)
 } catch (error) {
   if (error.infrastructureDiagnostic) console.error(error.infrastructureDiagnostic)
   const frame = error.stack

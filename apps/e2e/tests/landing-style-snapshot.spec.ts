@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path'
 
 import { expect, test, type Locator, type Page } from '@playwright/test'
 
-import { applyChange, hydrated, openAt, settled } from './landing-page.ts'
+import { hydrated, openAt, settled, studio } from './landing-page.ts'
 
 // A local tool for reworking the landing CSS, not a gate: it records what the browser computed
 // for every element of the page and tells whether a change left the page as it was.
@@ -17,19 +17,19 @@ import { applyChange, hydrated, openAt, settled } from './landing-page.ts'
 // still waiting below the window stands lower than its place. The running line of the systems
 // never rests, so it is stopped at its first frame: a snapshot and a shot find it in one place.
 // A snapshot describes the page it was recorded from: after a redesign of the page (the last one
-// is of 13.11.2026) the snapshots of the page before it are of no use, and the first step of a
+// is F★ «Тихая мощь» of 28.11.2026, docs/plan/103) the snapshots of the page before it are of no use, and the first step of a
 // CSS rework is a new record.
 //
 // The shots mode compares nothing: a number tells that a line moved, not that it reads badly.
 // At 390, 768 and 1440px (LANDING_STYLE_SNAPSHOT_WIDTHS=320,1024 names other widths) it writes
-//   <width>-01-hero.png … <width>-09-footer.png  every section in its first state, the header
-//                                                with the hero: the first screen, the example,
-//                                                the systems, the capabilities, the safety block,
-//                                                the plans, the lead, the questions, the footer
-//   <width>-demo-applied.png, -demo-undone.png   the demo after a change and after its undo
-//   <width>-demo-promotion.png, -demo-promotion-applied.png
-//                                                the same for the request that changes the
-//                                                banner of the cafe, the longest line of its site
+//   <width>-01-hero.png … <width>-08-footer.png  every section in its first state, the header
+//                                                with the hero: the first screen, the
+//                                                possibilities, the examples, the control, the
+//                                                plans, the lead, the questions, the footer
+//   <width>-studio-page.png, -studio-undone.png  the studio of the first screen with the page of
+//                                                the cafe and after the undo of the request
+//   <width>-studio-own.png                       the same for a request of the visitor's own
+//   <width>-power-<n>.png                        the possibilities, each tab in turn
 //   <width>-lead-errors.png                      the form of a lead with the messages under its
 //                                                empty fields
 //   <width>-faq-open.png                         the questions with the first one open
@@ -63,16 +63,16 @@ const FORCED_COLORS = process.env.LANDING_STYLE_SNAPSHOT_FORCED_COLORS === 'acti
 // In the order of the page. A section without an id is found from a heading that has one.
 const SHOT_SECTIONS: [string, string][] = [
   ['hero', '#top > header, section:has(#hero-title)'],
-  ['demo', '#demo'],
-  ['capabilities', '#possibilities'],
-  ['safety', '#safety'],
+  ['power', '#power'],
+  ['examples', '#examples'],
+  ['control', '#how'],
   ['pricing', '#pricing'],
   ['lead', '#lead'],
   ['faq', '#faq'],
   ['footer', '#top > footer'],
 ]
-// Room around the demo: its window and chat are turned and reach past the box of the figure.
-const DEMO_MARGIN = 24
+// Room around the studio: the soft shadows of its line and card reach past its box.
+const STUDIO_MARGIN = 24
 
 const PROPERTIES = [
   'display',
@@ -224,7 +224,7 @@ function read(target: Locator, options: Pick<ReadOptions, 'deep' | 'origin' | 'p
 async function openLanding(page: Page, width: number, height = HEIGHT): Promise<void> {
   await openAt(page, width, height)
   // Before the hydration a click or an observer is not wired.
-  for (const selector of ['#pricing article', '#site-demo button', 'header button']) {
+  for (const selector of ['#pricing article', 'section:has(#hero-title) button', 'header button']) {
     await hydrated(page.locator(selector).first())
   }
   await settled(page)
@@ -406,19 +406,26 @@ if (MODE === 'shots') {
           await shoot(page, `${width}-${String(index + 1).padStart(2, '0')}-${name}`, selector)
         }
 
-        const demo = page.locator('#site-demo')
-        await applyChange(demo)
-        await shoot(page, `${width}-demo-applied`, '#site-demo', DEMO_MARGIN)
-        await demo.getByRole('button', { name: 'Отменить' }).click()
-        await expect(demo.getByText('Отменено')).toBeVisible()
-        await shoot(page, `${width}-demo-undone`, '#site-demo', DEMO_MARGIN)
-        await demo.getByRole('button', { name: 'Акция' }).click()
-        const apply = demo.getByRole('button', { name: 'Сохранить' })
-        await expect(apply).toBeVisible()
-        await shoot(page, `${width}-demo-promotion`, '#site-demo', DEMO_MARGIN)
-        await apply.click()
-        await expect(demo.getByText('Сохранено')).toBeVisible()
-        await shoot(page, `${width}-demo-promotion-applied`, '#site-demo', DEMO_MARGIN)
+        const card = studio(page)
+        const cardSelector = 'section:has(#hero-title) div:has(> form)'
+        await card.getByRole('button', { name: 'Сделать страницу' }).click()
+        await expect(card.locator('li[data-state="done"]')).toHaveCount(3)
+        await shoot(page, `${width}-studio-page`, cardSelector, STUDIO_MARGIN)
+        await card.getByRole('button', { name: 'Отменить просьбу' }).click()
+        await expect(card.getByText('Просьба отменена')).toBeVisible()
+        await shoot(page, `${width}-studio-undone`, cardSelector, STUDIO_MARGIN)
+        const line = card.getByRole('textbox', { name: 'Напишите просьбу' })
+        await line.fill('Придумай название для нового десерта')
+        await line.press('Enter')
+        await expect(card.locator('li[data-state="done"]')).toHaveCount(3)
+        await shoot(page, `${width}-studio-own`, cardSelector, STUDIO_MARGIN)
+
+        const tabs = page.locator('#power').getByRole('tab')
+        for (let index = 0; index < (await tabs.count()); index++) {
+          await tabs.nth(index).click()
+          await settled(page)
+          await shoot(page, `${width}-power-${index + 1}`, '#power')
+        }
 
         const lead = page.locator('#lead')
         await lead.getByRole('button', { name: 'Отправить заявку' }).click()
@@ -489,24 +496,25 @@ if (MODE === 'shots') {
       await recordOrCompare('focus', section)
     })
 
-    test('demo after applying and after undoing a change', async ({ page }) => {
+    test('studio after another example and after undoing the request', async ({ page }) => {
       await openLanding(page, STATE_WIDTH)
       await playReveals(page)
-      const demo = page.locator('#site-demo')
+      const card = studio(page)
       const section: Section = {}
-      const readDemo = async (prefix: string) => {
+      const readStudio = async (prefix: string) => {
         // The pointer leaves the button, so its hover colours stay out of the record.
         await page.mouse.move(1, 1)
         await settled(page)
-        Object.assign(section, await read(demo, { deep: true, origin: 'element', prefix }))
+        Object.assign(section, await read(card, { deep: true, origin: 'element', prefix }))
       }
 
-      await applyChange(demo)
-      await readDemo('applied ')
-      await demo.getByRole('button', { name: 'Отменить' }).click()
-      await expect(demo.getByText('Отменено')).toBeVisible()
-      await readDemo('undone ')
-      await recordOrCompare('demo', section)
+      await card.getByRole('button', { name: 'Сделать страницу' }).click()
+      await expect(card.locator('li[data-state="done"]')).toHaveCount(3)
+      await readStudio('page ')
+      await card.getByRole('button', { name: 'Отменить просьбу' }).click()
+      await expect(card.getByText('Просьба отменена')).toBeVisible()
+      await readStudio('undone ')
+      await recordOrCompare('studio', section)
     })
   })
 }

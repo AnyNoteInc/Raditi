@@ -2,6 +2,7 @@ import { createOpencodeDriver } from '@repo/agent-drivers'
 import { createPrismaClient, PostgresSiteLeaseStore, type PrismaClient } from '@repo/db'
 import {
   agentOutputLimits,
+  COMMAND_OUTPUT_GAP,
   feedRowSchema,
   type SiteLeaseGrant,
   type TurnEvidence,
@@ -266,9 +267,11 @@ describe.skipIf(!databaseUrl)('durable fenced turn evidence', () => {
     const driver = createOpencodeDriver({
       image: `registry.invalid/raditi/${sampleDriverId}@sha256:${'a'.repeat(64)}`,
     })
-    const atTheCut = agentOutputLimits.messageText - '\n[Вывод обрезан]'.length - 1
+    // A pair right at the head cut of a long thought (head ¾, gap, tail ¼; plan 101, Б8).
+    const keep = agentOutputLimits.messageText - COMMAND_OUTPUT_GAP.length
+    const atTheCut = Math.ceil(keep * 0.75) - 1
     const events = [
-      `${'a'.repeat(atTheCut)}😀${'b'.repeat(100)}`,
+      `${'a'.repeat(atTheCut)}😀${'b'.repeat(agentOutputLimits.messageText)}`,
       'before\u0000after',
       'half \ud83d of a pair',
     ].flatMap((text) =>

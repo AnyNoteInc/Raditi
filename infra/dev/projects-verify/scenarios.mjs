@@ -116,7 +116,7 @@ export async function newChat(stand, { text, projectId, program, ctx = {}, chang
   return { taskId, facts: current.facts }
 }
 
-async function say(stand, taskId, text, program, ctx = {}, { changes = false } = {}) {
+async function say(stand, taskId, text, program, ctx = {}, { changes = false, left = false } = {}) {
   const results = await stand.db.taskEvent.count({ where: { taskId, type: 'feed.result' } })
   const last = await stand.db.taskEvent.findFirst({ where: { taskId }, orderBy: { id: 'desc' } })
   stand.model.script(program, ctx)
@@ -127,6 +127,9 @@ async function say(stand, taskId, text, program, ctx = {}, { changes = false } =
     what: `the turn of ${program} to answer`,
   })
   if (changes) await waitChanges(stand, taskId, last?.id ?? 0n, program)
+  // A refused publication is told after the answer and the lines below it (the platform's facts,
+  // plan 101, С2), so the answer alone does not mean its row is written.
+  if (left) await waitChanges(stand, taskId, last?.id ?? 0n, program, 'feed.repo_left')
   const current = stand.model.current()
   if (!current.finished) throw new CheckFailed(`the program ${program} did not finish`)
   return current.facts
@@ -198,10 +201,10 @@ const feedAfter = (stand, taskId, type, since) =>
  * settles, a moment after its answer (`feed.result`), so a push asked for at the answer may find
  * nothing to send yet (`REPO_NOTHING_TO_PUSH`, CI of #156).
  */
-async function waitChanges(stand, taskId, since, program) {
+async function waitChanges(stand, taskId, since, program, type = 'feed.repo_changes') {
   await stand.rt.until(
-    `the changes of the turn of ${program} to be recorded`,
-    async () => (await feedAfter(stand, taskId, 'feed.repo_changes', since)).length > 0,
+    `the changes of the turn of ${program} to be recorded (${type})`,
+    async () => (await feedAfter(stand, taskId, type, since)).length > 0,
     { timeoutMs: 60_000, intervalMs: 500, service: stand.processes.core },
   )
 }
@@ -1116,6 +1119,7 @@ async function scenarioE(stand) {
       plain: 'MENU_KEY',
       token: 'GITLAB_DEPLOY',
     },
+    { left: true },
   )
   rt.check(
     /plain=set/.test(variable.env ?? '') && /token=unset/.test(variable.env ?? ''),
@@ -1140,9 +1144,14 @@ async function scenarioE(stand) {
   )
   since = await lastEventId(stand, chat.taskId)
   charged = await chargedRows(stand, chat.taskId)
-  await say(stand, chat.taskId, 'Запишите настройки выкладки.', 'changeWithSecret', {
-    secret: `glpat-${randomBytes(12).toString('hex')}`,
-  })
+  await say(
+    stand,
+    chat.taskId,
+    'Запишите настройки выкладки.',
+    'changeWithSecret',
+    { secret: `glpat-${randomBytes(12).toString('hex')}` },
+    { left: true },
+  )
   const leftSecret = await feedAfter(stand, chat.taskId, 'feed.repo_left', since)
   const afterSecret = await owner.query('projectRepo.branch', { taskId: chat.taskId })
   rt.check(
@@ -1987,8 +1996,16 @@ async function scenarioL(stand) {
     'createSchedule',
     { name, instructions: 'Проверьте меню сайта.' },
   )
-  const list = await owner.query('schedule.list', { projectId: state.projectId })
-  const byAgent = list.schedules.find((item) => item.name === name)
+  // The task is saved when the turn ends, after its answer and the lines below it (the platform's
+  // facts, plan 101, С2): the answer alone does not mean the task is in the list.
+  const byAgent = await rt.until(
+    'the task the agent set up to be saved',
+    async () => {
+      const list = await owner.query('schedule.list', { projectId: state.projectId })
+      return list.schedules.find((item) => item.name === name) ?? null
+    },
+    { timeoutMs: 60_000, intervalMs: 500, service: stand.processes.core },
+  )
   rt.check(
     byAgent !== undefined && !byAgent.enabled && byAgent.pausedReason === 'unconfirmed',
     `the task the agent set up is off until the card (${byAgent?.pausedReason})`,

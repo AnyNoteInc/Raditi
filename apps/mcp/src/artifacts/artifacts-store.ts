@@ -3,6 +3,7 @@ import {
   artifactAddressees,
   artifactNamedByRun,
   admitInWindow,
+  countInWindow,
   markArtifactReadOther,
   applyArtifactOps,
   artifactBlocksChangedSince,
@@ -16,8 +17,6 @@ import {
   insertFeedEvent,
   listChatArtifacts,
   readArtifact,
-  artifactDiagramOf,
-  saveArtifactDiagram,
   readChatArtifactComments,
   reserveArtifactFile,
   reserveArtifactImport,
@@ -112,37 +111,6 @@ export function postgresArtifactsStore(
       discardAgentArtifact(db, { artifactId, taskId, turnNo }),
     create: (input) => createArtifact(db, input),
     apply: (batch, actor) => applyArtifactOps(db, { batch, actor }),
-    diagramTexts: async (taskId, artifactId) => {
-      const artifact = await db.artifact.findUnique({
-        where: { id: artifactId },
-        select: { workspaceId: true, kind: true },
-      })
-      if (artifact?.kind !== 'diagram') return null
-      const blocks = await db.artifactBlock.findMany({
-        where: { documentId: artifactId, blockKind: 'diagram', deletedRev: null },
-        orderBy: [{ rank: 'asc' }, { sectionKey: 'asc' }],
-        select: { sectionKey: true, content: true, pendingContent: true, pendingTaskId: true },
-      })
-      const texts = []
-      for (const block of blocks) {
-        // The chat's own text before the check, or the checked one (Ар19).
-        const text = block.pendingTaskId === taskId ? block.pendingContent : block.content
-        if (!text || text.trim() === '') continue
-        const kept = await artifactDiagramOf(db, { artifactId, source: text })
-        texts.push({
-          block: block.sectionKey,
-          text,
-          kept: kept
-            ? kept.ok
-              ? { ok: true as const, width: kept.width ?? 1, height: kept.height ?? 1 }
-              : { ok: false as const, line: kept.errorLine, message: kept.errorMessage ?? '' }
-            : null,
-        })
-      }
-      return { workspaceId: artifact.workspaceId, texts }
-    },
-    saveDiagram: (artifactId, text, result) =>
-      saveArtifactDiagram(db, { artifactId, source: text, result }),
     claim: (input) => claimArtifactBlock(db, input),
     saveVersion: (artifactId, actor) => saveArtifactVersion(db, { artifactId, actor }),
     placeholders: (artifactId) => artifactPlaceholders(db, artifactId),
@@ -159,6 +127,33 @@ export function postgresArtifactsStore(
       (await db.artifact.findUnique({ where: { id: artifactId }, select: { kind: true } }))?.kind ??
       null,
     admit: (key, limit) => admitInWindow(db, { key, limit, windowMs: DAY_MS, now: now() }),
+    take: (key, limit) => countInWindow(db, { key, limit, windowMs: DAY_MS, now: now() }),
+    counted: async (key) => {
+      const row = await db.rateLimit.findUnique({
+        where: { key },
+        select: { count: true, lastRequest: true },
+      })
+      // As `countInWindow`: a window that ended counts from nothing again.
+      return row === null || row.lastRequest <= BigInt(now()) ? 0 : row.count
+    },
+    layoutChecks: (taskId, turnNo, artifactId) =>
+      db.artifactLayoutCheck.findMany({
+        where: { taskId, turnNo, artifactId },
+        select: { frame: true, thumbKey: true, problems: true },
+      }),
+    recordLayoutCheck: async ({ taskId, turnNo, artifactId, frame, thumbKey, problems }) => {
+      const found = {
+        thumbKey,
+        problems,
+        outcome: problems > 0 ? 'problems' : 'ok',
+        checkedAt: new Date(now()),
+      }
+      await db.artifactLayoutCheck.upsert({
+        where: { taskId_turnNo_artifactId_frame: { taskId, turnNo, artifactId, frame } },
+        create: { taskId, turnNo, artifactId, frame, ...found },
+        update: found,
+      })
+    },
     feed: async (taskId, turnNo, row) => {
       const turn = await db.taskTurn.findFirst({ where: { taskId, turnNo }, select: { id: true } })
       await insertFeedEvent(db, { taskId, turnId: turn?.id ?? null, row })

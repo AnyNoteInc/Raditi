@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "nest start --watch",
-    "build": "pnpm --filter @repo/service-runtime build && nest build",
+    "build": "nest build",
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
@@ -15,6 +15,7 @@
     "subscriptions:login": "node scripts/subscription-login.mjs",
     "subscriptions:retire": "node scripts/subscription-retire.mjs",
     "subscriptions:search-key": "node scripts/subscription-search-key.mjs",
+    "subscriptions:vk-key": "node scripts/subscription-vk-key.mjs",
     "subscriptions:token": "node scripts/subscription-token.mjs"
   },
   "dependencies": {

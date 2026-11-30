@@ -15,6 +15,8 @@ import { clearInterval, setInterval } from 'node:timers'
 import { fileURLToPath } from 'node:url'
 import { inspect } from 'node:util'
 
+import { isCompactionRequest } from './fake-zai.mjs'
+
 const repository = fileURLToPath(new URL('../../../', import.meta.url))
 
 /** The one address a live run may reach outside this machine. */
@@ -258,6 +260,22 @@ export function windowGrowth(before, after) {
   // The provider names the reset of one window with a jitter of milliseconds.
   const same = from !== null && to !== null && Math.abs(from - to) < 60_000
   return same ? after.usedPct - before.usedPct : after.usedPct
+}
+
+/**
+ * The five-hour window of a run that only reports it (verify:turn-eval): from the windows the
+ * quota probe stored at the start and at the end (`subscription_accounts.limit_windows`), the
+ * used percentages and the growth, each null when a snapshot does not name it. Never throws: an
+ * unknown window is a line of the report, not a failed run. The gate of verify:llm-gateway is
+ * windowGrowth, which does throw.
+ */
+export function fiveHourReport(startWindows, endWindows) {
+  const [before, after] = [startWindows, endWindows].map((windows) => windowsByName(windows)['5h'])
+  return {
+    startPct: known(before) ? before.usedPct : null,
+    endPct: known(after) ? after.usedPct : null,
+    grownPct: known(before) && known(after) ? windowGrowth(before, after) : null,
+  }
 }
 
 /**
@@ -836,8 +854,9 @@ export function chatRequestSummary(requestBody) {
       (tool) => (tool?.function ?? tool)?.name,
     ),
     toolOutputs: messages.filter((message) => message?.role === 'tool').map((m) => m.content),
-    // The CLI asks for a compaction of the context with a request that declares no tools.
-    compaction: body.tools === undefined,
+    // OpenCode 2.4.2 asks for a compaction with the template of the summary in its last message
+    // of the user; the request may declare tools.
+    compaction: isCompactionRequest(messages),
   }
 }
 

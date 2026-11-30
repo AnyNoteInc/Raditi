@@ -2,7 +2,7 @@
 
 import { attachmentAcceptAttribute } from '@repo/domain/attachments/rules'
 import { attachmentHintText } from '@repo/domain/attachments/labels'
-import { parseChatCommand, type ChatCommandId } from '@repo/domain/release/chat-commands'
+import { parseChatCommand, type ChatCommandId } from '@repo/domain/chat/chat-commands'
 import { feedInputText, feedTooLongText } from '@repo/domain/tasks/client-feed-labels'
 import { FEED_REQUEST_TEXT_LIMIT, hasVisibleText } from '@repo/domain/tasks/client-feed-text'
 import Box from '@mui/material/Box'
@@ -28,6 +28,7 @@ import {
 
 import { AppIcon } from '@/components/application/app-icon'
 import { plural } from '@/lib/plural'
+import { motionMs, radius } from '@/lib/look'
 
 import { AttachmentChips } from './attachment-chips'
 import { dictationText, useDictation } from './dictation'
@@ -50,7 +51,10 @@ import {
   PALETTE_ROOM,
   paletteKey,
   paletteOptions,
+  skillOptions,
+  skillSlash,
   type PaletteOption,
+  type SlashSkill,
 } from './command-palette'
 import type { AttachmentsControl } from './use-attachments'
 
@@ -203,6 +207,11 @@ export interface ComposerCommands {
   closedReason?: string
   /** A chat without the repository, or the start of one: the list goes by what it will have. */
   plain?: boolean
+  /**
+   * The enabled skills of the account (docs/plan/97-skills.md, Нв18): listed under «Навыки» below
+   * the commands; choosing one puts `/<name> ` into the field, nothing is run.
+   */
+  skills?: readonly SlashSkill[]
 }
 
 /**
@@ -381,7 +390,10 @@ export function Composer({
   const optionsFor = (words: string | null): PaletteOption[] =>
     commands === undefined
       ? []
-      : paletteOptions(words, commands.verdicts, commands.closedReason, commands.plain)
+      : [
+          ...paletteOptions(words, commands.verdicts, commands.closedReason, commands.plain),
+          ...skillOptions(words, commands.skills ?? []),
+        ]
   const options = forced ? optionsFor(null) : typed && !disabled ? optionsFor(text) : []
   const open = options.length > 0
   const activeIndex = Math.min(active, Math.max(0, options.length - 1))
@@ -462,7 +474,26 @@ export function Composer({
     if (returnFocus) (wasForced ? buttonRef.current : field.current)?.focus()
   }
 
+  /** A skill: its command goes into the field, before what the client has written there. */
+  function chooseSkill(skill: SlashSkill) {
+    const words = !forced || text.startsWith('/') ? '' : text
+    const next = `${skillSlash(skill)}${words}`
+    setText(next)
+    setCaret(next.length)
+    setNotice(null)
+    setForced(false)
+    setDismissed(false)
+    setActive(0)
+    setHistoryIndex(-1)
+    field.current?.focus()
+    window.setTimeout(() => field.current?.setSelectionRange(next.length, next.length), 0)
+  }
+
   function choose(option: PaletteOption) {
+    if (option.skill) {
+      chooseSkill(option.skill)
+      return
+    }
     if (!option.available) {
       setAnnouncement(option.reason ?? paletteText.unavailable)
       return
@@ -534,7 +565,7 @@ export function Composer({
         return
       }
       const option = optionsFor(null).find((item) => item.id === command)
-      if (option?.available) choose(option)
+      if (option !== undefined && option.available) choose(option)
       else setNotice(option?.reason ?? composerText.commandUnavailable)
       return
     }
@@ -718,11 +749,11 @@ export function Composer({
           gap: 0.5,
           p: 1.25,
           // A soft fill and no frame (owner's brief of 26.10.2026).
-          borderRadius: '28px',
+          borderRadius: radius(28),
           bgcolor: 'var(--mui-palette-action-hover)',
           transition: 'box-shadow var(--raditi-motion-fast) var(--raditi-ease-out)',
           '&[data-dragging="true"]': {
-            boxShadow: 'inset 0 0 0 2px var(--raditi-accent)',
+            boxShadow: 'inset 0 0 0 2px var(--mui-palette-brand-accent)',
           },
           // One calm ring for the whole field while it is written in, none around the text.
           '&:has(textarea:focus-visible)': {
@@ -753,10 +784,10 @@ export function Composer({
                     key={index}
                     sx={{
                       width: 3,
-                      borderRadius: '2px',
+                      borderRadius: radius(2),
                       bgcolor: 'error.main',
                       height: `${Math.max(3, Math.round(level * 26))}px`,
-                      transition: 'height 80ms linear',
+                      transition: `height ${motionMs(80)} linear`,
                     }}
                   />
                 ))}
@@ -795,7 +826,7 @@ export function Composer({
               borderRadius: 'inherit',
               bgcolor: 'rgba(var(--mui-palette-background-paperChannel) / 0.86)',
               color: 'text.primary',
-              fontSize: 15,
+              fontSize: '0.9375rem',
               fontWeight: 500,
               pointerEvents: 'none',
             }}
@@ -862,7 +893,7 @@ export function Composer({
             bgcolor: 'transparent',
             color: 'text.primary',
             font: 'inherit',
-            fontSize: 16,
+            fontSize: '1rem',
             lineHeight: 1.65,
             outline: 'none',
             // Stronger than the ring of the page: the field above draws the only one.
@@ -897,7 +928,7 @@ export function Composer({
                   anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
                   transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
                   slotProps={{
-                    paper: { sx: { borderRadius: '14px', minWidth: 240, mt: -1 } },
+                    paper: { sx: { borderRadius: radius(14), minWidth: 240, mt: -1 } },
                     list: { 'aria-label': composerText.attach },
                   }}
                 >
@@ -915,8 +946,8 @@ export function Composer({
                       primary={attachmentText.upload}
                       secondary={attachmentText.pasteHint(pasteKeys())}
                       slotProps={{
-                        primary: { sx: { fontSize: 14, fontWeight: 500 } },
-                        secondary: { sx: { fontSize: 13 } },
+                        primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } },
+                        secondary: { sx: { fontSize: '0.8125rem' } },
                       }}
                     />
                   </MenuItem>
@@ -943,8 +974,8 @@ export function Composer({
                         primary={mentionText.addArtifact}
                         secondary={mentionText.addArtifactHint}
                         slotProps={{
-                          primary: { sx: { fontSize: 14, fontWeight: 500 } },
-                          secondary: { sx: { fontSize: 13 } },
+                          primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } },
+                          secondary: { sx: { fontSize: '0.8125rem' } },
                         }}
                       />
                     </MenuItem>
@@ -988,7 +1019,7 @@ export function Composer({
               id={filesWaitId}
               variant="body2"
               color="text.secondary"
-              sx={{ ml: 'auto', textAlign: 'right', fontSize: 13 }}
+              sx={{ ml: 'auto', textAlign: 'right', fontSize: '0.8125rem' }}
             >
               {filesWait}
             </Typography>
@@ -1006,14 +1037,14 @@ export function Composer({
             onClick={() => (stopping ? stopping.onStop() : void send())}
             sx={{
               // The cabinet's main action: the accent fill, the arrow in its ink.
-              ...fieldControl('var(--raditi-accent)', ROUND),
+              ...fieldControl('var(--mui-palette-brand-accent)', ROUND),
               width: 44,
               p: 0,
               border: 0,
-              color: 'var(--raditi-on-accent)',
+              color: 'var(--mui-palette-brand-onAccent)',
               transition:
                 'opacity var(--raditi-motion-fast) var(--raditi-ease-out), transform var(--raditi-motion-press) var(--raditi-ease-out)',
-              '&:hover::before': { bgcolor: 'var(--raditi-accent-hover)' },
+              '&:hover::before': { bgcolor: 'var(--mui-palette-brand-accentHover)' },
               '&.Mui-disabled': { color: 'var(--mui-palette-action-disabled)', opacity: 0.22 },
               '&.Mui-disabled::before': {
                 bgcolor: 'var(--mui-palette-action-disabledBackground)',
@@ -1073,7 +1104,9 @@ export function Composer({
         role="status"
         aria-live="polite"
         data-command-said={said > 0 ? '' : undefined}
-        sx={said > 0 ? { color: 'text.secondary', fontSize: 14, lineHeight: 1.43 } : offScreen}
+        sx={
+          said > 0 ? { color: 'text.secondary', fontSize: '0.875rem', lineHeight: 1.43 } : offScreen
+        }
       >
         {announcement}
       </Box>

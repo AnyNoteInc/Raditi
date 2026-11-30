@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common'
 import { chatDiagramOf, chatDiagramSource, saveChatDiagram, type PrismaClient } from '@repo/db'
 import type { ChatDiagramJob } from '@repo/domain'
 
-import type { DiagramDraw } from './artifact-diagram.ts'
+import type { DiagramDraw } from './diagram-draw.ts'
 
 // A diagram of an answer in the chat the cabinet asked for (docs/plan/91-chat-diagrams.md, Д3–Д5):
 // the text of the row of the feed drawn by the browser worker on the page of the chat's workspace,

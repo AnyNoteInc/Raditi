@@ -3,6 +3,8 @@
 import Box from '@mui/material/Box'
 import type { ReactNode } from 'react'
 
+import { radius } from '@/lib/look'
+
 import { copyText } from './chat-texts'
 import { CopyButton } from './copy-button'
 import { languageName } from './code-languages'
@@ -48,7 +50,7 @@ export function CodeBlock({
       data-code-block=""
       sx={{
         my: 1.5,
-        borderRadius: '12px',
+        borderRadius: radius(12),
         overflow: 'hidden',
         bgcolor: 'var(--mui-palette-action-hover)',
       }}
@@ -64,8 +66,8 @@ export function CodeBlock({
           borderBottom: 1,
           borderColor: 'divider',
           color: 'text.secondary',
-          fontSize: 12,
-          fontFamily: 'var(--raditi-font-mono, ui-monospace, monospace)',
+          fontSize: '0.75rem',
+          fontFamily: 'var(--look-font-mono, ui-monospace, monospace)',
         }}
       >
         <span>{language ? languageName(language) : ''}</span>
@@ -77,9 +79,9 @@ export function CodeBlock({
           m: 0,
           p: 1.5,
           overflowX: 'auto',
-          fontSize: 14,
+          fontSize: '0.875rem',
           lineHeight: 1.55,
-          '& code': { fontFamily: 'var(--raditi-font-mono, ui-monospace, monospace)' },
+          '& code': { fontFamily: 'var(--look-font-mono, ui-monospace, monospace)' },
           ...TOKENS,
         }}
       >

@@ -365,6 +365,15 @@ export const feedFixtures: readonly FeedFixture[] = Object.freeze([
     },
   },
   {
+    name: 'facts v1',
+    type: 'feed.facts',
+    payload: {
+      v: 1,
+      layout: { unit: 'slide', changed: 22, checked: 20, flagged: 1 },
+      sources: { unopened: 2, snippet: 0 },
+    },
+  },
+  {
     name: 'artifact_left v1',
     type: 'feed.artifact_left',
     payload: {
@@ -400,6 +409,41 @@ export const feedFixtures: readonly FeedFixture[] = Object.freeze([
     name: 'memory_left v1 secret',
     type: 'feed.memory_left',
     payload: { v: 1, action: 'save', reason: 'secret' },
+  },
+  // docs/plan/109-appearance.md, §C.4: a change of the cabinet's look applied, and one proposed.
+  {
+    name: 'appearance_change v1 applied',
+    type: 'feed.appearance_change',
+    payload: {
+      v: 1,
+      changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de1',
+      outcome: 'applied',
+      areas: ['scheme', 'colors', 'background'],
+      preset: null,
+      scheme: 'dark',
+      background: { kind: 'motion', preset: 'aurora' },
+      swatches: {
+        light: ['#fff8ec', '#fffcf5', '#2fd4a3', '#241710'],
+        dark: ['#241710', '#352217', '#2fd4a3', '#fff1de'],
+      },
+      adjusted: 1,
+    },
+  },
+  {
+    name: 'appearance_change v1 proposed',
+    type: 'feed.appearance_change',
+    payload: {
+      v: 1,
+      changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de2',
+      outcome: 'proposed',
+      reason: 'not_asked',
+      areas: ['preset'],
+      preset: 'sea',
+      scheme: null,
+      background: { kind: 'gradient' },
+      swatches: null,
+      adjusted: 0,
+    },
   },
   // docs/plan/84-projects.md, ПР12, ПР26: what a turn left in the chat's branch, and changes not kept.
   {
@@ -549,5 +593,45 @@ export const feedFixtures: readonly FeedFixture[] = Object.freeze([
       credits: 'returned',
       objects: [{ kind: 'page', title: 'Контакты', status: 'missing' }],
     },
+  },
+  {
+    name: 'vk_proposal v1 post',
+    type: 'feed.vk_proposal',
+    payload: {
+      v: 1,
+      kind: 'post',
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7e01',
+      communityId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7e02',
+      community: 'Кофейня у дома',
+      text: 'Мы открылись! Ждём вас с 9:00.',
+      publishAt: null,
+    },
+  },
+  {
+    name: 'vk_action v1 done',
+    type: 'feed.vk_action',
+    payload: {
+      v: 1,
+      actionId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7e03',
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7e01',
+      kind: 'post',
+      state: 'done',
+      url: 'https://vk.com/wall-1001_11',
+    },
+  },
+  {
+    name: 'mail_sent v1',
+    type: 'feed.mail_sent',
+    payload: {
+      v: 1,
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7e04',
+      subject: 'Отчёт о продажах за неделю',
+      preview: 'Здравствуйте! Выручка за неделю выросла на 12 %…',
+    },
+  },
+  {
+    name: 'mail_left v1 secret',
+    type: 'feed.mail_left',
+    payload: { v: 1, reason: 'secret' },
   },
 ])

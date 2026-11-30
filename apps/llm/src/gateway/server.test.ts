@@ -54,7 +54,7 @@ const makeCall = (estimatedInputTokens = 10, estimatedCacheReadTokens = 0): Gate
 const noUsage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0 }
 const event = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`
 const zaiCredential = { v: '1', kind: 'zai_api_key', apiKey: 'synthetic-zai-plan-key' }
-const zaiUserAgent = 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14'
+const zaiUserAgent = 'opencode/latest/2.4.2/cli'
 const zaiBody = {
   model: 'glm-5.3',
   max_tokens: 32_000,
@@ -212,6 +212,8 @@ async function setup(
   }
   const credentials = { get: vi.fn().mockResolvedValue(wire.credential) }
   const logger = { log: vi.fn(), warn: vi.fn() }
+  /** The calls whose answer the gateway gave back to the pool (docs/plan/94). */
+  const released: string[] = []
   const egress: StreamingEgress = {
     request: vi.fn<StreamingEgress['request']>(
       async (target, options) =>
@@ -239,6 +241,9 @@ async function setup(
                 ),
                 rawHeaders: response.rawHeaders,
                 body: response,
+                release: () => {
+                  released.push(target.url)
+                },
                 close: () => {
                   response.destroy()
                   outgoing.destroy()
@@ -280,7 +285,7 @@ async function setup(
       await once(upstream, 'close')
     }
   })
-  return { gateway, store, egress, credentials, logger }
+  return { gateway, store, egress, credentials, logger, released }
 }
 
 function call(
@@ -1091,6 +1096,89 @@ describe.each(wires)('subscription HTTP gateway on the $name adapter', (wire) =>
     expect(store.admit.mock.calls[0]).toEqual(store.admit.mock.calls[1])
   })
 
+  // What the pg adapter throws when `lock_timeout` gives up on a row: the transaction rolled back.
+  const lockTimeout = () =>
+    Object.assign(new Error('synthetic lock timeout'), {
+      code: 'P2010',
+      meta: {
+        driverAdapterError: {
+          name: 'DriverAdapterError',
+          cause: { kind: 'postgres', code: '55P03', originalCode: '55P03' },
+        },
+      },
+    })
+
+  it('waits on a key or account lock held past the lock timeout as for a slot, not as for a broken platform', async () => {
+    const { gateway, store } = await setup(success)
+    store.admit.mockRejectedValueOnce(lockTimeout()).mockRejectedValueOnce(lockTimeout())
+    expect((await call(gateway)).status).toBe(200)
+    expect(store.admit).toHaveBeenCalledTimes(3)
+    expect(store.admit.mock.calls[0]).toEqual(store.admit.mock.calls[2])
+    expect(store.refuse).not.toHaveBeenCalled()
+  })
+
+  it('answers a lock still held when the wait is over with a short pause, and any other failure as before', async () => {
+    const { gateway, store } = await setup(success)
+    const now = Date.now.bind(Date)
+    let offset = 0
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now() + offset)
+    cleanups.push(async () => clock.mockRestore())
+    store.admit.mockImplementationOnce(async () => {
+      // The wait of the call is over by the time its admission gives up on the lock.
+      offset = 21_000
+      throw lockTimeout()
+    })
+    const held = await call(gateway)
+    expect(held.status).toBe(503)
+    expect(held.headers['retry-after']).toBe('1')
+    expect(store.admit).toHaveBeenCalledTimes(1)
+    expect(store.refuse).toHaveBeenCalledExactlyOnceWith(key.keyId, 'transient')
+    store.admit.mockRejectedValueOnce(new Error('synthetic connection reset'))
+    const broken = await call(gateway)
+    expect(broken.status).toBe(503)
+    expect(broken.headers['retry-after']).toBe('30')
+    expect(store.admit).toHaveBeenCalledTimes(2)
+  })
+
+  it('forwards a plain provider event as its own bytes and writes any other one anew', async () => {
+    const data = delta.slice('data: '.length, -2)
+    const { gateway } = await setup((req, res) => {
+      req.resume()
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      // A comment, an id and a pause of the provider, CRLF line ends: none of them goes on.
+      res.end(`: keep-alive\n\nid: 7\nretry: 1\r\ndata: ${data}\r\n\r\n` + delta + completed())
+    })
+    const result = await call(gateway)
+    expect(result.status).toBe(200)
+    expect(result.body).toBe(`event: message\ndata: ${data}\n\n` + delta + completed())
+  })
+
+  it('waits for a slot with a growing pause between admissions', async () => {
+    const { gateway, store } = await setup(success)
+    const at: number[] = []
+    const busy = {
+      kind: 'refused' as const,
+      reason: 'transient' as const,
+      waitForSlot: true,
+      retryAfterMs: 1000,
+    }
+    store.admit.mockImplementation(async (input) => {
+      at.push(performance.now())
+      return at.length <= 3
+        ? busy
+        : { kind: 'admitted', call: { ...makeCall(input.estimatedInputTokens), ...key } }
+    })
+    expect((await call(gateway)).status).toBe(200)
+    expect(store.admit).toHaveBeenCalledTimes(4)
+    const pauses = at.slice(1).map((time, index) => time - at[index]!)
+    // 250, 500 and 1000 ms: each pause is about twice the one before it.
+    expect(pauses[0]).toBeGreaterThanOrEqual(240)
+    expect(pauses[1]).toBeGreaterThanOrEqual(490)
+    expect(pauses[2]).toBeGreaterThanOrEqual(990)
+    // Nothing of the wait goes to the journal: only a refusal the call ends with is recorded.
+    expect(store.refuse).not.toHaveBeenCalled()
+  })
+
   it('refreshes an old window snapshot once before the first call of a key, whatever comes of it', async () => {
     const lifecycle = controlLifecycle()
     const { gateway, store, egress } = await setup(success, {}, { lifecycle })
@@ -1394,7 +1482,7 @@ describe.each(wires)('subscription HTTP gateway on the $name adapter', (wire) =>
   )
 
   it('scrubs a provider failure inside a started stream, keeps its refusal and estimates the call at the cost of the platform', async () => {
-    const { gateway, store } = await setup((req, res) => {
+    const { gateway, store, released } = await setup((req, res) => {
       req.resume()
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       res.end(
@@ -1410,6 +1498,8 @@ describe.each(wires)('subscription HTTP gateway on the $name adapter', (wire) =>
     expect(result.body).toContain('"code":"raditi_policy_flagged"')
     expect(result.body).not.toContain('private account')
     expect(result.body).not.toContain('private-response-id')
+    // A failure inside the stream: its connection is closed, never kept (docs/plan/94).
+    expect(released).toEqual([])
     expect(store.refuse).toHaveBeenCalledWith(key.keyId, 'policy_flagged')
     expect(store.finish).toHaveBeenCalledWith(
       'synthetic-call',
@@ -1425,7 +1515,7 @@ describe.each(wires)('subscription HTTP gateway on the $name adapter', (wire) =>
 
   it('estimates only delta text for completed streams with missing or invalid usage', async () => {
     let index = 0
-    const { gateway, store } = await setup((req, res) => {
+    const { gateway, store, released } = await setup((req, res) => {
       req.resume()
       res.writeHead(200, { 'content-type': 'text/event-stream' })
       const current = index++
@@ -1447,6 +1537,8 @@ describe.each(wires)('subscription HTTP gateway on the $name adapter', (wire) =>
         usage: { output: 2 },
       })
     }
+    // Every complete answer gives its connection back to the pool (docs/plan/94).
+    expect(released).toHaveLength(3)
   })
 
   it('splits the input of its own estimates by the cache share admission reserved with', async () => {
@@ -2029,7 +2121,8 @@ describe('Z.ai streams the CLI cannot stop on', () => {
     text
       .split('\n\n')
       .filter(Boolean)
-      .map((block) => block.replace(/^event: message\ndata: /, ''))
+      // A plain provider event goes on as its own bytes, one written anew names its event.
+      .map((block) => block.replace(/^(?:event: message\n)?data: /, ''))
 
   it('streams a finished answer, with the plan key and nothing of the client but its body', async () => {
     const { send, provider, persisted, store, logger } = await zai(

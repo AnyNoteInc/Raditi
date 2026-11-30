@@ -29,7 +29,7 @@
 
 Д9. **Telegram** без изменений: блок схемы приходит текстом в блоке кода. Картинку в Telegram — отдельной задачей, если владелец попросит.
 
-Д10. **Артефакт «Схема»** остаётся на Mermaid: PlantUML в нём — отдельной задачей. Повторную постановку задания (Д5) он получил тоже: то же окно `DIAGRAM_RETRY_MS` в ключе `artifact.diagram` и то же расписание опроса кабинета (`diagramPollDelay`) — решение владельца от 25.11.2026.
+Д10. ~~**Артефакт «Схема»** остаётся на Mermaid: PlantUML в нём — отдельной задачей; повторная постановка задания (Д5) — и для `artifact.diagram`.~~ Снято: артефакт «Схема» удалён в плане 93 (АТ3), при слиянии с `main` 01.12.2026 его код из этой работы убран, общий движок остался у чата.
 
 ## Срезы
 
@@ -44,10 +44,10 @@
 
 - Домен (`@repo/domain/artifacts`): `diagramEngines`, `diagramEngineOf`, `normalizePlantUmlSource`, `normalizeDiagramFor`, `messageDiagrams` (разбор ограждённых блоков по CommonMark); `/v1/diagram` принимает `engine` (по умолчанию Mermaid); задание `chat.diagram` (`chatDiagramJobSchema`).
 - Рендер (`@repo/browser-providers`): страница PlantUML на пространство — `viz-global.js` и `plantuml.js` из пакета (модуль грузится из blob своего текста), `<base>` на несуществующий адрес для Viz.js, все запросы страницы отклоняются. Ошибку PlantUML рисует картинкой («[From … (line N) ]»): рендер возвращает её ошибкой разбора с номером строки, страница остаётся. `DiagramService` в `apps/browser` вычитает строку `@startuml`, добавленную платформой.
-- Сервер: миграция `20261125120000_chat_diagram_renders`; `@repo/db` — `readChatDiagram`, `chatDiagramSource`, `saveChatDiagram`; `core` — `ChatDiagram` в очереди `agent-turns`; `task.diagram` в tRPC.
+- Сервер: миграция `20261201100000_chat_diagram_renders`; `@repo/db` — `readChatDiagram`, `chatDiagramSource`, `saveChatDiagram`; `core` — `ChatDiagram` в очереди `agent-turns`; `task.diagram` в tRPC.
 - Кабинет: `code-block.tsx` (шапка, язык, «Скопировать код»), `chat-diagram.tsx` (картинка, «Рисуем схему…», ошибка со строкой и текстом, без места или при NOT_FOUND — код), `AgentMarkdown` получает место ответа в ленте; помощники SVG и PNG вынесены в `lib/svg-picture.ts`.
 - Инструкция хода: раздел `## Answering the client`.
 
 Проверки: тесты затронутых пакетов, PlantUML и Mermaid в настоящем Chromium (`diagram-renderer.test.ts`), `typecheck`, `lint`, `check-architecture`.
 
-Не сделано: картинка схемы в Telegram (Д9) и PlantUML в артефакте «Схема» (Д10) — по просьбе владельца.
+Не сделано: картинка схемы в Telegram (Д9) — по просьбе владельца.

@@ -8,6 +8,7 @@ import { LlmModule } from '../llm/llm.module.ts'
 import { RunnerApiModule } from '../runner-api/runner-api.module.ts'
 import { SandboxModule } from '../sandbox/sandbox.module.ts'
 import { SessionsModule } from '../sessions/sessions.module.ts'
+import { TurnLogsModule } from '../turn-logs/turn-logs.module.ts'
 import { TaskEventTurnJournal } from './turn-journal.ts'
 import { TurnSupervisor } from './turn-supervisor.ts'
 import { localTurnExecutor, remoteTurnExecutor, turnEngineProviders } from './turns.providers.ts'
@@ -35,6 +36,8 @@ export class TurnsModule {
         LeasesModule,
         // The trusted git of turns with a repository (docs/plan/84-projects.md, ПР12).
         GitWorkspaceModule,
+        // The sealed raw logs of attempts and the retention sweep (plan 101, К2, ОН19).
+        TurnLogsModule,
         // Last: of the modules of one level Nest stops first the one it met last, so the runner
         // API closes first (AppModule's test).
         executor === 'runner' ? RunnerApiModule : SandboxModule,

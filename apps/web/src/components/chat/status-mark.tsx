@@ -77,7 +77,7 @@ export function StatusMark({
         gap: 0.75,
         minWidth: 0,
         color: onFill && tone === 'text.secondary' ? 'text.primary' : tone,
-        fontSize: size === 'small' ? 13 : 14,
+        fontSize: size === 'small' ? '0.8125rem' : '0.875rem',
         fontWeight: size === 'small' ? 500 : 600,
         lineHeight: 1.3,
       }}

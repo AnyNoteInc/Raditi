@@ -11,6 +11,7 @@ import Typography from '@mui/material/Typography'
 import { useId, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { motionMs, radius } from '@/lib/look'
 
 import { commandText } from './chat-texts'
 
@@ -20,7 +21,7 @@ import { commandText } from './chat-texts'
 
 const mono = {
   fontFamily: fontFamilies.mono,
-  fontSize: 13,
+  fontSize: '0.8125rem',
   lineHeight: 1.55,
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
@@ -50,7 +51,7 @@ function Tag({ children }: { children: string }) {
       aria-hidden="true"
       sx={{
         fontFamily: fontFamilies.mono,
-        fontSize: 11,
+        fontSize: '0.6875rem',
         fontWeight: 600,
         letterSpacing: '0.06em',
         lineHeight: '20px',
@@ -81,14 +82,14 @@ function CommandWindow({
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="md" aria-labelledby={titleId}>
       <DialogTitle
         id={titleId}
-        sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 6, fontSize: 18 }}
+        sx={{ display: 'flex', alignItems: 'center', gap: 1, pr: 6, fontSize: '1.125rem' }}
       >
         <AppIcon name="terminal" size={18} />
         {commandText.title}
         {status ? (
           <Typography
             component="span"
-            sx={{ fontSize: 14, color: failed ? 'error.main' : 'text.secondary' }}
+            sx={{ fontSize: '0.875rem', color: failed ? 'error.main' : 'text.secondary' }}
           >
             · {status}
           </Typography>
@@ -103,22 +104,22 @@ function CommandWindow({
       </DialogTitle>
       <DialogContent sx={{ display: 'grid', gap: 2 }}>
         <Box sx={{ display: 'grid', gap: 0.75 }}>
-          <Typography component="h3" sx={{ fontSize: 13, color: 'text.secondary' }}>
+          <Typography component="h3" sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
             {commandText.input}
           </Typography>
           <Box
             component="pre"
-            sx={{ ...mono, m: 0, px: 1.5, py: 1, borderRadius: '8px', bgcolor: 'action.hover' }}
+            sx={{ ...mono, m: 0, px: 1.5, py: 1, borderRadius: radius(8), bgcolor: 'action.hover' }}
           >
             {event.command}
           </Box>
         </Box>
         <Box sx={{ display: 'grid', gap: 0.75 }}>
-          <Typography component="h3" sx={{ fontSize: 13, color: 'text.secondary' }}>
+          <Typography component="h3" sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
             {commandText.output}
           </Typography>
           {lines.length === 0 ? (
-            <Typography sx={{ fontSize: 14, color: 'text.secondary' }}>
+            <Typography sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
               {event.output === undefined ? commandText.noOutputKnown : commandText.noOutput}
             </Typography>
           ) : (
@@ -130,7 +131,7 @@ function CommandWindow({
                 m: 0,
                 px: 1.5,
                 py: 1,
-                borderRadius: '8px',
+                borderRadius: radius(8),
                 bgcolor: 'action.hover',
                 maxHeight: '60vh',
                 overflow: 'auto',
@@ -140,7 +141,7 @@ function CommandWindow({
             </Box>
           )}
           {event.outputCut ? (
-            <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+            <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
               {commandText.cut}
             </Typography>
           ) : null}
@@ -175,10 +176,10 @@ export function CommandBlock({ event }: { event: CommandEvent }) {
           textAlign: 'left',
           px: 1.25,
           py: 0.75,
-          borderRadius: '8px',
+          borderRadius: radius(8),
           bgcolor: 'action.hover',
           color: 'text.primary',
-          transition: 'background-color 150ms',
+          transition: `background-color ${motionMs(150)}`,
           '&:hover': { bgcolor: 'action.selected' },
           '&.Mui-focusVisible': {
             outline: '2px solid',
@@ -196,7 +197,7 @@ export function CommandBlock({ event }: { event: CommandEvent }) {
               sx={{
                 fontFamily: 'inherit',
                 color: failed ? 'error.main' : 'text.secondary',
-                fontSize: 12,
+                fontSize: '0.75rem',
               }}
             >
               · {status}
@@ -211,7 +212,7 @@ export function CommandBlock({ event }: { event: CommandEvent }) {
               {rest > 0 || event.outputCut ? (
                 <Box
                   component="span"
-                  sx={{ display: 'block', fontFamily: 'inherit', fontSize: 12 }}
+                  sx={{ display: 'block', fontFamily: 'inherit', fontSize: '0.75rem' }}
                 >
                   {rest > 0 ? commandText.moreLines(rest) : commandText.cutShort}
                 </Box>

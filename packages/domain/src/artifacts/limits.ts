@@ -13,14 +13,14 @@ export const artifactLimits = Object.freeze({
   workspaceBytesWithoutTariff: 200 * MiB,
   /** Artifacts of a workspace, the trash not counted. */
   workspaceArtifacts: 1000,
-  /** Blocks of one artifact; a table counts its rows against `tableRows` instead. */
+  /** Blocks of one artifact. */
   blocks: 200,
   /** One block: its content in bytes of UTF-8 (a frame's part — with the ids the server adds). */
   blockBytes: 32 * KiB,
   /** One batch of operations: its JSON in bytes, and its JSON values (keys not counted). */
   batchJsonBytes: 90 * KiB,
   batchJsonNodes: 4000,
-  /** Operations of one batch; the `cells` of a table in the cabinet do not count (§7.2). */
+  /** Operations of one batch (§7.2). */
   batchOps: 50,
   /** The checked text of one artifact. */
   artifactBytes: 2 * MiB,
@@ -43,7 +43,6 @@ export const artifactLimits = Object.freeze({
   agentTrashPerTurn: 20,
   agentVersionsPerTurn: 10,
   agentImportsPerTurn: 5,
-  agentLayoutsPerTurn: 20,
   /** Artifacts of other people one turn reads. */
   foreignReadsPerTurn: 20,
   /** `artifact_read`: the outline by pages, the blocks by parts. */
@@ -80,8 +79,6 @@ export const artifactLimits = Object.freeze({
   commentChars: 2000,
   /** The agent's answers in threads, an hour, of one artifact. */
   agentRepliesPerHour: 60,
-  /** Rows of a table, under `artifactBytes` too (a row longer than ~420 bytes hits the bytes first). */
-  tableRows: 5000,
   /** Live frames on a canvas: only in view and at a scale of 30 % and more (spike 6). */
   liveFrames: 4,
   liveFrameMinScale: 0.3,
@@ -113,16 +110,37 @@ export const artifactRenderLimits = Object.freeze({
   scrollPassPx: 16_000,
   probeMs: 5000,
   pngMaxCssPx: 16_000,
-  pdfMaxPages: 30,
   thumbnailWidths: [480, 195] as readonly number[],
   /** One width with every output, and one call of `artifact_layout`. */
   widthMs: 30_000,
   layoutCallMs: 20_000,
-  /** Calls of `artifact_layout` a turn (§7.5). */
+  /**
+   * Frames `artifact_layout` draws a turn for one artifact (§7.5; plan 101, С7): two a frame of
+   * it, at least `layoutsPerTurn`, at most `layoutsPerTurnMax` — also the ceiling of the turn over
+   * every artifact. A frame unchanged since its check in this turn is not drawn again and spends
+   * nothing.
+   */
   layoutsPerTurn: 20,
+  layoutsPerFrame: 2,
+  layoutsPerTurnMax: 120,
+  /** Frames one call of `artifact_layout` may name. */
+  layoutFramesPerCall: 120,
+  /**
+   * A call of `artifact_layout` with several frames starts no new one after this (plan 101, С7):
+   * each may wait the 35 s of the worker's render, all within the 60 s of an MCP call of the CLI;
+   * the frames not reached come back to be sent again.
+   */
+  layoutBatchStartMs: 15_000,
+  /** Frames drawn at once by one call: the pool is 2 containers of 2 renders, a screen takes 2. */
+  layoutBatchParallel: 2,
   layoutReportChars: 1500,
   /** Quotes of the frame's text the report may carry. */
   layoutQuoteChars: 32,
+  /**
+   * A script error Chromium names a property in (`Failed to read the 'x' property from 'Y'`): quoted
+   * whole enough to show the property, so the model tells its own error from the platform's (plan 101, Б1).
+   */
+  layoutErrorQuoteChars: 96,
   /** A slide of «Презентация» is one view of 1280×720 (16:9, 88.25). */
   viewportWidths: { desktop: 1440, phone: 390, slide: 1280 },
   viewportHeights: { desktop: 900, phone: 844, slide: 720 },
@@ -138,9 +156,21 @@ export const artifactRenderLimits = Object.freeze({
   looksPerTurn: 3,
   picturesPerLook: 4,
   stripPx: 2000,
-  /** A diagram: text and edges counted by the platform before the render, the render, the SVG. */
+  /**
+   * A diagram of Mermaid or PlantUML in an answer of the chat (docs/plan/91-chat-diagrams.md): text
+   * and edges counted by the platform before the render, the render, the SVG.
+   */
   diagramChars: 50_000,
   diagramEdges: 200,
   diagramRenderMs: 10_000,
   diagramSvgBytes: 512 * KiB,
 })
+
+/**
+ * The frames `artifact_layout` may draw a turn for an artifact of `frames` frames (plan 101, С7):
+ * clamp(2 × frames, 20, 120) — a deck of 22 slides is checked whole, twice where it is fixed.
+ */
+export function artifactLayoutBudget(frames: number): number {
+  const { layoutsPerFrame, layoutsPerTurn, layoutsPerTurnMax } = artifactRenderLimits
+  return Math.min(layoutsPerTurnMax, Math.max(layoutsPerTurn, layoutsPerFrame * frames))
+}

@@ -9,12 +9,14 @@
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { turnResultSchema } from '@repo/domain'
 
 import { dockerCommand } from '../../../infra/dev/llm-verify/cli.mjs'
 import { SYNTHETIC_MCP_MARKER } from '../../../infra/dev/llm-verify/fake-subscriptions.mjs'
 import {
+  isCompactionRequest,
   SYNTHETIC_ZAI_KEY,
   SYNTHETIC_ZAI_MARKER,
   SYNTHETIC_ZAI_ROTATED_KEY,
@@ -210,11 +212,6 @@ export async function verifyZai(ctx) {
   assert.equal(throughProxy.code, 0, `The proxied turn failed with exit ${throughProxy.code}`)
   assert.deepEqual(throughProxy.result, proxiedResult)
   assert.equal(throughProxy.provider.length, 1)
-  // The stand's proxy logs a tunnel when it ends, and a tunnel ends with its exchange: the
-  // probe that wrote the windows and the generation, and no other.
-  await eventually(async () => (await proxyTunnels()) >= 2).catch(() =>
-    assert.fail('The proxy has not ended the tunnels of the probe and of the generation'),
-  )
   await settled(proxied, 1)
   await revoke(proxied)
   passed(
@@ -223,10 +220,19 @@ export async function verifyZai(ctx) {
 
   setStage('driver-prepared OpenCode turns on the direct path')
   await direct()
-  // Both tunnels of the role that had the proxy have ended and are in the log of the proxy:
-  // from here on none opens.
+  // The stand's proxy logs a tunnel when it ends. The role keeps the connection of a complete
+  // answer for the next call of the same account (docs/plan/94), so the tunnels of the role that
+  // had the proxy end with it: the probe that wrote the windows and the generation share one, or
+  // have one each when the probe's expired before the turn — and no other. From here none opens.
+  await eventually(async () => (await proxyTunnels()) >= 1).catch(() =>
+    assert.fail('The proxy has not ended the tunnels of the probe and of the generation'),
+  )
+  await sleep(1_000)
   const tunnels = await proxyTunnels()
-  assert.equal(tunnels, 2, 'The proxied role opened another tunnel than its probe and its turn')
+  assert.ok(
+    tunnels >= 1 && tunnels <= 2,
+    'The proxied role opened another tunnel than its probe and its turn',
+  )
   const first = await issued()
   const firstResult = resultFor('B13 OpenCode exec', ['zai-first.txt', 'zai-second.txt'])
   await zai({
@@ -264,7 +270,7 @@ export async function verifyZai(ctx) {
     // The profile of the turn key, not the CLI: the driver's configuration names no level.
     assert.equal(body.reasoning_effort, 'high')
     assert.deepEqual(body.thinking, { type: 'enabled', clear_thinking: false })
-    assert.ok(body.max_tokens <= 32_000)
+    assert.ok(body.max_tokens <= 65_536)
     assert.equal(body.stream, true)
     assert.equal(body.stream_options?.include_usage, true)
     assert.ok(
@@ -335,8 +341,9 @@ export async function verifyZai(ctx) {
   await settled(first, 4)
   passed('driver-prepared OpenCode resume from the two session files alone')
 
-  // A step that reports the context as nearly full makes the CLI ask for a compaction: a
-  // request of its own shape, without tools, which the body policy must let through.
+  // A step that reports the context as nearly full makes the CLI ask for a compaction: on
+  // OpenCode 2.4.2 a request with its tools and the template of the summary, which the body
+  // policy must let through; the fake answers it in the template (`isCompactionRequest`).
   const compactResult = resultFor('B13 OpenCode compaction')
   await zai({
     scenario: {
@@ -350,9 +357,10 @@ export async function verifyZai(ctx) {
   const compact = await runTurn({ turn: first, prompt: 'Run the synthetic step, then answer.' })
   assert.equal(compact.code, 0, `The turn with a compaction failed with exit ${compact.code}`)
   assert.deepEqual(compact.result, compactResult)
-  const compaction = compact.provider.filter((request) => request.body.tools === undefined)
+  const compaction = compact.provider.filter((request) =>
+    isCompactionRequest(request.body.messages ?? []),
+  )
   assert.equal(compaction.length, 1, 'The CLI sent no compaction request')
-  assert.equal(compaction[0].body.tool_choice, undefined)
   assert.equal(compaction[0].status, 200)
   assert.equal(compaction[0].body.reasoning_effort, 'high')
   assert.equal(compact.provider.length, 3)
@@ -388,7 +396,10 @@ export async function verifyZai(ctx) {
     ['site_info'],
   )
   assert.deepEqual(
-    beside.events.filter((event) => event.type === 'tool_call'),
+    // The operator-only details of plan 101 (С1) — a duration, a host — are not compared.
+    beside.events
+      .filter((event) => event.type === 'tool_call')
+      .map(({ type, tool, ok }) => ({ type, tool, ok })),
     [{ type: 'tool_call', tool: 'site_info', ok: true }],
   )
   // The sentence reached the platform as a message of its own; the result is the last one.
@@ -611,7 +622,8 @@ export async function verifyZai(ctx) {
     await zai({ scenario })
     const outcome = await refused(turn)
     assert.equal(outcome.provider.length, 1, `${scenario.scenario}: asked again`)
-    assert.equal(JSON.parse(refusals.at(-1).stream).code, 'raditi_account')
+    // OpenCode 2.4.2 keeps the gateway's error as it came, inside its envelope.
+    assert.equal(JSON.parse(refusals.at(-1).stream).error.code, 'raditi_account')
     assert.equal((await keyRow(turn)).lastRefusal, 'account')
     await revoke(turn)
   }

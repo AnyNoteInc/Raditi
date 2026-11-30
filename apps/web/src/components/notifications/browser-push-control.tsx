@@ -6,6 +6,8 @@ import Typography from '@mui/material/Typography'
 import type { SxProps, Theme } from '@mui/material/styles'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 
+import { radius } from '@/lib/look'
+
 import { browserPushStateText, browserPushText, useBrowserPush } from './use-browser-push'
 
 // «Включить в этом браузере» where a scheduled task shows up (docs/plan/82-scheduled-tasks.md,
@@ -75,7 +77,7 @@ export function BrowserPushControl({ whenOn = 'nothing', onEnabled, sx }: Browse
               if (on) onEnabled?.()
             })
           }}
-          sx={{ minHeight: 40, borderRadius: '20px', alignSelf: 'flex-start' }}
+          sx={{ minHeight: 40, borderRadius: radius(20), alignSelf: 'flex-start' }}
         >
           {browserPushText.enable}
         </Button>

@@ -5,12 +5,12 @@ import {
   leadFieldIssues,
   leadInputSchema,
   normalizeLeadContact,
+  normalizeLeadName,
   normalizeLeadPhone,
-  normalizeLeadSite,
 } from './lead-input.ts'
 
 const valid = {
-  site: 'https://www.Kofeinya.ru/menu',
+  name: '  Анна   Иванова ',
   phone: '8 (900) 000-00-00',
   consent: true,
 }
@@ -84,28 +84,37 @@ describe('normalizeLeadContact', () => {
   })
 })
 
-describe('normalizeLeadSite', () => {
+describe('normalizeLeadName', () => {
   it.each([
-    ['kofeinya.ru', 'kofeinya.ru'],
-    ['https://www.Kofeinya.ru/menu?x=1', 'www.kofeinya.ru'],
-    ['http://кофейня.рф:8080/', 'кофейня.рф'],
-    ['shop.example.com.', 'shop.example.com'],
-  ])('reads %s', (input, host) => {
-    expect(normalizeLeadSite(input)).toBe(host)
+    ['Анна', 'Анна'],
+    ['  Анна   Иванова ', 'Анна Иванова'],
+    ['Anna\tKofe', 'Anna Kofe'],
+    ['Жан-Поль', 'Жан-Поль'],
+    ['я'.repeat(100), 'я'.repeat(100)],
+  ])('reads %j', (input, name) => {
+    expect(normalizeLeadName(input)).toBe(name)
   })
 
-  it.each(['', 'localhost', 'my site.ru', 'user@site.ru', '10.0.0.1', '-bad.ru', 'ftp://site.ru'])(
-    'refuses %j',
-    (input) => {
-      expect(normalizeLeadSite(input)).toBeNull()
-    },
-  )
+  it.each([
+    '',
+    '   ',
+    '12345',
+    '+7 900',
+    '—',
+    'я'.repeat(101),
+    'Ан\u0000на',
+    'Анна\u0007',
+    'Анна\u202e',
+    'Ан\u200bна',
+  ])('refuses %j', (input) => {
+    expect(normalizeLeadName(input)).toBeNull()
+  })
 })
 
 describe('leadInputSchema', () => {
   it('normalizes a valid lead', () => {
     expect(leadInputSchema.parse(valid)).toEqual({
-      site: 'www.kofeinya.ru',
+      name: 'Анна Иванова',
       phone: '+79000000000',
       consent: true,
     })
@@ -118,7 +127,7 @@ describe('leadInputSchema', () => {
   })
 
   it('names every invalid field with the words of the form', () => {
-    const result = leadInputSchema.safeParse({ site: 'nope', phone: 'anna', consent: false })
+    const result = leadInputSchema.safeParse({ name: '  ', phone: 'anna', consent: false })
     expect(result.success).toBe(false)
     expect(leadFieldIssues(result.error!)).toEqual(leadFieldErrors)
     expect(leadFieldErrors.phone).toBe('Нужен номер телефона или ник в Telegram')
@@ -127,12 +136,12 @@ describe('leadInputSchema', () => {
   it('asks for both fields', () => {
     const result = leadInputSchema.safeParse({ consent: true })
     expect(result.success).toBe(false)
-    expect(Object.keys(leadFieldIssues(result.error!)).sort()).toEqual(['phone', 'site'])
+    expect(Object.keys(leadFieldIssues(result.error!)).sort()).toEqual(['name', 'phone'])
   })
 
   it('drops the fields the form no longer has', () => {
-    const parsed = leadInputSchema.parse({ ...valid, name: 'Анна', email: 'a@b.ru', about: 'x' })
-    expect(Object.keys(parsed).sort()).toEqual(['consent', 'phone', 'site'])
+    const parsed = leadInputSchema.parse({ ...valid, site: 'kofeinya.ru', email: 'a@b.ru' })
+    expect(Object.keys(parsed).sort()).toEqual(['consent', 'name', 'phone'])
   })
 
   it('keeps the trap field for the server to judge', () => {

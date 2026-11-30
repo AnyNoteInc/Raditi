@@ -217,8 +217,13 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
           epoch: 1,
           requirements: { repository: false, browser },
           memory: null,
+          // A chat without an author has no look to change (docs/plan/109-appearance.md, §C.1).
+          appearance: null,
           repository: null,
           vision: false,
+          // No switch in the workspace: the servers on by default alone — «Почта»
+          // (docs/plan/107-agent-mail.md, Пч1); «ВКонтакте» waits for its key (ВК15).
+          builtinMcp: ['mail'],
           // No scheduled run started this chat (docs/plan/82-scheduled-tasks.md, Зп27).
           unattended: false,
         })
@@ -227,6 +232,92 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
       }
     },
   )
+
+  it('admits the built-in MCP servers the workspace has on, read at every call (plan 99, ВК15; plan 107, Пч1)', async () => {
+    const turn = await chatTurnOf(false)
+    const key = { workspaceId_server: { workspaceId: fixture.workspaceId, server: 'vk' } }
+    const mail = { workspaceId_server: { workspaceId: fixture.workspaceId, server: 'mail' } }
+    try {
+      await db.workspaceBuiltinMcp.create({
+        data: { workspaceId: fixture.workspaceId, server: 'vk', enabled: true },
+      })
+      // In the order of builtinMcpServers; «Почта» is on by default.
+      expect((await store.authenticate(turn.token))?.builtinMcp).toEqual(['vk', 'mail'])
+      // Off: the next call of the same turn has it no more.
+      await db.workspaceBuiltinMcp.update({ where: key, data: { enabled: false } })
+      expect((await store.authenticate(turn.token))?.builtinMcp).toEqual(['mail'])
+      // A row of «Почта» turned off overrides its default.
+      await db.workspaceBuiltinMcp.create({
+        data: { workspaceId: fixture.workspaceId, server: 'mail', enabled: false },
+      })
+      expect((await store.authenticate(turn.token))?.builtinMcp).toEqual([])
+      await db.workspaceBuiltinMcp.update({ where: mail, data: { enabled: true } })
+      expect((await store.authenticate(turn.token))?.builtinMcp).toEqual(['mail'])
+    } finally {
+      await db.workspaceBuiltinMcp.deleteMany({ where: { workspaceId: fixture.workspaceId } })
+      await turn.cleanup()
+    }
+  })
+
+  it('reserves a letter by mail_send only to a verified author, while «Почта» is on (plan 107, Пч1, Пч2)', async () => {
+    const user = await db.user.create({
+      data: { name: 'Автор', email: `mail-${randomBytes(6).toString('hex')}@example.test` },
+    })
+    const turn = await chatTurnOf(false, user.id)
+    const post = await serve(turn.token)
+    let id = 10
+    const send = async (args: unknown) => {
+      const res = await post({
+        jsonrpc: '2.0',
+        id: id++,
+        method: 'tools/call',
+        params: { name: 'mail_send', arguments: args },
+      })
+      return res.status === 200
+        ? { status: 200, answer: JSON.parse(res.body.result.content[0].text) }
+        : { status: res.status }
+    }
+    const letter = { subject: 'Сводка за неделю', body: '# Итоги\n\n- заказов: 12' }
+    try {
+      expect(await send(letter)).toMatchObject({
+        answer: { ok: false, code: 'MAIL_EMAIL_UNVERIFIED' },
+      })
+      await db.user.update({ where: { id: user.id }, data: { emailVerified: true } })
+      const sent = await send(letter)
+      expect(sent).toMatchObject({ answer: { ok: true, status: 'queued' } })
+      // Never the address in the answer.
+      expect(JSON.stringify(sent)).not.toContain(user.email)
+      const rows = await db.mailReservation.findMany({ where: { taskId: turn.task.id } })
+      expect(rows).toEqual([
+        expect.objectContaining({
+          id: (sent as { answer: { reservationId: string } }).answer.reservationId,
+          workspaceId: fixture.workspaceId,
+          userId: user.id,
+          turnNo: 1,
+          outcome: null,
+          payload: letter,
+        }),
+      ])
+      // A recipient of the model's own is refused as a whole by the policy.
+      expect((await send({ ...letter, to: 'someone@example.test' })).status).toBe(400)
+      await send(letter)
+      await send(letter)
+      expect(await send(letter)).toMatchObject({ answer: { ok: false, code: 'MAIL_TURN_LIMIT' } })
+      // Off mid-turn: the next call of the same turn has the tool no more.
+      await db.workspaceBuiltinMcp.create({
+        data: { workspaceId: fixture.workspaceId, server: 'mail', enabled: false },
+      })
+      expect((await send(letter)).status).toBe(400)
+      expect(await db.mailReservation.count({ where: { taskId: turn.task.id } })).toBe(3)
+    } finally {
+      await app?.close()
+      app = undefined
+      await db.workspaceBuiltinMcp.deleteMany({ where: { workspaceId: fixture.workspaceId } })
+      await db.mailReservation.deleteMany({ where: { taskId: turn.task.id } })
+      await turn.cleanup()
+      await db.user.delete({ where: { id: user.id } })
+    }
+  })
 
   it('admits the memory of the chat of its author while it is on (plan 84, ПР18)', async () => {
     const user = await db.user.create({
@@ -240,6 +331,17 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
       })
       await db.user.update({ where: { id: user.id }, data: { agentMemory: false } })
       expect((await store.authenticate(turn.token))?.memory).toBeNull()
+      // The look of the author's cabinet (plan 109, §C.1): allowed without a row, apart from the
+      // memory, and off when the author turns it off.
+      expect((await store.authenticate(turn.token))?.appearance).toEqual({
+        userId: user.id,
+        agentMayChange: true,
+      })
+      await db.userAppearance.create({ data: { userId: user.id, agentMayChange: false } })
+      expect((await store.authenticate(turn.token))?.appearance).toEqual({
+        userId: user.id,
+        agentMayChange: false,
+      })
     } finally {
       await turn.cleanup()
       await db.user.delete({ where: { id: user.id } })
@@ -377,7 +479,7 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
     [false, null],
     [true, { siteUrl: null, startPath: null, controller: 'agent' }],
   ])(
-    'offers site_info alone, with nulls, and stops on revocation: browser %s',
+    'offers site_info and the built-in servers on by default, with nulls, and stops on revocation: browser %s',
     async (needs, browser) => {
       const turn = await chatTurnOf(needs)
       if (needs)
@@ -396,9 +498,10 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
       try {
         const list = await post({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
         expect(list.status).toBe(200)
+        // «Почта» is on by default (docs/plan/107-agent-mail.md, Пч1).
         expect(
           list.body.result.tools.map((tool: { name: string }) => tool.name).filter(notDocTool),
-        ).toEqual(['site_info'])
+        ).toEqual(['site_info', 'mail_send'])
         const info = await post({
           jsonrpc: '2.0',
           id: 2,

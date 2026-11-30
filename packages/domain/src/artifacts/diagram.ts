@@ -2,8 +2,8 @@ import { z } from 'zod'
 
 import { artifactRenderLimits } from './limits.ts'
 
-// «Схема» (docs/plan/88-artifacts.md, §7.13, Э11, slice 88.24; spike 7): Mermaid text rendered on the
-// server by one engine — Mermaid 12 in a Chromium of `apps/browser` — cleaned by DOMPurify and shown
+// The diagrams of chat answers (docs/plan/91-chat-diagrams.md; first made for the «Схема» artifact of
+// plan 88, §7.13, removed in plan 93, АТ3; spike 7): Mermaid text rendered on the server by one engine — Mermaid 12 in a Chromium of `apps/browser` — cleaned by DOMPurify and shown
 // as `<img>`. Pure: the text before the engine, the error for people, the contract of the route.
 
 /**
@@ -186,7 +186,7 @@ export const artifactDiagramRenderRequestSchema = z.strictObject({
   /** The page is one a workspace (§7.13): a script that ever ran draws no other client's diagram. */
   workspaceId: z.uuid(),
   source: z.string().min(1).max(artifactRenderLimits.diagramChars),
-  /** The engine; none — Mermaid, as the artifacts of «Схема» send it (plan 91, Д2). */
+  /** The engine; none — Mermaid (plan 91, Д2). */
   engine: diagramEngineSchema.optional(),
 })
 export type ArtifactDiagramRenderRequest = z.infer<typeof artifactDiagramRenderRequestSchema>

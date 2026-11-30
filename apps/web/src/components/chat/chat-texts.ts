@@ -298,6 +298,8 @@ export const paletteText = Object.freeze({
   opened: (count: number, word: string) =>
     `${count} ${word}. Стрелки вверх и вниз — выбор, Enter — выполнить, Escape — закрыть.`,
   unavailable: 'Недоступна',
+  /** The group of the enabled skills of the account (docs/plan/97-skills.md, Нв18). */
+  skills: 'Навыки',
 })
 
 export const composerText = Object.freeze({
@@ -707,6 +709,9 @@ export const dialogMenuText = Object.freeze({
   /** What the deletion leads to. */
   removeBody:
     'Чат пропадёт из списка. Если агент ещё работает, он остановится, а отложенные кредиты вернутся.',
+  /** The box under it, checked as the confirmation opens. */
+  removeArtifacts: 'Удалить и артефакты этого чата',
+  removeArtifactsHint: 'Они попадут в корзину артефактов, их можно вернуть в течение 30 дней.',
   removeConfirm: 'Удалить',
   removeKeep: 'Оставить',
 })
@@ -888,9 +893,9 @@ export const toolText = Object.freeze({
   /** The groups of the menu «+» (Ар44, board B-chat-list). */
   groups: Object.freeze({
     tools: 'Инструменты',
-    made: 'Артефакты чата · Сделаны здесь',
-    mentioned: 'Артефакты чата · Упомянуты в чате',
-    project: 'Артефакты чата · В проекте',
+    made: 'Сделано в чате',
+    mentioned: 'Упомянуто в чате',
+    project: 'Из проекта',
     files: 'Файлы чата',
   }),
   /** «Ещё N ▾»: the tabs that do not fit the strip (Ар44). */
@@ -938,7 +943,7 @@ export const documentText = Object.freeze({
   fullscreen: 'На весь экран',
   leaveFullscreen: 'Выйти из полноэкранного режима',
   newTab: 'Открыть в новой вкладке',
-  /** «Открыть как артефакт» of a `.md` or `.html` file (docs/plan/88-artifacts.md, Ар3). */
+  /** «Открыть как артефакт» of a `.md`, `.html` or `.svg` file (docs/plan/88-artifacts.md, Ар3). */
   openAsArtifact: 'Открыть как артефакт',
   openAsArtifactFailed: 'Не удалось открыть файл как артефакт.',
   publish: 'Опубликовать как страницу',

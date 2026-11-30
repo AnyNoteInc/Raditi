@@ -22,6 +22,20 @@ import {
 } from '../memory/feed.ts'
 import { memoryChangeKinds, memoryKinds } from '../memory/schemas.ts'
 import {
+  appearanceAreas,
+  appearanceChangeOutcomes,
+  appearanceChangeReasons,
+  feedAppearanceChangePayloadSchema,
+} from '../appearance/feed.ts'
+import {
+  appearancePresetIds,
+  appearanceSchemes,
+  backgroundKinds,
+  HEX,
+  motionPresetIds,
+  patternIds,
+} from '../appearance/schema.ts'
+import {
   feedRepoActionPayloadSchema,
   feedRepoChangesPayloadSchema,
   feedRepoLeftPayloadSchema,
@@ -55,7 +69,7 @@ import {
 } from '../browser/session.ts'
 import { reasoningEffortSchema, reasoningEfforts } from '../llm/model-class.ts'
 import { agentOutputLimits } from '../ports/agent-driver.ts'
-import { historicFeedCommandIds } from '../release/chat-commands.ts'
+import { historicFeedCommandIds } from '../chat/chat-commands.ts'
 import { releaseOutcomes, versionBumps, versionTagSchema } from './feed-history.ts'
 import { outboxFileNameSchema, outboxLimits } from './chat-files.ts'
 import { FEED_FAILURE_FALLBACK, feedFailureCodes } from './client-feed-failures.ts'
@@ -67,8 +81,22 @@ import {
   looksLikeSecret,
 } from './client-feed-text.ts'
 import { chatProjectSchema } from '../projects/schemas.ts'
+import {
+  feedVkActionPayloadSchema,
+  feedVkProposalPayloadSchema,
+  vkActionKinds,
+  vkActionStates,
+} from '../vk/feed.ts'
+import { vkLimits } from '../vk/limits.ts'
+import {
+  feedMailLeftPayloadSchema,
+  feedMailSentPayloadSchema,
+  mailLeftReasons,
+} from '../agent-mail/feed.ts'
+import { agentMailLimits } from '../agent-mail/limits.ts'
 import { PLAIN_CHAT, taskRequirementsSchema } from './task-requirements.ts'
 import { taskStatuses } from './task-status.ts'
+import { feedFactsPayloadSchema, readFeedFacts } from './feed-facts.ts'
 
 /**
  * The customer-facing feed of a task — docs/research/2026-10-client-feed/feed-design.md
@@ -141,6 +169,20 @@ export const feedEventTypes = [
   // turn, and one it could not (docs/plan/82-scheduled-tasks.md, Зп33, Зп35).
   'feed.schedule_change',
   'feed.schedule_left',
+  // The agent proposes a post or a reply in a VK community, and what the client's button did
+  // (docs/plan/99-vk-community.md, §3.3).
+  'feed.vk_proposal',
+  'feed.vk_action',
+  // An email the agent composed and core queued to the chat author's verified email, or why one
+  // was not sent (docs/plan/107-agent-mail.md, Пч4, Пч5).
+  'feed.mail_sent',
+  'feed.mail_left',
+  // What the end of a pass did with the changes of the cabinet's look the agent reserved
+  // (docs/plan/109-appearance.md, §C.4).
+  'feed.appearance_change',
+  // What the platform itself found unchecked in a completed turn: frames the layout check did not
+  // pass since their change, links to pages the agent did not open (plan 101, С2, ОН13).
+  'feed.facts',
 ] as const
 export type FeedEventType = (typeof feedEventTypes)[number]
 
@@ -578,6 +620,10 @@ export const feedRequestPayloadSchema = z.discriminatedUnion('kind', [
   }),
   // «Отправить сейчас» (ВВ4): a press, the words follow as `queued` once the pass has stopped.
   z.strictObject({ ...requestBase, kind: z.literal('interrupt') }),
+  // «Исправить» on a note of an artifact (docs/plan/98-quick-edits.md): an attempt of the quick
+  // task, answered by core with one model call, never by a pass of the agent. The text is what
+  // the feed of «Быстрые правки» shows: «Исправить по заметке: «…»».
+  z.strictObject({ ...requestBase, kind: z.literal('quick_edit'), text: requestText }),
 ])
 export type FeedRequestPayload = z.infer<typeof feedRequestPayloadSchema>
 
@@ -598,6 +644,8 @@ export const feedPassRequestKinds = [
 export const feedPresslessRequestKinds = [
   'command',
   'interrupt',
+  // A quick edit is answered by core, not by `turn.run` (plan 98).
+  'quick_edit',
 ] as const satisfies readonly FeedRequestPayload['kind'][]
 
 /** `feed.step` v1 — the work reached a stage. No text, no path, no counter. */
@@ -1002,6 +1050,12 @@ export const feedPayloadSchemas = Object.freeze({
   'feed.repo_action': feedRepoActionPayloadSchema,
   'feed.schedule_change': feedScheduleChangePayloadSchema,
   'feed.schedule_left': feedScheduleLeftPayloadSchema,
+  'feed.vk_proposal': feedVkProposalPayloadSchema,
+  'feed.vk_action': feedVkActionPayloadSchema,
+  'feed.mail_sent': feedMailSentPayloadSchema,
+  'feed.mail_left': feedMailLeftPayloadSchema,
+  'feed.appearance_change': feedAppearanceChangePayloadSchema,
+  'feed.facts': feedFactsPayloadSchema,
 }) satisfies Record<FeedEventType, z.ZodType>
 
 const utf8Bytes = (value: string) => new TextEncoder().encode(value).byteLength
@@ -1052,6 +1106,12 @@ export const feedRowSchemaWithin = (maxBytes: number) =>
       row('feed.repo_action', feedRepoActionPayloadSchema),
       row('feed.schedule_change', feedScheduleChangePayloadSchema),
       row('feed.schedule_left', feedScheduleLeftPayloadSchema),
+      row('feed.vk_proposal', feedVkProposalPayloadSchema),
+      row('feed.vk_action', feedVkActionPayloadSchema),
+      row('feed.mail_sent', feedMailSentPayloadSchema),
+      row('feed.mail_left', feedMailLeftPayloadSchema),
+      row('feed.appearance_change', feedAppearanceChangePayloadSchema),
+      row('feed.facts', feedFactsPayloadSchema),
     ])
     .superRefine((value, ctx) => {
       if (feedPayloadBytes(value.payload) > maxBytes)
@@ -1507,6 +1567,91 @@ const readScheduleLeft = z.object({
   reason: known(scheduleLeftReasons, 'failed' as const),
 })
 
+// The card of a VK proposal (docs/plan/99-vk-community.md, §3.3): its text and where it goes.
+const readVkProposal = z.object({
+  kind: z.enum(vkActionKinds),
+  reservedId: z.uuid(),
+  communityId: z.uuid(),
+  community: shownText(200),
+  text: z.string().min(1).max(vkLimits.postChars),
+  publishAt: z.iso.datetime({ offset: true }).nullable().optional().catch(null),
+  postId: z.number().int().positive().optional().catch(undefined),
+  commentId: z.number().int().positive().optional().catch(undefined),
+  commentUrl: z
+    .url({ protocol: /^https$/ })
+    .max(500)
+    .optional()
+    .catch(undefined),
+})
+// What the button did: a state this code does not know is not shown as done.
+const readVkAction = z.object({
+  actionId: z.uuid(),
+  reservedId: z.uuid(),
+  kind: z.enum(vkActionKinds),
+  state: known(vkActionStates, 'failed' as const),
+  url: z
+    .url({ protocol: /^https$/ })
+    .max(500)
+    .optional()
+    .catch(undefined),
+  publishAt: z.iso.datetime({ offset: true }).optional().catch(undefined),
+  error: z
+    .string()
+    .regex(/^[A-Z][A-Z0-9_]{0,39}$/)
+    .optional()
+    .catch(undefined),
+})
+
+// An email the agent sent to the chat author (docs/plan/107-agent-mail.md, Пч5).
+const readMailSent = z.object({
+  reservedId: z.uuid(),
+  subject: shownText(agentMailLimits.subjectChars),
+  preview: shownText(agentMailLimits.previewChars),
+})
+// An email the end of a pass did not send: an unknown reason becomes `failed`.
+const readMailLeft = z.object({
+  reason: known(mailLeftReasons, 'failed' as const),
+})
+// A change of the cabinet's look (plan 109, §C.4): an outcome this code does not know says the
+// less — left; an area, a ready look or a kind it does not know is left out of the words.
+const knownOrNull = <T extends string>(values: readonly T[]) =>
+  z.unknown().transform((value): T | null => values.find((item) => item === value) ?? null)
+const readAppearanceChange = z
+  .object({
+    changeId: z.uuid(),
+    outcome: known(appearanceChangeOutcomes, 'left' as const),
+    // A reason this code does not know is left out: a card left without one says the answer broke off.
+    reason: z
+      .unknown()
+      .optional()
+      .transform((value) => appearanceChangeReasons.find((item) => item === value)),
+    areas: z
+      .array(z.unknown())
+      .max(20)
+      .transform((areas) =>
+        areas.flatMap((area) => appearanceAreas.filter((item) => item === area)),
+      ),
+    preset: knownOrNull(appearancePresetIds),
+    scheme: knownOrNull(appearanceSchemes),
+    background: z
+      .object({
+        kind: z.enum(backgroundKinds),
+        preset: z.enum(motionPresetIds).optional().catch(undefined),
+        pattern: z.enum(patternIds).optional().catch(undefined),
+      })
+      .nullable()
+      .catch(null),
+    swatches: z
+      .object({
+        light: z.array(z.string().regex(HEX)).length(4),
+        dark: z.array(z.string().regex(HEX)).length(4),
+      })
+      .nullable()
+      .catch(null),
+    adjusted: z.number().int().min(0).max(64).catch(0),
+  })
+  .transform(({ reason, ...rest }) => (reason === undefined ? rest : { ...rest, reason }))
+
 const readCancelled = z.object({
   turn: turnNo.nullable(),
   /** null — a way of cancelling added later: the plate is shown without a reason. */
@@ -1579,6 +1724,12 @@ export type FeedEvent =
   | ({ type: 'feed.repo_action' } & z.infer<typeof readRepoAction>)
   | ({ type: 'feed.schedule_change' } & z.infer<typeof readScheduleChange>)
   | ({ type: 'feed.schedule_left' } & z.infer<typeof readScheduleLeft>)
+  | ({ type: 'feed.vk_proposal' } & z.infer<typeof readVkProposal>)
+  | ({ type: 'feed.vk_action' } & z.infer<typeof readVkAction>)
+  | ({ type: 'feed.mail_sent' } & z.infer<typeof readMailSent>)
+  | ({ type: 'feed.mail_left' } & z.infer<typeof readMailLeft>)
+  | ({ type: 'feed.appearance_change' } & z.infer<typeof readAppearanceChange>)
+  | ({ type: 'feed.facts' } & z.infer<typeof readFeedFacts>)
   | { type: 'newer' }
   | { type: 'unreadable' }
   | { type: 'skipped' }
@@ -1777,6 +1928,32 @@ const readers: Record<FeedEventType, Record<number, Reader>> = {
     1: (payload) =>
       readWith(readScheduleLeft, payload, (data) => ({ type: 'feed.schedule_left', ...data })),
   },
+  'feed.vk_proposal': {
+    1: (payload) =>
+      readWith(readVkProposal, payload, (data) => ({ type: 'feed.vk_proposal', ...data })),
+  },
+  'feed.vk_action': {
+    1: (payload) =>
+      readWith(readVkAction, payload, (data) => ({ type: 'feed.vk_action', ...data })),
+  },
+  'feed.mail_sent': {
+    1: (payload) =>
+      readWith(readMailSent, payload, (data) => ({ type: 'feed.mail_sent', ...data })),
+  },
+  'feed.mail_left': {
+    1: (payload) =>
+      readWith(readMailLeft, payload, (data) => ({ type: 'feed.mail_left', ...data })),
+  },
+  'feed.appearance_change': {
+    1: (payload) =>
+      readWith(readAppearanceChange, payload, (data) => ({
+        type: 'feed.appearance_change',
+        ...data,
+      })),
+  },
+  'feed.facts': {
+    1: (payload) => readWith(readFeedFacts, payload, (data) => ({ type: 'feed.facts', ...data })),
+  },
 }
 
 export const isFeedEventType = (type: string): type is FeedEventType =>
@@ -1848,5 +2025,10 @@ export const feedTaskHeadSchema = z.strictObject({
    * or a head built before projects.
    */
   project: chatProjectSchema.nullable().default(null),
+  /**
+   * The service chat «Быстрые правки» (docs/plan/98-quick-edits.md, БПр17): a journal of the quick
+   * edits, which takes no words. A head built without it is a chat.
+   */
+  quick: z.boolean().default(false),
 })
 export type FeedTaskHead = z.infer<typeof feedTaskHeadSchema>

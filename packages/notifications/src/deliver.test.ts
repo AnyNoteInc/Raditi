@@ -265,3 +265,26 @@ describe('deliverNotification', () => {
     ).rejects.toThrow('SendSay is down')
   })
 })
+
+describe('the letter of the agent', () => {
+  it('sends it as the agent-letter template to the address of the payload', async () => {
+    const { mailer, sendMail } = fakeMailer()
+    const data = {
+      subject: 'Сводка за неделю',
+      body: 'Продажи выросли.',
+      chatUrl: 'https://raditi.ru/chats/0199a3f2-0000-7000-8000-000000000001',
+      settingsUrl: 'https://raditi.ru/settings/builtin-mcp',
+    }
+
+    await deliverNotification(
+      { type: 'agent.letter', payload: { to: 'owner@example.ru', ...data } },
+      { mailer },
+    )
+
+    expect(sendMail).toHaveBeenCalledExactlyOnceWith({
+      kind: 'agent-letter',
+      to: 'owner@example.ru',
+      data,
+    })
+  })
+})

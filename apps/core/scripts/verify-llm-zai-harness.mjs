@@ -199,7 +199,7 @@ export async function createZaiHarness(ctx, { offer, workspaceId }) {
   const driver = createOpencodeDriver({ image: `raditi-p3verify-cli@${imageId}` })
   const tools = await productionMcpTools()
   const version = await dockerCommand(['exec', cli.containerName, 'opencode', '--version'])
-  assert.equal(version.stdout.trim(), '1.18.34', 'The CLI image holds another OpenCode')
+  assert.equal(version.stdout.trim(), 'opencode v2.4.2', 'The CLI image holds another OpenCode')
   const instructionsMarker = `B13_ZAI_INSTRUCTIONS_${promptMarker.slice(-12)}`
   const instructions = `# Raditi platform rules (synthetic)\n${instructionsMarker}: work only inside the repository.\n`
   // The search is not blind to the session database of the CLI, the one thing a turn leaves to
@@ -281,15 +281,16 @@ fs.writeFileSync(process.argv[1],Buffer.concat([Buffer.from('SQLite format 3\0\0
     for (const line of result.lines) {
       const error = line?.type === 'error' ? line.error : undefined
       if (!error) continue
-      // A refused request carries the body of the answer; a refusal inside a stream is the
-      // error object itself, as JSON in the message.
-      if (error.name === 'APIError')
+      // OpenCode 2.4.2: a refused request carries its status and the body of the answer; a
+      // refusal inside a stream comes with status 200 and the gateway's error, `{ error }`, as the body
+      // (docs/plan/105-opencode-v2-spike.md, point 8).
+      if (typeof error.status === 'number' && error.status !== 200)
         refusals.push({
-          status: error.data?.statusCode,
-          body: String(error.data?.responseBody ?? ''),
-          message: String(error.data?.message ?? ''),
+          status: error.status,
+          body: String(error.response?.body ?? ''),
+          message: String(error.message ?? ''),
         })
-      else refusals.push({ stream: String(error.data?.message ?? '') })
+      else refusals.push({ stream: String(error.response?.body ?? error.message ?? '') })
     }
     const after = await zai()
     const requests = after.requests.slice(before.requests.length)

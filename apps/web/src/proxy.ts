@@ -41,14 +41,15 @@ export const config = {
   // API routes or assets either. Next copies the body of a request that passes the proxy into
   // memory up to `proxyClientMaxBodySize` (1 MB, next.config.ts) before any check of the route,
   // and hands the route only that much: a message's attachment and a project's file (up to
-  // 20 MiB) and the avatar (5 MiB) arrived cut off. Dictation (960 000 bytes) fits, but is read
-  // after the route's own checks only without the proxy. These four stream the body after their
+  // 20 MiB), the avatar (5 MiB) and a background picture (10 MiB, docs/plan/109-appearance.md,
+  // §E.8) arrived cut off. Dictation (960 000 bytes) fits, but is read
+  // after the route's own checks only without the proxy. These routes stream the body after their
   // session, Origin, consent and size checks and answer the domain of pages themselves
-  // (server/cabinet-only.ts) — the same four Traefik keeps out of its body limit
+  // (server/cabinet-only.ts) — the same ones Traefik keeps out of its body limit
   // (infra/app/traefik/dynamic/raditi.yml, `web-api-body`). Only the exact paths of the routes are
   // left out: any other path, `/api/attachments/x/y` included, still gets the proxy's 404 on the
   // domain of pages. Next takes only a literal here; proxy.test.ts compiles it as Next does.
   matcher: [
-    '/((?!api/(?:(?:attachments|project-files|artifact-files)/[^/]+$|profile/avatar$|speech$)).*)',
+    '/((?!api/(?:(?:attachments|project-files|artifact-files)/[^/]+$|profile/avatar$|appearance/images$|speech$|skills/upload$)).*)',
   ],
 }

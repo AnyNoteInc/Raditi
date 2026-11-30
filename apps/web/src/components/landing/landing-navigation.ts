@@ -3,8 +3,9 @@
  * being read, the column «Продукт» of the footer leads to them from every public page.
  */
 export const landingNavigation = [
-  { href: '#demo', label: 'Пример' },
-  { href: '#possibilities', label: 'Возможности' },
+  { href: '#power', label: 'Возможности' },
+  { href: '#examples', label: 'Примеры' },
+  { href: '#how', label: 'Контроль' },
   { href: '#pricing', label: 'Тарифы' },
   { href: '#faq', label: 'Вопросы' },
 ] as const

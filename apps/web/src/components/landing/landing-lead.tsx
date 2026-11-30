@@ -17,20 +17,18 @@ const CAPTCHA_HEADER = 'x-captcha-response'
 
 type Values = Record<Exclude<LeadField, 'consent'>, string> & { consent: boolean; check: string }
 
-const empty: Values = { site: '', phone: '', consent: false, check: '' }
+const empty: Values = { name: '', phone: '', consent: false, check: '' }
 
-// Two fields (the owner, 13.11.2026): the fewer a form asks, the more people finish it. The name
-// and the task are asked when we get in touch. The first is still the site of the business —
-// `leadInputSchema` of the domain takes a host name — but the lead no longer connects it (plan 83):
-// it tells us who to call and what the business does.
+// Two fields (the owner, 13.11.2026): the fewer a form asks, the more people finish it. Since
+// 29.11.2026 the first is the name instead of the site of the business (docs/plan/103): it tells us
+// how to greet the visitor; the task is asked when we get in touch.
 const fields = [
   {
-    key: 'site',
-    label: 'Сайт компании',
+    key: 'name',
+    label: 'Имя',
     type: 'text',
-    autoComplete: 'url',
-    inputMode: 'url',
-    placeholder: 'kofeinya.ru',
+    autoComplete: 'name',
+    placeholder: 'Анна',
   },
   {
     key: 'phone',
@@ -41,8 +39,6 @@ const fields = [
     placeholder: '+7 900 000-00-00',
   },
 ] as const
-
-type Sent = { site: string }
 
 /** What the server said, read without trusting its shape. */
 function serverAnswer(body: unknown): {
@@ -80,7 +76,7 @@ export function LandingLead({
   const [tried, setTried] = useState(false)
   const [failure, setFailure] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
-  const [sent, setSent] = useState<Sent | null>(null)
+  const [sent, setSent] = useState(false)
   const doneRef = useRef<HTMLHeadingElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
@@ -136,7 +132,7 @@ export function LandingLead({
         setFailure(answer.message ?? 'Не удалось отправить заявку. Попробуйте ещё раз.')
         return
       }
-      setSent({ site: values.site.trim() })
+      setSent(true)
       setValues(empty)
       setTried(false)
       setErrors({})
@@ -186,8 +182,8 @@ export function LandingLead({
           <p className={styles.lede}>
             {nbsp(
               isGuest
-                ? `Оставьте сайт компании и телефон — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами, а ${signupGiftCredits} кредитов на них придут вместе с регистрацией.`
-                : 'Оставьте сайт компании и телефон — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами.',
+                ? `Оставьте имя и телефон или Telegram — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами, а ${signupGiftCredits} кредитов на них придут вместе с регистрацией.`
+                : 'Оставьте имя и телефон или Telegram — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами.',
             )}
           </p>
           <ol className={styles.steps} role="list">
@@ -240,7 +236,7 @@ export function LandingLead({
                     : 'Свяжемся с вами и поможем начать. Это бесплатно.',
                 )}
               </p>
-              <button type="button" className={styles.again} onClick={() => setSent(null)}>
+              <button type="button" className={styles.again} onClick={() => setSent(false)}>
                 Отправить ещё одну
               </button>
             </div>

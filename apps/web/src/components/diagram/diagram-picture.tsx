@@ -6,11 +6,11 @@ import CircularProgress from '@mui/material/CircularProgress'
 import Typography from '@mui/material/Typography'
 import { useMemo, useState } from 'react'
 
+import { radius } from '@/lib/look'
 import { downloadBlob, pictureFileName, svgDataUrl, svgToPng } from '@/lib/svg-picture'
 
-// A diagram the server drew, as the cabinet shows it — of «Схема» (docs/plan/88-artifacts.md, §7.7)
-// and of an answer in the chat (docs/plan/91-chat-diagrams.md, Д1): the clean SVG as `<img>` sized
-// by its viewBox on white, «Скачать SVG», «Скачать PNG» and its text; no engine runs here.
+// A diagram of an answer in the chat the server drew, as the cabinet shows it (docs/plan/
+// 91-chat-diagrams.md, Д1): the clean SVG as `<img>` sized by its viewBox on white, «Скачать SVG», «Скачать PNG» and its text; no engine runs here.
 
 /**
  * How often the cabinet asks again while core draws a diagram: every 1.5 s for the first minute,
@@ -71,10 +71,10 @@ export function DiagramText({
         p: 1.5,
         maxHeight: 420,
         overflow: 'auto',
-        borderRadius: '8px',
+        borderRadius: radius(8),
         bgcolor: 'background.paper',
-        fontFamily: '"JetBrains Mono Variable", monospace',
-        fontSize: 12,
+        fontFamily: 'var(--look-font-mono, ui-monospace, monospace)',
+        fontSize: '0.75rem',
         whiteSpace: 'pre-wrap',
         wordBreak: 'break-word',
       }}
@@ -122,7 +122,7 @@ export function DiagramImage({
   const src = useMemo(() => svgDataUrl(svg), [svg])
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <Box sx={{ overflowX: 'auto', bgcolor: '#ffffff', borderRadius: '12px', p: 2 }}>
+      <Box sx={{ overflowX: 'auto', bgcolor: '#ffffff', borderRadius: radius(12), p: 2 }}>
         <Box
           component="img"
           src={src}

@@ -363,6 +363,67 @@ describe('TelegramJobs.deliver', () => {
     )
   })
 
+  it('tells a change of the look with the way to the cabinet (docs/plan/109-appearance.md, §C.6)', async () => {
+    const card = (id: bigint, payload: Record<string, unknown>) => ({
+      id,
+      type: 'feed.appearance_change',
+      payload: {
+        v: 1,
+        changeId: `0199a3f2-0000-7000-8000-0000000c000${id}`,
+        areas: [],
+        preset: null,
+        scheme: null,
+        background: null,
+        swatches: null,
+        adjusted: 0,
+        ...payload,
+      },
+    })
+    const swatches = {
+      light: ['#fff8ec', '#fffcf5', '#2f8f5b', '#241710'],
+      dark: ['#241710', '#352217', '#2fd4a3', '#fff1de'],
+    }
+    const h = harness({
+      events: [
+        result,
+        card(3n, {
+          outcome: 'applied',
+          areas: ['scheme', 'colors'],
+          scheme: 'dark',
+          background: { kind: 'solid' },
+          swatches,
+        }),
+        card(4n, {
+          outcome: 'proposed',
+          reason: 'not_asked',
+          areas: ['background'],
+          background: { kind: 'motion', preset: 'aurora' },
+          swatches,
+        }),
+        card(5n, { outcome: 'left', reason: 'failed' }),
+      ],
+    })
+    await h.jobs.deliver({ taskId: TASK, kind: 'answered', attempt: 1, turnNo: 2 })
+    expect(h.prisma.taskEvent.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          type: { in: expect.arrayContaining(['feed.appearance_change']) },
+        }),
+      }),
+    )
+    const text = h.sent.map((sent) => sent.text).join('\n')
+    expect(text).toContain(
+      'Оформление кабинета изменено: тёмная схема и цвета. Вернуть как было можно в кабинете.',
+    )
+    expect(text).toContain(
+      'Агент предлагает новое оформление кабинета. Посмотреть и применить можно в кабинете.',
+    )
+    expect(text).toContain('Оформление не изменено: ответ агента оборвался.')
+    expect(h.sent.at(-1)?.keyboard).toEqual([
+      [{ text: 'Открыть в кабинете', url: `https://raditi.example.ru/chats/${TASK}` }],
+    ])
+  })
+
   it('names an artifact only of the chat’s own client, another’s as «Артефакт обновлён» (plan 88, Ар55)', async () => {
     const own = '0199a3f2-0000-7000-8000-0000000a0001'
     const foreign = '0199a3f2-0000-7000-8000-0000000a0002'
@@ -375,7 +436,7 @@ describe('TelegramJobs.deliver', () => {
     const h = harness({
       events: [
         result,
-        row(3n, own, 'table', true),
+        row(3n, own, 'slides', true),
         row(4n, foreign, 'document', false),
         row(5n, gone, 'document', false),
       ],
@@ -393,7 +454,7 @@ describe('TelegramJobs.deliver', () => {
     })
     await h.jobs.deliver({ taskId: TASK, kind: 'answered', attempt: 1, turnNo: 2 })
     const text = h.sent.at(-1)?.text ?? ''
-    expect(text).toContain('Создана таблица «Прайс»')
+    expect(text).toContain('Создана презентация «Прайс»')
     expect(text).not.toContain('Чужой план')
     expect(text).not.toContain('Удалённый')
     expect(text.match(/Артефакт обновлён/g)).toHaveLength(2)
@@ -452,7 +513,9 @@ describe('TelegramJobs.deliver of a row told alone (docs/plan/82-scheduled-tasks
           id: 31n,
           taskId: TASK,
           clientVisible: true,
-          type: { in: ['feed.schedule_change', 'feed.schedule_left'] },
+          type: {
+            in: ['feed.schedule_change', 'feed.schedule_left', 'feed.mail_sent', 'feed.mail_left'],
+          },
         },
       }),
     )
@@ -477,6 +540,48 @@ describe('TelegramJobs.deliver of a row told alone (docs/plan/82-scheduled-tasks
       }),
     ).toBe('skipped')
     expect(none.sent).toEqual([])
+  })
+})
+
+describe('TelegramJobs.deliver of an email of the agent (docs/plan/107-agent-mail.md, Пч5)', () => {
+  const told = async (type: string, payload: Record<string, unknown>) => {
+    const h = harness({})
+    h.prisma.taskEvent.findFirst.mockResolvedValueOnce({
+      id: 41n,
+      type,
+      payload,
+      createdAt: new Date('2026-11-30T09:00:00Z'),
+    } as never)
+    expect(
+      await h.jobs.deliver({
+        taskId: TASK,
+        kind: 'answered',
+        attempt: 1,
+        turnNo: 2,
+        eventId: '41',
+      }),
+    ).toBe('sent')
+    expect(h.sent).toHaveLength(1)
+    return h.sent[0]!.text
+  }
+
+  it('tells the email sent in one line, its subject escaped, never the address', async () => {
+    const text = await told('feed.mail_sent', {
+      v: 1,
+      reservedId: '0199a000-0000-7000-8000-0000000000e1',
+      subject: 'Цены <b>новые</b> & скидки',
+      preview: 'Здравствуйте! Вот новые цены.',
+    })
+    expect(text).toBe(
+      '✉️ Письмо «Цены &lt;b&gt;новые&lt;/b&gt; &amp; скидки» уходит на вашу почту.',
+    )
+    expect(text).not.toContain('@')
+  })
+
+  it('tells why an email was not sent', async () => {
+    expect(await told('feed.mail_left', { v: 1, reason: 'limit' })).toBe(
+      'Письмо не отправлено: исчерпан суточный лимит писем.',
+    )
   })
 })
 

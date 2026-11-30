@@ -1,6 +1,7 @@
 import { artifactKindSpecOf } from '@repo/domain/artifacts'
 import { documentKindOf } from '@repo/domain/tasks/chat-documents'
-import type { TaskStatus } from '@repo/domain'
+import { feedFactsText } from '@repo/domain/tasks/client-feed-labels'
+import { factsInTheirTurns, type TaskStatus } from '@repo/domain'
 import { terminalTaskStatuses } from '@repo/domain/tasks/task-status'
 
 import type { FeedHeadState } from './feed-state'
@@ -29,6 +30,12 @@ export type FeedEntry =
    * begun earlier has its card too.
    */
   | { kind: 'agentDocs'; key: string; docIds: string[] }
+  /**
+   * The canvases, slides and images a turn made or changed (`feed.artifact`, plan 88, Ар46;
+   * docs/plan/93-artifacts-trim.md, АТ9): one compact card after the answer of the turn, so a
+   * phone that opens no tab by itself shows them too.
+   */
+  | { kind: 'agentArtifacts'; key: string; artifacts: { id: string; kind: string }[] }
   /** The stages of a finished turn, folded into «Агент работал …». */
   | { kind: 'worked'; key: string; turn: number; steps: StepRow[]; seconds: number }
 
@@ -110,9 +117,12 @@ export function stopRequested(
  * The entries of the feed: every row as it is, except the stages. The stages of a turn are
  * folded into one line at the place of its first stage, with the time the turn worked — from the
  * first stage to the row that ended the turn. The stages of the turn at work stay in the live
- * block and are not repeated here. A stage the reader does not know (`skipped`) is left out.
+ * block and are not repeated here. A stage the reader does not know (`skipped`) is left out. A line
+ * of the platform that came after the client's next words (the audit of claims answers up to 30 s
+ * after the turn) stands in its own turn (plan 102, И4).
  */
-export function feedEntries(rows: readonly FeedRow[], head: FeedHeadState | null): FeedEntry[] {
+export function feedEntries(feedRows: readonly FeedRow[], head: FeedHeadState | null): FeedEntry[] {
+  const rows = factsInTheirTurns(feedRows)
   const liveTurn = head !== null && LIVE.includes(head.task.status) ? head.task.turnNo : Number.NaN
   const byTurn = new Map<number, StepRow[]>()
   for (const row of rows) {
@@ -128,6 +138,8 @@ export function feedEntries(rows: readonly FeedRow[], head: FeedHeadState | null
   let turnDocsKey = ''
   // The documents of the card placed last: `feed.artifact` after the same answer names them again.
   let lastCard: string[] = []
+  // The canvases, slides and images of the answer placed last: told once after one answer.
+  let lastFrames: string[] = []
   const flushDocs = () => {
     if (turnDocs.length === 0) return
     entries.push({ kind: 'agentDocs', key: `docs-${turnDocsKey}`, docIds: turnDocs })
@@ -136,12 +148,25 @@ export function feedEntries(rows: readonly FeedRow[], head: FeedHeadState | null
   }
   rows.forEach((row, index) => {
     if (row.type === 'skipped') return
+    // A line of the platform with nothing to tell (plan 101, С2) takes no place in the list.
+    if (row.type === 'feed.facts' && feedFactsText(row) === '') return
     // A document begun or changed (docs/plan/69-pages.md, Ст22): no entry of its own, and never
     // the end of a turn's work.
     // An artifact shown as Markdown (plan 88, Ар46) stands after the answer of its turn: it joins
     // the card that answer already placed, or makes one of its own there — never the next turn's.
     if (row.type === 'feed.artifact') {
-      const docId = artifactKindSpecOf(row.kind)?.view === 'markdown' ? row.artifactId : null
+      const view = artifactKindSpecOf(row.kind)?.view
+      if (view === 'canvas') {
+        if (lastFrames.includes(row.artifactId)) return
+        lastFrames = [...lastFrames, row.artifactId]
+        const previous = entries.at(-1)
+        const shown = { id: row.artifactId, kind: row.kind }
+        if (previous?.kind === 'agentArtifacts') previous.artifacts.push(shown)
+        else
+          entries.push({ kind: 'agentArtifacts', key: `artifacts-${row.id}`, artifacts: [shown] })
+        return
+      }
+      const docId = view === 'markdown' ? row.artifactId : null
       if (docId === null || lastCard.includes(docId) || turnDocs.includes(docId)) return
       if (turnDocs.length > 0) {
         turnDocs.push(docId)
@@ -156,7 +181,10 @@ export function feedEntries(rows: readonly FeedRow[], head: FeedHeadState | null
       if (!turnDocs.includes(row.docId)) turnDocs.push(row.docId)
       return
     }
-    if (row.type === 'feed.request') lastCard = []
+    if (row.type === 'feed.request') {
+      lastCard = []
+      lastFrames = []
+    }
     if (!isStep(row)) {
       entries.push({ kind: 'row', key: row.id, row })
       if (TURN_ENDS.has(row.type)) flushDocs()

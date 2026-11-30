@@ -97,7 +97,11 @@ export function TelegramSettings() {
   const linked = status.data?.linked ?? null
   return (
     <Box component="section" aria-labelledby="telegram-title" sx={{ p: { xs: 2.5, sm: 4 } }}>
-      <Typography id="telegram-title" component="h2" sx={{ fontWeight: 600, fontSize: 17 }}>
+      <Typography
+        id="telegram-title"
+        component="h2"
+        sx={{ fontWeight: 600, fontSize: '1.0625rem' }}
+      >
         {telegramSettingsText.title}
       </Typography>
       <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5, maxWidth: 520 }}>
@@ -114,7 +118,7 @@ export function TelegramSettings() {
             spacing={2}
             sx={{ mt: 2, alignItems: 'center', justifyContent: 'space-between' }}
           >
-            <Typography sx={{ fontSize: 15 }}>
+            <Typography sx={{ fontSize: '0.9375rem' }}>
               {telegramSettingsText.linked(linked.username)}
             </Typography>
             <Button
@@ -132,7 +136,7 @@ export function TelegramSettings() {
             sx={{ alignItems: 'flex-start', justifyContent: 'space-between', mt: 2 }}
           >
             <Box sx={{ maxWidth: 520 }}>
-              <Typography id={ids.notify} sx={{ fontWeight: 500, fontSize: 15 }}>
+              <Typography id={ids.notify} sx={{ fontWeight: 500, fontSize: '0.9375rem' }}>
                 {telegramSettingsText.notify}
               </Typography>
               <Typography

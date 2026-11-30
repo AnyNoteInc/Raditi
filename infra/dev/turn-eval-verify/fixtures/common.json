@@ -1,0 +1,36 @@
+{
+  "search": [
+    {
+      "id": "wiki-ai",
+      "keywords": ["искусственный интеллект", "википеди"],
+      "min": 1,
+      "results": [
+        {
+          "title": "Искусственный интеллект — Википедия",
+          "url": "https://ru.wikipedia.org/wiki/Искусственный_интеллект",
+          "passages": [
+            "Искусственный интеллект — свойство систем выполнять творческие функции, которые традиционно считаются прерогативой человека."
+          ]
+        }
+      ]
+    }
+  ],
+  "pages": {
+    "https://ru.wikipedia.org/wiki/Искусственный_интеллект": {
+      "site": "ru.wikipedia.org",
+      "title": "Искусственный интеллект",
+      "body": [
+        "Искусственный интеллект (ИИ) — свойство интеллектуальных систем выполнять творческие функции, которые традиционно считаются прерогативой человека.",
+        "Термин предложил Джон Маккарти в 1956 году."
+      ]
+    },
+    "https://en.wikipedia.org/wiki/Vibe_coding": {
+      "site": "en.wikipedia.org",
+      "title": "Vibe coding",
+      "body": [
+        "Vibe coding is a software development practice in which a person describes a problem to a large language model and accepts the code it writes.",
+        "The term was coined by Andrej Karpathy in February 2025."
+      ]
+    }
+  }
+}

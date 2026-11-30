@@ -1,4 +1,4 @@
-import { amountRubSchema } from '@repo/domain'
+import { agentMailBodySchema, agentMailSubjectSchema, amountRubSchema } from '@repo/domain'
 import { z } from 'zod'
 
 // Links end up in href attributes: only http(s), never javascript: or data:.
@@ -137,10 +137,21 @@ export const mailDataSchemas = {
   // safe, the kind as a word, never a title or anything of the artifact.
   'artifact-invite': z.object({
     inviterName: recipientName,
-    /** «документ», «макет», «таблицу»… — the accusative of the kind. */
-    kindWord: z.enum(['документ', 'макет', 'таблицу', 'холст', 'фирменный стиль', 'артефакт']),
+    /** «документ», «холст», «презентацию»… — the accusative of the kind (plan 93: four kinds). */
+    kindWord: z.enum(['документ', 'холст', 'презентацию', 'изображение', 'артефакт']),
     /** «Приглашения» in the cabinet: after sign-in with this address. */
     url: httpUrl,
+  }),
+  // A letter the agent composed at the client's request (docs/plan/107-agent-mail.md, Пч7): only
+  // ever to the verified address of the chat's author. Its subject is one line without control
+  // characters; its body is escaped and only a safe subset of Markdown becomes markup.
+  'agent-letter': z.object({
+    subject: agentMailSubjectSchema,
+    body: agentMailBodySchema,
+    /** The chat the letter was asked in. */
+    chatUrl: httpUrl,
+    /** «Настройки → Встроенные MCP», where the agent's letters are turned off. */
+    settingsUrl: httpUrl,
   }),
 }
 

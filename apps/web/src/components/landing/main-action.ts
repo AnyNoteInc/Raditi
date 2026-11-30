@@ -19,7 +19,7 @@ export const mainAction = (isGuest: boolean) =>
 export const MAIN_ACTION_SHORT = 'Начать'
 
 /** When a tariff is chosen: the last words under the action, whoever reads them. */
-const PLAN_LATER = 'Тариф выберете позже.'
+export const PLAN_LATER = 'Тариф выберете позже.'
 
 /**
  * The line under the main action where it stands below the tariffs: what the action gives before

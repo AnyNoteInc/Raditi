@@ -4,6 +4,7 @@ import {
   applyArtifactOps,
   artifactCopySource,
   createArtifact,
+  emptyArtifactTrash,
   listArtifacts,
   readArtifact,
   restoreArtifact,
@@ -19,6 +20,8 @@ import {
   artifactKindRefused,
   artifactNotFound,
   artifactTemplateOf,
+  slidesThemeBlock,
+  type ArtifactTemplateBlock,
 } from '@repo/domain/artifacts'
 
 import { personalWorkspaceOf } from '../chat/dialog-lock.ts'
@@ -35,9 +38,15 @@ export async function galleryOf(
     kind?: string | null | undefined
     projectId?: string | null | undefined
     sort?: ArtifactGallerySort | undefined
+    limit?: number | undefined
+    cursor?: { id: string; updatedAt: string; title: string } | null | undefined
   },
 ) {
-  const rows = await listArtifacts(db, input)
+  const { cursor, ...rest } = input
+  const rows = await listArtifacts(db, {
+    ...rest,
+    after: cursor ? { ...cursor, updatedAt: new Date(cursor.updatedAt) } : null,
+  })
   return rows.map((row) => ({
     ...row,
     createdAt: row.createdAt.toISOString(),
@@ -90,10 +99,13 @@ export async function createGalleryArtifact(
     projectId: input.projectId,
     actor,
   })
-  if (template !== null && template.blocks.length > 0) {
+  // An empty deck starts with its theme, as a template's does (docs/plan/93-artifacts-trim.md, АТ8).
+  const start: readonly ArtifactTemplateBlock[] =
+    template?.blocks ?? (input.kind === 'slides' ? [slidesThemeBlock] : [])
+  if (start.length > 0) {
     // The last block written at each level: the next one of that level goes after it.
     const lastOf = new Map<string | null, string>()
-    const ops = template.blocks.map((block, index) => {
+    const ops = start.map((block, index) => {
       // A document's sections keep the keys `s1…` of plan 88.9; the other parts are `b1…`; a
       // canvas names its screens and their parts itself (slice 88.15).
       const key = block.key ?? `${block.kind === 'section' ? 's' : 'b'}${index + 1}`
@@ -128,6 +140,10 @@ export const restoreGalleryArtifact = (
   db: PrismaClient,
   input: { userId: string; artifactId: string },
 ) => restoreArtifact(db, input)
+
+/** «Очистить корзину»: everything in the user's trash goes for good (the collector takes it). */
+export const emptyGalleryTrash = (db: PrismaClient, input: { userId: string }) =>
+  emptyArtifactTrash(db, input)
 
 /** A batch of a copy stays well under the limits of a batch (§7.2: 50 operations, 90 KiB). */
 const COPY_OPS = 40

@@ -11,7 +11,7 @@ import Select from '@mui/material/Select'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import { DocumentMarkdown, markdownTitleOf } from '@repo/doc-render/markdown'
-import { artifactImportKindOf, artifactKindCreatable } from '@repo/domain/artifacts'
+import { artifactImportKindOf } from '@repo/domain/artifacts'
 import { PAGE_SANDBOX } from '@repo/domain/pages'
 import {
   chatDocumentsOf,
@@ -29,6 +29,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import {
   agentDocEntry,
@@ -38,6 +39,7 @@ import {
   AgentDocumentView,
 } from './agent-document'
 import { documentText } from './chat-texts'
+import { documentWindowHref, type DocumentTarget } from './document-target'
 import { taskFileHref } from './feed-file'
 
 // «Документы» beside the chat (docs/plan/67-agent-documents.md, Д4–Д7): the pages and the text
@@ -47,24 +49,11 @@ import { taskFileHref } from './feed-file'
 // page is framed from the domain of pages, in an opaque origin; a text document is drawn here by
 // `DocumentMarkdown`.
 
-/** A document asked for from outside the tab: an arrival, «Открыть» of a card, a new tab. */
-export interface DocumentTarget {
-  name: string
-  /** A version; null — the latest. */
-  fileId: string | null
-  /** A new value opens it again, the same document too. */
-  seq: number
-}
-
 interface Entry {
   name: string
   fileId: string | null
   anchor: string | null
 }
-
-/** Where a document opens in a tab of its own: the window of the cabinet (Д4). */
-export const documentWindowHref = (taskId: string, fileId: string): string =>
-  `/chats/${encodeURIComponent(taskId)}/documents/${encodeURIComponent(fileId)}`
 
 const imageHref = (taskId: string, fileId: string) => `${taskFileHref(taskId, fileId)}/image`
 
@@ -317,7 +306,7 @@ export function DocumentsPane({
             py: 0.75,
             borderRadius: '999px',
             bgcolor: 'var(--mui-palette-action-hover)',
-            fontSize: 14,
+            fontSize: '0.875rem',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -340,7 +329,7 @@ export function DocumentsPane({
             inputProps={{
               'aria-label': documentText.versionOf(version.number, document.versions.length),
             }}
-            sx={{ flexShrink: 0, fontSize: 14 }}
+            sx={{ flexShrink: 0, fontSize: '0.875rem' }}
           >
             {document.versions.map((one, index) => (
               <MenuItem key={one.fileId} value={one.fileId} sx={{ minHeight: 44 }}>
@@ -375,7 +364,7 @@ export function DocumentsPane({
           href={taskFileHref(taskId, fileId)}
           download={document.name}
         />
-        {artifactKindCreatable(artifactImportKindOf(document.name) ?? '') ? (
+        {artifactImportKindOf(document.name) !== null ? (
           <OpenAsArtifact taskId={taskId} fileId={fileId} />
         ) : null}
         {onPublish ? (
@@ -459,8 +448,9 @@ export function DocumentsPane({
 
 /** The title of the document: its `# …` once its text is read, its name before that. */
 /**
- * «Открыть как артефакт» (docs/plan/88-artifacts.md, Ар3; slice 88.12): a `.md` or `.html` file of
- * the chat becomes a document or a mockup the client edits together with the agent.
+ * «Открыть как артефакт» (docs/plan/88-artifacts.md, Ар3; docs/plan/93-artifacts-trim.md, АТ6): a
+ * `.md` file of the chat becomes a document, an `.html`, `.htm` or `.svg` one a canvas of one screen,
+ * which the client edits together with the agent.
  */
 function OpenAsArtifact({ taskId, fileId }: { taskId: string; fileId: string }) {
   const trpc = useTRPC()
@@ -530,9 +520,9 @@ function DocumentList({
             mb: 1,
             px: 1.5,
             minHeight: 40,
-            borderRadius: '10px',
+            borderRadius: radius(10),
             bgcolor: 'var(--mui-palette-action-hover)',
-            fontSize: 14,
+            fontSize: '0.875rem',
           }}
         />
       ) : null}
@@ -553,7 +543,7 @@ function DocumentList({
                     minHeight: 44,
                     px: 1,
                     gap: 1,
-                    borderRadius: '8px',
+                    borderRadius: radius(8),
                     color: 'text.primary',
                     fontWeight: here ? 600 : 400,
                     bgcolor: here ? 'var(--mui-palette-action-selected)' : undefined,
@@ -564,7 +554,7 @@ function DocumentList({
                     <AgentDocTitle docId={docId} />
                     <Box
                       component="span"
-                      sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}
+                      sx={{ display: 'block', fontSize: '0.75rem', color: 'text.secondary' }}
                     >
                       <AgentDocStatus docId={docId} />
                     </Box>
@@ -595,7 +585,7 @@ function DocumentList({
                   minHeight: 44,
                   px: 1,
                   gap: 1,
-                  borderRadius: '8px',
+                  borderRadius: radius(8),
                   color: 'text.primary',
                   fontWeight: document.name === current ? 600 : 400,
                   bgcolor:
@@ -607,7 +597,7 @@ function DocumentList({
                   {document.title}
                   <Box
                     component="span"
-                    sx={{ display: 'block', fontSize: 12, color: 'text.secondary' }}
+                    sx={{ display: 'block', fontSize: '0.75rem', color: 'text.secondary' }}
                   >
                     {documentText.kind[document.kind]}
                     {document.versions.length > 1
@@ -616,7 +606,10 @@ function DocumentList({
                   </Box>
                 </Box>
                 {document.fresh ? (
-                  <Box component="span" sx={{ fontSize: 12, color: 'primary.main', flexShrink: 0 }}>
+                  <Box
+                    component="span"
+                    sx={{ fontSize: '0.75rem', color: 'primary.main', flexShrink: 0 }}
+                  >
                     {documentText.fresh}
                   </Box>
                 ) : null}
@@ -862,8 +855,8 @@ function MarkdownView({
               m: 0,
               whiteSpace: 'pre-wrap',
               overflowWrap: 'anywhere',
-              fontFamily: 'var(--raditi-font-mono, ui-monospace, monospace)',
-              fontSize: 14,
+              fontFamily: 'var(--look-font-mono, ui-monospace, monospace)',
+              fontSize: '0.875rem',
             }}
           >
             {text.data.text}
@@ -913,7 +906,7 @@ function MarkdownView({
                       display: 'block',
                       py: 0.5,
                       pl: (heading.level - 1) * 1.5,
-                      fontSize: 14,
+                      fontSize: '0.875rem',
                       color: active === heading.id ? 'primary.main' : 'text.secondary',
                       fontWeight: active === heading.id ? 600 : 400,
                     }}
@@ -931,6 +924,7 @@ function MarkdownView({
 }
 
 /** The look of a text document: a line for reading, real headings, tables that scroll. */
+// appearance: fixed — a content sheet (plan 109, §A.11): the client's document keeps its sizes.
 export const documentSx = {
   maxWidth: '72ch',
   mx: 'auto',
@@ -955,7 +949,7 @@ export const documentSx = {
     px: 0.5,
     borderRadius: '6px',
     bgcolor: 'var(--mui-palette-action-hover)',
-    fontFamily: 'var(--raditi-font-mono, ui-monospace, monospace)',
+    fontFamily: 'var(--look-font-mono, ui-monospace, monospace)',
     fontSize: '0.9em',
   },
   '& pre': {

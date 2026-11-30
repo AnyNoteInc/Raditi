@@ -736,6 +736,31 @@ describe('RemoteTurnExecutor over the runner hub', () => {
     expect(await vm.poll()).toEqual([expect.objectContaining({ type: 'abort', fence })])
   })
 
+  it('hands the raw tail of a failed exec to the sealed log, then its end (plan 102, И5)', async () => {
+    const f = fixture()
+    const { assignment, execution, vm } = await f.prepared()
+    const launching = execution.launch()
+    const [launch] = await vm.poll()
+    await vm.report(assignment.id, {
+      type: 'running',
+      commandId: launch!.commandId,
+      execId: 'exec1',
+    })
+    const agent = await launching
+    const told: unknown[] = []
+    const output = agent.output(
+      async () => {},
+      (raw) => told.push(raw),
+    )
+    await vm.report(assignment.id, {
+      type: 'failed',
+      code: 'EXEC_LOST',
+      raw: { stderr: 'panic\nTOKEN=par' },
+    })
+    await expect(output).rejects.toMatchObject({ code: 'EXEC_LOST' })
+    expect(told).toEqual([{ stderr: 'panic\nTOKEN=par' }, { stderrCut: 'ended' }])
+  })
+
   it('points a runner behind a recovery at the newer fence and refuses everyone else', async () => {
     const f = fixture()
     const { assignment, vm } = await f.prepared()

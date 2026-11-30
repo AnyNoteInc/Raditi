@@ -1200,6 +1200,43 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       })
     })
 
+    it('puts the artifacts the chat made into the trash with it, only when asked (task.remove)', async () => {
+      const { owner, workspaceId } = await chatOwner()
+      const caller = callerOf(owner)
+      /** An artifact of the client made by the chat `taskId`. */
+      async function madeBy(taskId: string) {
+        const { id } = await createArtifact(db, {
+          workspaceId,
+          kind: 'document',
+          title: 'Прайс',
+          actor: { kind: 'user', userId: owner.id },
+        })
+        await db.artifact.update({ where: { id }, data: { taskId } })
+        return id
+      }
+      const trashed = async (id: string) =>
+        (await db.artifact.findUniqueOrThrow({ where: { id } })).deletedBy
+
+      const kept = await newDialog(caller, 'Сделайте прайс')
+      const keptArtifact = await madeBy(kept.taskId)
+      await caller.task.remove({ taskId: kept.taskId })
+      expect(await trashed(keptArtifact)).toBeNull()
+
+      const gone = await newDialog(caller, 'Сделайте меню')
+      const goneArtifact = await madeBy(gone.taskId)
+      const other = await newDialog(caller, 'Сделайте афишу')
+      const otherArtifact = await madeBy(other.taskId)
+      await caller.task.remove({ taskId: gone.taskId, withArtifacts: true })
+      const row = await db.artifact.findUniqueOrThrow({ where: { id: goneArtifact } })
+      expect(row.deletedBy).toBe('client')
+      expect(row.purgeAfter!.getTime() - row.deletedAt!.getTime()).toBe(30 * 24 * 3600 * 1000)
+      expect(await trashed(otherArtifact)).toBeNull()
+      // A repeat after a lost answer answers the same.
+      expect(await caller.task.remove({ taskId: gone.taskId, withArtifacts: true })).toEqual({
+        removed: true,
+      })
+    })
+
     it('stands a chat that was removed with one that does not exist', async () => {
       const { owner } = await chatOwner()
       const caller = callerOf(owner)
@@ -2282,6 +2319,32 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       expect(second.items).toHaveLength(3)
       expect(second.nextCursor).toBeNull()
       expect([...first.items, ...second.items].map((item) => item.id)).toEqual(newestFirst(rows))
+    })
+
+    it('never lists, counts, pins or finds the service task of the audit of claims (plan 101, К3)', async () => {
+      const { owner, workspaceId } = await chatOwner()
+      const caller = callerOf(owner)
+      const [chat] = await chats(workspaceId, [{}])
+      const auditId = chatId()
+      taskIds.push(auditId)
+      await db.task.create({
+        data: {
+          id: auditId,
+          workspaceId,
+          kind: 'claims_audit',
+          status: 'done',
+          billable: false,
+          needsBrowser: false,
+          title: 'Проверка ответов агента',
+          pinnedAt: new Date(),
+        },
+      })
+      const listed = await caller.task.list({})
+      expect(listed.items.map((item) => item.id)).toEqual([chat!.id])
+      expect(listed.pinned).toEqual([])
+      expect((await caller.task.search({ query: 'Проверка' })).items).toEqual([])
+      const { folders } = await caller.task.folders({})
+      expect(folders.reduce((sum, folder) => sum + folder.count, 0)).toBe(1)
     })
 
     it('reads a page through the index of the workspace, not all of its chats', async () => {

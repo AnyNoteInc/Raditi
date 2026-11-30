@@ -19,6 +19,7 @@ import { useId, useState, type Ref } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import type { ScheduleDetail, ScheduleItem } from './schedule-model'
 import { scheduleRowTexts } from './schedule-texts'
@@ -195,7 +196,7 @@ export function ScheduleMoreMenu({
           // Framed as «⋯» of a page on «Страницы»: three dots alone read as a disabled control.
           width: 40,
           height: 40,
-          borderRadius: '10px',
+          borderRadius: radius(10),
           border: 1,
           borderColor: 'divider',
           // A target of 44 px for a finger, drawn at 40.
@@ -210,7 +211,7 @@ export function ScheduleMoreMenu({
         onClose={close}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { borderRadius: '14px', minWidth: 220 } } }}
+        slotProps={{ paper: { sx: { borderRadius: radius(14), minWidth: 220 } } }}
       >
         {items.includes('run') ? (
           <MenuItem
@@ -219,7 +220,7 @@ export function ScheduleMoreMenu({
               close()
               actions.start(task)
             }}
-            sx={{ minHeight: 44, fontSize: 14 }}
+            sx={{ minHeight: 44, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="send" size={18} />
@@ -235,7 +236,7 @@ export function ScheduleMoreMenu({
               close()
               onEdit(opener)
             }}
-            sx={{ minHeight: 44, fontSize: 14 }}
+            sx={{ minHeight: 44, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="pencil" size={18} />
@@ -249,7 +250,7 @@ export function ScheduleMoreMenu({
               close()
               setConfirm(true)
             }}
-            sx={{ minHeight: 44, fontSize: 14, color: 'error.main' }}
+            sx={{ minHeight: 44, fontSize: '0.875rem', color: 'error.main' }}
           >
             <ListItemIcon sx={{ color: 'inherit' }}>
               <AppIcon name="trash" size={18} />

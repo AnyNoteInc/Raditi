@@ -21,6 +21,7 @@ import {
   trashTexts,
 } from '@/components/pages/page-labels'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 /**
  * A page the agent published (`feed.page`, docs/plan/69-pages.md, Ст16, Ст23): its title, its one
@@ -83,7 +84,7 @@ export function FeedPage({
         py: 1.5,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '18px',
+        borderRadius: radius(18),
         bgcolor: 'background.paper',
         minWidth: 0,
       }}
@@ -96,7 +97,12 @@ export function FeedPage({
           {pageKindLabels[kind]} · {status}
         </Typography>
         <Typography
-          sx={{ fontSize: 15, fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.35 }}
+          sx={{
+            fontSize: '0.9375rem',
+            fontWeight: 600,
+            overflowWrap: 'anywhere',
+            lineHeight: 1.35,
+          }}
         >
           {title}
         </Typography>

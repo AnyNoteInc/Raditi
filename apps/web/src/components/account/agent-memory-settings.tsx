@@ -37,13 +37,13 @@ export function AgentMemorySettings() {
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
         <Box sx={{ flex: '1 1 auto', maxWidth: 560 }}>
-          <Typography id={titleId} component="h2" sx={{ fontWeight: 600, fontSize: 17 }}>
+          <Typography id={titleId} component="h2" sx={{ fontWeight: 600, fontSize: '1.0625rem' }}>
             {memoryText.settingsTitle}
           </Typography>
           <Typography
             component="label"
             htmlFor={switchId}
-            sx={{ display: 'block', mt: 1, fontSize: 15, fontWeight: 500 }}
+            sx={{ display: 'block', mt: 1, fontSize: '0.9375rem', fontWeight: 500 }}
           >
             {memoryText.settingsSwitch}
           </Typography>
@@ -78,7 +78,7 @@ export function AgentMemorySettings() {
           {callErrorText(toggle.error)}
         </Alert>
       ) : null}
-      <Typography component="h3" sx={{ mt: 3, mb: 1.5, fontSize: 15, fontWeight: 600 }}>
+      <Typography component="h3" sx={{ mt: 3, mb: 1.5, fontSize: '0.9375rem', fontWeight: 600 }}>
         {memoryText.accountTitle}
       </Typography>
       <MemoryPanel projectId={null} offNotice={false} />

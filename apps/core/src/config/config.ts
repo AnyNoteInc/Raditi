@@ -34,6 +34,7 @@ import { DEV_METRICS_TOKEN, metricsTokenProblem } from '@repo/observability'
 import { sandboxConfigFromEnv, type SandboxConfig } from '@repo/sandbox-providers'
 import { storageConfigFromEnv, type StorageConfig } from '@repo/storage'
 import { vaultConfigFromEnv, type VaultConfig } from '@repo/vault'
+import { vkConfigFromEnv, type VkConfig } from '@repo/vk'
 import { yookassaConfigFromEnv, type YookassaConfig } from '@repo/yookassa'
 import { z } from 'zod'
 import {
@@ -57,9 +58,10 @@ export const DEFAULT_CORE_PORT = 8081
 /** Runner VMs reach only this port of core, on the private network (spec §19). */
 export const DEFAULT_RUNNER_API_PORT = 8083
 /**
- * SANDBOX_IMAGE of .env.example: no registry serves it, and agent drivers refuse it in
- * production. Core reads no stack image before the supervisor plans turns (P12), so outside
- * production a missing SANDBOX_IMAGE stands for it, as in a fresh copy of .env.example.
+ * SANDBOX_IMAGE of .env.example (the name is history: one sandbox image serves every chat since
+ * plan 83): an all-zero digest no registry serves, which the agent drivers refuse in production
+ * (packages/agent-drivers/src/config.ts). Outside production a missing SANDBOX_IMAGE stands for
+ * it, as in a fresh copy of .env.example: core starts, and no turn can run on it.
  */
 const SANDBOX_IMAGE_PLACEHOLDER = `raditi/sbx-wordpress@sha256:${'0'.repeat(64)}`
 
@@ -145,6 +147,14 @@ export interface CoreConfig {
    * worker refuses it (docs/plan/84-projects.md, §4.6); blank — only the public check.
    */
   gitRefusedSubnets: RefusedSubnet[]
+  /** The secret of the cards of VK core checks every press by (docs/plan/99-vk-community.md). */
+  vk: VkConfig
+  /**
+   * CLAIMS_AUDIT (docs/plan/101-harness-reliability.md, К3, ОН20): after a completed turn, one call
+   * of the quick model checks the claims of its answer; the platform pays. On by default outside
+   * production, off by default in production until it is switched on.
+   */
+  claimsAudit: boolean
 }
 
 /** Where core reaches the browser worker's internal API. Holds its token: never log it. */
@@ -257,6 +267,8 @@ const ownEnvSchema = z.object({
   // The rule every app reads the worker's token by (32 to 4096 visible ASCII characters): one
   // token opens every session of the worker.
   BROWSER_WORKER_TOKEN: envVar(browserWorkerTokenSchema.optional()),
+  // The audit of the claims of a completed turn (plan 101, К3, ОН20): on or off.
+  CLAIMS_AUDIT: envVar(z.enum(['on', 'off'], { error: 'must be on or off' }).optional()),
 })
 
 /** Builds the configuration once at startup; throws ConfigError listing every problem. */
@@ -290,6 +302,7 @@ export function loadConfig(env: Env): CoreConfig {
         'SANDBOX_WARM_MINUTES',
         'WORKSPACE_TURN_LIMIT',
         'BROWSER_WORKER_URL',
+        'CLAIMS_AUDIT',
       ],
     ],
     // The token only with the worker it opens: the shared .env holds it for the worker too.
@@ -438,6 +451,7 @@ export function loadConfig(env: Env): CoreConfig {
   if (gitRefusedSubnets === null)
     problems.push('SANDBOX_EGRESS_REFUSED_SUBNETS: expected subnets such as 10.10.0.0/16')
   const gitApps = section(() => coreGitAppsFromEnv(env))
+  const vk = section(() => vkConfigFromEnv(env))
 
   if (problems.length > 0) throw new ConfigError(problems, 'core')
 
@@ -477,6 +491,8 @@ export function loadConfig(env: Env): CoreConfig {
     git: git.config,
     gitApps: present(gitApps),
     gitRefusedSubnets: gitRefusedSubnets ?? [],
+    vk: present(vk),
+    claimsAudit: (own.CLAIMS_AUDIT ?? (production ? 'off' : 'on')) === 'on',
   }
 }
 

@@ -64,6 +64,10 @@ model User {
   projectFilesUploaded        ProjectFile[]                @relation("ProjectFileUploader")
   gitConnections              GitConnection[]              @relation("GitConnectionCreator")
   repoActions                 RepoAction[]                 @relation("RepoActionCreator")
+  builtinMcpChanges           WorkspaceBuiltinMcp[]        @relation("BuiltinMcpUpdater")
+  vkCommunities               VkCommunity[]                @relation("VkCommunityCreator")
+  vkActions                   VkAction[]                   @relation("VkActionCreator")
+  mailReservations            MailReservation[]
   memoryEntries               MemoryEntry[]
   scheduledTasks              ScheduledTask[]
   artifactExports             ArtifactExport[]
@@ -77,6 +81,13 @@ model User {
   artifactInvitesSent         ArtifactInvite[]             @relation("ArtifactInviteInviter")
   artifactInvitesAccepted     ArtifactInvite[]             @relation("ArtifactInviteAcceptor")
   chatNotificationsActed      ChatNotification[]           @relation("ChatNotificationActor")
+  accountSkills               AccountSkill[]
+  skillMarketplaces           SkillMarketplace[]
+  artifactQuickEdits          ArtifactQuickEdit[]
+  appearance                  UserAppearance?
+  appearanceThemes            AppearanceTheme[]
+  appearanceImages            AppearanceImage[]
+  appearanceChanges           AppearanceChange[]
 
   @@map("users")
 }
@@ -203,6 +214,7 @@ model Workspace {
   attachments        Attachment[]
   browserSessions    BrowserSession[]
   webSearchCalls     WebSearchCall[]
+  webPageReads       WebPageRead[]
   pages              Page[]
   pageTrees          PageTree[]
   artifacts          Artifact[]
@@ -216,6 +228,11 @@ model Workspace {
   gitConnections     GitConnection[]
   projectRepos       ProjectRepository[]
   repoReservations   RepoReservation[]
+  builtinMcp         WorkspaceBuiltinMcp[]
+  vkCommunities      VkCommunity[]
+  vkReservations     VkReservation[]
+  vkActions          VkAction[]
+  mailReservations   MailReservation[]
   scheduledTasks     ScheduledTask[]
   scheduleChanges    ScheduleReservation[]
   chatDiagrams       ChatDiagramRender[]
@@ -359,6 +376,7 @@ model CredentialRef {
   llmProviders        LlmProvider[]
   subscriptionAccount SubscriptionAccount?
   gitConnection       GitConnection?
+  vkCommunity         VkCommunity?
 
   @@index([workspaceId])
   @@map("credential_refs")
@@ -370,6 +388,8 @@ enum CredentialKind {
   mcp_server
   /// The tokens of a git connection, kv/workspaces/<ws>/git/<connectionId> (plan 84, §4.2).
   git_connection
+  /// The key of a VK community, kv/workspaces/<ws>/vk/<communityId> (plan 99, §4).
+  vk_community
 }
 
 /// Must equal agentSkillAuthKinds in @repo/domain.
@@ -743,6 +763,8 @@ model ProjectMergeRequest {
 
   @@unique([projectRepositoryId, number])
   @@index([taskId])
+  // The newest request of a branch.
+  @@index([projectRepositoryId, sourceBranch, number(sort: Desc)], map: "project_merge_requests_branch_idx")
   @@map("project_merge_requests")
 }
 
@@ -883,6 +905,9 @@ model Task {
   /// «Отменить» of a done task: this task reverts that one and is never billed.
   revertsTaskId String?         @map("reverts_task_id") @db.Uuid
   status        TaskStatus      @default(queued)
+  /// `quick_edits` — the service task «Быстрые правки» of a person: one model call per attempt from
+  /// core, never a turn of OpenCode (docs/plan/98-quick-edits.md, БПр2; CHECK tasks_kind_check).
+  kind          TaskKind        @default(chat)
   /// From the turn result (turnResultSchema.change_type); NULL until the first turn ends.
   changeType    ChangeType?     @map("change_type")
   /// Class profile selected before queueing; selects the pricing rule.
@@ -973,12 +998,21 @@ model Task {
   mergeRequests          ProjectMergeRequest[]
   repoReservations       RepoReservation[]
   repoActions            RepoAction[]
+  vkReservations         VkReservation[]
+  vkActions              VkAction[]
+  mailReservations       MailReservation[]
   /// The run of a scheduled task this chat was started by (docs/plan/82-scheduled-tasks.md, Зп17).
   scheduledRun           ScheduledRun?
   /// Scheduled tasks its agent set up (Зп33), and the changes of them its turns reserved.
   setUpSchedules         ScheduledTask[]        @relation("ScheduledTaskSource")
   scheduleChanges        ScheduleReservation[]
+  quickEdits             ArtifactQuickEdit[]
+  appearanceChanges      AppearanceChange[]
 
+  /// One live quick task per person and workspace (docs/plan/98-quick-edits.md, БПр2).
+  @@unique([workspaceId, createdById], map: "tasks_quick_edits_owner_key", where: raw("kind = 'quick_edits' AND deleted_at IS NULL"))
+  /// One live service task «Проверка ответов агента» per workspace (docs/plan/101-harness-reliability.md, К3, ОН20).
+  @@unique([workspaceId], map: "tasks_claims_audit_key", where: raw("kind = 'claims_audit' AND deleted_at IS NULL"))
   @@index([workspaceId, createdAt(sort: Desc)])
   @@index([workspaceId, updatedAt(sort: Desc), id(sort: Desc)], map: "tasks_workspace_updated_idx")
   @@index([workspaceId, pinnedAt(sort: Desc)], map: "tasks_workspace_pinned_idx", where: raw("pinned_at IS NOT NULL"))
@@ -989,6 +1023,15 @@ model Task {
   @@index([pricingRuleId])
   @@index([projectId, updatedAt(sort: Desc), id(sort: Desc)], map: "tasks_project_updated_idx", where: raw("project_id IS NOT NULL AND deleted_at IS NULL"))
   @@map("tasks")
+}
+
+/// Must equal taskKinds in @repo/domain. `claims_audit` — the service task «Проверка ответов агента»
+/// of a workspace: the keys of the audits of claims, never billed (docs/plan/101-harness-reliability.md,
+/// К3, ОН20; CHECK tasks_kind_check).
+enum TaskKind {
+  chat
+  quick_edits
+  claims_audit
 }
 
 /// Must equal taskStatuses in @repo/domain (checked by a test).
@@ -1154,7 +1197,12 @@ model TaskEvent {
   artifactCommentDispatch ArtifactCommentDispatch?
 
   @@index([taskId, id])
-  @@index([turnId])
+  // The rows of a turn after a cursor (`task.activity`), and the foreign key.
+  @@index([turnId, id])
+  // The journal rows written while their turn had no row: read by the number in the payload.
+  @@index([taskId, id], map: "task_events_turnless_output_idx", where: raw("turn_id IS NULL AND type::text = 'turn.output'::text"))
+  // The requests of the chats of a workspace by day (the chart of «Использование»).
+  @@index([taskId, createdAt], map: "task_events_request_created_idx", where: raw("type::text = 'feed.request'::text"))
   // The gateway and the key issuer check this flag on every lookup, admission and key issue.
   // The casts are what PostgreSQL stores for a varchar column: without them migrate diff reports
   // the index as changed.
@@ -1264,8 +1312,11 @@ model ChatNotification {
   /// A notice of an artifact (docs/plan/88-artifacts.md, Ар54) and who did what it tells of.
   artifactId      String?  @map("artifact_id") @db.Uuid
   actorUserId     String?  @map("actor_user_id") @db.Uuid
+  /// A notice of a new comment in a VK community (docs/plan/99-vk-community.md, slice 99.6).
+  vkCommunityId   String?  @map("vk_community_id") @db.Uuid
 
   task          Task?          @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  vkCommunity   VkCommunity?   @relation(fields: [vkCommunityId], references: [id], onDelete: Cascade)
   artifact      Artifact?      @relation(fields: [artifactId], references: [id], onDelete: Cascade)
   actor         User?          @relation("ChatNotificationActor", fields: [actorUserId], references: [id], onDelete: SetNull)
   user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -1277,6 +1328,7 @@ model ChatNotification {
   @@index([taskId, userId, createdAt])
   @@index([scheduledTaskId, createdAt])
   @@index([artifactId, userId, createdAt], where: raw("artifact_id IS NOT NULL"))
+  @@index([vkCommunityId, userId, createdAt], where: raw("vk_community_id IS NOT NULL"))
   @@map("chat_notifications")
 }
 
@@ -1307,6 +1359,96 @@ model AgentInstructions {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("agent_instructions")
+}
+
+// ─── The look of the cabinet (docs/plan/109-appearance.md, §E.1) ─────────────────────────────
+
+/// The look of a user's cabinet: appearanceSpecSchema of @repo/domain, ≤ 8 KiB (CHECKs
+/// user_appearance_*). No row — the look of «Радити» at version 0; every change of `spec` grows
+/// `version` (compare and set). `updated_by` — user or agent.
+model UserAppearance {
+  userId         String   @id @map("user_id") @db.Uuid
+  spec           Json     @default("{\"v\":1}")
+  version        Int      @default(1)
+  /// «Агент может менять оформление»: off — the end of a pass leaves its changes (`left/off`).
+  agentMayChange Boolean  @default(true) @map("agent_may_change")
+  /// The saved look applied last, while the spec is still it.
+  themeId        String?  @map("theme_id") @db.Uuid
+  updatedBy      String   @default("user") @map("updated_by") @db.VarChar(8)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme AppearanceTheme? @relation(fields: [themeId], references: [id], onDelete: SetNull)
+
+  @@index([themeId])
+  @@map("user_appearance")
+}
+
+/// «Мои оформления»: at most 24 a user (under an advisory lock), names unique after trimming.
+model AppearanceTheme {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  name      String   @db.VarChar(40)
+  spec      Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appliedBy UserAppearance[]
+
+  @@unique([userId, name])
+  @@map("appearance_themes")
+}
+
+/// A background picture a user uploaded: WebP in raditi-artifacts under
+/// appearance/<userId>/<id>.webp, its main colours (≤ 6 hex) and range of lightness. At most 12 a
+/// user (under an advisory lock).
+model AppearanceImage {
+  id            String   @id @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  storageKey    String   @unique @map("storage_key") @db.VarChar(200)
+  width         Int
+  height        Int
+  bytes         Int
+  swatches      Json     @default("[]")
+  average       String   @db.Char(7)
+  luminanceLow  Float    @map("luminance_low") @db.Real
+  luminanceHigh Float    @map("luminance_high") @db.Real
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("appearance_images")
+}
+
+/// What the agent asked of the look in one turn: 1–5 appearanceRequestSchema of @repo/domain
+/// (one row a turn), then what the end of the pass did — `applied`, `proposed` or `left` with a
+/// reason — and the client after it: `accepted`, `declined`, `reverted` (CHECKs
+/// appearance_changes_*).
+model AppearanceChange {
+  id            String    @id @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  taskId        String    @map("task_id") @db.Uuid
+  turnNo        Int       @map("turn_no")
+  requests      Json
+  status        String    @default("reserved") @db.VarChar(10)
+  reason        String?   @db.VarChar(16)
+  beforeSpec    Json?     @map("before_spec")
+  afterSpec     Json?     @map("after_spec")
+  beforeVersion Int?      @map("before_version")
+  afterVersion  Int?      @map("after_version")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  settledAt     DateTime? @map("settled_at") @db.Timestamptz(6)
+  decidedAt     DateTime? @map("decided_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, turnNo])
+  @@index([createdAt], map: "appearance_changes_reserved_idx", where: raw("(status)::text = 'reserved'::text"))
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("appearance_changes")
 }
 
 /// A file the client attached to a message (docs/plan/57-browser-tasks.md, Б26), in raditi-inbox
@@ -1420,6 +1562,9 @@ model LlmModel {
   /// The profile that sees images for the helper `look` (docs/plan/88-artifacts.md, Ар32): never the
   /// main model of its class.
   vision              Boolean    @default(false)
+  /// A profile only a quick edit takes (docs/plan/98-quick-edits.md, БПр3): classProfile and the
+  /// choice of a turn never return it.
+  quick               Boolean    @default(false)
   enabled             Boolean    @default(true)
   createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1976,6 +2121,8 @@ model CreditHold {
   @@index([accountId, status])
   @@index([accountId, placedAt])
   @@index([accountId, settledAt])
+  // The reserves of a period of the history of «Использование».
+  @@index([accountId, createdAt])
   @@index([status, expiresAt])
   @@map("credit_holds")
 }
@@ -2142,15 +2289,16 @@ model Lead {
   id                String    @id @default(uuid(7)) @db.Uuid
   /// «Заявка №N» in the group.
   number            Int       @unique @default(autoincrement())
-  /// The form asked for the name, the mail and the description until 13.11.2026
-  /// (20261113100000_leads_two_fields): only the leads before it have them.
+  /// The name of the visitor, trimmed (normalizeLeadName of @repo/domain). The form asked for it
+  /// until 13.11.2026 and again since 29.11.2026 (docs/plan/103); the leads in between have none.
   name              String?   @db.VarChar(100)
   /// How to reach the visitor: a phone number as `+<digits>` or a Telegram username as `@name`,
   /// normalised by leadInputSchema of @repo/domain. The column keeps its first name.
   phone             String    @db.VarChar(34)
   email             String?   @db.VarChar(254)
-  /// The host of the site, lower-cased.
-  site              String    @db.VarChar(253)
+  /// The host of the site, lower-cased: the form asked for it from 13.11.2026 to 29.11.2026
+  /// (20261129120000_leads_name_field), only the leads of that time have it.
+  site              String?   @db.VarChar(253)
   about             String?   @db.Text
   /// The edition of «Согласие на обработку персональных данных» the visitor agreed to.
   consentVersion    String    @map("consent_version") @db.VarChar(32)
@@ -2332,21 +2480,27 @@ model BrowserCheckpoint {
 /// One call of the agent's web search (`raditi_search_web`, spec §20, «Веб-поиск агента —
 /// 08.11.2026»): a row is written, under one lock, before the request leaves for the search
 /// service, so the limits of a turn and of the whole service hold for parallel calls; the calls
-/// of a workspace are counted, not limited (its credits are). Neither the query nor what came
-/// back is kept: only who asked, when, how it ended and how long.
+/// of a workspace are counted, not limited (its credits are). A call refused by a limit or for
+/// want of credits is a row too (`refused_*`, plan 101 С5), which no limit counts. Neither the
+/// query nor what came back is kept: only who asked, when, how it ended and how long, and the
+/// hashes of the result addresses (plan 102, finding B).
 model WebSearchCall {
-  id          String    @id @default(uuid(7)) @db.Uuid
-  workspaceId String    @map("workspace_id") @db.Uuid
+  id              String    @id @default(uuid(7)) @db.Uuid
+  workspaceId     String    @map("workspace_id") @db.Uuid
   /// The turn of the call, as its key names it; no foreign keys: the counts outlive the task.
-  taskId      String    @map("task_id") @db.Uuid
-  sessionId   String    @map("session_id") @db.VarChar(64)
-  turnNo      Int       @map("turn_no")
-  firstEpoch  Int       @map("first_epoch")
-  /// webSearchStatuses; NULL while the request is out.
-  status      String?   @db.VarChar(24)
-  latencyMs   Int?      @map("latency_ms")
-  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  finishedAt  DateTime? @map("finished_at") @db.Timestamptz(6)
+  taskId          String    @map("task_id") @db.Uuid
+  sessionId       String    @map("session_id") @db.VarChar(64)
+  turnNo          Int       @map("turn_no")
+  firstEpoch      Int       @map("first_epoch")
+  /// webSearchStatuses, webSearchRefusalStatuses or `refused_busy` (latency 0); NULL while out.
+  status          String?   @db.VarChar(24)
+  latencyMs       Int?      @map("latency_ms")
+  /// sha256 (hex) of each result address of an `ok` call, normalised (webSearchResultKey of
+  /// @repo/domain): core tells a link of the answer «known from the results» only when it is
+  /// among them (plan 102, finding B; ВП4). Never the phrase, the excerpts or a clear address.
+  resultUrlHashes String[]  @default([]) @map("result_url_hashes")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  finishedAt      DateTime? @map("finished_at") @db.Timestamptz(6)
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
@@ -2354,6 +2508,60 @@ model WebSearchCall {
   @@index([workspaceId, createdAt])
   @@index([createdAt])
   @@map("web_search_calls")
+}
+
+/// The journal of `raditi_read_page` (docs/plan/102-harness-eval.md, И2): one row a read, written
+/// best effort by mcp — the host, the HTTP status, the bytes, the code and the time; never the
+/// path, the query or the text of a page. Goes with its workspace; core's sweep deletes rows after
+/// 180 days (the retention of raditi-logs, spec §14).
+model WebPageRead {
+  id          String   @id @db.Uuid
+  workspaceId String   @map("workspace_id") @db.Uuid
+  /// The turn of the read, as its key names it; no foreign key to the task.
+  taskId      String   @map("task_id") @db.Uuid
+  turnNo      Int      @map("turn_no")
+  host        String   @db.VarChar(253)
+  /// The HTTP status of the last answer; 0 — none came.
+  status      Int
+  bytes       Int
+  /// `ok` or a ReadPageCode.
+  code        String   @db.VarChar(40)
+  ms          Int
+  /// Waited for a slot of the reader past its deadline and never left.
+  busy        Boolean  @default(false)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, turnNo])
+  @@index([workspaceId, createdAt])
+  @@index([createdAt])
+  @@map("web_page_reads")
+}
+
+/// A segment of the raw output of a turn's CLI in raditi-logs (docs/plan/101-harness-reliability.md,
+/// К2, ОН19; spec §14): stdout without `raditi_draft` rows and stderr, masked, sealed by core with a
+/// data key of Transit `ws-<workspaceId>`. Only where the objects lie and their size, no text. No
+/// foreign keys: the row outlives its task, and core's sweep removes the objects after 180 days,
+/// then the row.
+model TurnRawLog {
+  id          String    @id @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  taskId      String    @map("task_id") @db.Uuid
+  turnNo      Int       @map("turn_no")
+  /// The lease epoch of the attempt that read the output; `seq` counts its segments from 0.
+  epoch       Int
+  seq         Int
+  /// `tasks/<taskId>/turns/<turnNo>/<id>/` in raditi-logs.
+  prefix      String    @db.VarChar(200)
+  /// Sealed bytes of the parts and the manifest; set with `written_at` once the manifest is stored.
+  sizeBytes   Int?      @map("size_bytes")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  writtenAt   DateTime? @map("written_at") @db.Timestamptz(6)
+
+  @@index([taskId, turnNo])
+  @@index([createdAt])
+  @@map("turn_raw_logs")
 }
 
 /// A published page of a workspace (docs/plan/69-pages.md): one address `<slug>.<PAGES_BASE_DOMAIN>`,
@@ -2635,9 +2843,9 @@ model Artifact {
   publications      ArtifactPublication[]
   comments          ArtifactComment[]
   commentDispatches ArtifactCommentDispatch[]
+  quickEdits        ArtifactQuickEdit[]
   exports           ArtifactExport[]
   files             ArtifactFile[]
-  diagramRenders    ArtifactDiagramRender[]
 
   @@index([workspaceId, createdAt])
   @@index([taskId])
@@ -2648,7 +2856,7 @@ model Artifact {
   @@map("chat_documents")
 }
 
-/// A block of an artifact (§7.1): a section of a document, a frame and its parts, a row of a table.
+/// A block of an artifact (§7.1): a section of a document, a frame and its parts.
 /// Its id is the former `section_key`. `content` and `props` are what core checked; the agent's
 /// write waits in `pending_*` and holds the block for its turn until the check (Ар16).
 model ArtifactBlock {
@@ -2707,6 +2915,9 @@ model ArtifactBlock {
   @@index([documentId, parentKey, rank])
   @@index([pendingTaskId, pendingTurn])
   @@index([leaseTaskId])
+  // The first written blocks of a card of the gallery, in the order of `artifactBlockOrder`
+  // (`rank` NULLS LAST, `position`, `id`): `listArtifacts` reads three of each in one query.
+  @@index([documentId, rank, position, id], map: "chat_document_sections_excerpt_idx", where: raw("deleted_rev IS NULL AND state::text = 'written'::text"))
   @@map("chat_document_sections")
 }
 
@@ -2826,6 +3037,28 @@ model ArtifactOp {
   @@index([taskId, turnNo])
   @@index([createdAt])
   @@map("artifact_ops")
+}
+
+/// The frames `artifact_layout` drew in a turn and what it found (docs/plan/101-harness-reliability.md,
+/// С7, С2): written by mcp after each render; a frame whose key is unchanged since is not drawn
+/// again in that turn, and core compares them with the frames the turn changed. Only keys and a
+/// count: no report text, nothing of the client. No foreign keys: like `web_search_calls`, the rows
+/// are facts of a turn, and they go with their age.
+model ArtifactLayoutCheck {
+  taskId     String   @map("task_id") @db.Uuid
+  turnNo     Int      @map("turn_no")
+  artifactId String   @map("artifact_id") @db.Uuid
+  frame      String   @db.VarChar(40)
+  /// `canvasThumbKey` of the frame as the turn saw it before the render.
+  thumbKey   String   @map("thumb_key") @db.Char(26)
+  /// ok | problems (CHECK artifact_layout_checks_outcome_check, with `problems`).
+  outcome    String   @db.VarChar(8)
+  problems   Int
+  checkedAt  DateTime @default(now()) @map("checked_at") @db.Timestamptz(6)
+
+  @@id([taskId, turnNo, artifactId, frame])
+  @@index([checkedAt])
+  @@map("artifact_layout_checks")
 }
 
 /// The chats an artifact is in (§7.1, Ар21): created, attached, mentioned or edited there, and the
@@ -3280,12 +3513,51 @@ model ArtifactCommentDispatch {
   @@map("artifact_comment_dispatches")
 }
 
-/// «Скачать → Excel» of a table (docs/plan/88-artifacts.md, §7.13, question 26): core builds it.
+enum ArtifactQuickEditState {
+  queued
+  running
+  applied
+  unchanged
+  refused
+  failed
+}
+
+/// One click of «Исправить» (docs/plan/98-quick-edits.md): an attempt of the person's quick task.
+/// No text here — the notes are in artifact_comment_dispatches (same user and request), the result
+/// is in the artifact and the reply.
+model ArtifactQuickEdit {
+  id         String                 @id @default(uuid(7)) @db.Uuid
+  artifactId String                 @map("artifact_id") @db.Uuid
+  taskId     String                 @map("task_id") @db.Uuid
+  /// The attempt of the quick task: the turn_no of its writes, what «Отменить» undoes.
+  attempt    Int
+  userId     String                 @map("user_id") @db.Uuid
+  requestId  String                 @map("request_id") @db.Uuid
+  state      ArtifactQuickEditState @default(queued)
+  /// Why it ended without a change (quickEditReasons in @repo/domain).
+  reason     String?                @db.VarChar(32)
+  calls      Int                    @default(0) @db.SmallInt
+  createdAt  DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt  DateTime?              @map("started_at") @db.Timestamptz(6)
+  finishedAt DateTime?              @map("finished_at") @db.Timestamptz(6)
+
+  artifact Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+  task     Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, requestId])
+  @@unique([taskId, attempt])
+  @@index([artifactId, createdAt(sort: Desc)], map: "artifact_quick_edits_artifact_idx")
+  @@index([createdAt], map: "artifact_quick_edits_open_idx", where: raw("finished_at IS NULL"))
+  @@map("artifact_quick_edits")
+}
+
+/// «Скачать» of an artifact (docs/plan/88-artifacts.md, §7.13): core builds the file.
 model ArtifactExport {
   id         String    @id @default(uuid(7)) @db.Uuid
   artifactId String    @map("artifact_id") @db.Uuid
   userId     String    @map("user_id") @db.Uuid
-  /// xlsx
+  /// pdf | pptx | png
   format     String    @db.VarChar(8)
   /// The frame a PNG draws: a picture of «Изображение» (88.26); null — the whole artifact.
   blockKey   String?   @map("block_key") @db.VarChar(40)
@@ -3409,25 +3681,228 @@ model OriMessage {
   @@map("ori_messages")
 }
 
-/// The picture of a text of «Схема» (plan 88, §7.13, 88.24б), by the SHA-256 of the normalised text
-/// within its artifact: an SVG for `<img>`, or the error — its line for people, its words for the agent.
-model ArtifactDiagramRender {
-  artifactId   String   @map("artifact_id") @db.Uuid
-  sourceSha256 String   @map("source_sha256") @db.Char(64)
-  ok           Boolean
-  svg          String?
-  width        Int?
-  height       Int?
-  diagramType  String?  @map("diagram_type") @db.VarChar(40)
-  reason       String?  @db.VarChar(16)
-  errorLine    Int?     @map("error_line")
-  errorMessage String?  @map("error_message") @db.VarChar(300)
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  artifact     Artifact @relation(fields: [artifactId], references: [id], onDelete: Cascade)
+/// A skill of an account — a folder with SKILL.md (docs/plan/97-skills.md, Нв1–Нв4): of its user,
+/// in every workspace. A built-in skill (`source` `builtin`) has a row only once its user changed
+/// its default, and no version: its files are the sandbox image's. Any other has its current
+/// version; the files of a version lie in raditi-inbox under `skills/<user>/<version>/<n>`.
+model AccountSkill {
+  id              String    @id @default(uuid(7)) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  /// The name of the open standard and of its folder (skillNameSchema; CHECK).
+  name            String    @db.VarChar(64)
+  /// builtin | marketplace | git | upload | created (skillSourceKinds; CHECK).
+  source          String    @db.VarChar(16)
+  /// Where it came from (skillSourceRefSchema): a repository with its path, a marketplace and
+  /// its plugin, the name of an uploaded file, the chat of the agent that made it.
+  sourceRef       Json      @map("source_ref")
+  versionId       String?   @unique @map("version_id") @db.Uuid
+  enabled         Boolean   @default(true)
+  /// A newer commit of its source the daily check found (Нв11); null — none known.
+  updateCommit    String?   @map("update_commit") @db.VarChar(64)
+  updateCheckedAt DateTime? @map("update_checked_at") @db.Timestamptz(6)
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  @@id([artifactId, sourceSha256])
-  @@index([createdAt])
-  @@map("artifact_diagram_renders")
+  user     User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  version  AccountSkillVersion?  @relation("AccountSkillCurrentVersion", fields: [versionId], references: [id], onDelete: NoAction)
+  versions AccountSkillVersion[] @relation("AccountSkillVersions")
+
+  @@unique([userId, name])
+  @@map("account_skills")
+}
+
+/// A version of a skill of an account (Нв4): never changed once written. The files are in
+/// raditi-inbox in the order of `files`, each under its place.
+model AccountSkillVersion {
+  id          String   @id @default(uuid(7)) @db.Uuid
+  skillId     String   @map("skill_id") @db.Uuid
+  /// The commit of a repository it was read at.
+  commit      String?  @db.VarChar(64)
+  description String   @db.VarChar(1024)
+  license     String?  @db.VarChar(128)
+  /// Only the client starts it (`disable-model-invocation`, Нв17).
+  userOnly    Boolean  @default(false) @map("user_only")
+  /// Every field of the header of SKILL.md, kept and not interpreted.
+  frontmatter Json
+  /// [{ path, sizeBytes, executable }] — the place of a file is its number in the store.
+  files       Json
+  fileCount   Int      @map("file_count")
+  sizeBytes   Int      @map("size_bytes")
+  /// Of the files in order, their paths and bytes: the same skill is the same digest.
+  sha256      String   @db.Char(64)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  skill   AccountSkill  @relation("AccountSkillVersions", fields: [skillId], references: [id], onDelete: Cascade)
+  current AccountSkill? @relation("AccountSkillCurrentVersion")
+
+  @@index([skillId, createdAt])
+  @@map("account_skill_versions")
+}
+
+/// A marketplace a user added (Нв7): a public repository with `.claude-plugin/marketplace.json`.
+/// The platform's own (`user_id` NULL) cache their listing here too.
+model SkillMarketplace {
+  id        String    @id @default(uuid(7)) @db.Uuid
+  userId    String?   @map("user_id") @db.Uuid
+  host      String    @db.VarChar(16)
+  repo      String    @db.VarChar(256)
+  ref       String?   @db.VarChar(128)
+  /// The `name` of its marketplace.json.
+  name      String?   @db.VarChar(128)
+  /// The plugins and their skills the last read found (SkillSources.marketplace).
+  listing   Json?
+  commit    String?   @db.VarChar(64)
+  fetchedAt DateTime? @map("fetched_at") @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, host, repo])
+  /// The platform's marketplaces: one row each, though NULLs are distinct for the key above.
+  @@unique([host, repo], map: "skill_marketplaces_platform_key", where: raw("user_id IS NULL"))
+  @@map("skill_marketplaces")
+}
+
+/// The built-in MCP servers a workspace turned on in «Настройки → Встроенные MCP»
+/// (docs/plan/99-vk-community.md, ВК15). No row — off. Server — builtinMcpServers (CHECK).
+model WorkspaceBuiltinMcp {
+  workspaceId String   @map("workspace_id") @db.Uuid
+  server      String   @db.VarChar(32)
+  enabled     Boolean  @default(false)
+  updatedById String?  @map("updated_by_id") @db.Uuid
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  updatedBy User?     @relation("BuiltinMcpUpdater", fields: [updatedById], references: [id], onDelete: SetNull)
+
+  @@id([workspaceId, server])
+  @@map("workspace_builtin_mcp")
+}
+
+/// A VK community a workspace connected by its key (docs/plan/99-vk-community.md, §3.1, §4). The key
+/// lives in Vault (`vkCommunitySecretPath`), written by web and read only by core.
+model VkCommunity {
+  id               String   @id @db.Uuid
+  workspaceId      String   @map("workspace_id") @db.Uuid
+  createdById      String   @map("created_by_id") @db.Uuid
+  /// The id of the community in VK, positive.
+  groupId          BigInt   @map("group_id")
+  name             String   @db.VarChar(200)
+  screenName       String   @map("screen_name") @db.VarChar(100)
+  isClosed         Boolean  @map("is_closed")
+  /// The rights of the key as groups.getTokenPermissions named them at the check.
+  permissions      String[] @db.VarChar(32)
+  credentialRefId  String?  @unique @map("credential_ref_id") @db.Uuid
+  /// ok or refused (CHECK).
+  state            String   @default("ok") @db.VarChar(8)
+  stateReason      String?  @map("state_reason") @db.VarChar(40)
+  /// The Callback API server of Raditi in the community (slice 99.6); null — no notices of comments.
+  callbackServerId Int?     @map("callback_server_id")
+  /// What the webhook answers to the confirmation of VK: not a secret.
+  callbackCode     String?  @map("callback_code") @db.VarChar(64)
+  checkedAt        DateTime @default(now()) @map("checked_at") @db.Timestamptz(6)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workspace     Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy     User               @relation("VkCommunityCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  credentialRef CredentialRef?     @relation(fields: [credentialRefId], references: [id], onDelete: Restrict)
+  reservations  VkReservation[]
+  actions       VkAction[]
+  notices       ChatNotification[]
+
+  @@unique([workspaceId, groupId])
+  @@map("vk_communities")
+}
+
+/// What the agent proposes for a VK community in a turn (plan 99, §3.3): `vk_post_propose` and
+/// `vk_reply_propose` reserve, core shows it at the end of the pass as `feed.vk_proposal`.
+/// Kind — post or reply (CHECK).
+model VkReservation {
+  id          String    @id @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  taskId      String    @map("task_id") @db.Uuid
+  turnNo      Int       @map("turn_no")
+  communityId String    @map("community_id") @db.Uuid
+  kind        String    @db.VarChar(8)
+  /// vkProposalPayloadSchema.
+  payload     Json
+  /// done, refused or failed (CHECK); NULL — open.
+  outcome     String?   @db.VarChar(8)
+  reason      String?   @db.VarChar(24)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt    DateTime? @map("closed_at") @db.Timestamptz(6)
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task        @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  community VkCommunity @relation(fields: [communityId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, turnNo], map: "vk_reservations_open_idx", where: raw("outcome IS NULL"))
+  @@index([workspaceId])
+  @@index([communityId])
+  @@map("vk_reservations")
+}
+
+/// A letter the agent reserved in a turn by `mail_send` (docs/plan/107-agent-mail.md, Пч2–Пч8): core
+/// checks it at the end of a completed pass and puts `agent.letter` into the outbox — always to the
+/// verified email of `user_id`, the chat's author; the model never names a recipient. Outcome —
+/// done, refused or failed (CHECK); NULL — open.
+model MailReservation {
+  id          String    @id @db.Uuid
+  workspaceId String    @map("workspace_id") @db.Uuid
+  taskId      String    @map("task_id") @db.Uuid
+  turnNo      Int       @map("turn_no")
+  userId      String    @map("user_id") @db.Uuid
+  /// mailReservationPayloadSchema.
+  payload     Json
+  outcome     String?   @db.VarChar(8)
+  reason      String?   @db.VarChar(24)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedAt    DateTime? @map("closed_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([taskId, turnNo], map: "mail_reservations_open_idx", where: raw("outcome IS NULL"))
+  @@index([userId, createdAt])
+  @@index([workspaceId, createdAt])
+  @@index([taskId])
+  @@map("mail_reservations")
+}
+
+/// What the client pressed on a card of VK, and only that (plan 99, §3.3, rule 4): the row holds
+/// the token of its card, and core checks its HMAC again before it calls VK. Kind — post or reply,
+/// state — queued, running, done, failed or lost (CHECKs).
+model VkAction {
+  id            String    @id @db.Uuid
+  workspaceId   String    @map("workspace_id") @db.Uuid
+  taskId        String?   @map("task_id") @db.Uuid
+  /// null — the community was disconnected: the press and its result stay (rule 4).
+  communityId   String?   @map("community_id") @db.Uuid
+  reservationId String    @unique @map("reservation_id") @db.Uuid
+  createdById   String    @map("created_by_id") @db.Uuid
+  kind          String    @db.VarChar(8)
+  /// The token of the card and the text the client published.
+  args          Json
+  tokenSha256   String    @unique @map("token_sha256") @db.Char(64)
+  state         String    @default("queued") @db.VarChar(8)
+  error         String?   @db.VarChar(40)
+  /// { postId, commentId?, url }.
+  result        Json?
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  startedAt     DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt    DateTime? @map("finished_at") @db.Timestamptz(6)
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  task      Task?        @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  community VkCommunity? @relation(fields: [communityId], references: [id], onDelete: SetNull)
+  createdBy User         @relation("VkActionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@index([workspaceId, createdAt])
+  @@index([taskId])
+  @@index([communityId])
+  @@map("vk_actions")
 }
 
 /// The picture of a diagram in an answer of the chat (plan 91, Д3), by the SHA-256 of its engine and

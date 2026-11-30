@@ -23,9 +23,9 @@ import {
   artifactGallerySorts,
   moveArtifact,
   resolveArtifactComment,
-  readArtifactDiagram,
 } from '@repo/db'
 import { feedEventIdSchema } from '@repo/domain'
+import { quickEditStates } from '@repo/domain/artifacts'
 import {
   artifactBlockKeySchema,
   artifactCommentBodySchema,
@@ -43,7 +43,6 @@ import {
   artifactRoles,
   artifactSignalLimits,
   artifactTitleSchema,
-  diagramViewSchema,
   artifactExportFormats,
 } from '@repo/domain/artifacts'
 import { enqueueNotification } from '@repo/notifications'
@@ -51,13 +50,13 @@ import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
 import { canvasThumbs } from '../services/artifacts/canvas.ts'
-import { reportChart } from '../services/artifacts/chart.ts'
 import { chatArtifactsOf } from '../services/artifacts/chat-artifacts.ts'
 import {
   commentDispatchChats,
   commentDispatchInput,
   dispatchArtifactComments,
 } from '../services/artifacts/comment-dispatch.ts'
+import { quickEditInput, quickEditsOf, requestQuickEdit } from '../services/artifacts/quick-edit.ts'
 import { cabinetComments, createCabinetComment } from '../services/artifacts/comments.ts'
 import {
   cabinetChanges,
@@ -71,6 +70,7 @@ import {
 import {
   copyArtifactForRecipient,
   createGalleryArtifact,
+  emptyGalleryTrash,
   galleryOf,
   restoreGalleryArtifact,
   trashGalleryArtifact,
@@ -92,11 +92,7 @@ import {
   issueArtifactFrame,
   startCabinetArtifactFile,
 } from '../services/artifacts/frame.ts'
-import {
-  artifactExportStatus,
-  cabinetTableTotals,
-  startArtifactExport,
-} from '../services/artifacts/table.ts'
+import { artifactExportStatus, startArtifactExport } from '../services/artifacts/exports.ts'
 
 import {
   artifactPresence,
@@ -287,6 +283,35 @@ export const artifactRouter = router({
       dispatchArtifactComments(ctx.prisma, chatContextOf(ctx), ctx.user.id, input, new Date()),
     ),
 
+  /**
+   * «Исправить» on notes of a «Документ» (docs/plan/98-quick-edits.md): one model call of core
+   * applies the edit; the page learns how it ended by `artifact.signals` and `quickEdits`.
+   * QUICK_EDIT_CONFIRM — notes of other people need `confirmOthers`; QUICK_EDIT_BUSY — the previous
+   * quick edit of the person is not finished.
+   */
+  quickEdit: consentedProcedure
+    .input(quickEditInput)
+    .output(z.strictObject({ quickEditId: z.uuid() }))
+    .mutation(({ ctx, input }) => requestQuickEdit(ctx.prisma, ctx.user.id, input, new Date())),
+
+  /** The person's own quick edits of an artifact in the last 15 minutes. */
+  quickEdits: consentedProcedure
+    .input(z.strictObject({ artifactId }))
+    .output(
+      z.array(
+        z.strictObject({
+          id: z.uuid(),
+          taskId: z.uuid(),
+          attempt: z.number().int().min(1),
+          state: z.enum(quickEditStates),
+          reason: z.string().nullable(),
+          createdAt: z.iso.datetime(),
+          finishedAt: z.iso.datetime().nullable(),
+        }),
+      ),
+    )
+    .query(({ ctx, input }) => quickEditsOf(ctx.prisma, ctx.user.id, input.artifactId, new Date())),
+
   resolveComment: consentedProcedure
     .input(z.strictObject({ artifactId, commentId: z.uuid(), resolved: z.boolean() }))
     .mutation(({ ctx, input }) =>
@@ -463,7 +488,10 @@ export const artifactRouter = router({
     )
     .query(({ ctx, input }) => cabinetArtifactChats(ctx.prisma, { userId: ctx.user.id, ...input })),
 
-  /** The gallery (Ар50): the user's artifacts by a filter, a kind, a project and a word. */
+  /**
+   * The gallery (Ар50): the user's artifacts by a filter, a kind, a project and a word, a page at
+   * a time — `cursor` is the last card of the page before (its id, `updatedAt` and title).
+   */
   list: consentedProcedure
     .input(
       z.strictObject({
@@ -472,10 +500,19 @@ export const artifactRouter = router({
         kind: z.enum(artifactKinds).nullable().optional(),
         projectId: z.uuid().nullable().optional(),
         sort: z.enum(artifactGallerySorts).optional(),
+        limit: z.number().int().min(1).max(200).optional(),
+        cursor: z
+          .strictObject({ id: z.uuid(), updatedAt: z.iso.datetime(), title: z.string().max(1000) })
+          .nullish(),
+        // `infiniteQueryOptions` of tRPC adds the direction of the page to the input; the gallery
+        // only pages forward, so it is accepted and dropped.
+        direction: z.enum(['forward', 'backward']).optional(),
       }),
     )
     .output(z.array(galleryRow))
-    .query(({ ctx, input }) => galleryOf(ctx.prisma, { userId: ctx.user.id, ...input })),
+    .query(({ ctx, input: { direction: _direction, ...input } }) =>
+      galleryOf(ctx.prisma, { userId: ctx.user.id, ...input }),
+    ),
 
   /** «Создать» (A-create): an empty artifact, or one of a template; in a project or personal. */
   create: consentedProcedure
@@ -515,6 +552,13 @@ export const artifactRouter = router({
     .mutation(({ ctx, input }) =>
       restoreGalleryArtifact(ctx.prisma, { userId: ctx.user.id, ...input }),
     ),
+
+  /** «Очистить корзину» — after the client confirmed; there is no «Вернуть» after it. */
+  emptyTrash: consentedProcedure
+    .output(z.strictObject({ purged: z.number().int().nonnegative() }))
+    .mutation(async ({ ctx }) => ({
+      purged: await emptyGalleryTrash(ctx.prisma, { userId: ctx.user.id }),
+    })),
 
   // ———— access of other users (Ар33–Ар36, slice 88.16-1), behind the flag of production
 
@@ -854,89 +898,14 @@ export const artifactRouter = router({
     }),
 
   /**
-   * The totals of a table (§7.7, slice 88.14): the sums of its number and money columns, counted on
-   * the server with decimal.js — over all its rows, or the rows of the screen (`rows`, a filter).
-   */
-  tableTotals: consentedProcedure
-    .input(
-      z.strictObject({
-        artifactId,
-        rows: z.array(artifactBlockKeySchema).max(5000).nullable(),
-      }),
-    )
-    .output(
-      z.strictObject({
-        totals: z.record(z.string(), z.string()),
-        rows: z.number().int().min(0),
-      }),
-    )
-    .query(({ ctx, input }) => cabinetTableTotals(ctx.prisma, { userId: ctx.user.id, ...input })),
-
-  /**
-   * The picture of a block of «Схема» (§7.13, 88.24): the checked text drawn — kept by the hash of
-   * the text, or asked of core when missing (`drawing`: the cabinet asks again). An error is its line.
-   */
-  diagram: consentedProcedure
-    .input(
-      z.strictObject({
-        artifactId,
-        block: artifactBlockKeySchema,
-        /** The revision the cabinet holds: a key of its cache only — the server reads the block. */
-        rev: z.number().int().min(0).optional(),
-      }),
-    )
-    .output(
-      z.discriminatedUnion('state', [
-        z.strictObject({ state: z.literal('empty') }),
-        ...diagramViewSchema.options,
-      ]),
-    )
-    .query(({ ctx, input }) =>
-      readArtifactDiagram(ctx.prisma, {
-        userId: ctx.user.id,
-        artifactId: input.artifactId,
-        block: input.block,
-      }),
-    ),
-
-  /** The picture of a chart of «Отчёт» (§7.13, 88.28): the checked spec drawn on the server. */
-  chart: consentedProcedure
-    .input(
-      z.strictObject({
-        artifactId,
-        block: artifactBlockKeySchema,
-        /** The revision the cabinet holds: a key of its cache only. */
-        rev: z.number().int().min(0).optional(),
-      }),
-    )
-    .output(
-      z.discriminatedUnion('state', [
-        z.strictObject({
-          state: z.literal('drawn'),
-          svg: z.string().max(512 * 1024),
-          width: z.number().int().positive(),
-          height: z.number().int().positive(),
-        }),
-        z.strictObject({ state: z.literal('failed') }),
-      ]),
-    )
-    .query(({ ctx, input }) =>
-      reportChart(ctx.prisma, {
-        userId: ctx.user.id,
-        artifactId: input.artifactId,
-        block: input.block,
-      }),
-    ),
-
-  /**
-   * «Скачать» built by core (§7.13, question 26): the workbook of a table, the PDF and the PPTX of
-   * «Презентация» (88.25в). Absent — the workbook.
+   * «Скачать» built by core (§7.13, question 26): the PDF and the PPTX of «Презентация» (88.25в),
+   * the PNG of a picture of «Изображение» (88.26).
    */
   exportStart: consentedProcedure
     .input(
       z.strictObject({
         artifactId,
-        format: z.enum(artifactExportFormats).optional(),
+        format: z.enum(artifactExportFormats),
         /** The picture of «Изображение» a PNG draws (88.26). */
         frame: artifactBlockKeySchema.optional(),
       }),
@@ -953,8 +922,9 @@ export const artifactRouter = router({
     .query(({ ctx, input }) => artifactExportStatus(ctx.prisma, { userId: ctx.user.id, ...input })),
 
   /**
-   * The address of the frame of a mockup for this viewer, five minutes (Ар28, Ар9): `view` — on
-   * the root of the domain of pages, with its scripts; `edit` — the edit frame of the cabinet, none.
+   * The address of a frame (a screen of a canvas, a slide, a picture) for this viewer, five minutes
+   * (Ар28, Ар9): `view` — on the root of the domain of pages, with its scripts; `edit` — the edit
+   * frame of the cabinet, none.
    */
   frame: consentedProcedure
     .input(
@@ -963,8 +933,8 @@ export const artifactRouter = router({
         mode: z.enum(['view', 'edit']),
         // The `seq` the cabinet read: a new one is a new document of the frame, a new address.
         seq: z.number().int().min(0).optional(),
-        /** The screen of a canvas (slice 88.15); absent — a mockup. */
-        frame: artifactBlockKeySchema.optional(),
+        /** The frame block: a screen of a canvas (slice 88.15), a slide, a picture. */
+        frame: artifactBlockKeySchema,
       }),
     )
     .output(z.strictObject({ url: z.string(), expiresAt: z.iso.datetime() }))
@@ -973,7 +943,7 @@ export const artifactRouter = router({
         userId: ctx.user.id,
         artifactId: input.artifactId,
         mode: input.mode,
-        ...(input.frame === undefined ? {} : { frame: input.frame }),
+        frame: input.frame,
       }),
     ),
 
@@ -1061,7 +1031,7 @@ export const artifactRouter = router({
       startCabinetArtifactFile(ctx.prisma, { userId: ctx.user.id, ...input }),
     ),
 
-  /** «Открыть как артефакт» of a `.md`, `.html`, `.svg` or `.csv` file of a chat (Ар3). */
+  /** «Открыть как артефакт» of a `.md` (a document) or `.html`, `.htm`, `.svg` (a canvas) file (Ар3). */
   importFile: consentedProcedure
     .input(z.strictObject({ taskId: z.uuid(), fileId: z.uuid() }))
     .output(z.strictObject({ id: z.uuid() }))

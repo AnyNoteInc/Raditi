@@ -35,7 +35,7 @@ import { throttledLogger, type ThrottledLog } from '@repo/observability'
 
 import { holdForRecovery, LeaseGuard, TURN_LEASE_MS, turnRenewal } from './lease-guard.ts'
 import type { LiveTurns } from './live-turns.ts'
-import { TurnAttempt } from './turn-attempt.ts'
+import { TurnAttempt, type TurnRawLogs } from './turn-attempt.ts'
 import {
   replayedTurn,
   type JournaledEvidence,
@@ -113,6 +113,8 @@ export interface TurnExecRecoveryDependencies {
   credentials: TurnCredentialSource
   /** Shared with the supervisor: a turn this process drives is never taken over. */
   live: LiveTurns
+  /** The sealed raw log of the attempt it re-attaches to, under its own epoch (plan 101, К2). */
+  rawLogs?: TurnRawLogs | null
   logger?: { warn(message: string): void; error(message: string): void }
 }
 

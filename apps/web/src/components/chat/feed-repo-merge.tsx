@@ -8,6 +8,7 @@ import Chip from '@mui/material/Chip'
 import FormControlLabel from '@mui/material/FormControlLabel'
 import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
+import { LockedSurface } from '@repo/ui/components'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
@@ -101,7 +102,7 @@ export function MergeCard({
 
   if (hidden)
     return (
-      <Box>
+      <LockedSurface>
         <Button
           size="small"
           color="inherit"
@@ -113,11 +114,11 @@ export function MergeCard({
         >
           {mergeCardText.unfold}
         </Button>
-      </Box>
+      </LockedSurface>
     )
   const busy = confirm.isPending
   return (
-    <Box
+    <LockedSurface
       data-repo-merge-card=""
       sx={{
         border: '1px solid',
@@ -145,13 +146,13 @@ export function MergeCard({
         <>
           <Typography variant="body2" sx={{ overflowWrap: 'anywhere' }}>
             «{shown.title}» ·{' '}
-            <Box component="span" sx={{ fontFamily: 'var(--font-mono, monospace)' }}>
+            <Box component="span" sx={{ fontFamily: 'var(--look-font-mono, monospace)' }}>
               {shown.source} → {shown.target}
             </Box>
           </Typography>
           <Typography variant="body2" sx={{ color: 'text.secondary' }}>
             {mergeCardText.commit}{' '}
-            <Box component="span" sx={{ fontFamily: 'var(--font-mono, monospace)' }}>
+            <Box component="span" sx={{ fontFamily: 'var(--look-font-mono, monospace)' }}>
               {shown.headSha.slice(0, 7)}
             </Box>
             {' · '}
@@ -223,6 +224,6 @@ export function MergeCard({
           </Button>
         </Box>
       ) : null}
-    </Box>
+    </LockedSurface>
   )
 }

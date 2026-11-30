@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import {
   agentEventSchema,
   agentOutputLimits,
+  COMMAND_OUTPUT_GAP,
   turnResultSchema,
   type AgentDriver,
   type AgentEvent,
@@ -52,7 +53,7 @@ describe('pinned upstream JSONL fixture', () => {
           { text: 'Проверить страницу', status: 'pending' },
         ],
       },
-      { type: 'tool_call', tool: 'bash', ok: true },
+      { type: 'tool_call', tool: 'bash', ok: true, durationMs: 1 },
       {
         type: 'command',
         command: 'pwd',
@@ -60,9 +61,9 @@ describe('pinned upstream JSONL fixture', () => {
         output: '/workspace/repo\n',
         outputCut: false,
       },
-      { type: 'tool_call', tool: 'write', ok: true },
+      { type: 'tool_call', tool: 'write', ok: true, durationMs: 0 },
       { type: 'file_change', path: 'index.html', change: 'update' },
-      { type: 'tool_call', tool: 'site_info', ok: true },
+      { type: 'tool_call', tool: 'site_info', ok: true, durationMs: 0 },
       {
         type: 'usage',
         usage: { inputUncached: 50, cacheRead: 40, cacheWrite: 10, output: 20, reasoning: 5 },
@@ -147,12 +148,32 @@ describe("the model's reasoning (docs/plan/61-chats-first.md, К32)", () => {
     )
   })
 
-  it('clips a long text to the limit of a message, with the mark of a message', () => {
-    const [event] = parse(opencode, row('я'.repeat(agentOutputLimits.messageText + 1)))
+  // The end of a thought is where the model decides what to do next (plan 101, Б8).
+  it('clips a long thought to the limit of a message, keeping its head and its end', () => {
+    const limit = agentOutputLimits.messageText
+    const value = `НАЧАЛО${'я'.repeat(limit)}КОНЕЦ`
+    const [event] = parse(opencode, row(value))
     expect(event?.type).toBe('reasoning')
     const { text } = event as { text: string }
-    expect(text).toHaveLength(agentOutputLimits.messageText)
-    expect(text.endsWith('\n[Вывод обрезан]')).toBe(true)
+    expect(text).toHaveLength(limit)
+    const [head, tail] = text.split(COMMAND_OUTPUT_GAP) as [string, string]
+    expect(head.startsWith('НАЧАЛО')).toBe(true)
+    expect(tail.endsWith('КОНЕЦ')).toBe(true)
+    expect(head.length).toBe(Math.ceil((limit - COMMAND_OUTPUT_GAP.length) * 0.75))
+    expect(text).not.toContain('[Вывод обрезан]')
+  })
+
+  it('never splits a pair at either side of the gap of a thought', () => {
+    const limit = agentOutputLimits.messageText
+    const keep = limit - COMMAND_OUTPUT_GAP.length
+    const headRoom = Math.ceil(keep * 0.75)
+    const tailRoom = keep - headRoom
+    // A pair across both cuts: the head ends and the tail starts in the middle of one.
+    const value = `${'a'.repeat(headRoom - 1)}😀${'b'.repeat(500)}😀${'c'.repeat(tailRoom - 1)}`
+    const [event] = parse(opencode, row(value))
+    const { text } = event as { text: string }
+    expect(text.isWellFormed()).toBe(true)
+    expect(text).toBe(`${'a'.repeat(headRoom - 1)}${COMMAND_OUTPUT_GAP}${'c'.repeat(tailRoom - 1)}`)
   })
 
   it('keeps a text of exactly the limit whole', () => {
@@ -165,10 +186,8 @@ describe("the model's reasoning (docs/plan/61-chats-first.md, К32)", () => {
     const textRow = (value: string) => ({ type: 'text', part: { type: 'text', text: value } })
     const shown = (row: unknown) => (parse(opencode, row)[0] as { text: string }).text
 
-    it.each([
-      ['reasoning', row],
-      ['a message', textRow],
-    ])('keeps %s whole at a pair the limit falls in', (_, rowOf) => {
+    it('keeps a message whole at a pair the limit falls in', () => {
+      const rowOf = textRow
       const value = `${'a'.repeat(limit - 1)}😀${'b'.repeat(100)}`
       const clipped = shown(rowOf(value))
       expect(clipped.isWellFormed()).toBe(true)
@@ -217,6 +236,39 @@ describe("the model's reasoning (docs/plan/61-chats-first.md, К32)", () => {
       expect(parse(opencode, row(value))).toEqual([])
     expect(parse(opencode, { type: 'reasoning', part: { type: 'text', text: 'нет' } })).toEqual([])
     expect(parse(opencode, { type: 'reasoning', text: 'нет' })).toEqual([])
+  })
+})
+
+describe("the wrapper's drafts in pieces (plan 101, Б8)", () => {
+  const row = (fields: Record<string, unknown>) =>
+    opencode.parseEvent(JSON.stringify({ type: 'raditi_draft', ...fields }))
+
+  it('reads a piece with its offset, and a whole draft without one', () => {
+    expect(row({ kind: 'text', from: 0, text: 'Открываю ' })).toEqual([
+      { type: 'draft', kind: 'text', from: 0, text: 'Открываю ' },
+    ])
+    expect(row({ kind: 'reasoning', from: 9, text: '  ' })).toEqual([
+      { type: 'draft', kind: 'reasoning', from: 9, text: '  ' },
+    ])
+    expect(row({ kind: 'text', text: 'Открываю сайт' })).toEqual([
+      { type: 'draft', kind: 'text', text: 'Открываю сайт' },
+    ])
+  })
+
+  it('drops a piece with a bad offset, a blank start, or one ending past a message', () => {
+    const limit = agentOutputLimits.messageText
+    for (const fields of [
+      { kind: 'text', from: -1, text: 'x' },
+      { kind: 'text', from: 1.5, text: 'x' },
+      { kind: 'text', from: '3', text: 'x' },
+      { kind: 'text', from: null, text: 'x' },
+      { kind: 'text', from: 0, text: '   ' },
+      { kind: 'text', from: 4, text: '' },
+      { kind: 'text', from: limit - 1, text: 'xy' },
+      { kind: 'text', text: '  ' },
+    ])
+      expect(row(fields)).toEqual([])
+    expect(row({ kind: 'text', from: limit - 2, text: 'xy' })).toHaveLength(1)
   })
 })
 
@@ -380,7 +432,8 @@ describe('OpenCode 1.18.34 turns recorded by the G1 spike', () => {
     const rejected = eventsOf('permission-request-rejected')
     expect(rejected).toEqual([
       { type: 'started', nativeSessionId: session(422) },
-      { type: 'tool_call', tool: 'bash', ok: false },
+      // A rejected permission is no failure the closed set of codes names.
+      { type: 'tool_call', tool: 'bash', ok: false, durationMs: 118 },
       { type: 'command', command: 'echo denied-marker', exitCode: null },
       expect.objectContaining({ type: 'usage' }),
     ])
@@ -435,41 +488,137 @@ describe('OpenCode 1.18.34 turns recorded by the G1 spike', () => {
       expect(JSON.stringify(eventsOf(name))).not.toMatch(/sandbox-gw|responseBody|metadata/)
   })
 
-  it('fails a turn whose step ends with content-filter, length or an unknown reason', () => {
-    expect(types('finish-content-filter')).toEqual([
-      'started',
-      'message',
-      'usage',
-      'failed',
-      'failed',
-    ])
+  // OpenCode 2 continues an answer cut at its output limit and asks again after `error` and
+  // `unknown`; a failure always ends with an `error` row (docs/plan/105-opencode-v2-spike.md,
+  // point 8). A step that ends otherwise than with `stop` is no end and no failure by itself.
+  it('takes only an error row for a failure, and a step without `stop` for no result', () => {
     expect(failures('finish-content-filter')).toEqual([
-      'OpenCode step ended with reason content-filter',
       "ContentFilterError: The response was blocked by the provider's content filter",
     ])
-    expect(types('finish-length')).toEqual(['started', 'message', 'usage', 'failed'])
-    expect(failures('finish-length')).toEqual(['OpenCode step ended with reason length'])
-    // What the CLI prints, over and over, for a stream without a known finish reason.
-    expect(failures('finish-unknown')).toEqual([
-      'OpenCode step ended with reason unknown',
-      'OpenCode step ended with reason unknown',
-    ])
+    expect(types('finish-length')).toEqual(['started', 'message', 'usage'])
+    expect(failures('finish-unknown')).toEqual([])
     for (const name of ['finish-content-filter', 'finish-length', 'finish-unknown'])
       expect(opencode.extractResult(eventsOf(name), finalText)).toBeNull()
-    for (const reason of ['error', 'other', 'future-reason'])
+    for (const reason of ['error', 'length', 'unknown', 'content-filter', 'tool-calls', 'x\n'])
       expect(
         parse(opencode, { type: 'step_finish', part: { type: 'step-finish', reason } }),
-      ).toEqual([{ type: 'failed', reason: `OpenCode step ended with reason ${reason}` }])
-    // Only a short lower-case word is quoted; anything else is CLI text nobody asked for.
+      ).toEqual([])
+    // The rows of OpenCode 2.4.2 for a refused request, for one it asks again, for a helper.
     expect(
       parse(opencode, {
-        type: 'step_finish',
-        part: { type: 'step-finish', reason: 'Bearer secret-marker\n' },
+        type: 'error',
+        error: {
+          type: 'provider.auth',
+          message: 'The budget of this turn is spent.',
+          status: 403,
+          response: {
+            body: '{"error":{"code":"raditi_budget","message":"The budget of this turn is spent."}}',
+          },
+        },
       }),
-    ).toEqual([{ type: 'failed', reason: 'OpenCode step ended with an unexpected reason' }])
+    ).toEqual([
+      {
+        type: 'failed',
+        reason: 'provider.auth 403 raditi_budget: The budget of this turn is spent.',
+      },
+    ])
     expect(
-      parse(opencode, { type: 'step_finish', part: { type: 'step-finish', reason: 'tool-calls' } }),
+      parse(opencode, { type: 'retry', attempt: 2, error: { type: 'provider.internal' } }),
     ).toEqual([])
+    expect(
+      parse(opencode, { type: 'background_wait', jobs: [{ id: 'j', kind: 'subagent' }] }),
+    ).toEqual([])
+  })
+
+  // Rows of OpenCode 2.4.2 as the spike recorded them (docs/plan/105-opencode-v2-spike.md, point 2).
+  it('reads the tools of OpenCode 2: shell, a bash call run as shell, write with its path', () => {
+    const tool = (name: string, state: Record<string, unknown>) =>
+      parse(opencode, { type: 'tool_use', part: { type: 'tool', tool: name, state } })
+    const wrapped = (metadata: Record<string, unknown>, texts: string[]) => ({
+      metadata,
+      content: texts.map((text) => ({ type: 'text', text })),
+      providerCall: { executed: false },
+    })
+    expect(
+      tool('shell', {
+        status: 'completed',
+        input: { command: 'echo second-shell', description: 'x' },
+        output: 'second-shell\n',
+        metadata: wrapped({ status: 'completed', truncated: false, exit: 0 }, ['second-shell\n']),
+      }),
+    ).toEqual([
+      { type: 'tool_call', tool: 'shell', ok: true },
+      {
+        type: 'command',
+        command: 'echo second-shell',
+        exitCode: 0,
+        output: 'second-shell\n',
+        outputCut: false,
+      },
+    ])
+    // The CLI ran `bash` as `shell` and put a note of its own in place of the output.
+    const note =
+      '<tool-repair>\nThere is no "bash" tool, so this ran as "shell". Call "shell" next time.\n</tool-repair>'
+    expect(
+      tool('bash', {
+        status: 'completed',
+        input: { command: 'id -u; exit 3' },
+        output: note,
+        metadata: wrapped({ status: 'completed', truncated: true, exit: 3 }, [
+          note,
+          '10001\n',
+          'Exit code: 3',
+        ]),
+      }),
+    ).toEqual([
+      { type: 'tool_call', tool: 'bash', ok: true },
+      {
+        type: 'command',
+        command: 'id -u; exit 3',
+        exitCode: 3,
+        output: '10001\n\nExit code: 3',
+        outputCut: true,
+      },
+    ])
+    expect(
+      tool('write', {
+        status: 'completed',
+        input: { content: 'new file\n', path: 'hello.txt' },
+        output: 'Created file successfully: hello.txt',
+        metadata: wrapped({ truncated: false }, ['Created file successfully: hello.txt']),
+      }),
+    ).toEqual([
+      { type: 'tool_call', tool: 'write', ok: true },
+      { type: 'file_change', path: 'hello.txt', change: 'add' },
+    ])
+    expect(
+      tool('write', {
+        status: 'completed',
+        input: { content: 'x', path: '/workspace/repo/old.txt' },
+        output: 'Wrote file successfully: old.txt',
+        metadata: wrapped({ truncated: false }, ['Wrote file successfully: old.txt']),
+      }),
+    ).toEqual([
+      { type: 'tool_call', tool: 'write', ok: true },
+      { type: 'file_change', path: 'old.txt', change: 'update' },
+    ])
+    // A path outside the working copy, or one that climbs out of it, is no change of the site.
+    for (const path of ['/etc/x', '../x', 'a/../../x'])
+      expect(
+        tool('write', {
+          status: 'completed',
+          input: { path },
+          output: 'Created file successfully',
+        }),
+      ).toEqual([{ type: 'tool_call', tool: 'write', ok: true }])
+    // A tool the CLI does not have: OpenCode 2 prints the call under its name, failed.
+    expect(
+      tool('no_such_tool', {
+        status: 'error',
+        input: { x: 1 },
+        error: 'No tool named "no_such_tool"',
+      }),
+    ).toEqual([{ type: 'tool_call', tool: 'no_such_tool', ok: false }])
   })
 
   it('reports written and edited files of the working copy, and a tool the CLI did not have', () => {
@@ -517,7 +666,7 @@ describe('OpenCode 1.18.34 turns recorded by the G1 spike', () => {
         input: { tool: 'webfetch', error: "Model tried to call unavailable tool 'webfetch'." },
         output: 'The arguments provided to the tool are invalid',
       }),
-    ).toEqual([{ type: 'tool_call', tool: 'webfetch', ok: false }])
+    ).toEqual([{ type: 'tool_call', tool: 'webfetch', ok: false, code: 'unknown_tool' }])
     expect(tool('invalid', { status: 'completed', input: {} })).toEqual([
       { type: 'tool_call', tool: 'invalid', ok: false },
     ])
@@ -557,7 +706,7 @@ describe('OpenCode 1.18.34 turns recorded by the G1 spike', () => {
     // The name the model wrote for a call the CLI refused is read the same way.
     expect(
       tool('invalid', { status: 'completed', input: { tool: 'raditi_wp_rest', error: 'x' } }),
-    ).toEqual([{ type: 'tool_call', tool: 'wp_rest', ok: false }])
+    ).toEqual([{ type: 'tool_call', tool: 'wp_rest', ok: false, code: 'mcp_invalid' }])
   })
 })
 

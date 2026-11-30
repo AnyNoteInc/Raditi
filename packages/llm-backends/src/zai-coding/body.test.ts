@@ -164,11 +164,12 @@ describe('the turn profile in a Z.ai request', () => {
       })
   })
 
-  it('bounds the output: 32 000 when the request names none, never more', () => {
-    expect(zaiMaxOutputTokens).toBe(32_000)
-    expect(sent(cli({ max_tokens: undefined })).max_tokens).toBe(32_000)
-    expect(sent(cli({ max_tokens: 131_072 })).max_tokens).toBe(32_000)
-    expect(sent(cli({ max_tokens: 32_001 })).max_tokens).toBe(32_000)
+  it('bounds the output: 65 536 when the request names none, never more', () => {
+    expect(zaiMaxOutputTokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: undefined })).max_tokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: 131_072 })).max_tokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: 65_537 })).max_tokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: 32_001 })).max_tokens).toBe(32_001)
     expect(sent(cli({ max_tokens: 64 })).max_tokens).toBe(64)
     expect(sent(cli({ max_tokens: 1 })).max_tokens).toBe(1)
     for (const max_tokens of [0, -1, 1.5, '64', null, 1e21])
@@ -306,8 +307,12 @@ describe('the closed shape of a Z.ai request', () => {
     ],
     [{ tools: [{ type: 'function', function: { name: '' } }] }, 'tools[].function.name'],
     [
-      { tools: [{ type: 'function', function: { name: 'x', strict: true } }] },
+      { tools: [{ type: 'function', function: { name: 'x', examples: [] } }] },
       'tools[].function.unknown',
+    ],
+    [
+      { tools: [{ type: 'function', function: { name: 'x', strict: 'no' } }] },
+      'tools[].function.strict',
     ],
     [{ tools: {} }, 'tools'],
     [{ stream: 'yes' }, 'stream'],
@@ -375,6 +380,61 @@ describe('the closed shape of a Z.ai request', () => {
     const body = sent(cli({ tools, messages }))
     expect(body.tools).toEqual(tools)
     expect(body.messages).toEqual(messages)
+  })
+
+  // The shape OpenCode 2.4.2 sends with `compatibility.maxTokensField: "max_tokens"`
+  // (docs/plan/105-opencode-v2-spike.md, point 2): `strict: false` on every tool, which the CLI
+  // cannot be told to leave out, and `content: null` beside the tool calls of an answer.
+  it('takes the tools of OpenCode 2 with `strict` and never passes it on', () => {
+    const tools = [
+      {
+        type: 'function',
+        function: {
+          name: 'shell',
+          description: 'Runs a command.',
+          parameters: { type: 'object', properties: { command: { type: 'string' } } },
+          strict: false,
+        },
+      },
+    ]
+    const messages = [
+      { role: 'system', content: 'S' },
+      { role: 'user', content: 'U' },
+      {
+        role: 'assistant',
+        content: null,
+        reasoning_content: 'R',
+        tool_calls: [
+          {
+            id: 'call_000000000000000000000001',
+            type: 'function',
+            function: { name: 'shell', arguments: '{"command":"true"}' },
+          },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_000000000000000000000001', content: '' },
+    ]
+    const first = normalize(cli({ tools, messages, tool_choice: undefined, max_tokens: 131_072 }))
+    const body = decode(first.body)
+    expect(body.tools).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'shell',
+          description: 'Runs a command.',
+          parameters: { type: 'object', properties: { command: { type: 'string' } } },
+        },
+      },
+    ])
+    expect(body.messages).toEqual(messages)
+    expect(body.max_tokens).toBe(zaiMaxOutputTokens)
+    expect(Buffer.from(normalizeBody(route, first.body, ctx).body)).toEqual(Buffer.from(first.body))
+    // A value other than a boolean is still refused, and so is a field the CLI does not send.
+    const odd = [{ ...tools[0], function: { ...tools[0]!.function, strict: 'no' } }]
+    expect(refusedField(cli({ tools: odd }))).toBe('tools[].function.strict')
+    // Without `maxTokensField` OpenCode 2 names the limit `max_completion_tokens`: refused.
+    const { max_tokens: _limit, ...rest } = cli()
+    expect(refusedField({ ...rest, max_completion_tokens: 131_072 })).toBe('unknown')
   })
 
   it('rejects other routes, malformed JSON and bodies that are no object without quoting them', () => {

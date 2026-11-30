@@ -102,8 +102,10 @@ const rehearsedText = (label, attempt, expected) => {
 const BODY_TURN_CALLS = 4
 const BODY_REFUSALS_AT_MOST = 12
 /**
- * What OpenCode 1.18.34 did with HTTP 400 `raditi_body`, the refusal of a body that is too
- * large, measured on 11.10.2026 (docs/plan/48-removal.md). It ends the turn in that request: a
+ * What OpenCode did with HTTP 400 `raditi_body`, the refusal of a body that is too large,
+ * measured on 1.18.34 on 11.10.2026 (docs/plan/48-removal.md); OpenCode 2.4.2 ends a turn on a
+ * final refusal in one request too, and names the failure `provider.invalid-request`
+ * (docs/plan/105-opencode-v2-spike.md, point 8). It ends the turn in that request: a
  * failure reported, no request for a compaction, no repeat, exit 1 — for the bytes of the
  * refusal given where an answer of the role would come (`given`), and for a request of its own
  * that really is above the limit, which sandbox-gw refuses itself once it has read it
@@ -123,7 +125,7 @@ const BODY_REFUSAL_MEASURED = Object.freeze({
     provider: 0,
     calls: 0,
     result: false,
-    failures: ['APIError 400 raditi_body'],
+    failures: ['provider.invalid-request 400 raditi_body'],
   },
   uploaded: {
     exit: 1,
@@ -132,7 +134,7 @@ const BODY_REFUSAL_MEASURED = Object.freeze({
     provider: 1,
     calls: 1,
     result: false,
-    failures: ['APIError 400 raditi_body'],
+    failures: ['provider.invalid-request 400 raditi_body'],
   },
 })
 const TURN_MS = 240_000
@@ -198,7 +200,15 @@ export async function runLiveGateway(mode) {
   let code = 0
   try {
     if (!mode.noBuild)
-      await run('pnpm', ['--filter', 'core', '--filter', 'llm', '--filter', 'mcp', 'build'])
+      await run('pnpm', [
+        '--filter',
+        'core...',
+        '--filter',
+        'llm...',
+        '--filter',
+        'mcp...',
+        'build',
+      ])
     await assertImages()
     stage = 'disposable stack'
     stack = await startVerificationStack({
@@ -437,7 +447,7 @@ export async function runLiveGateway(mode) {
     const tools = await productionMcpTools()
     const platformTools = tools.map((tool) => `raditi_${tool.name}`)
     const version = await dockerCommand(['exec', cli.containerName, 'opencode', '--version'])
-    assert.equal(version.stdout.trim(), '1.18.34', 'The CLI image holds another OpenCode')
+    assert.equal(version.stdout.trim(), 'opencode v2.4.2', 'The CLI image holds another OpenCode')
     if (rehearsal) await live.proveSandboxSearch(cli.containerName)
     const syntheticInstructions =
       '# Raditi platform rules (synthetic check)\nThis is a synthetic check of the platform. Work only inside the repository.\n'
@@ -996,7 +1006,7 @@ export async function runLiveGateway(mode) {
       const renderTool = {
         name: 'artifact_render',
         description:
-          'The picture of a mockup or of a frame of a canvas as the client sees it, in strips of 2000 px, for looking at it.',
+          'The picture of a screen of a canvas, a slide or a picture as the client sees it, in strips of 2000 px, for looking at it; no frame — the only or the first one.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -1008,16 +1018,20 @@ export async function runLiveGateway(mode) {
           additionalProperties: false,
         },
       }
+      // OpenCode 2.4.2 runs the helper in the background with its `subagent` tool, and its result
+      // comes to the main model as a message of its own: the round of the main model is counted
+      // over the whole conversation, so that message gets the answer, not a second call.
       await script({
         scenario: 'tools',
+        roundsOverall: true,
         rounds: [
           [
             {
-              name: 'task',
+              name: 'subagent',
               arguments: {
+                agent: 'look',
                 description: 'Look at the frame',
                 prompt: `Look at artifact ${artifactId}, frame home, view phone.`,
-                subagent_type: 'look',
               },
             },
           ],
@@ -1042,7 +1056,7 @@ export async function runLiveGateway(mode) {
       const outcome = await runTurn({
         label: 'the helper look',
         turn,
-        prompt: `Synthetic check. Use the task tool with the subagent look once: ask it to look at artifact ${artifactId}, frame home, view phone, quote the subtitle exactly in its original language, and say what looks wrong. Then reply with the final result; include the exact quotation and the helper's finding in the summary.`,
+        prompt: `Synthetic check. Use the subagent tool with the agent look once: ask it to look at artifact ${artifactId}, frame home, view phone, quote the subtitle exactly in its original language, and say what looks wrong. Then reply with the final result; include the exact quotation and the helper's finding in the summary.`,
         visionModel: 'glm-5.3-flash',
         extraTools: [renderTool],
       })
@@ -1813,7 +1827,7 @@ request.on('error',()=>process.exit(1));request.end(Buffer.alloc(Number(process.
         // The text of the refusal is that of sandbox-gw: the role says another sentence.
         assert.deepEqual(
           failures,
-          ['APIError 400 raditi_body: Request body is too large'],
+          ['provider.invalid-request 400 raditi_body: Request body is too large'],
           `${label}: the CLI did not report the refusal of sandbox-gw`,
         )
         assert.ok(
@@ -1993,7 +2007,7 @@ function announcePassed({ live, mode, rehearsal }) {
       ? ''
       : " The checks are of what the platform owes; the model's outcomes are shares in the REPORT lines."
   console.log(
-    `${run} gateway ${what} passed: ${live.checks()} checks; ${state.used} of ${state.cap} provider requests; OpenCode 1.18.34 on the ${provider} provider.${shares}`,
+    `${run} gateway ${what} passed: ${live.checks()} checks; ${state.used} of ${state.cap} provider requests; OpenCode 2.4.2 on the ${provider} provider.${shares}`,
   )
 }
 

@@ -4,14 +4,23 @@ import Box from '@mui/material/Box'
 import MuiLink from '@mui/material/Link'
 import type { ChatDiagramJob } from '@repo/domain'
 import { diagramEngineOf, messageDiagrams, type MessageDiagram } from '@repo/domain/artifacts'
-import { createContext, isValidElement, useContext, useMemo, type ReactNode } from 'react'
-import Markdown, { type Components } from 'react-markdown'
-import rehypeHighlight from 'rehype-highlight'
+import {
+  createContext,
+  isValidElement,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
+import Markdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+
+import { radius } from '@/lib/look'
 
 import { ChatDiagram } from './chat-diagram'
 import { CodeBlock } from './code-block'
-import { highlightLanguages } from './code-languages'
 
 // The agent's words as the chat of ChatGPT or Claude draws them (owner's request of 26.10.2026):
 // its Markdown — paragraphs, emphasis, lists, code, tables, links — as React elements. Raw HTML of
@@ -198,78 +207,126 @@ export function fenceTextTrees(text: string): string {
   return out.join('\n')
 }
 
-const highlight: [typeof rehypeHighlight, Parameters<typeof rehypeHighlight>[0]] = [
-  rehypeHighlight,
-  { languages: highlightLanguages, detect: false, plainText: ['text', 'txt', 'plain'] },
-]
+type RehypePlugins = NonNullable<Options['rehypePlugins']>
 
-export function AgentMarkdown({ text, place }: { text: string; place?: AnswerPlace }) {
-  const taskId = place?.taskId
-  const row = place?.row
-  const answer = useMemo(
-    () => (taskId && row ? { place: { taskId, row }, diagrams: messageDiagrams(text) } : null),
-    [taskId, row, text],
-  )
-  return (
-    <DiagramsContext.Provider value={answer}>
-      <Box
-        sx={{
-          fontSize: 16,
-          lineHeight: 1.65,
-          overflowWrap: 'anywhere',
-          minWidth: 0,
-          '& > :first-of-type': { mt: 0 },
-          '& > :last-child': { mb: 0 },
-          '& p, & ul, & ol, & blockquote, & table': { my: 1.5 },
-          '& ul, & ol': { pl: 3 },
-          '& li + li': { mt: 0.5 },
-          '& li > p': { my: 0.5 },
-          '& strong': { fontWeight: 600 },
-          // Code inside a sentence; a block of code is `CodeBlock`'s.
-          '& :not(pre) > code': {
-            px: 0.5,
-            py: '1px',
-            borderRadius: '6px',
-            bgcolor: 'var(--mui-palette-action-hover)',
-            fontFamily: 'var(--raditi-font-mono, ui-monospace, monospace)',
-            fontSize: '0.9em',
-          },
+/** A block of code that names its language (```php): only such a block is coloured (И5). */
+const NAMED_FENCE = /^\s*(?:`{3,}|~{3,})[ \t]*[\w+#.-]+/m
 
-          '& blockquote': {
-            mx: 0,
-            pl: 2,
-            borderLeft: 3,
-            borderColor: 'divider',
-            color: 'text.secondary',
-          },
-          '& table': { borderCollapse: 'collapse', fontSize: 14 },
-          '& th, & td': {
-            border: 1,
-            borderColor: 'divider',
-            px: 1.25,
-            py: 0.75,
-            textAlign: 'left',
-            verticalAlign: 'top',
-          },
-          '& th': { bgcolor: 'var(--mui-palette-action-hover)', fontWeight: 600 },
-          // GFM alignment comes as an inline `text-align`: a right column is numbers.
-          '& td[style*="right"], & th[style*="right"]': {
-            whiteSpace: 'nowrap',
-            fontVariantNumeric: 'tabular-nums',
-          },
-          '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 2 },
-        }}
-      >
-        <Markdown
-          remarkPlugins={[remarkGfm, remarkSoftBreaks]}
-          rehypePlugins={[highlight]}
-          components={components}
-          urlTransform={linkUrl}
-          skipHtml
-        >
-          {fenceTextTrees(text)}
-        </Markdown>
-      </Box>
-    </DiagramsContext.Provider>
-  )
+/** The text holds a block of code that may be coloured: the colours are worth loading. */
+export const hasNamedCode = (text: string): boolean => NAMED_FENCE.test(text)
+
+// The colours of code — highlight.js and its languages — come in a chunk of their own, loaded
+// only once an answer has a block of code (docs/plan/96-review-fixes.md, P33.6); until then the
+// block is drawn plain. One load for the page, shared by every answer.
+let highlightPlugins: RehypePlugins | null = null
+let highlightLoading: Promise<RehypePlugins> | null = null
+
+function loadHighlight(): Promise<RehypePlugins> {
+  highlightLoading ??= import('./agent-markdown-highlight').then((module) => {
+    highlightPlugins = [module.highlight]
+    return highlightPlugins
+  })
+  return highlightLoading
 }
+
+const NO_PLUGINS: RehypePlugins = []
+
+/** The rehype plugins of a text: the colours once loaded, and nothing for a text without code. */
+function useHighlight(needed: boolean): RehypePlugins {
+  const [plugins, setPlugins] = useState(highlightPlugins)
+  useEffect(() => {
+    if (!needed || plugins !== null) return
+    let live = true
+    void loadHighlight().then((loaded) => {
+      if (live) setPlugins(loaded)
+    })
+    return () => {
+      live = false
+    }
+  }, [needed, plugins])
+  return needed && plugins !== null ? plugins : NO_PLUGINS
+}
+
+/**
+ * The agent's answer. Drawn again only when its words or its place change (P33.3): the dialog is
+ * drawn again on every read of its feed, and parsing a long answer each time costs. With its place
+ * in the chat its diagrams are pictures the server draws (plan 91, Д4).
+ */
+export const AgentMarkdown = memo(
+  function AgentMarkdown({ text, place }: { text: string; place?: AnswerPlace }) {
+    const fenced = useMemo(() => fenceTextTrees(text), [text])
+    const rehypePlugins = useHighlight(hasNamedCode(fenced))
+    const taskId = place?.taskId
+    const row = place?.row
+    const answer = useMemo(
+      () => (taskId && row ? { place: { taskId, row }, diagrams: messageDiagrams(text) } : null),
+      [taskId, row, text],
+    )
+    return (
+      <DiagramsContext.Provider value={answer}>
+        <Box
+          sx={{
+            fontSize: '1rem',
+            lineHeight: 1.65,
+            overflowWrap: 'anywhere',
+            minWidth: 0,
+            '& > :first-of-type': { mt: 0 },
+            '& > :last-child': { mb: 0 },
+            '& p, & ul, & ol, & blockquote, & table': { my: 1.5 },
+            '& ul, & ol': { pl: 3 },
+            '& li + li': { mt: 0.5 },
+            '& li > p': { my: 0.5 },
+            '& strong': { fontWeight: 600 },
+            // Code inside a sentence; a block of code is `CodeBlock`'s.
+            '& :not(pre) > code': {
+              px: 0.5,
+              py: '1px',
+              borderRadius: radius(6),
+              bgcolor: 'var(--mui-palette-action-hover)',
+              fontFamily: 'var(--look-font-mono, ui-monospace, monospace)',
+              fontSize: '0.9em',
+            },
+            '& blockquote': {
+              mx: 0,
+              pl: 2,
+              borderLeft: 3,
+              borderColor: 'divider',
+              color: 'text.secondary',
+            },
+            '& table': { borderCollapse: 'collapse', fontSize: '0.875rem' },
+            '& th, & td': {
+              border: 1,
+              borderColor: 'divider',
+              px: 1.25,
+              py: 0.75,
+              textAlign: 'left',
+              verticalAlign: 'top',
+            },
+            '& th': { bgcolor: 'var(--mui-palette-action-hover)', fontWeight: 600 },
+            // GFM alignment comes as an inline `text-align`: a right column is numbers.
+            '& td[style*="right"], & th[style*="right"]': {
+              whiteSpace: 'nowrap',
+              fontVariantNumeric: 'tabular-nums',
+            },
+            '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 2 },
+          }}
+        >
+          <Markdown
+            remarkPlugins={[remarkGfm, remarkSoftBreaks]}
+            rehypePlugins={rehypePlugins}
+            components={components}
+            urlTransform={linkUrl}
+            skipHtml
+          >
+            {fenced}
+          </Markdown>
+        </Box>
+      </DiagramsContext.Provider>
+    )
+  },
+  // The feed makes its place anew on every draw: the same words at the same place are the same.
+  (before, after) =>
+    before.text === after.text &&
+    before.place?.taskId === after.place?.taskId &&
+    before.place?.row === after.place?.row,
+)

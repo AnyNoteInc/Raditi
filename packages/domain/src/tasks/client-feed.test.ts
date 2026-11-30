@@ -331,6 +331,34 @@ const samples: Record<FeedEventType, Record<string, unknown>[]> = {
     },
   ],
   'feed.memory_left': [{ v: 1, action: 'save', reason: 'secret' }],
+  'feed.appearance_change': [
+    {
+      v: 1,
+      changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de1',
+      outcome: 'applied',
+      areas: ['colors', 'background'],
+      preset: null,
+      scheme: null,
+      background: { kind: 'motion', preset: 'aurora' },
+      swatches: {
+        light: ['#fff8ec', '#fffcf5', '#2fd4a3', '#241710'],
+        dark: ['#241710', '#352217', '#2fd4a3', '#fff1de'],
+      },
+      adjusted: 0,
+    },
+    {
+      v: 1,
+      changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de1',
+      outcome: 'left',
+      reason: 'failed',
+      areas: [],
+      preset: null,
+      scheme: null,
+      background: null,
+      swatches: null,
+      adjusted: 0,
+    },
+  ],
   'feed.repo_changes': [
     {
       v: 1,
@@ -397,6 +425,86 @@ const samples: Record<FeedEventType, Record<string, unknown>[]> = {
     { v: 1, action: 'update', name: 'Цены конкурентов', reason: 'placeholder' },
     { v: 1, action: 'delete', name: null, reason: 'not_found' },
   ],
+  'feed.facts': [
+    { v: 1, layout: { unit: 'slide', changed: 22, checked: 20, flagged: 0 }, sources: null },
+    { v: 1, layout: null, sources: { unopened: 2, snippet: 0 } },
+    {
+      v: 1,
+      layout: { unit: 'screen', changed: 3, checked: 3, flagged: 1 },
+      sources: { unopened: 0, snippet: 4 },
+    },
+  ],
+  'feed.vk_proposal': [
+    {
+      v: 1,
+      kind: 'post',
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d01',
+      communityId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d02',
+      community: 'Кофейня у дома',
+      text: 'Мы открылись!\n\nЖдём вас с 9:00.',
+      publishAt: null,
+    },
+    {
+      v: 1,
+      kind: 'post',
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d03',
+      communityId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d02',
+      community: 'Кофейня у дома',
+      text: 'Скидки в субботу',
+      publishAt: '2026-11-28T06:00:00.000Z',
+    },
+    {
+      v: 1,
+      kind: 'reply',
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d04',
+      communityId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d02',
+      community: 'Кофейня у дома',
+      text: 'С 9:00, ждём!',
+      postId: 10,
+      commentId: 3,
+      commentUrl: 'https://vk.com/wall-1001_10?reply=3',
+    },
+  ],
+  'feed.vk_action': [
+    {
+      v: 1,
+      actionId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d05',
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d01',
+      kind: 'post',
+      state: 'done',
+      url: 'https://vk.com/wall-1001_11',
+    },
+    {
+      v: 1,
+      actionId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d06',
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d04',
+      kind: 'reply',
+      state: 'failed',
+      error: 'VK_POST_REFUSED',
+    },
+    {
+      v: 1,
+      actionId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d07',
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d03',
+      kind: 'post',
+      state: 'lost',
+    },
+  ],
+  'feed.mail_sent': [
+    {
+      v: 1,
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d08',
+      subject: 'Отчёт о продажах за неделю',
+      preview: 'Выручка выросла на 12 %…',
+    },
+  ],
+  'feed.mail_left': [
+    { v: 1, reason: 'secret' },
+    { v: 1, reason: 'unverified' },
+    { v: 1, reason: 'limit' },
+    { v: 1, reason: 'off' },
+    { v: 1, reason: 'failed' },
+  ],
 }
 
 const accepts = (type: FeedEventType, payload: unknown) =>
@@ -443,6 +551,12 @@ describe('feed vocabulary', () => {
       'feed.repo_action',
       'feed.schedule_change',
       'feed.schedule_left',
+      'feed.vk_proposal',
+      'feed.vk_action',
+      'feed.mail_sent',
+      'feed.mail_left',
+      'feed.appearance_change',
+      'feed.facts',
     ])
     expect(Object.keys(feedPayloadSchemas)).toEqual([...feedEventTypes])
     expect(isFeedEventType('feed.step')).toBe(true)
@@ -536,9 +650,16 @@ describe('free text is allowed in four fields, the agent words of a browser ques
       freeStrings(z.toJSONSchema(feedPayloadSchemas[type]), type, found)
     expect([...found].sort()).toEqual([
       'feed.cancelled.objects[].title',
+      // A quote of the turn's own answer or blocks (plan 101, К3): core finds it there verbatim
+      // before it writes it; shown as text in the platform's line.
+      'feed.facts.claims[].quote',
       'feed.failure.objects[].title',
       // The name of a file the agent made, as it had it: shown, never read as markup.
       'feed.file.name',
+      // The subject and a short excerpt of an email the agent sent to the chat author
+      // (docs/plan/107-agent-mail.md, Пч5): shown as text, never the address.
+      'feed.mail_sent.preview',
+      'feed.mail_sent.subject',
       // A note of memory (docs/plan/84-projects.md, ПР18): the client reads it, as text.
       'feed.memory_change.text',
       // The title the agent gave its page: shown as text.
@@ -563,6 +684,10 @@ describe('free text is allowed in four fields, the agent words of a browser ques
       'feed.schedule_change.instructions',
       'feed.schedule_change.name',
       'feed.schedule_left.name',
+      // The name of a VK community and the text the agent proposed (docs/plan/99, §3.3): shown as
+      // text on the card, published only by the client's button.
+      'feed.vk_proposal.community',
+      'feed.vk_proposal.text',
     ])
   })
 
@@ -1424,6 +1549,20 @@ describe('reading stored rows', () => {
         },
       ],
       'feed.memory_left': [{ v: 1, action: 'save' }],
+      'feed.appearance_change': [
+        { v: 1, changeId: 'нет', outcome: 'applied', areas: [], adjusted: 0 },
+        {
+          v: 1,
+          changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de1',
+          outcome: 'applied',
+          preset: null,
+          scheme: null,
+          background: null,
+          swatches: null,
+          adjusted: 0,
+          areas: 'colors',
+        },
+      ],
       'feed.repo_changes': [{ v: 1, branch: 'b', headSha: 'нет', files: 1 }],
       'feed.repo_left': [{ v: 1 }],
       'feed.repo_proposal': [{ v: 1, reservedId: 'нет', title: 'а' }],
@@ -1440,6 +1579,30 @@ describe('reading stored rows', () => {
       'feed.schedule_left': [
         { v: 1, action: 'create', name: '', reason: 'limit' },
         { v: 1, action: 'create', reason: 'limit' },
+      ],
+      'feed.vk_proposal': [
+        { v: 1, kind: 'post', reservedId: 'нет', communityId: 'нет', community: 'а', text: 'а' },
+        {
+          v: 1,
+          kind: 'post',
+          reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d01',
+          communityId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d02',
+          community: 'а',
+          text: '',
+        },
+      ],
+      'feed.vk_action': [
+        { v: 1, actionId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d05', kind: 'post', state: 'done' },
+      ],
+      'feed.mail_sent': [
+        { v: 1, reservedId: 'нет', subject: 'а', preview: 'а' },
+        { v: 1, reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d08', subject: '', preview: 'а' },
+      ],
+      'feed.mail_left': [{ v: 1 }],
+      'feed.facts': [
+        { v: 1, layout: { unit: 'slide', changed: 0, checked: 0, flagged: 0 }, sources: null },
+        { v: 1, layout: null, sources: { unopened: -1, snippet: 0 } },
+        { v: 1, layout: 'все', sources: null },
       ],
     }
     for (const type of feedEventTypes)
@@ -1739,6 +1902,8 @@ describe('task head', () => {
       effort: 'high',
       // A head written before projects is of a chat without one (docs/plan/84-projects.md).
       project: null,
+      // A head written before quick edits is a chat, not the journal «Быстрые правки» (plan 98).
+      quick: false,
     })
     for (const status of taskStatuses)
       expect(feedTaskHeadSchema.safeParse({ ...head, status }).success).toBe(true)
@@ -2181,11 +2346,15 @@ describe('an artifact in Telegram (docs/plan/88-artifacts.md, Ар55)', () => {
     expect(feedArtifactTelegramText({ kind: 'document', created: true, title: 'План' })).toBe(
       'Создан документ «План»',
     )
-    expect(feedArtifactTelegramText({ kind: 'table', created: false, title: 'Прайс' })).toBe(
-      'Обновлена таблица «Прайс»',
+    expect(feedArtifactTelegramText({ kind: 'slides', created: false, title: 'Итоги' })).toBe(
+      'Обновлена презентация «Итоги»',
     )
-    expect(feedArtifactTelegramText({ kind: 'diagram', created: false, title: 'Схема' })).toBe(
-      'Обновлён артефакт «Схема»',
+    expect(feedArtifactTelegramText({ kind: 'image', created: true, title: 'Пост' })).toBe(
+      'Создано изображение «Пост»',
+    )
+    // A kind that left the list (docs/plan/93-artifacts-trim.md) is an «артефакт».
+    expect(feedArtifactTelegramText({ kind: 'table', created: false, title: 'Прайс' })).toBe(
+      'Обновлён артефакт «Прайс»',
     )
     expect(feedArtifactTelegramText({ kind: 'document', created: true, title: null })).toBe(
       'Артефакт обновлён',

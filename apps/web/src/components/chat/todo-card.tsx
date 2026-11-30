@@ -23,6 +23,7 @@ import {
 } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { atWorkPulse } from './chat-motion'
 import { todoText } from './chat-texts'
@@ -126,8 +127,8 @@ function MarkSign({ mark }: { mark: Mark }) {
     case 'paused':
       return (
         <Box aria-hidden sx={{ ...box, gap: '3px' }} data-todo-mark={mark}>
-          <Box sx={{ width: 3, height: 10, borderRadius: '1px', bgcolor: 'text.secondary' }} />
-          <Box sx={{ width: 3, height: 10, borderRadius: '1px', bgcolor: 'text.secondary' }} />
+          <Box sx={{ width: 3, height: 10, borderRadius: radius(1), bgcolor: 'text.secondary' }} />
+          <Box sx={{ width: 3, height: 10, borderRadius: radius(1), bgcolor: 'text.secondary' }} />
         </Box>
       )
     case 'done':
@@ -171,7 +172,7 @@ function TodoItemLine({
         sx={{
           flex: '1 1 auto',
           minWidth: 0,
-          fontSize: 13,
+          fontSize: '0.8125rem',
           lineHeight: '20px',
           overflowWrap: 'anywhere',
           // Three lines of an item at most; the rest is cut short.
@@ -192,7 +193,7 @@ function TodoItemLine({
           aria-hidden
           sx={{
             flex: 'none',
-            fontSize: 12,
+            fontSize: '0.75rem',
             lineHeight: '20px',
             color: now ? 'primary.main' : 'text.secondary',
             whiteSpace: 'nowrap',
@@ -205,7 +206,14 @@ function TodoItemLine({
   )
 }
 
-const noteSx = { m: 0, py: 0.5, pl: 3, fontSize: 12, lineHeight: '18px', color: 'text.secondary' }
+const noteSx = {
+  m: 0,
+  py: 0.5,
+  pl: 3,
+  fontSize: '0.75rem',
+  lineHeight: '18px',
+  color: 'text.secondary',
+}
 
 /**
  * The items of a plan in the agent's order, with what the driver left out of a long one: the
@@ -339,7 +347,7 @@ export function TodoCard({
         p: 1,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '16px',
+        borderRadius: radius(16),
         bgcolor: 'background.paper',
         boxShadow: '0 8px 24px rgba(0, 0, 0, 0.12)',
       }}
@@ -351,7 +359,7 @@ export function TodoCard({
           sx={{
             flex: '1 1 auto',
             minWidth: 0,
-            fontSize: 13,
+            fontSize: '0.8125rem',
             fontWeight: 500,
             lineHeight: '18px',
             color: 'text.secondary',
@@ -370,7 +378,12 @@ export function TodoCard({
         {head.count === null ? null : (
           <Typography
             component="span"
-            sx={{ flex: 'none', fontSize: 12, color: 'text.secondary', whiteSpace: 'nowrap' }}
+            sx={{
+              flex: 'none',
+              fontSize: '0.75rem',
+              color: 'text.secondary',
+              whiteSpace: 'nowrap',
+            }}
           >
             {head.count}
           </Typography>
@@ -381,7 +394,7 @@ export function TodoCard({
             aria-expanded={!collapsed}
             aria-controls={listId}
             onClick={toggle}
-            sx={{ flex: 'none', width: 32, height: 32, borderRadius: '8px' }}
+            sx={{ flex: 'none', width: 32, height: 32, borderRadius: radius(8) }}
           >
             <Chevron up={!collapsed} />
           </IconButton>
@@ -398,7 +411,7 @@ export function TodoCard({
             ...scrollingListSx,
             display: collapsed ? 'none' : 'block',
             maxHeight: LIST_HEIGHT,
-            borderRadius: '8px',
+            borderRadius: radius(8),
             px: 1,
             pt: 0.25,
           }}
@@ -458,7 +471,7 @@ export function TodoStrip({ todo }: { todo: ChatTodo }) {
       sx={{
         flex: '1 1 auto',
         minWidth: 0,
-        fontSize: 14,
+        fontSize: '0.875rem',
         textAlign: 'left',
         overflow: 'hidden',
         textOverflow: 'ellipsis',
@@ -493,7 +506,7 @@ export function TodoStrip({ todo }: { todo: ChatTodo }) {
         mb: 1,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '12px',
+        borderRadius: radius(12),
         bgcolor: 'background.paper',
         overflow: 'hidden',
       }}

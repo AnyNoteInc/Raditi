@@ -15,6 +15,12 @@ const inside = new Set([
   'memory_save',
   'memory_update',
   'memory_forget',
+  'mail_send',
+  // The look of the cabinet (docs/plan/109-appearance.md, §C.3): typed values, nothing of outside.
+  'appearance_get',
+  'appearance_check',
+  'appearance_set',
+  'appearance_reset',
   'site_info',
   'read',
   'write',

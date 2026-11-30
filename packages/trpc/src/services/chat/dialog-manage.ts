@@ -1,6 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
-import { forgetTelegramChat, moveChatToProject, type PrismaClient } from '@repo/db'
+import {
+  forgetTelegramChat,
+  moveChatToProject,
+  trashChatArtifacts,
+  type PrismaClient,
+} from '@repo/db'
 import {
   feedLimits,
   hasVisibleText,
@@ -14,7 +19,7 @@ import { modelClassPriced } from '@repo/billing'
 
 import { accessibleTask, lockTask, taskNotFound } from './access.ts'
 import { dialogFacts } from './dialog-facts.ts'
-import { underDialogLock, WRITE } from './dialog-lock.ts'
+import { quickTaskRefused, underDialogLock, WRITE } from './dialog-lock.ts'
 import {
   releaseInProgress,
   taskBusy,
@@ -162,6 +167,7 @@ export async function setDialogEffort(
   return db.$transaction(async (tx) => {
     const task = await lockTask(tx, visible.id)
     if (task === null) throw taskNotFound()
+    if (task.kind === 'quick_edits') throw quickTaskRefused()
     if (terminalTaskStatuses.includes(task.status)) throw taskFinished()
     if ((RELEASING as readonly string[]).includes(task.status)) throw releaseInProgress()
     if (!(WAITING as readonly string[]).includes(task.status)) throw taskBusy()
@@ -179,11 +185,12 @@ export async function setDialogEffort(
  * `/cancel` does it — the reserve is given back at once when it waits, core stops it when it
  * works — so nothing of it keeps running or holding credits. The row stays with all that points at
  * it (billing, calls). A repeat after a lost answer — or a second delete at the same time — finds it deleted and answers
- * the same.
+ * the same. `withArtifacts` — «Удалить и артефакты этого чата»: the artifacts the chat made go into
+ * the trash of artifacts in the same transaction (`trashChatArtifacts`).
  */
 export async function removeDialog(
   db: PrismaClient,
-  input: { userId: string; taskId: string; now: Date },
+  input: { userId: string; taskId: string; now: Date; withArtifacts?: boolean },
 ): Promise<{ removed: true }> {
   // Deleted or not: a repeat must find it.
   const task = await db.task.findFirst({
@@ -199,7 +206,10 @@ export async function removeDialog(
     // `lockTask` finds no row deleted meanwhile: a delete at the same time came first.
     const locked = await lockTask(tx, task.id)
     if (locked === null) return { removed: true as const }
-    if (!terminalTaskStatuses.includes(locked.status)) {
+    // «Быстрые правки» are never stopped by the engine of turns: busy with an edit — refused;
+    // waiting — deleted as they are, a charge put off still charged by the sweep (plan 98, БПр3).
+    if (locked.kind === 'quick_edits' && locked.status !== 'awaiting_user') throw quickTaskRefused()
+    if (locked.kind === 'chat' && !terminalTaskStatuses.includes(locked.status)) {
       const facts = await dialogFacts(tx, locked, input.userId)
       await stopDialog(tx, locked, facts, {
         userId: input.userId,
@@ -211,6 +221,8 @@ export async function removeDialog(
     await tx.$executeRaw`
       UPDATE tasks SET deleted_at = ${input.now}
       WHERE id = ${locked.id}::uuid AND deleted_at IS NULL`
+    if (input.withArtifacts === true)
+      await trashChatArtifacts(tx, { taskId: locked.id, userId: input.userId, now: input.now })
     // A chat in Telegram goes there too: its topic is deleted (owner's request of 15.11.2026).
     await forgetTelegramChat(tx, locked.id)
     return { removed: true as const }

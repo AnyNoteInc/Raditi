@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-import { DIAGRAM_RETRY_MS } from './artifact-diagrams.ts'
-import { readChatDiagram } from './chat-diagrams.ts'
+import { DIAGRAM_RETRY_MS, readChatDiagram } from './chat-diagrams.ts'
 
 // A diagram of the chat asked again after its window (docs/plan/91-chat-diagrams.md, Д5): a job
 // that drew nothing must not leave the diagram undrawn for good.

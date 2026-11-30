@@ -7,6 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import {
   callSignalSchema,
   isDomainError,
+  llmClientOf,
   llmJsonLimits,
   parseLlmJson,
   refusalForSignal,
@@ -25,6 +26,7 @@ import {
   LLM_KEY_PATTERN,
   turnKeyHash,
   GatewayRecordRejected,
+  lockNotAvailable,
   type GatewayFinish,
 } from '@repo/turn-keys'
 
@@ -50,6 +52,9 @@ const limits = Object.freeze({
   // never cut.
   upstreamIdleMs: 300_000,
   accountWaitMs: 20_000,
+  // The first and the longest pause between two admissions of a call waiting for a slot.
+  slotWaitMs: 250,
+  slotWaitMaxMs: 2_000,
   persistenceMs: 600_000,
   shutdownMs: 30_000,
   responseBytes: 64 * 1024 * 1024,
@@ -111,6 +116,16 @@ class Rejected extends Error {
     super(code)
   }
 }
+/**
+ * What the body policy reads of a key: a call of core's own (a quick edit) is also capped at the
+ * reserve of its profile, so a small reserve stays honest (docs/plan/98-quick-edits.md, БПр6); the
+ * reserve of a CLI's key is no cap (spec §17).
+ */
+const bodyContext = (key: GatewayKey): Parameters<LlmBackend['normalizeBody']>[2] =>
+  llmClientOf(key.driverId) === 'platform'
+    ? { ...key, maxOutputTokens: key.reserveOutputTokens }
+    : key
+
 const eventBytes = (event: SseEvent): Buffer =>
   Buffer.from(
     `event: ${event.event}\n${event.data
@@ -658,8 +673,10 @@ export class LlmGateway {
       key = await abortable(this.options.store.lookup(keyHash, source), controller.signal)
       if (!key) throw new Rejected(401, 'raditi_key')
       if (key.backendId !== selected.backend.id) throw new Rejected(403, 'raditi_backend')
+      // core's own calls (a quick edit, docs/plan/98-quick-edits.md, БПр6) by the key's driver.
+      const client = llmClientOf(key.driverId)
       try {
-        selected.backend.validateClientHeaders(headers)
+        selected.backend.validateClientHeaders(headers, client)
       } catch {
         throw new Rejected(403, 'raditi_client')
       }
@@ -677,8 +694,10 @@ export class LlmGateway {
       requestBytes = body.byteLength
       // A call of the helper `look` names the model of the key's profile that sees images
       // (docs/plan/88-artifacts.md, Ар32): it goes on as that profile, pictures allowed.
+      // Only a body that names that model anywhere is parsed for it: an encoder writes a model
+      // id as it is, and every other call goes on without a second parse of its body.
       const vision = key.vision
-      if (vision !== null && requestedModel(body) === vision.model)
+      if (vision !== null && body.includes(vision.model) && requestedModel(body) === vision.model)
         key = {
           ...key,
           modelId: vision.modelId,
@@ -690,7 +709,7 @@ export class LlmGateway {
         }
       let normalized
       try {
-        normalized = selected.backend.normalizeBody(selected.route, body, key)
+        normalized = selected.backend.normalizeBody(selected.route, body, bodyContext(key))
       } catch (error) {
         // Only a DomainError names a policy violation. Anything else is the gateway's own
         // failure (a crashed rule, an exhausted stack) and must not end the turn as 'policy'.
@@ -717,6 +736,15 @@ export class LlmGateway {
         return
       }
       const waitUntil = Date.now() + limits.accountWaitMs
+      // Each try of a busy account runs the whole locked admission again: the pause between
+      // them grows, so a long wait does not keep the account's lock busy for every waiter.
+      let waitMs: number = limits.slotWaitMs
+      const waitAgain = async () => {
+        await delay(Math.max(0, Math.min(waitMs, waitUntil - Date.now())), undefined, {
+          signal: controller.signal,
+        })
+        waitMs = Math.min(waitMs * 2, limits.slotWaitMaxMs)
+      }
       let probed = false
       // A backend without windows has no snapshot to refresh: only its account's pauses hold.
       let refreshed = !key.staleWindows || selected.backend.capacity === 'none'
@@ -734,7 +762,7 @@ export class LlmGateway {
         if (!backend || !route) return false
         let body2
         try {
-          body2 = backend.normalizeBody(route, body, key)
+          body2 = backend.normalizeBody(route, body, bodyContext(key))
         } catch {
           return false
         }
@@ -775,17 +803,32 @@ export class LlmGateway {
           }
         }
         // Admission commits a reservation. Always observe its result before reacting to cancellation.
-        const admission = await this.options.store.admit({
-          keyHash,
-          source,
-          backendId: selected.backend.id,
-          capacity: selected.backend.capacity,
-          route: selected.route,
-          profile: key,
-          requestBytes: body.byteLength,
-          estimatedInputTokens: normalized.estInputTokens,
-          ...(fellBack ? { fallback: true } : {}),
-        })
+        let admission
+        try {
+          admission = await this.options.store.admit({
+            keyHash,
+            source,
+            backendId: selected.backend.id,
+            capacity: selected.backend.capacity,
+            route: selected.route,
+            profile: key,
+            requestBytes: body.byteLength,
+            estimatedInputTokens: normalized.estInputTokens,
+            ...(fellBack ? { fallback: true } : {}),
+          })
+        } catch (error) {
+          // Another admission or close held the key or the account past the lock timeout: the
+          // transaction rolled back whole and reserved nothing. The call waits for its turn as
+          // for a slot, not as for a broken platform.
+          if (!lockNotAvailable(error)) throw error
+          controller.signal.throwIfAborted()
+          if (Date.now() < waitUntil) {
+            await waitAgain()
+            continue
+          }
+          await this.#refuse(key, selected.backend, response, 'transient', 1_000)
+          return
+        }
         if (admission.kind === 'admitted') {
           call = admission.call
           controller.signal.throwIfAborted()
@@ -796,9 +839,7 @@ export class LlmGateway {
         if (admission.reason === 'unauthorized') throw new Rejected(401, 'raditi_key')
         if (admission.reason === 'backend') throw new Rejected(403, 'raditi_backend')
         if (admission.waitForSlot && Date.now() < waitUntil) {
-          await delay(Math.min(250, waitUntil - Date.now()), undefined, {
-            signal: controller.signal,
-          })
+          await waitAgain()
           continue
         }
         const probeAccounts = this.options.lifecycle?.probeAccounts
@@ -841,7 +882,13 @@ export class LlmGateway {
         await this.#refuse(key, selected.backend, response, 'transient', 1000)
         return
       }
-      const target = selected.backend.upstream(selected.route, normalized, headers, credential)
+      const target = selected.backend.upstream(
+        selected.route,
+        normalized,
+        headers,
+        credential,
+        llmClientOf(key.driverId),
+      )
       meter = selected.backend.usageMeter()
       providerMayCharge = true
       watchUpstream()
@@ -908,13 +955,22 @@ export class LlmGateway {
       }
       response.writeHead(upstream.status, output)
       const inspector = selected.backend.streamInspector()
-      const pending: Buffer[] = []
+      const streamMeter = meter
+      const pending: Uint8Array[] = []
       let terminalSeen = false
-      const decoder = createSseDecoder((event) => {
+      // One decoder and one reading of each event: the meter takes the inspector's.
+      const decoder = createSseDecoder((event, raw) => {
         const inspected = inspector.inspect(event)
         if (inspected.kind === 'invalid') throw new Error('Invalid upstream event')
+        streamMeter.observe(event, inspected)
         if (inspected.kind !== 'forward' && inspected.kind !== 'failure') return
-        pending.push(eventBytes(inspected.event))
+        // An event the inspector let through as it is goes on as the provider's own bytes when
+        // they say nothing but its event and data; any other is written anew.
+        pending.push(
+          inspected.kind === 'forward' && inspected.event === event && raw !== undefined
+            ? raw
+            : eventBytes(inspected.event),
+        )
         if (inspected.kind === 'failure') {
           failed = true
           signal = inspected.signal
@@ -930,7 +986,6 @@ export class LlmGateway {
         upstreamProgress()
         responseBytes += chunk.byteLength
         if (responseBytes > limits.responseBytes) throw new Error('Upstream response limit')
-        meter.push(chunk)
         decoder.push(chunk)
         for (const event of pending.splice(0)) {
           if (!response.write(event)) {
@@ -963,6 +1018,9 @@ export class LlmGateway {
       // failure, while that refusal is still being journaled here: the call keeps the outcome
       // the provider gave it, whichever of the two comes first.
       ended = true
+      // A complete answer: its connection serves the next call of the account (docs/plan/94).
+      // One the provider ended with a failure, or cut short, is closed as before.
+      if (!failed && terminalSeen) upstream.release()
       if (signal) await this.#recordRefusal(key.keyId, refusalForSignal(signal))
       response.end()
     } catch (error) {

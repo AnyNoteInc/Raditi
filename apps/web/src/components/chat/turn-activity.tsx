@@ -9,6 +9,7 @@ import Typography from '@mui/material/Typography'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
+import { motionMs, radius } from '@/lib/look'
 
 import { useChatThinking, useTurnAtWorkShown } from './chat-details'
 import { CommandBlock } from './command-block'
@@ -28,7 +29,7 @@ import { useTurnActivity, type ActivityState } from './use-turn-activity'
 
 const thought = {
   m: 0,
-  fontSize: 13,
+  fontSize: '0.8125rem',
   lineHeight: 1.55,
   color: 'text.secondary',
   whiteSpace: 'pre-wrap',
@@ -45,7 +46,7 @@ const thoughtBox = (open: boolean) =>
     cursor: 'pointer',
     pr: 0.5,
     borderRadius: 0.5,
-    transition: 'max-height 160ms ease',
+    transition: `max-height ${motionMs(160)} ease`,
     '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
     '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
   }) as const
@@ -107,7 +108,7 @@ function Thought({ text, following = false }: { text: string; following?: boolea
 
 const said = {
   m: 0,
-  fontSize: 14,
+  fontSize: '0.875rem',
   lineHeight: 1.6,
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
@@ -115,7 +116,7 @@ const said = {
 
 const mono = {
   fontFamily: fontFamilies.mono,
-  fontSize: 13,
+  fontSize: '0.8125rem',
   lineHeight: 1.55,
   whiteSpace: 'pre-wrap',
   overflowWrap: 'anywhere',
@@ -144,7 +145,7 @@ function Label({
         alignItems: 'center',
         gap: '2px 8px',
         color: 'text.secondary',
-        fontSize: 13,
+        fontSize: '0.8125rem',
         minWidth: 0,
         '& > svg': { flex: 'none' },
       }}
@@ -213,9 +214,9 @@ function TodoSnapshot({ event }: { event: TodoListEvent }) {
           justifyContent: 'flex-start',
           gap: 1,
           minHeight: 24,
-          borderRadius: '6px',
+          borderRadius: radius(6),
           color: 'text.secondary',
-          fontSize: 13,
+          fontSize: '0.8125rem',
           textAlign: 'left',
           '& > svg': { flex: 'none' },
           '&:hover': { color: 'text.primary' },
@@ -322,7 +323,7 @@ function ActivityLine({ event }: { event: ActivityEvent }) {
           <Typography
             sx={{
               m: 0,
-              fontSize: 14,
+              fontSize: '0.875rem',
               lineHeight: 1.6,
               whiteSpace: 'pre-wrap',
               overflowWrap: 'anywhere',
@@ -331,7 +332,7 @@ function ActivityLine({ event }: { event: ActivityEvent }) {
             {event.text}
           </Typography>
           {event.options.length > 0 ? (
-            <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: 14 }}>
+            <Box component="ul" sx={{ m: 0, pl: 2.5, fontSize: '0.875rem' }}>
               {event.options.map((option, index) => (
                 <li key={index}>{option}</li>
               ))}
@@ -380,7 +381,7 @@ export function TurnActivityView({
         <ActivityLine key={lineKey(event)} event={event} />
       ))}
       {status ? (
-        <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{status}</Typography>
+        <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>{status}</Typography>
       ) : null}
     </>
   )
@@ -412,7 +413,7 @@ export function TurnActivityView({
         py: 1.25,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '12px',
+        borderRadius: radius(12),
         color: 'text.primary',
         '&:focus-visible': { outline: '2px solid', outlineColor: 'text.primary', outlineOffset: 2 },
       }}

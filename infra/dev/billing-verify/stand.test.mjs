@@ -636,7 +636,7 @@ test('the builds are the steps of the two Dockerfiles, in their order', () => {
     [
       'pnpm install --frozen-lockfile --prefer-offline',
       'pnpm --filter @repo/db db:generate',
-      'pnpm --filter core build',
+      'pnpm --filter core... build',
       'pnpm --filter web build',
     ],
   )
@@ -645,7 +645,7 @@ test('the builds are the steps of the two Dockerfiles, in their order', () => {
   const generate =
     'DATABASE_URL=postgresql://build@localhost/build pnpm --filter @repo/db db:generate'
   assert.ok(web.includes(`RUN ${generate} \\\n && pnpm --filter web build`))
-  assert.ok(orchestrator.includes(`RUN ${generate} \\\n && pnpm --filter core build`))
+  assert.ok(orchestrator.includes(`RUN ${generate} \\\n && pnpm --filter core... build`))
   assert.deepEqual(BUILD_STEPS[1].env, { DATABASE_URL: 'postgresql://build@localhost/build' })
   for (const index of [0, 2, 3]) assert.deepEqual(BUILD_STEPS[index].env, {})
   // What runs afterwards is what the images run.
@@ -766,7 +766,7 @@ test('web’s AppRole holds the policies `sites-writer` and `workspace-provision
   assert.equal(role.body.token_no_default_policy, true)
   // The policy itself: write with CAS, read the metadata and keep one version of each key — of
   // the variables of a workspace (БП4), of the keys of its MCP servers (БП11) and of the tokens of
-  // its git connections (plan 84) — nothing else;
+  // its git connections (plan 84) and of its VK communities (plan 99) — nothing else;
   // no key of a site since plan 83, БП13.
   assert.deepEqual(
     [...read('infra/vault/policies/sites-writer.hcl').matchAll(/^path "([^"]+)"/gm)].map(
@@ -780,6 +780,9 @@ test('web’s AppRole holds the policies `sites-writer` and `workspace-provision
       // The tokens of git connections (docs/plan/84-projects.md, ПР10).
       'kv/data/workspaces/+/git/*',
       'kv/metadata/workspaces/+/git/*',
+      // The keys of VK communities (docs/plan/99-vk-community.md, §3.1).
+      'kv/data/workspaces/+/vk/*',
+      'kv/metadata/workspaces/+/vk/*',
     ],
   )
   // And the Transit key of a workspace, made before its first task (docs/plan/57, Б32) — only.

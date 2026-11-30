@@ -49,6 +49,27 @@ describe('feedEntries', () => {
     expect(liveSteps(rows, headOf({ status: 'awaiting_user', task: { turnNo: 1 } }))).toEqual([])
   })
 
+  it('shows a line of the platform written after the client’s next words in its turn (plan 102, И4)', () => {
+    const audit: FeedRow = {
+      id: '4',
+      at: '2026-10-17T09:03:00.000Z',
+      type: 'feed.facts',
+      layout: null,
+      sources: null,
+      claims: [{ kind: 'unsourced', quote: '29,6 ГВт' }],
+      turn: 1,
+    }
+    const rows: FeedRow[] = [requestRow('1'), resultRow('2', 1), requestRow('3'), audit]
+    expect(feedEntries(rows, null).map((entry) => entry.key)).toEqual(['1', '2', '4', '3'])
+    // A row of an older writer, without its turn, keeps the place of its id.
+    const { turn: _turn, ...old } = audit
+    expect(
+      feedEntries([requestRow('1'), resultRow('2', 1), requestRow('3'), old], null).map(
+        (entry) => entry.key,
+      ),
+    ).toEqual(['1', '2', '3', '4'])
+  })
+
   it('puts the agent’s answer before the card of the changes it made', () => {
     // The platform writes the candidate of a pass just before its result.
     const rows: FeedRow[] = [requestRow('1'), candidateRow('2', 1), resultRow('3', 1)]
@@ -117,6 +138,49 @@ describe('feedEntries', () => {
     expect(entries.map((entry) => entry.key)).toEqual(['1', '3', 'docs-2', '5', '6', 'docs-7'])
     expect(entries[2]).toMatchObject({ kind: 'agentDocs', docIds: [doc] })
     expect(entries[5]).toMatchObject({ kind: 'agentDocs', docIds: [other] })
+  })
+
+  it('gives the canvases, slides and images of an answer one card after it (plan 93, АТ9)', () => {
+    const canvas = '0199a3f2-0000-7000-8000-0000000000c1'
+    const slides = '0199a3f2-0000-7000-8000-0000000000c2'
+    const at = '2026-10-17T09:00:00.000Z'
+    const artifact = (id: string, artifactId: string, kind: string): FeedRow => ({
+      id,
+      at,
+      type: 'feed.artifact',
+      artifactId,
+      kind,
+      created: false,
+    })
+    const rows: FeedRow[] = [
+      requestRow('1'),
+      resultRow('2', 1),
+      artifact('3', canvas, 'canvas'),
+      artifact('4', slides, 'slides'),
+      // The same one told twice after one answer: one line.
+      artifact('5', canvas, 'canvas'),
+      requestRow('6'),
+      resultRow('7', 2),
+      artifact('8', canvas, 'canvas'),
+    ]
+    const entries = feedEntries(rows, null)
+    expect(entries.map((entry) => entry.key)).toEqual([
+      '1',
+      '2',
+      'artifacts-3',
+      '6',
+      '7',
+      'artifacts-8',
+    ])
+    expect(entries[2]).toEqual({
+      kind: 'agentArtifacts',
+      key: 'artifacts-3',
+      artifacts: [
+        { id: canvas, kind: 'canvas' },
+        { id: slides, kind: 'slides' },
+      ],
+    })
+    expect(entries[5]).toMatchObject({ artifacts: [{ id: canvas, kind: 'canvas' }] })
   })
 
   it('never shows a stage the page does not know', () => {

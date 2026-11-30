@@ -65,6 +65,48 @@ export function admitProjectFileUpload(
 }
 
 /**
+ * Archives of skills a user may upload in a window (docs/plan/97-skills.md, Нв9): each is read
+ * whole in memory and unpacked, so the bound is small.
+ */
+export const SKILL_UPLOADS_PER_WINDOW = 20
+export const SKILL_UPLOAD_WINDOW_MS = 10 * 60_000
+
+/** One upload of an archive of a skill (`POST /api/skills/upload`). */
+export function admitSkillUpload(
+  db: Pick<PrismaClient, '$queryRaw'>,
+  userId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  return admitInWindow(db, {
+    key: `skill-upload:${userId}`,
+    limit: SKILL_UPLOADS_PER_WINDOW,
+    windowMs: SKILL_UPLOAD_WINDOW_MS,
+    now,
+  })
+}
+
+/**
+ * Pictures for the background of the cabinet a user may upload in a window
+ * (docs/plan/109-appearance.md, §E.8): each is decoded whole, up to 50 Mpx.
+ */
+export const APPEARANCE_IMAGE_UPLOADS_PER_WINDOW = 20
+export const APPEARANCE_IMAGE_UPLOAD_WINDOW_MS = 60 * 60_000
+
+/** One upload of a background picture (`POST /api/appearance/images`). */
+export function admitAppearanceImageUpload(
+  db: Pick<PrismaClient, '$queryRaw'>,
+  userId: string,
+  now: number = Date.now(),
+): Promise<boolean> {
+  return admitInWindow(db, {
+    key: `appearance-image-upload:${userId}`,
+    limit: APPEARANCE_IMAGE_UPLOADS_PER_WINDOW,
+    windowMs: APPEARANCE_IMAGE_UPLOAD_WINDOW_MS,
+    now,
+  })
+}
+
+/**
  * Counts one attempt under `key` and tells whether it fits the current window. The counter
  * lives in `rate_limits`, next to the limits of the sign-in routes, so every web replica sees
  * it. For these keys `last_request` is the END of the window: better-auth deletes every row of

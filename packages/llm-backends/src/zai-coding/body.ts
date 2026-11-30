@@ -12,10 +12,15 @@ import { z } from 'zod'
 import { encodeJson } from '../shared.ts'
 
 /**
- * The output ceiling of one request: what the pinned CLI asks for itself. The profiles of this
- * backend reserve at least as much (packages/db/prisma/seed/data.ts, `reserveOutputTokens`).
+ * The output ceiling of one request. The provider counts reasoning in it: at 32 000 a heavy turn
+ * spent the whole ceiling on reasoning in one step and ended without a tool call (live run of
+ * plan 102, 28.11.2026), so the ceiling is twice that. The reserve of a profile stays what it is
+ * (packages/db/prisma/seed/data.ts, `reserveOutputTokens`): a longer output is the platform's
+ * overrun (spec §16), and a call of core's own is still capped at its reserve (bodyContext).
+ * The driver tells the pinned CLI the same number as the model's output (`MODEL_LIMIT` in
+ * agent-drivers/src/opencode.ts): OpenCode 2.4.2 asks for all of it.
  */
-export const zaiMaxOutputTokens = 32_000
+export const zaiMaxOutputTokens = 65_536
 /** The levels of the plan's models; a profile of a turn names one of them. */
 export const zaiReasoningEfforts = ['low', 'high', 'max'] as const
 
@@ -28,6 +33,9 @@ const tool = z.strictObject({
     name: functionName,
     description: z.string().optional(),
     parameters: z.record(z.string(), z.unknown()).optional(),
+    // OpenCode 2 sends `strict: false` with every tool and has no switch against it
+    // (docs/plan/105-opencode-v2-spike.md, point 2). Read and dropped: Z.ai never gets it.
+    strict: z.boolean().optional(),
   }),
 })
 const textPart = z.strictObject({ type: z.literal('text'), text: z.string() })
@@ -120,6 +128,7 @@ export const zaiPolicyFields = [
   'tools',
   'description',
   'parameters',
+  'strict',
   'tool_choice',
   'stream',
   'stream_options',
@@ -190,7 +199,11 @@ export function createZaiBodyPolicy(
     // Written in one fixed order, so that a second normalization changes nothing.
     const normalized: JsonObject = {
       model: request.model,
-      max_tokens: Math.min(request.max_tokens ?? zaiMaxOutputTokens, zaiMaxOutputTokens),
+      max_tokens: Math.min(
+        request.max_tokens ?? zaiMaxOutputTokens,
+        zaiMaxOutputTokens,
+        ctx.maxOutputTokens ?? zaiMaxOutputTokens,
+      ),
       // With its own provider id the CLI sends neither field, and without them the provider
       // reasons at its highest level. `clear_thinking: false` keeps the reasoning the CLI
       // sends back with the history, as the CLI's built-in Z.ai provider asks. A profile
@@ -199,11 +212,19 @@ export function createZaiBodyPolicy(
         ? {}
         : { thinking: { type: 'enabled', clear_thinking: false }, reasoning_effort: effort }),
       messages: request.messages as JsonObject[],
-      ...(request.tools === undefined ? {} : { tools: request.tools as JsonObject[] }),
+      ...(request.tools === undefined
+        ? {}
+        : {
+            tools: request.tools.map(({ function: { strict: _strict, ...declared }, ...rest }) => ({
+              ...rest,
+              function: declared,
+            })) as JsonObject[],
+          }),
       ...(request.tool_choice === undefined ? {} : { tool_choice: request.tool_choice }),
       stream: true,
       stream_options: { include_usage: true },
     }
-    return { body: encodeJson(normalized), estInputTokens: estimateLlmInputTokens(normalized) }
+    const body = encodeJson(normalized)
+    return { body, estInputTokens: estimateLlmInputTokens(normalized, { encoded: body }) }
   }
 }
