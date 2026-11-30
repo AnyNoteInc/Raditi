@@ -4,8 +4,9 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-// The registry of the locked surfaces (plan 109, §E.4, И4): what asks for a confirmation, takes
-// money or a consent keeps the platform's look under any appearance. Each file below wraps its
+// The registry of the locked surfaces (plan 109, §E.4, И4, §J Оф34): what asks for a confirmation
+// or takes money keeps the platform's look under any appearance; the pages of billing and the
+// consents of the settings follow the look. Each file below wraps its
 // surface in `LockedSurface`, gives the root slot of its dialogs `lockedSlotProps`, or writes the
 // attribute itself. A dialog renders in a portal outside the surface that opens it, so every
 // `Dialog`, `Menu` and `Popover` of a locked file carries the attribute too.
@@ -30,9 +31,6 @@ const REGISTRY = [
   'chat/feed-schedule.tsx',
   'projects/repo-press.tsx',
   'projects/repo-deploy.tsx',
-  'billing/billing-view.tsx',
-  'billing/plans-view.tsx',
-  'billing/usage-view.tsx',
   'billing/checkout-dialog.tsx',
   'billing/payment-dialog.tsx',
   'billing/plan-change-dialog.tsx',
@@ -43,6 +41,14 @@ const REGISTRY = [
   'billing/confirm-dialog.tsx',
   'billing/payment-method-section.tsx',
   'public/cookie-banner.tsx',
+] as const
+
+/** The pages that follow the look since 01.12.2026 (plan 109, §J, Оф34): no surface of them is locked. */
+const FOLLOWING = [
+  'billing/billing-view.tsx',
+  'billing/plans-view.tsx',
+  'billing/usage-view.tsx',
+  'billing/usage-activity.tsx',
   'account/settings-panel.tsx',
 ] as const
 
@@ -121,15 +127,8 @@ describe('locked surfaces registry', () => {
     expect(banner).toMatch(/data-appearance-locked=""/)
   })
 
-  it('locks the block of the marketing consent', () => {
-    const source = read('account/settings-panel.tsx')
-    const consent = source.indexOf('id="marketing-label"')
-    expect(source.lastIndexOf('<LockedSurface', consent)).toBeGreaterThan(-1)
-    expect(source.indexOf('</LockedSurface>', consent)).toBeGreaterThan(consent)
-    // Nothing else of the panel sits inside the block.
-    expect(source.lastIndexOf('<LockedSurface', consent)).toBeGreaterThan(
-      source.indexOf('<TelegramSettings />'),
-    )
+  it.each(FOLLOWING)('%s follows the look of the account', (path) => {
+    expect(read(path)).not.toMatch(/\bLockedSurface\b|data-appearance-locked/)
   })
 })
 

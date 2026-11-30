@@ -20,9 +20,10 @@ export type CabinetBackdropLayerProps = {
   scheme: BackdropSchemeMode
   /**
    * `cabinet`: `position: fixed` over the viewport, z-index -1 inside the isolated `Frame`.
-   * `chat`: `position: absolute` inside the chat card («Фон в чате»), z-index 0.
+   * `contained`: `position: absolute`, z-index 0, filling a box of the caller — the edges of the
+   * content card (plan 109, §J) or a preview.
    */
-  variant?: 'cabinet' | 'chat'
+  variant?: 'cabinet' | 'contained'
   /**
    * Pause reasons only the caller knows: `user` (the pause button, the device's `paused`) and
    * `economy` (motion off on this device, or the governor stopped it earlier). The engine watches
@@ -228,9 +229,9 @@ export function CabinetBackdropLayer({
   const fill = { position: 'absolute', inset: 0 } as const
 
   const rootSx: SxProps<Theme> = {
-    position: variant === 'chat' ? 'absolute' : 'fixed',
+    position: variant === 'contained' ? 'absolute' : 'fixed',
     inset: 0,
-    zIndex: variant === 'chat' ? 0 : -1,
+    zIndex: variant === 'contained' ? 0 : -1,
     overflow: 'hidden',
     pointerEvents: 'none',
     userSelect: 'none',

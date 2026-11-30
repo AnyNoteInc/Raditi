@@ -8,7 +8,6 @@ import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
-import { lockedSlotProps } from '@repo/ui/components'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
@@ -19,8 +18,6 @@ import { motionMs, radius } from '@/lib/look'
 
 import { paletteOf, sectionHeading, sectionPadding } from './billing-surface'
 
-/** A hint opens in a portal outside the locked usage view: it keeps the platform's look too. */
-const lockedHint = { popper: lockedSlotProps.root }
 import type { UsageActivityDay } from './billing-types'
 import {
   ACTIONS_YEAR,
@@ -148,14 +145,7 @@ function Columns({
             {days.map((day, index) => {
               const segments = segmentsOf(day).filter(({ value }) => value > 0)
               return (
-                <Tooltip
-                  key={day.date}
-                  title={hint(day)}
-                  placement="top"
-                  arrow
-                  disableInteractive
-                  slotProps={lockedHint}
-                >
+                <Tooltip key={day.date} title={hint(day)} placement="top" arrow disableInteractive>
                   <Box
                     data-day={day.date}
                     sx={{
@@ -370,7 +360,6 @@ function ActionsYear({ days }: { days: readonly UsageActivityDay[] }) {
                         placement="top"
                         arrow
                         disableInteractive
-                        slotProps={lockedHint}
                       >
                         <Box
                           data-day={day.date}

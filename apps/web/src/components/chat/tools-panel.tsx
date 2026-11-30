@@ -21,7 +21,12 @@ import {
   type ToolsState,
 } from './dialog-tools'
 import { PANE_OPEN_MARK, SITE_PANE_WIDTH } from './pane-layout'
-import { CABINET_GAP_VAR, CABINET_RADIUS } from '@/components/application/cabinet-shell'
+import {
+  CABINET_GAP_VAR,
+  CABINET_RADIUS,
+  CARD_BORDER,
+  CARD_SHADOW,
+} from '@/components/application/cabinet-shell'
 import { radius } from '@/lib/look'
 import { PaneResizer } from './pane-resizer'
 
@@ -147,7 +152,9 @@ export function ToolsPanel({
         right: { lg: `calc(${CABINET_GAP_VAR} + env(safe-area-inset-right))` },
         width: { lg: SITE_PANE_WIDTH },
         border: 1,
-        borderColor: 'divider',
+        // «Границы карточек» and «Тени» of the look from `lg`, as the other cards (plan 109, §A.6).
+        borderColor: { xs: 'divider', lg: CARD_BORDER },
+        boxShadow: { lg: CARD_SHADOW },
         borderRadius: { xs: radius(14), lg: CABINET_RADIUS },
         zIndex: { lg: 1100 },
         // The panel holds its edge outside itself: the edge is not cut off.

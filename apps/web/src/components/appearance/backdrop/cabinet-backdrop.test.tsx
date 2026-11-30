@@ -121,14 +121,15 @@ describe('the window mode (plan 109, §B.4 item 1)', () => {
   })
 })
 
-describe('the layered mode (plan 109, §B.4 item 2)', () => {
-  it('marks the frame, puts the backdrop first and lets the card take the focus', () => {
+describe('a background in the content card (plan 109, §J, Оф32)', () => {
+  it('marks the frame, puts the backdrop first, and the card still scrolls with the window', () => {
     mocks.tokens = withBackdrop(pattern)
     showShell()
     expect(frame()).toHaveAttribute('data-backdrop', 'layered')
     expect(frame().firstElementChild).toHaveAttribute('data-cabinet-backdrop')
-    expect(card()).toHaveAttribute('tabindex', '0')
-    expect(screen.getByRole('region', { name: 'Содержимое' })).toBe(card())
+    // No region of its own to scroll: a change of the background never moves the page.
+    expect(card()).not.toHaveAttribute('tabindex')
+    expect(screen.queryByRole('region', { name: 'Содержимое' })).toBeNull()
     expect(mocks.layer?.backdrop).toBe(pattern)
     expect(mocks.layer?.scheme).toBe('dark')
     expect(mocks.layer?.pauses).toEqual([])

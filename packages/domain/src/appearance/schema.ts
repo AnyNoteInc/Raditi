@@ -350,7 +350,8 @@ const resolvedSchemeSchema = z.strictObject({
 })
 
 const resolvedOverlaySchema = z.strictObject({
-  dim: z.number().min(0).max(0.7),
+  // The resolver raises it past the client's 0,7 for the text to read (plan 109, §J, Оф33).
+  dim: z.number().min(0).max(0.95),
   vignette: z.number().min(0).max(0.6),
   grain: z.number().min(0).max(0.06),
   tint: pair(resolvedHex).nullable(),

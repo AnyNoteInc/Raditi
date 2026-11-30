@@ -36,11 +36,13 @@ export const appearancePresets: Readonly<Record<AppearancePresetId, AppearancePr
         type: 'linear',
         angle: 160,
         stops: [{ role: 'ground' }, { role: 'accentSoft' }],
+        // The text of the content card stands on it (plan 109, §J, Оф33).
+        overlay: { dim: 0.1 },
       },
     }),
     forest: preset('forest', 'Лес', {
       colors: { accent: '#2e7d4f', highlight: '#c9e26b', neutral: '#8c9a7e' },
-      background: { kind: 'pattern', pattern: 'dots' },
+      background: { kind: 'pattern', pattern: 'dots', overlay: { dim: 0.35 } },
     }),
     plum: preset('plum', 'Слива', {
       colors: { accent: '#7a3e9d', highlight: '#f2a7d8', neutral: '#a39bb8' },
@@ -63,7 +65,7 @@ export const appearancePresets: Readonly<Record<AppearancePresetId, AppearancePr
     aurora: preset('aurora', 'Сияние', {
       scheme: 'dark',
       colors: { accent: '#2fd4a3', highlight: '#8b7bff', neutral: '#3e4a5a' },
-      background: { kind: 'motion', preset: 'aurora', overlay: { dim: 0.15 } },
+      background: { kind: 'motion', preset: 'aurora', overlay: { dim: 0.7 } },
     }),
     contrast: preset('contrast', 'Контраст', {
       colors: { accent: '#0047b3', contrast: 'high' },

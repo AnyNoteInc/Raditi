@@ -24,8 +24,9 @@ import { addLongChat, addWorkingChat, endWorkingTurn, hideDevIndicator } from '.
 // «Настройки → Оформление» (docs/plan/109-appearance.md, §E.7, §E.9; stages 109.6–109.11): the draft
 // repaints the whole cabinet and is dropped on leaving, the locked surfaces keep the platform's
 // look whatever the look paints (И4), a save survives a reload and reaches the other tabs, every
-// control is reached from the keyboard, no page scrolls sideways at 390 px, no text stands on the
-// background (И3), the feed follows in the content card of the layered mode, a moving background
+// control is reached from the keyboard, no page scrolls sideways at 390 px, the background fills
+// the content card and leaves the rail and the panel on the ground (§J, Оф32), a tile taken keeps
+// the page where it was, the feed follows over a background, a moving background
 // asks for no frame under reduced motion, in a hidden tab or paused (И5), the safe mode switches
 // the look off, and a change of the agent repaints the cabinet and goes back by «Вернуть как было».
 
@@ -166,21 +167,39 @@ for (const preset of presets) {
   }
 }
 
-// Over a background the content card scrolls itself (§B.4) and the document no longer does: the
-// keys of scrolling reach the card without a pointer or a Tab into it.
-test('over a background PageDown scrolls the content card at 1280 px', async ({
+// The background fills the content card (plan 109, §J, Оф32) and the window still scrolls the
+// page: a tile taken repaints it where it stands, and «По умолчанию» takes the background away.
+test('a background taken keeps the page where it was, within the content card, at 1280 px', async ({
   page,
   signedInUser,
 }) => {
-  await setLook(signedInUser.id, { v: 1, preset: 'forest' })
+  await setLook(signedInUser.id, { v: 1 })
   await hideDevIndicator(page)
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('/settings/appearance')
   await expect(page.getByRole('heading', { level: 2, name: 'Цвета' })).toBeVisible()
-  const card = page.getByRole('region', { name: 'Содержимое' })
-  await expect(card).toBeFocused()
-  await page.keyboard.press('PageDown')
-  await expect.poll(() => card.evaluate((node) => node.scrollTop)).toBeGreaterThan(0)
+  const gallery = page.getByRole('radiogroup', { name: 'Готовые фоны' })
+  const grid = gallery.getByRole('radio', { name: /Сетка/ })
+  await grid.scrollIntoViewIfNeeded()
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
+  // Where the tile stands on the screen: a note added above it may move the window (the browser
+  // anchors the scroll), never the tile under the pointer.
+  const onScreen = async () => (await grid.boundingBox())!.y
+  const before = await onScreen()
+
+  await grid.check()
+  // The cabinet's own layer, not one of the previews of the tiles.
+  await expect(page.locator('[data-cabinet-backdrop]')).toHaveCount(1)
+  expect(Math.abs((await onScreen()) - before)).toBeLessThanOrEqual(2)
+  // The layer stands right of the rail, under the content card only.
+  const layer = await page.locator('[data-cabinet-backdrop]').boundingBox()
+  const rail = await page.locator('[data-application-rail]').boundingBox()
+  expect(layer).not.toBeNull()
+  expect(layer!.x).toBeGreaterThanOrEqual(rail!.x + rail!.width)
+
+  await gallery.getByRole('radio', { name: /По умолчанию/ }).check()
+  await expect(page.locator('[data-cabinet-backdrop]')).toHaveCount(0)
+  expect(Math.abs((await onScreen()) - before)).toBeLessThanOrEqual(2)
 })
 
 // ── И4: the locked surfaces under a «poisoned» look ─────────────────────────────────────────────
@@ -262,7 +281,7 @@ test('a poisoned look leaves the locked surfaces in the platform look', async ({
   expect(await lockedStyles(page)).toEqual(platform)
 })
 
-// ── И3: no text stands on the background ───────────────────────────────────────────────────────
+// ── Оф32: the rail and the panel stay on the ground; the text of the card reads by Оф33 ─────────
 
 const GRADIENT: AppearanceSpec = {
   v: 1,
@@ -275,7 +294,7 @@ for (const [width, height] of [
   [1000, 800],
   [1280, 900],
 ] as const) {
-  test(`no text stands on the background of the layered look at ${width} px`, async ({
+  test(`no text of the rail or the panel stands on the background at ${width} px`, async ({
     page,
     signedInUser,
   }) => {
@@ -293,7 +312,7 @@ for (const [width, height] of [
         await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
         // Below `md` there are no cards and the layer is not drawn; from it, it is.
         if (width >= 900) await expect(page.locator('[data-backdrop-layer]').first()).toBeAttached()
-        expect(await textsOnBackdrop(page)).toEqual([])
+        expect(await textsOnBackdrop(page, { outsideContent: true })).toEqual([])
       })
     }
   })
@@ -318,12 +337,9 @@ for (const [width, height] of [
   })
 }
 
-// ── The feed follows in the content card of the layered look (§B.4 item 4) ───────────────────
+// ── The feed follows over a background (§B.4 item 4, §J) ───────────────────────────────────────
 
-test('the feed follows an answer at 1000 px, where the content card scrolls itself', async ({
-  page,
-  signedInUser,
-}) => {
+test('the feed follows an answer at 1000 px over a background', async ({ page, signedInUser }) => {
   await setLook(signedInUser.id, GRADIENT)
   const { taskId } = await addLongChat(signedInUser.id, 15)
   await workOn(taskId)
@@ -331,12 +347,16 @@ test('the feed follows an answer at 1000 px, where the content card scrolls itse
   await page.setViewportSize({ width: 1000, height: 700 })
   await page.goto(`/chats/${taskId}`)
   const card = page.locator('[data-cabinet-content]')
-  // Between `md` and `lg` the layered look scrolls the card, not the window.
-  expect(await card.evaluate((node) => getComputedStyle(node).overflowY)).toBe('auto')
+  // Between `md` and `lg` the window scrolls the chat, over a background too (§J, Оф32).
+  expect(await card.evaluate((node) => getComputedStyle(node).overflowY)).toBe('visible')
   await expect
-    .poll(() => card.evaluate((node) => node.scrollHeight - node.clientHeight - node.scrollTop))
+    .poll(() =>
+      page.evaluate(() => {
+        const root = document.scrollingElement!
+        return root.scrollHeight - root.clientHeight - root.scrollTop
+      }),
+    )
     .toBeLessThanOrEqual(48)
-  expect(await page.evaluate(() => document.scrollingElement?.scrollTop ?? 0)).toBe(0)
 
   const answer = 'Готово: вот ещё три названия для пекарни.'
   await endWorkingTurn(taskId, answer)

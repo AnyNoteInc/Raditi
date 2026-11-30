@@ -20,7 +20,8 @@ const hex = z.string().regex(HEX_PATTERN)
 const pair = <T extends z.ZodType>(value: T) => z.strictObject({ light: value, dark: value })
 
 export const backdropOverlaySchema = z.strictObject({
-  dim: range(0, 0.7),
+  // Up to 0,95: the resolver raises it for the text to read (plan 109, §J, Оф33).
+  dim: range(0, 0.95),
   vignette: range(0, 0.6),
   grain: range(0, 0.06),
   tint: pair(hex).nullable(),

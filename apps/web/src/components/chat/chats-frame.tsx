@@ -21,6 +21,8 @@ import {
   CABINET_GAP_VAR,
   CABINET_PANEL_WIDTH,
   CABINET_RADIUS,
+  CARD_BORDER,
+  CARD_SHADOW,
 } from '@/components/application/cabinet-shell'
 import { radius } from '@/lib/look'
 
@@ -192,7 +194,9 @@ export function ChatsFrame({
           pb: { md: 'max(16px, env(safe-area-inset-bottom))' },
           bgcolor: { md: 'background.paper' },
           border: { md: 1 },
-          borderColor: { md: 'divider' },
+          // «Границы карточек» and «Тени» of the look, as the panel beside the rail (plan 109, §A.6).
+          borderColor: { md: CARD_BORDER },
+          boxShadow: { md: CARD_SHADOW },
           borderRadius: { md: CABINET_RADIUS },
           zIndex: { md: 1100 },
         }}

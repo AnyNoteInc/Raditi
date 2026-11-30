@@ -7,7 +7,6 @@ import Divider from '@mui/material/Divider'
 import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { LockedSurface } from '@repo/ui/components'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 
 import { nbsp } from '@/lib/nbsp'
@@ -50,7 +49,7 @@ export function BillingView() {
   }
 
   return (
-    <LockedSurface>
+    <Box>
       <Typography component="h1" sx={pageHeading}>
         Оплата
       </Typography>
@@ -92,6 +91,6 @@ export function BillingView() {
           />
         </Stack>
       )}
-    </LockedSurface>
+    </Box>
   )
 }

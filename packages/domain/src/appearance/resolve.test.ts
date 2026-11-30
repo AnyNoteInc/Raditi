@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import { brandHex, RADITI_BASE } from './base.ts'
-import { mixSrgb, rgbaOf } from './colour.ts'
+import { contrastRatio, mixSrgb, rgbaOf } from './colour.ts'
 import { failingPairs } from './contrast-rules.ts'
 import { appearancePresets } from './presets.ts'
 import {
@@ -392,4 +392,76 @@ describe('the fuzz (И2)', () => {
       expect(second.dark).toEqual(first.dark)
     }
   }, 60_000)
+})
+
+describe('the text over the background (plan 109, §J, Оф33)', () => {
+  const gallery: AppearanceSpec['background'][] = [
+    { kind: 'motion', preset: 'aurora', overlay: { dim: 0.15 } },
+    { kind: 'motion', preset: 'waves', overlay: { dim: 0.15 } },
+    { kind: 'motion', preset: 'drift', overlay: { dim: 0.15 } },
+    { kind: 'motion', preset: 'snow', overlay: { dim: 0.15 } },
+    { kind: 'gradient', type: 'linear' },
+    { kind: 'gradient', type: 'mesh' },
+    { kind: 'pattern', pattern: 'grid' },
+    { kind: 'pattern', pattern: 'dots', ink: '#ff0000', strength: 0.2 },
+    { kind: 'gradient', type: 'linear', stops: ['#ffffff', '#000000'], overlay: { vignette: 0.6 } },
+  ]
+
+  /** Every colour the background may show, after its tint, dim and a corner's vignette. */
+  const shown = (resolved: ResolvedAppearance, id: 'light' | 'dark', raw: string) => {
+    const background = resolved.background
+    if (background.kind === 'solid') return []
+    const scheme = resolved[id]
+    const { dim, vignette } = background.overlay
+    const dimmed = mixSrgb(scheme.background, dim, raw)
+    return [vignette > 0 ? mixSrgb(scheme.text, vignette * (45 / 85), dimmed) : dimmed]
+  }
+
+  it('dims a background until text, muted text and links read on every colour of it', () => {
+    for (const preset of appearancePresetIds)
+      for (const asked of gallery) {
+        const spec: AppearanceSpec = { v: 1, preset, background: asked }
+        const resolved = resolveAppearance(spec)
+        const mode = appearanceLookOf(spec).colors.contrast
+        const floor = mode === 'high' ? 7 : 4.5
+        const background = resolved.background
+        const raw = (id: 'light' | 'dark'): string[] =>
+          background.kind === 'gradient'
+            ? background.stops[id]
+            : background.kind === 'motion'
+              ? [background.colors[id][0]!]
+              : background.kind === 'pattern'
+                ? [background.base[id]]
+                : []
+        for (const id of schemeIds)
+          for (const colour of raw(id))
+            for (const under of shown(resolved, id, colour)) {
+              expect(contrastRatio(resolved[id].text, under)).toBeGreaterThanOrEqual(floor - 0.05)
+              expect(contrastRatio(resolved[id].textMuted, under)).toBeGreaterThanOrEqual(
+                floor - 0.05,
+              )
+            }
+      }
+  })
+
+  it('tells that it dimmed a background the client asked brighter', () => {
+    const resolved = resolveAppearance({
+      v: 1,
+      background: { kind: 'gradient', type: 'linear', stops: ['#ffffff', '#000000'] },
+    })
+    const background = resolved.background
+    expect(background.kind).toBe('gradient')
+    if (background.kind !== 'gradient') return
+    expect(background.overlay.dim).toBeGreaterThan(0)
+    expect(background.overlay.dim).toBeLessThanOrEqual(0.95)
+    expect(resolved.adjustments).toContainEqual(
+      expect.objectContaining({ role: 'background.dim', why: 'backdrop_contrast' }),
+    )
+    expect(resolvedAppearanceSchema.safeParse(resolved).success).toBe(true)
+  })
+
+  it('leaves the ready looks with a background of their own as they are', () => {
+    for (const preset of ['sea', 'forest', 'aurora'] as const)
+      expect(resolveAppearance({ v: 1, preset }).adjustments).toEqual([])
+  })
 })

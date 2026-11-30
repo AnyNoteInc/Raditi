@@ -1,7 +1,6 @@
 'use client'
 
 import Box from '@mui/material/Box'
-import { MOTION_MIN_WIDTH } from '@repo/ui/backdrop'
 import { BrandMark } from '@repo/ui/components'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
@@ -43,9 +42,6 @@ const sections: readonly RailSection[] = [
  */
 const LOW = '@media (max-height: 480px)'
 
-/** The shell is layered over a background of the look from `md` (plan 109, §B.4). */
-const LAYERED = '[data-backdrop="layered"] &'
-
 const within = (pathname: string, href: string) =>
   pathname === href || pathname.startsWith(`${href}/`)
 
@@ -80,14 +76,6 @@ export function ApplicationRail({
         bgcolor: { xs: 'background.default', md: 'transparent' },
         // A whole value: a responsive `borderRight: 1` takes the colour of the text, not the rule's.
         borderRight: { xs: '1px solid var(--mui-palette-divider)', md: 'none' },
-        // Over a background of the look (plan 109, §B.4, И3) the rail is an opaque plate from `md`
-        // with its rule: its labels never lie on the background.
-        [LAYERED]: {
-          [`@media (min-width: ${MOTION_MIN_WIDTH}px)`]: {
-            backgroundColor: 'var(--mui-palette-brand-plate)',
-            borderRight: '1px solid var(--mui-palette-divider)',
-          },
-        },
         zIndex: 1100,
         pt: 1.5,
         pl: 'env(safe-area-inset-left)',

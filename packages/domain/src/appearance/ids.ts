@@ -29,5 +29,6 @@ export const adjustmentReasons = [
   'image_gone',
   'borders',
   'fallback',
+  'backdrop_contrast',
 ] as const
 export type AdjustmentReason = (typeof adjustmentReasons)[number]

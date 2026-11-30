@@ -9,7 +9,6 @@ import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
-import { LockedSurface } from '@repo/ui/components'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppearanceRow } from '@/components/appearance/appearance-row'
@@ -72,8 +71,7 @@ export function SettingsPanel({ email }: { email: string }) {
 
       <TelegramSettings />
 
-      {/* A consent keeps the platform's look under any appearance (plan 109, §E.4). */}
-      <LockedSurface sx={{ p: { xs: 2.5, sm: 4 }, bgcolor: 'background.paper' }}>
+      <Box sx={{ p: { xs: 2.5, sm: 4 }, bgcolor: 'background.paper' }}>
         <Stack
           direction="row"
           spacing={2}
@@ -172,7 +170,7 @@ export function SettingsPanel({ email }: { email: string }) {
             Не удалось сохранить настройку. Попробуйте переключить её ещё раз.
           </Alert>
         ) : null}
-      </LockedSurface>
+      </Box>
 
       <Stack
         direction={{ xs: 'column', sm: 'row' }}

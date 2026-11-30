@@ -106,10 +106,12 @@ beforeEach(() => {
 afterEach(() => vi.clearAllMocks())
 
 describe('«Фон» (docs/plan/109, §B.2, §E.7)', () => {
-  it('offers the eight ready backgrounds and puts the chosen one into the draft', async () => {
+  it('offers «По умолчанию» and the eight ready backgrounds, and puts the chosen one into the draft', async () => {
     show()
     const gallery = screen.getByRole('radiogroup', { name: 'Готовые фоны' })
-    expect(within(gallery).getAllByRole('radio')).toHaveLength(8)
+    expect(within(gallery).getAllByRole('radio')).toHaveLength(9)
+    // No background of the client's own: «По умолчанию» is the one taken (plan 109, §J, Оф35).
+    expect(within(gallery).getByRole('radio', { name: 'По умолчанию' })).toBeChecked()
     for (const name of ['Сияние', 'Волны', 'Снегопад', 'Мягкий градиент', 'Сетка', 'Точки'])
       expect(within(gallery).getByRole('radio', { name: new RegExp(name) })).toBeInTheDocument()
     fireEvent.click(within(gallery).getByRole('radio', { name: 'Сетка' }))
@@ -119,12 +121,16 @@ describe('«Фон» (docs/plan/109, §B.2, §E.7)', () => {
     expect(screen.getByRole('slider', { name: 'Размер узора' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { level: 3, name: 'Поверх фона' })).toBeInTheDocument()
     expect(screen.getByRole('slider', { name: 'Приглушить' })).toBeInTheDocument()
+    // «По умолчанию» takes the background of the client's away again.
+    fireEvent.click(within(gallery).getByRole('radio', { name: 'По умолчанию' }))
+    expect(specShown().background).toBeUndefined()
   })
 
   it('keeps every preview still until it is hovered or focused', async () => {
     show({ v: 1, background: { kind: 'motion', preset: 'aurora' } })
     const layers = screen.getAllByTestId('backdrop-layer')
-    expect(layers).toHaveLength(9)
+    // «По умолчанию», the eight ready ones and the preview.
+    expect(layers).toHaveLength(10)
     for (const layer of layers) expect(layer).toHaveAttribute('data-pauses', 'user')
     fireEvent.focus(currentPreview())
     expect(within(currentPreview()).getByTestId('backdrop-layer')).toHaveAttribute(

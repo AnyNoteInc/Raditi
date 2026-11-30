@@ -98,7 +98,7 @@ describe('CabinetBackdropLayer', () => {
 
   it('sits inside the chat card in the chat variant', () => {
     const { container } = render(
-      <CabinetBackdropLayer backdrop={solid} scheme="dark" variant="chat" />,
+      <CabinetBackdropLayer backdrop={solid} scheme="dark" variant="contained" />,
     )
     expect(getComputedStyle(layer(container)).position).toBe('absolute')
     expect(
