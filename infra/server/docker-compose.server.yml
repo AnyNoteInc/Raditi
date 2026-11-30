@@ -49,6 +49,8 @@ services:
       # with basic auth. Not a bind mount of its own: Docker cannot make
       # its mount point inside the read-only bind of traefik/dynamic.
       DASHBOARD_HOST: ${DASHBOARD_HOST:?Set DASHBOARD_HOST}
+      # Grafana of the business dashboards (docs/plan/110-business-dashboards.md, ЭК1)
+      GRAFANA_HOST: ${GRAFANA_HOST:-}
       # The root of the domain of pages, served by web (docs/plan/67-agent-documents.md, Д3); empty — no
       # router: it waits for the A record of the root (the wildcard of pages.yml does not cover it)
       PAGES_ROOT_HOST: ${PAGES_ROOT_HOST:-}
@@ -63,7 +65,7 @@ services:
       REGRU_TTL: '300'
     volumes:
       - { <<: *secrets, source: '${SECRETS_DIR:-/run/raditi}/traefik' }
-    networks: [stream-edge]
+    networks: [stream-edge, grafana-edge]
 
   web:
     environment:
@@ -91,7 +93,7 @@ services:
     # The host-network processes (browser) reach the database on the private address only
     ports: ['10.10.0.10:5432:5432']
     # A port is published only through a network with a gateway; the others are internal
-    networks: [preview-data, server-pub]
+    networks: [preview-data, server-pub, grafana-data]
 
   llm:
     environment:
@@ -397,6 +399,47 @@ services:
       - /etc/raditi/runner:/etc/raditi:ro
     logging: *logging
 
+  # The business dashboards (docs/plan/110-business-dashboards.md, 110.4): Grafana reads the
+  # analytics_* views as the read-only raditi_analytics and serves Traefik. Internal networks
+  # only: it reaches nothing outside — no telemetry, no updates, no plugins. Its dashboards and
+  # data source are files of the release; what is changed in its interface is not kept.
+  grafana:
+    <<: *hardened
+    image: ${GRAFANA_IMAGE:?Set the digest-pinned Grafana image}
+    user: '472'
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      GF_SERVER_ROOT_URL: https://${GRAFANA_HOST:-grafana.invalid}/
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/raditi/admin-password
+      GF_SECURITY_COOKIE_SECURE: 'true'
+      GF_SECURITY_DISABLE_GRAVATAR: 'true'
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+      GF_USERS_DEFAULT_THEME: system
+      GF_USERS_DEFAULT_LANGUAGE: ru-RU
+      GF_AUTH_ANONYMOUS_ENABLED: 'false'
+      GF_AUTH_DISABLE_LOGIN_FORM: 'false'
+      GF_AUTH_BASIC_ENABLED: 'false'
+      GF_ANALYTICS_REPORTING_ENABLED: 'false'
+      GF_ANALYTICS_CHECK_FOR_UPDATES: 'false'
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: 'false'
+      GF_NEWS_NEWS_FEED_ENABLED: 'false'
+      GF_PLUGINS_PREINSTALL_DISABLED: 'true'
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: 'false'
+      GF_LOG_MODE: console
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: Europe/Moscow
+    volumes:
+      - { <<: *secrets, source: '${SECRETS_DIR:-/run/raditi}/grafana' }
+      - ./server/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./server/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    tmpfs:
+      - /tmp:uid=472,gid=0,mode=0700
+    networks: [grafana-edge, grafana-data]
+    cpus: 0.5
+    mem_limit: 256m
+
 networks:
   # Pinned: the runner's token hash is bound to its gateway (RUNNER_TOKENS=…@172.29.83.1)
   core-egress:
@@ -409,6 +452,8 @@ networks:
   server-pub:
     driver_opts: { com.docker.network.bridge.name: '${BRIDGE_PREFIX:-rd}-pub' }
   stream-edge: { internal: true } # Traefik ↔ the stream gateway
+  grafana-edge: { internal: true } # Traefik ↔ Grafana
+  grafana-data: { internal: true } # Grafana ↔ PostgreSQL
   preview-data: { internal: true } # preview ↔ PostgreSQL
   # preview → the browser worker on 10.10.0.10:8086; the host firewall closes only eth0
   stream-out:
@@ -416,3 +461,5 @@ networks:
 
 volumes:
   s3-data: { external: true, name: '${VOLUME_PREFIX:-raditi-app}-s3' }
+  # Grafana's own state: sessions and its database of users; the dashboards come from files
+  grafana-data: { name: '${VOLUME_PREFIX:-raditi-app}-grafana' }

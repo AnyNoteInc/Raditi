@@ -62,3 +62,40 @@ END;
 $legacy_roles$;
 COMMIT;
 SQL
+
+# The reader of the business dashboards (docs/plan/110-business-dashboards.md, 110.3): Grafana
+# reads the analytics_* views alone, read-only, with a statement timeout and few connections. The
+# role is made only where its password was rendered (a server with Grafana); elsewhere nothing
+# changes. The views run with the rights of their owner raditi, so the reader holds no right on
+# a table. Views that later migrations add are granted by those migrations when the role exists.
+# ANALYTICS_PASSWORD_FILE names another file: a deploy hands the password over that way, since a
+# render swaps the secret directory a running container has mounted (infra/server/deploy.sh).
+reader_file=${ANALYTICS_PASSWORD_FILE:-/run/raditi/analytics-password}
+if [ -r "$reader_file" ] && [ -s "$reader_file" ]; then
+psql -v ON_ERROR_STOP=1 -v reader_file="$reader_file" --username postgres --dbname raditi <<'SQL'
+\set reader_pw `cat :'reader_file'`
+BEGIN;
+SELECT 'CREATE ROLE raditi_analytics LOGIN'
+  WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'raditi_analytics') \gexec
+ALTER ROLE raditi_analytics LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
+  NOINHERIT CONNECTION LIMIT 5 PASSWORD :'reader_pw';
+ALTER ROLE raditi_analytics SET default_transaction_read_only = on;
+ALTER ROLE raditi_analytics SET statement_timeout = '30s';
+ALTER ROLE raditi_analytics SET idle_in_transaction_session_timeout = '60s';
+GRANT CONNECT ON DATABASE raditi TO raditi_analytics;
+GRANT USAGE ON SCHEMA public TO raditi_analytics;
+DO $grant$
+DECLARE
+  view_name TEXT;
+BEGIN
+  FOR view_name IN
+    SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relkind = 'v' AND c.relname LIKE 'analytics\_%'
+  LOOP
+    EXECUTE format('GRANT SELECT ON public.%I TO raditi_analytics', view_name);
+  END LOOP;
+END;
+$grant$;
+COMMIT;
+SQL
+fi

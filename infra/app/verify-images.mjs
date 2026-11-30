@@ -170,6 +170,9 @@ export const OPERATOR_SCRIPTS = {
     // The pool and the windows of the workspaces (docs/plan/71-usage-limits.md, §4.4).
     'llm-plan-rates.mjs',
     'llm-usage.mjs',
+    // The operator's costs and own workspaces of the business dashboards (docs/plan/110, 110.2).
+    'ops-costs.mjs',
+    'ops-internal.mjs',
     // The export for a request of an authorised body and the collector of the edge's ports of the
     // facts (docs/plan/88-artifacts.md, Ар56, 88.16а-2).
     'ori-export.mjs',

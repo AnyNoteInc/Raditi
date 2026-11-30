@@ -9,6 +9,7 @@ import {
   browserSessionStatuses,
   consentDocumentTypes,
   creditAccountUnits,
+  operatingCostCategories,
   orderKinds,
   orderStatuses,
   subscriptionStatuses,
@@ -32,6 +33,7 @@ import {
   BrowserSessionStatus,
   ChangeType,
   ConsentDocumentType,
+  OperatingCostCategory,
   OrderKind,
   OrderStatus,
   SubscriptionStatus,
@@ -70,6 +72,10 @@ describe('database enums match the domain', () => {
     expect(Object.values(SubscriptionStatus)).toEqual([...subscriptionStatuses])
     expect(Object.values(OrderKind)).toEqual([...orderKinds])
     expect(Object.values(OrderStatus)).toEqual([...orderStatuses])
+  })
+
+  it('OperatingCostCategory matches the categories of the operator command (plan 110)', () => {
+    expect(Object.values(OperatingCostCategory)).toEqual([...operatingCostCategories])
   })
 
   it('BillingUnit has the three credit accounts of the domain and the rouble wallet', () => {

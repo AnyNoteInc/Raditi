@@ -68,6 +68,9 @@ export const GENERATED = {
   // PAGES_COOKIE_SECRET: the cookie of a page's password (docs/plan/69-pages.md, Ст13), its own
   'app/preview': { PAGES_COOKIE_SECRET: b64url(48) },
   'app/traefik': { dashboard_user: () => 'admin', dashboard_password: b64url(18) },
+  // The business dashboards (docs/plan/110-business-dashboards.md, ЭК2, 110.3): the administrator
+  // of Grafana and the password of raditi_analytics, the read-only role of its data source
+  'app/grafana': { admin_password: b64url(18), db_password: hex(24) },
 }
 
 /** Fields `set` accepts: what the owner hands over. */
@@ -214,6 +217,7 @@ export function partialGroups(kv) {
 /** One file of a service directory: name → contents. */
 export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpasswd } = {}) {
   const { shared, web, core, browser, preview, traefik } = kv
+  const grafana = kv.grafana ?? {}
   // The apps of the repositories of projects (docs/plan/84-projects.md, §4.2, §4.5)
   const gitlab = wholeGroup('gitlab-oauth', kv['gitlab-oauth'])
   const github = wholeGroup('github-app', kv['github-app'])
@@ -247,8 +251,22 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
   return {
     postgres: {
       uid: 70,
-      files: { 'superuser-password': shared.pg_superuser_password, password: shared.pg_password },
+      files: {
+        'superuser-password': shared.pg_superuser_password,
+        password: shared.pg_password,
+        // init-roles.sh creates raditi_analytics only where this file is (plan 110, 110.3)
+        ...(grafana.db_password ? { 'analytics-password': grafana.db_password } : {}),
+      },
     },
+    // Grafana (uid 472 of its image): the administrator and the reader of the analytics_* views
+    ...(grafana.admin_password && grafana.db_password
+      ? {
+          grafana: {
+            uid: 472,
+            files: { 'admin-password': grafana.admin_password, 'db-password': grafana.db_password },
+          },
+        }
+      : {}),
     redis: {
       uid: 10003,
       files: {
@@ -430,7 +448,7 @@ async function render(only) {
   const token = (await auth.json()).auth.client_token
 
   const kv = {}
-  for (const name of ['shared', 'web', 'core', 'browser', 'preview', 'traefik'])
+  for (const name of ['shared', 'web', 'core', 'browser', 'preview', 'traefik', 'grafana'])
     kv[name] = (await readKv(token, name === 'shared' ? 'shared' : `app/${name}`)).data ?? {}
   for (const path of Object.keys(WHOLE)) kv[path] = (await readKv(token, path)).data ?? {}
   if (!kv.shared.pg_password) fail('kv/platform/shared is empty: run seed first')
@@ -449,6 +467,7 @@ async function render(only) {
     'preview',
     'traefik',
     's3',
+    'grafana',
   ]
   const named = only.length === 0 ? all : only
   for (const name of named) if (!all.includes(name)) fail(`${name} is not a service`)

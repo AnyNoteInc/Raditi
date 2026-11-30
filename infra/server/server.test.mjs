@@ -253,3 +253,122 @@ test('the host firewall keeps the git worker off the host and the private addres
   assert.match(forward, /iifname "rd-git" ip daddr \{[^}]+\} drop/)
   assert.match(forward, /iifname "rd-git" ip6 daddr \{ ::1, fc00::\/7, fe80::\/10 \} drop/)
 })
+
+// The business dashboards (docs/plan/110-business-dashboards.md, 110.3 and 110.4).
+const grafanaDir = new URL('./grafana/', import.meta.url)
+
+test('render: Grafana gets its administrator and the reader password, postgres the reader password', () => {
+  assert.deepEqual(Object.keys(GENERATED['app/grafana']), ['admin_password', 'db_password'])
+  const values = { ...kv(), grafana: { admin_password: 'grafana-admin', db_password: 'reader' } }
+  const files = render(values)
+  assert.deepEqual(files.grafana, {
+    uid: 472,
+    files: { 'admin-password': 'grafana-admin', 'db-password': 'reader' },
+  })
+  assert.equal(files.postgres.files['analytics-password'], 'reader')
+  // Nothing of Grafana reaches the apps.
+  for (const name of ['web', 'core', 'llm', 'mcp', 'browser', 'preview', 'migrate'])
+    assert.doesNotMatch(files[name].files['app.env'], /reader|grafana-admin/, name)
+  // Before the first seed of app/grafana: no Grafana files and no reader role.
+  const before = render(kv())
+  assert.equal(before.grafana, undefined)
+  assert.equal(before.postgres.files['analytics-password'], undefined)
+  assert.match(renderer, /'traefik',\n {4}'s3',\n {4}'grafana',\n {2}\]/)
+})
+
+test('Grafana runs pinned, unpublished, on internal networks, with nothing sent outside', async () => {
+  const compose = await readFile(new URL('./docker-compose.server.yml', import.meta.url), 'utf8')
+  const env = await readFile(new URL('./env.example', import.meta.url), 'utf8')
+  assert.match(env, /^GRAFANA_IMAGE=docker\.io\/grafana\/grafana:13\.2\.\d+@sha256:[0-9a-f]{64}$/m)
+  // Empty until the A record: no router, no certificate order that keeps failing.
+  assert.match(env, /^GRAFANA_HOST=$/m)
+  const service = compose.split('\n  grafana:\n')[1]?.split('\n\nnetworks:')[0] ?? ''
+  assert.ok(service.length > 0, 'the grafana service')
+  assert.doesNotMatch(service, /^\s+ports:/m)
+  assert.match(service, /networks: \[grafana-edge, grafana-data\]/)
+  assert.match(compose, /grafana-edge: \{ internal: true \}/)
+  assert.match(compose, /grafana-data: \{ internal: true \}/)
+  for (const off of [
+    'GF_ANALYTICS_REPORTING_ENABLED',
+    'GF_ANALYTICS_CHECK_FOR_UPDATES',
+    'GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES',
+    'GF_NEWS_NEWS_FEED_ENABLED',
+    'GF_SNAPSHOTS_EXTERNAL_ENABLED',
+    'GF_AUTH_ANONYMOUS_ENABLED',
+    'GF_USERS_ALLOW_SIGN_UP',
+  ])
+    assert.match(service, new RegExp(`${off}: 'false'`), off)
+  assert.match(service, /GF_SECURITY_ADMIN_PASSWORD__FILE: \/run\/raditi\/admin-password/)
+  assert.doesNotMatch(service, /GF_SECURITY_ADMIN_PASSWORD:/)
+  // Traefik routes the host to it; the database is the only other network it shares.
+  const routes = await readFile(new URL('./traefik/server.yml', import.meta.url), 'utf8')
+  assert.match(routes, /rule: 'Host\(`\{\{ env "GRAFANA_HOST" \}\}`\)'\n\s+service: grafana/)
+  assert.match(routes, /# \{\{ if env "GRAFANA_HOST" \}\}\n\s+grafana:/)
+  assert.match(routes, /url: 'http:\/\/grafana:3000'/)
+})
+
+test('Grafana reads the analytics views as raditi_analytics, its password a file', async () => {
+  const source = await readFile(
+    new URL('provisioning/datasources/analytics.yml', grafanaDir),
+    'utf8',
+  )
+  assert.match(source, /^ {4}user: raditi_analytics$/m)
+  assert.match(source, /password: \$__file\{\/run\/raditi\/db-password\}/)
+  assert.doesNotMatch(source, /user: raditi$/m)
+  assert.match(source, /editable: false/)
+  const provider = await readFile(new URL('provisioning/dashboards/raditi.yml', grafanaDir), 'utf8')
+  assert.match(provider, /allowUiUpdates: false/)
+})
+
+test('the five business dashboards read analytics_* views alone, in the data source of the role', async () => {
+  const { readdir } = await import('node:fs/promises')
+  const names = (await readdir(new URL('dashboards/', grafanaDir))).sort()
+  assert.deepEqual(names, [
+    'raditi-clients.json',
+    'raditi-credits.json',
+    'raditi-funnel.json',
+    'raditi-model.json',
+    'raditi-pnl.json',
+  ])
+  const uids = new Set()
+  for (const name of names) {
+    const board = JSON.parse(await readFile(new URL(`dashboards/${name}`, grafanaDir), 'utf8'))
+    assert.equal(`${board.uid}.json`, name)
+    assert.ok(!uids.has(board.uid))
+    uids.add(board.uid)
+    assert.equal(board.editable, false, name)
+    assert.ok(board.panels.length > 0, name)
+    for (const panel of board.panels) {
+      assert.deepEqual(panel.datasource, {
+        type: 'grafana-postgresql-datasource',
+        uid: 'raditi-analytics',
+      })
+      for (const target of panel.targets) {
+        // Every relation a query names is one of the views the role is granted.
+        for (const [, relation] of target.rawSql.matchAll(/\b(?:FROM|JOIN)\s+([a-z_]+)/gi)) {
+          const known = [
+            'analytics_',
+            'p',
+            'q',
+            'c',
+            't',
+            'rev',
+            'cost',
+            'charged',
+            'quota',
+            'seen',
+            'payers',
+            'spent',
+            'price',
+            's',
+          ]
+          assert.ok(
+            relation.startsWith('analytics_') || known.includes(relation),
+            `${name}: ${panel.title} reads ${relation}`,
+          )
+        }
+        assert.doesNotMatch(target.rawSql, /\b(users|orders|token_usage|credit_ledger|tasks)\b/)
+      }
+    }
+  }
+})

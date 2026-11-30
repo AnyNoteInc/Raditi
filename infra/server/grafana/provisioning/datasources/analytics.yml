@@ -1,0 +1,26 @@
+# The only data source (docs/plan/110-business-dashboards.md, 110.3): PostgreSQL as raditi_analytics,
+# which reads the analytics_* views alone, read-only, with a statement timeout. The password is the
+# file platform-secrets.mjs renders into /run/raditi/grafana; it is never in this file or the env.
+apiVersion: 1
+deleteDatasources:
+  - name: Аналитика
+    orgId: 1
+datasources:
+  - name: Аналитика
+    uid: raditi-analytics
+    type: grafana-postgresql-datasource
+    access: proxy
+    url: postgres:5432
+    user: raditi_analytics
+    isDefault: true
+    editable: false
+    jsonData:
+      database: raditi
+      sslmode: disable
+      postgresVersion: 1700
+      timescaledb: false
+      maxOpenConns: 3
+      maxIdleConns: 1
+      connMaxLifetime: 3600
+    secureJsonData:
+      password: $__file{/run/raditi/db-password}

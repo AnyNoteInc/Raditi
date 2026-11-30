@@ -20,6 +20,8 @@
     "billing:refunds-needed": "node scripts/billing-refunds-needed.mjs",
     "billing:settle-payment": "node scripts/billing-settle-payment.mjs",
     "billing:rates": "node scripts/billing-rates.mjs",
+    "ops:costs": "node scripts/ops-costs.mjs",
+    "ops:internal": "node scripts/ops-internal.mjs",
     "artifacts:take-down": "node scripts/artifacts-take-down.mjs",
     "artifacts:return": "node scripts/artifacts-return.mjs",
     "ori:export": "node scripts/ori-export.mjs",

@@ -199,6 +199,9 @@ model Workspace {
   name        String             @db.VarChar(255)
   /// Synthetic workspaces are explicit; real data requires a provider clearance.
   dataClass   WorkspaceDataClass @default(client) @map("data_class")
+  /// The platform's own or a test workspace of a client class: the business dashboards leave
+  /// it out of revenue and margins by default (docs/plan/110, ЭК9). Set by `ops:internal`.
+  internal    Boolean            @default(false)
   createdById String?            @map("created_by_id") @db.Uuid
   createdAt   DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
@@ -1710,14 +1713,15 @@ model SubscriptionAccount {
   createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime                  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  provider      LlmProvider          @relation(fields: [providerId], references: [id], onDelete: Restrict)
-  driver        AgentDriver          @relation(fields: [driverId], references: [id], onDelete: Restrict)
-  credentialRef CredentialRef        @relation(fields: [credentialRefId], references: [id], onDelete: Restrict)
-  taskBindings  TaskAccountBinding[]
-  llmKeys       LlmKey[]
-  fallbackKeys  LlmKey[]             @relation("LlmKeyFallback")
-  llmCalls      LlmCall[]
-  tokenUsage    TokenUsage[]
+  provider       LlmProvider          @relation(fields: [providerId], references: [id], onDelete: Restrict)
+  driver         AgentDriver          @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  credentialRef  CredentialRef        @relation(fields: [credentialRefId], references: [id], onDelete: Restrict)
+  taskBindings   TaskAccountBinding[]
+  llmKeys        LlmKey[]
+  fallbackKeys   LlmKey[]             @relation("LlmKeyFallback")
+  llmCalls       LlmCall[]
+  tokenUsage     TokenUsage[]
+  operatingCosts OperatingCost[]
 
   // A retired row stays for its history and releases its identity for a new import.
   @@unique([label], map: "subscription_accounts_label_key", where: raw("status <> 'retired'"))
@@ -2227,6 +2231,48 @@ model Order {
   @@index([subscriptionId])
   @@index([status])
   @@map("orders")
+}
+
+/// What the platform spends in a month that the database does not see by itself: the plan of the
+/// model, the API by its statement, the servers, the payment fee, the tax (docs/plan/110, ЭК10;
+/// in place of `subscription_account_costs` of spec §17). Written by the operator command
+/// `ops:costs`; the business dashboards read it through the analytics_* views.
+model OperatingCost {
+  id                    String                @id @default(uuid(7)) @db.Uuid
+  /// The first day of the month the cost is of (operating_costs_month_check).
+  month                 DateTime              @db.Date
+  category              OperatingCostCategory
+  /// Roubles, zero or more (operating_costs_amount_check): zero states that nothing was paid
+  /// apart, which stops the estimate of the category (docs/plan/110, ЭК15).
+  amount                Decimal               @db.Decimal(14, 2)
+  /// The account of the model the cost is of, for model_plan and model_api; optional.
+  subscriptionAccountId String?               @map("subscription_account_id") @db.Uuid
+  note                  String?               @db.VarChar(500)
+  createdBy             String?               @map("created_by") @db.VarChar(128)
+  createdAt             DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  subscriptionAccount SubscriptionAccount? @relation(fields: [subscriptionAccountId], references: [id], onDelete: Restrict)
+
+  @@index([month])
+  @@index([subscriptionAccountId])
+  @@map("operating_costs")
+}
+
+/// Must equal operatingCostCategories in @repo/domain (checked by a test).
+enum OperatingCostCategory {
+  /// The subscription of a plan of the model (GLM Coding Plan).
+  model_plan
+  /// The pay-per-token API of the model, by its statement in roubles with the card's fee.
+  model_api
+  /// Servers, storage, domains.
+  infra
+  /// The fee of the payment service.
+  payment_fee
+  /// The tax on the revenue.
+  tax
+  marketing
+  team
+  other
 }
 
 /// Must equal orderKinds in @repo/domain (checked by a test).

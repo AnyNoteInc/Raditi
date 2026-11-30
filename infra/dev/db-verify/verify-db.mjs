@@ -28,7 +28,8 @@ const ownership = randomBytes(16).toString('hex')
 const name = `raditi-db-verify-${ownership}`
 const label = 'io.raditi.db-local-verification'
 const passwords = Object.fromEntries(
-  ['superuser', 'raditi'].map((role) => [role, randomBytes(24).toString('hex')]),
+  // analytics: the reader of the business dashboards, /run/raditi/analytics-password (plan 110)
+  ['superuser', 'raditi', 'analytics'].map((role) => [role, randomBytes(24).toString('hex')]),
 )
 const baseEnv = Object.fromEntries(
   Object.entries(process.env).filter(
@@ -175,6 +176,76 @@ async function verifySingleUser(connectionString, afterRerun) {
   passed(
     `shared raditi owner and table access ${afterRerun ? 'after bootstrap rerun' : 'immediately after migration'}`,
   )
+}
+
+/** The analytics_* views of the business dashboards (docs/plan/110, §5). */
+const analyticsViews = [
+  'analytics_credit_balances',
+  'analytics_credit_flow_daily',
+  'analytics_funnel',
+  'analytics_model_cost_monthly',
+  'analytics_model_usage_daily',
+  'analytics_operating_costs_monthly',
+  'analytics_pnl_monthly',
+  'analytics_revenue_daily',
+  'analytics_unbilled_work_daily',
+  'analytics_workspaces',
+]
+
+/**
+ * raditi_analytics, the reader of Grafana (docs/plan/110, 110.3): it reads every analytics_* view
+ * and nothing else, even when it switches its read-only default off; it holds no attribute.
+ */
+async function verifyAnalyticsReader(appUrl, when) {
+  const url = new URL(appUrl)
+  url.username = 'raditi_analytics'
+  url.password = passwords.analytics
+  await withDatabase(url.toString(), async (client) => {
+    const {
+      rows: [attributes],
+    } = await client.query(
+      `SELECT rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolinherit,
+         rolconnlimit FROM pg_roles WHERE rolname = current_user`,
+    )
+    assert.deepEqual(attributes, {
+      rolsuper: false,
+      rolcreatedb: false,
+      rolcreaterole: false,
+      rolreplication: false,
+      rolbypassrls: false,
+      rolinherit: false,
+      rolconnlimit: 5,
+    })
+    const settings = await client.query(
+      `SELECT current_setting('default_transaction_read_only') AS read_only,
+         current_setting('statement_timeout') AS timeout`,
+    )
+    assert.deepEqual(settings.rows, [{ read_only: 'on', timeout: '30s' }])
+    const { rows: views } = await client.query(
+      `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'public' AND c.relkind = 'v' AND c.relname LIKE 'analytics\\_%'
+       ORDER BY c.relname`,
+    )
+    assert.deepEqual(
+      views.map((view) => view.name),
+      analyticsViews,
+    )
+    for (const view of analyticsViews) await client.query(`SELECT * FROM public.${view} LIMIT 0`)
+    checks += 3 + analyticsViews.length
+    await client.query('SET default_transaction_read_only = off')
+    for (const sql of [
+      'SELECT * FROM public.users LIMIT 0',
+      'SELECT * FROM public.operating_costs LIMIT 0',
+      `INSERT INTO public.operating_costs (id, month, category, amount)
+         VALUES (gen_random_uuid(), '2026-11-01', 'infra', 1)`,
+      'DELETE FROM public.analytics_workspaces',
+      'CREATE TABLE public.verify_reader (id integer)',
+    ]) {
+      await assert.rejects(client.query(sql), (error) => error.code === '42501', sql)
+      checks += 1
+    }
+  })
+  passed(`raditi_analytics reads the analytics views alone ${when}`)
 }
 
 async function verifyLegacyUpgrade(connectionString, cleanupRoles, variant) {
@@ -548,12 +619,17 @@ async function main() {
   passed('all migrations applied on empty local PostgreSQL')
   stage = 'shared user after migration'
   await verifySingleUser(databaseUrl, false)
+  stage = 'analytics reader after migration'
+  await verifyAnalyticsReader(databaseUrl, 'after migration')
   stage = 'bootstrap rerun'
   await bootstrap()
   await bootstrap()
   await verifySingleUser(databaseUrl, true)
+  await verifyAnalyticsReader(databaseUrl, 'after bootstrap rerun')
   stage = 'full database dump and restore'
   await verifyDatabaseRestore(databaseUrl)
+  stage = 'analytics reader after restore and bootstrap'
+  await verifyAnalyticsReader(databaseUrl, 'after restore and bootstrap')
   stage = 'migration/schema consistency'
   const diff = await prisma([
     'migrate',
