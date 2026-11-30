@@ -28,10 +28,13 @@ RUN DATABASE_URL=postgresql://build@localhost/build pnpm --filter @repo/db db:ge
 
 FROM ${NODE_IMAGE} AS runtime
 WORKDIR /app
-# Root-owned: the process cannot rewrite its own code. No public/ directory; the legal texts
-# (MDX) are compiled into the build, and instrumentation.ts is part of the standalone server.
+# Root-owned: the process cannot rewrite its own code. The legal texts (MDX) are compiled into the
+# build, and instrumentation.ts is part of the standalone server. The standalone output leaves
+# public/ out, so it is copied beside server.js: the service worker (sw.js), the icons of the
+# manifest and the grain tile of a background (/appearance/grain.png).
 COPY --from=build /repo/apps/web/.next/standalone ./
 COPY --from=build /repo/apps/web/.next/static ./apps/web/.next/static
+COPY --from=build /repo/apps/web/public ./apps/web/public
 ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000 NEXT_TELEMETRY_DISABLED=1
 USER 10001:10001
 EXPOSE 3000
