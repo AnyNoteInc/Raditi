@@ -1,7 +1,7 @@
 {
   "uid": "raditi-pnl",
   "title": "Прибыль и убытки",
-  "description": "Выходим ли мы в плюс: выручка без своих пространств минус комиссия, налог, модель и постоянные расходы по месяцам (docs/plan/110, §5). Комиссия, налог и API — оценки, пока факт месяца не введён командой ops:costs.",
+  "description": "Выходим ли мы в плюс: все оплаты минус комиссия, налог, модель и постоянные расходы по месяцам (docs/plan/110, §5). Комиссия, налог и API — оценки, пока факт месяца не введён командой ops:costs.",
   "tags": ["raditi", "business"],
   "schemaVersion": 41,
   "version": 1,
@@ -70,7 +70,7 @@
     {
       "type": "stat",
       "title": "Выручка за период",
-      "description": "Оплаты минус возвраты, по дате оплаты; без своих пространств.",
+      "description": "Оплаты минус возвраты, по дате оплаты; все оплаты, свои пространства тоже.",
       "targets": [
         {
           "refId": "A",
@@ -81,7 +81,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT COALESCE(SUM(net_revenue_rub), 0) FROM q"
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, search_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub - infra_rub - other_rub AS result FROM p ) SELECT COALESCE(SUM(net_revenue_rub), 0) FROM q"
         }
       ],
       "fieldConfig": {
@@ -121,7 +121,7 @@
     {
       "type": "stat",
       "title": "Расходы за период",
-      "description": "Комиссия, налог, модель (план и API) и постоянные расходы.",
+      "description": "Комиссия, налог, модель (план и API), поиск (0,50 ₽ за вызов) и постоянные расходы.",
       "targets": [
         {
           "refId": "A",
@@ -132,7 +132,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT COALESCE(SUM(net_revenue_rub - result), 0) FROM q"
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, search_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub - infra_rub - other_rub AS result FROM p ) SELECT COALESCE(SUM(net_revenue_rub - result), 0) FROM q"
         }
       ],
       "fieldConfig": {
@@ -183,7 +183,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT COALESCE(SUM(result), 0) FROM q"
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, search_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub - infra_rub - other_rub AS result FROM p ) SELECT COALESCE(SUM(result), 0) FROM q"
         }
       ],
       "fieldConfig": {
@@ -234,7 +234,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ), payers AS ( SELECT date_trunc('month', day)::date AS month, count(DISTINCT workspace_id) AS n FROM analytics_revenue_daily WHERE NOT internal AND paid_rub > 0 GROUP BY 1 ), t AS ( SELECT SUM(model_plan_rub + infra_rub + other_rub) / NULLIF(count(*), 0) AS fixed, SUM(net_revenue_rub - fee - tax - model_api_rub) AS contribution, (SELECT SUM(n) FROM payers JOIN q USING (month)) AS client_months FROM q ) SELECT CASE WHEN client_months > 0 AND contribution > 0 THEN ceil(fixed / (contribution / client_months)) END FROM t"
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, search_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub - infra_rub - other_rub AS result FROM p ), payers AS ( SELECT date_trunc('month', day)::date AS month, count(DISTINCT workspace_id) AS n FROM analytics_revenue_daily WHERE paid_rub > 0 GROUP BY 1 ), t AS ( SELECT SUM(model_plan_rub + infra_rub + other_rub) / NULLIF(count(*), 0) AS fixed, SUM(net_revenue_rub - fee - tax - model_api_rub - search_rub) AS contribution, (SELECT SUM(n) FROM payers JOIN q USING (month)) AS client_months FROM q ) SELECT CASE WHEN client_months > 0 AND contribution > 0 THEN ceil(fixed / (contribution / client_months)) END FROM t"
         }
       ],
       "fieldConfig": {
@@ -285,7 +285,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT to_char(month, 'YYYY-MM') AS \"Месяц\", net_revenue_rub AS \"Выручка\", net_revenue_rub - result AS \"Расходы\", result AS \"Итог\" FROM q ORDER BY month"
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, search_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub - infra_rub - other_rub AS result FROM p ) SELECT to_char(month, 'YYYY-MM') AS \"Месяц\", net_revenue_rub AS \"Выручка\", net_revenue_rub - result AS \"Расходы\", result AS \"Итог\" FROM q ORDER BY month"
         }
       ],
       "fieldConfig": {
@@ -342,7 +342,7 @@
           "editorMode": "code",
           "rawQuery": true,
           "format": "table",
-          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - infra_rub - other_rub AS result FROM p ) SELECT to_char(month, 'YYYY-MM') AS \"Месяц\", payments AS \"Платежей\", net_revenue_rub AS \"Выручка\", fee AS \"Комиссия\", tax AS \"Налог\", model_plan_rub AS \"Модель: план\", model_api_rub AS \"Модель: API\", gross AS \"Валовая маржа\", infra_rub AS \"Серверы\", other_rub AS \"Прочее\", result AS \"Итог\", concat_ws(', ', CASE WHEN fee_estimate THEN 'комиссия' END, CASE WHEN tax_estimate THEN 'налог' END, CASE WHEN model_api_is_estimate THEN 'API' END) AS \"Оценки\" FROM q ORDER BY month"
+          "rawSql": "WITH p AS ( SELECT month, paid_rub, refunded_rub, net_revenue_rub, payments, COALESCE(payment_fee_rub, paid_rub * '${fee_pct}'::numeric / 100) AS fee, payment_fee_rub IS NULL AS fee_estimate, COALESCE(tax_rub, GREATEST(net_revenue_rub, 0) * '${tax_pct}'::numeric / 100) AS tax, tax_rub IS NULL AS tax_estimate, model_plan_rub, model_api_rub, model_api_is_estimate, infra_rub, search_rub, marketing_rub + team_rub + other_rub AS other_rub FROM analytics_pnl_monthly WHERE month BETWEEN date_trunc('month', (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date)::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ), q AS ( SELECT *, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub AS gross, net_revenue_rub - fee - tax - model_plan_rub - model_api_rub - search_rub - infra_rub - other_rub AS result FROM p ) SELECT to_char(month, 'YYYY-MM') AS \"Месяц\", payments AS \"Платежей\", net_revenue_rub AS \"Выручка\", fee AS \"Комиссия\", tax AS \"Налог\", model_plan_rub AS \"Модель: план\", model_api_rub AS \"Модель: API\", search_rub AS \"Поиск\", gross AS \"Валовая маржа\", infra_rub AS \"Серверы\", other_rub AS \"Прочее\", result AS \"Итог\", concat_ws(', ', CASE WHEN fee_estimate THEN 'комиссия' END, CASE WHEN tax_estimate THEN 'налог' END, CASE WHEN model_api_is_estimate THEN 'API' END) AS \"Оценки\" FROM q ORDER BY month"
         }
       ],
       "fieldConfig": {
@@ -410,6 +410,114 @@
         "y": 14,
         "w": 24,
         "h": 9
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "table",
+      "title": "Оплаты",
+      "description": "Каждая оплата и возврат за период. «своё» — пространство владельца или тестовое: в выручку оно входит, из клиентской аналитики исключено.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT to_char(r.day, 'DD.MM.YYYY') AS \"День\", w.owner_name AS \"Владелец\", w.workspace_name AS \"Пространство\", CASE r.kind WHEN 'subscription' THEN 'Тариф' WHEN 'pack' THEN 'Пакет кредитов' ELSE 'Пополнение' END AS \"Что\", r.paid_rub AS \"Оплачено\", r.refunded_rub AS \"Возвращено\", CASE WHEN r.internal THEN 'своё' ELSE '' END AS \"Пометка\" FROM analytics_revenue_daily r JOIN analytics_workspaces w USING (workspace_id) WHERE r.day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date ORDER BY r.day DESC, w.owner_name"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "minWidth": 80
+          },
+          "unit": "suffix: ₽",
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "День"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Владелец"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Пространство"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Что"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Пометка"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "string"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm"
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 0,
+        "y": 23,
+        "w": 24,
+        "h": 7
       },
       "datasource": {
         "type": "grafana-postgresql-datasource",
@@ -492,10 +600,10 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 7,
+      "id": 8,
       "gridPos": {
         "x": 0,
-        "y": 23,
+        "y": 30,
         "w": 24,
         "h": 7
       },

@@ -303,6 +303,31 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
       planCredits: '1000',
     })
 
+    // search_web: three calls that reached the provider and a refusal on the client's chat, one
+    // call of the owner — 0,50 ₽ a call that reached it (ЭК17).
+    const search = (workspaceId: string, taskId: string, status: string, createdAt: Date) =>
+      db.webSearchCall.create({
+        data: {
+          workspaceId,
+          taskId,
+          sessionId: 'search',
+          turnNo: 1,
+          firstEpoch: 1,
+          status,
+          // A finished call carries its latency; a refusal — zero (web_search_calls_finished_check).
+          latencyMs: status.startsWith('refused') ? 0 : 900,
+          finishedAt: createdAt,
+          createdAt,
+        },
+      })
+    await search(client.workspace.id, clientTask.id, 'ok', at('2026-11-11T09:01:00Z'))
+    await search(client.workspace.id, clientTask.id, 'ok', at('2026-11-11T09:02:00Z'))
+    await search(client.workspace.id, clientTask.id, 'timeout', at('2026-11-11T09:03:00Z'))
+    await search(client.workspace.id, clientTask.id, 'refused_busy', at('2026-11-11T09:04:00Z'))
+    await search(client.workspace.id, clientTask.id, 'rate_limited', at('2026-11-11T09:05:00Z'))
+    await search(internal.workspace.id, ownerTask.id, 'ok', at('2026-11-21T10:01:00Z'))
+    await search(synthetic.workspace.id, syntheticTask.id, 'ok', at('2026-11-15T10:01:00Z'))
+
     await db.operatingCost.createMany({
       data: [
         { month: at('2026-11-01'), category: 'model_plan', amount: '1472.00' },
@@ -547,7 +572,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
     ])
   })
 
-  it('adds up profit and loss: revenue without internal workspaces, every cost', async () => {
+  it('adds up profit and loss: every payment, internal workspaces too (ЭК9), every cost', async () => {
     const found = await rows(
       `SELECT month::text, paid_rub::text, refunded_rub::text, net_revenue_rub::text, payments,
          payment_fee_rub, tax_rub, model_plan_rub::text, round(model_api_rub, 2)::text AS model_api,
@@ -557,10 +582,10 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
     expect(found).toEqual([
       {
         month: '2026-11-01',
-        paid_rub: '3480.00',
+        paid_rub: '5470.00',
         refunded_rub: '0',
-        net_revenue_rub: '3480.00',
-        payments: 2,
+        net_revenue_rub: '5470.00',
+        payments: 3,
         payment_fee_rub: null,
         tax_rub: null,
         model_plan_rub: '1472.00',
@@ -583,6 +608,40 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
         infra_rub: '0',
         accounting: '2.60',
       },
+    ])
+  })
+
+  it('counts search_web calls that reached the provider at 0,50 ₽ (ЭК17)', async () => {
+    const found = await rows(
+      `SELECT day::text, workspace_id, calls, ok_calls, failed_calls, refused_calls,
+         search_rub::text FROM analytics_search_daily ORDER BY day`,
+    )
+    expect(found).toEqual([
+      {
+        day: '2026-11-11',
+        workspace_id: ids.client,
+        calls: 3,
+        ok_calls: 2,
+        failed_calls: 1,
+        refused_calls: 2,
+        search_rub: '1.50',
+      },
+      {
+        day: '2026-11-21',
+        workspace_id: ids.internal,
+        calls: 1,
+        ok_calls: 1,
+        failed_calls: 0,
+        refused_calls: 0,
+        search_rub: '0.50',
+      },
+    ])
+    const pnl = await rows(
+      `SELECT month::text, search_rub::text FROM analytics_pnl_monthly ORDER BY month`,
+    )
+    expect(pnl).toEqual([
+      { month: '2026-11-01', search_rub: '2.00' },
+      { month: '2026-12-01', search_rub: '0' },
     ])
   })
 
