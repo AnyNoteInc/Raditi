@@ -5,6 +5,7 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
 import Typography from '@mui/material/Typography'
+import { LockedSurface } from '@repo/ui/components'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
@@ -131,7 +132,7 @@ export function CiChangeCard({ taskId }: { taskId: string }) {
 
   const busy = confirm.isPending || decline.isPending
   return (
-    <Box
+    <LockedSurface
       data-repo-ci-card=""
       sx={{
         border: '1px solid',
@@ -161,7 +162,7 @@ export function CiChangeCard({ taskId }: { taskId: string }) {
               <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
                 <Typography
                   variant="body2"
-                  sx={{ fontFamily: 'var(--font-mono, monospace)', overflowWrap: 'anywhere' }}
+                  sx={{ fontFamily: 'var(--look-font-mono, monospace)', overflowWrap: 'anywhere' }}
                 >
                   {file.path}
                 </Typography>
@@ -175,9 +176,9 @@ export function CiChangeCard({ taskId }: { taskId: string }) {
                 sx={{
                   m: 0,
                   mt: 0.5,
-                  fontSize: 12,
+                  fontSize: '0.75rem',
                   lineHeight: '18px',
-                  fontFamily: 'var(--font-mono, monospace)',
+                  fontFamily: 'var(--look-font-mono, monospace)',
                   whiteSpace: 'pre',
                   overflowX: 'auto',
                   maxHeight: 320,
@@ -243,6 +244,6 @@ export function CiChangeCard({ taskId }: { taskId: string }) {
           {error}
         </Typography>
       ) : null}
-    </Box>
+    </LockedSurface>
   )
 }

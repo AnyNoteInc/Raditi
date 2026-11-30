@@ -14,6 +14,8 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useId } from 'react'
 
+import { motionMs } from '@/lib/look'
+
 import {
   onceDateFor,
   wallDateOf,
@@ -82,12 +84,12 @@ function WeekdayButtons({
                 width: 44,
                 height: 44,
                 borderRadius: '50%',
-                fontSize: 14,
+                fontSize: '0.875rem',
                 fontWeight: pressed ? 600 : 500,
                 color: pressed ? 'primary.contrastText' : 'text.primary',
                 bgcolor: pressed ? 'primary.main' : 'transparent',
                 boxShadow: pressed ? 'none' : 'inset 0 0 0 1px var(--mui-palette-divider)',
-                transition: 'background-color 150ms ease',
+                transition: `background-color ${motionMs(150)} ease`,
                 '&:hover': { bgcolor: pressed ? 'primary.main' : 'action.hover' },
                 '&.Mui-focusVisible': {
                   outline: '2px solid',

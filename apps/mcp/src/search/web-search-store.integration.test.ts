@@ -189,7 +189,8 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     const [row] = await db.$queryRaw<{ n: number }[]>`
       SELECT count(*)::int AS n FROM web_search_calls
       WHERE created_at >= date_trunc('month', clock_timestamp() AT TIME ZONE 'Europe/Moscow')
-        AT TIME ZONE 'Europe/Moscow'`
+        AT TIME ZONE 'Europe/Moscow'
+        AND (status IS NULL OR status NOT LIKE 'refused%')`
     return row!.n
   }
   const wide = { turn: 100, serviceMonth: 10_000_000 }
@@ -203,7 +204,17 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     expect(
       results.filter((result) => !result.reserved && result.refusal === 'turn_limit'),
     ).toHaveLength(7)
-    expect(await db.webSearchCall.count({ where: { taskId: turn.taskId } })).toBe(3)
+    expect(await db.webSearchCall.count({ where: { taskId: turn.taskId, status: null } })).toBe(3)
+    // Each refusal is a row of its own, finished at once and never counted (plan 101, С5).
+    expect(
+      await db.webSearchCall.count({
+        where: { taskId: turn.taskId, status: 'refused_turn', latencyMs: 0 },
+      }),
+    ).toBe(7)
+    await expect(store.reserve(turn, { ...wide, turn: 4 })).resolves.toMatchObject({
+      reserved: true,
+      usage: { turn: 3 },
+    })
   })
 
   it('gives a workspace no limit of its own, and counts its calls of the month', async () => {
@@ -219,7 +230,7 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     expect(await db.webSearchCall.count({ where: { workspaceId: base.workspaceId } })).toBe(6)
   })
 
-  it('gives nothing to a turn whose task holds no credits, and writes nothing for it', async () => {
+  it('gives nothing to a turn whose task holds no credits, and writes only the refusal', async () => {
     const turn = await liveTurn({ credits: false })
     await expect(store.reserve(turn, wide)).resolves.toEqual({
       reserved: false,
@@ -237,11 +248,15 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     await db.task.update({ where: { id: earlier.taskId }, data: { attempt: 2 } })
     await db.llmKey.updateMany({ where: { taskId: earlier.taskId }, data: { taskAttempt: 2 } })
     await expect(store.reserve(earlier, wide)).resolves.toMatchObject({ refusal: 'no_credits' })
-    expect(
-      await db.webSearchCall.count({
-        where: { taskId: { in: [turn.taskId, withCredits.taskId] } },
-      }),
-    ).toBe(0)
+    const rows = await db.webSearchCall.findMany({
+      where: { taskId: { in: [turn.taskId, withCredits.taskId, earlier.taskId] } },
+    })
+    expect(rows.map((row) => row.status)).toEqual([
+      'refused_credits',
+      'refused_credits',
+      'refused_credits',
+    ])
+    expect(rows.every((row) => row.latencyMs === 0 && row.finishedAt instanceof Date)).toBe(true)
   })
 
   it('holds the ceiling of the whole service', async () => {
@@ -254,6 +269,22 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     expect(
       results.filter((result) => !result.reserved && result.refusal === 'service_limit'),
     ).toHaveLength(3)
+    expect(
+      await db.webSearchCall.count({ where: { taskId: turn.taskId, status: 'refused_service' } }),
+    ).toBe(3)
+    // The refusals do not use up the ceiling: one more search fits under a ceiling one higher.
+    await expect(
+      store.reserve(turn, { ...wide, serviceMonth: serviceMonth + 1 }),
+    ).resolves.toMatchObject({ reserved: true })
+  })
+
+  it('counts no refusal of the workspace toward its month', async () => {
+    const turn = await liveTurn()
+    await store.reserve(turn, { ...wide, turn: 0 })
+    await expect(store.reserve(turn, wide)).resolves.toMatchObject({
+      reserved: true,
+      usage: { turn: 0, workspaceMonth: 0 },
+    })
   })
 
   it('counts only this calendar month for the workspace', async () => {
@@ -285,6 +316,22 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     expect(await db.webSearchCall.count({ where: { taskId: turn.taskId } })).toBe(0)
   })
 
+  it('gives the place of a call the queue refused back to the turn (plan 102, И6)', async () => {
+    const turn = await liveTurn()
+    const limits = { ...wide, turn: 1 }
+    const first = await store.reserve(turn, limits)
+    if (!first.reserved) throw new Error('not reserved')
+    await store.refuseBusy(first.id)
+    // Once: a finished row is not turned into a refusal.
+    await store.finish(first.id, 'ok', 5)
+    const row = await db.webSearchCall.findUniqueOrThrow({ where: { id: first.id } })
+    expect(row).toMatchObject({ status: 'refused_busy', latencyMs: 0 })
+    await expect(store.reserve(turn, limits)).resolves.toMatchObject({
+      reserved: true,
+      usage: { turn: 0 },
+    })
+  })
+
   it('records how a call ended once, with its latency and no query', async () => {
     const turn = await liveTurn()
     const result = await store.reserve(turn, wide)
@@ -292,7 +339,7 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     await store.finish(result.id, 'quota_exhausted', 812.4)
     await store.finish(result.id, 'ok', 1)
     const row = await db.webSearchCall.findUniqueOrThrow({ where: { id: result.id } })
-    expect(row).toMatchObject({ status: 'quota_exhausted', latencyMs: 812 })
+    expect(row).toMatchObject({ status: 'quota_exhausted', latencyMs: 812, resultUrlHashes: [] })
     expect(row.finishedAt).toBeInstanceOf(Date)
     expect(Object.keys(row).sort()).toEqual(
       [
@@ -301,6 +348,7 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
         'firstEpoch',
         'id',
         'latencyMs',
+        'resultUrlHashes',
         'sessionId',
         'status',
         'taskId',
@@ -308,6 +356,16 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
         'workspaceId',
       ].sort(),
     )
+  })
+
+  it('keeps the hashes of the result addresses of a call, distinct and bounded (plan 102, finding B)', async () => {
+    const turn = await liveTurn()
+    const result = await store.reserve(turn, wide)
+    if (!result.reserved) throw new Error('not reserved')
+    const hashes = Array.from({ length: 60 }, (_, i) => i.toString(16).padStart(64, '0'))
+    await store.finish(result.id, 'ok', 3, [hashes[0]!, ...hashes])
+    const row = await db.webSearchCall.findUniqueOrThrow({ where: { id: result.id } })
+    expect(row.resultUrlHashes).toEqual(hashes.slice(0, 50))
   })
 
   it('refuses a status the platform does not know, and half a finish', async () => {
@@ -322,6 +380,13 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     ).rejects.toThrow()
     await expect(
       db.webSearchCall.update({ where: { id: result.id }, data: { status: 'ok' } }),
+    ).rejects.toThrow()
+    // A refusal never took time of the service.
+    await expect(
+      db.webSearchCall.update({
+        where: { id: result.id },
+        data: { status: 'refused_turn', latencyMs: 5, finishedAt: new Date() },
+      }),
     ).rejects.toThrow()
   })
 })

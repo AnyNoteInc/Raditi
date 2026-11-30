@@ -1,6 +1,7 @@
 import { Prisma, type PrismaClient } from '@repo/db'
 import {
   effortOfModelClass,
+  factsInTheirTurns,
   FEED_CURSOR_OPEN_TRANSACTIONS,
   feedCursorParts,
   feedFileName,
@@ -13,6 +14,7 @@ import {
   type FeedItem,
   type FeedTaskHead,
   type ScheduledRunTrigger,
+  type TaskKind,
   type TaskStatus,
 } from '@repo/domain'
 
@@ -75,6 +77,7 @@ export async function readDialogFeed(
           needsBrowser: true,
           modelClass: true,
           projectId: true,
+          kind: true,
           workspace: {
             select: { members: { where: { userId: input.userId }, select: { role: true } } },
           },
@@ -116,6 +119,11 @@ export async function feedHead(
     modelClass: string | null
     /** The project of the chat (docs/plan/84-projects.md, ПР2). */
     projectId: string | null
+    /**
+     * `quick_edits` — the journal «Быстрые правки» (plan 98); `claims_audit` (plan 101, К3) is
+     * never opened as a chat (accessibleTasks), but the type of the column has it.
+     */
+    kind?: TaskKind
   },
 ): Promise<FeedTaskHead> {
   const project =
@@ -169,6 +177,7 @@ export async function feedHead(
     // A task older than the classes thinks at the level of `standard` (`createDialog`'s default).
     effort: effortOfModelClass(modelClassSchema.catch('standard').parse(task.modelClass)),
     project,
+    quick: task.kind === 'quick_edits',
   })
 }
 
@@ -290,7 +299,13 @@ export async function readDialogExport(
       }
       return {
         fileName: feedFileName(task.title),
-        markdown: feedMarkdown({ title: task.title, rows, withSite: false }),
+        // A line of the platform written after the client's next words stands in its own turn,
+        // as the screen shows it (plan 102, И4).
+        markdown: feedMarkdown({
+          title: task.title,
+          rows: factsInTheirTurns(rows),
+          withSite: false,
+        }),
       }
     },
     { isolationLevel: 'RepeatableRead', timeout: EXPORT_TIMEOUT_MS },
@@ -324,6 +339,7 @@ export async function readDialogHead(
           needsBrowser: true,
           modelClass: true,
           projectId: true,
+          kind: true,
           createdAt: true,
           updatedAt: true,
         },

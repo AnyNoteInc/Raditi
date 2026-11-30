@@ -17,9 +17,25 @@ describe('the message of the work of the agent', () => {
   it('says how long the agent works and what it does now, in the words of the client', () => {
     expect(elapsedText(5_400)).toBe('5 с')
     expect(elapsedText(65_000)).toBe('1 мин 05 с')
+    // The tools of artifacts and their synonyms of plan 69 (docs/plan/88-artifacts.md, 88.8).
+    expect(activityLine({ type: 'tool_call', tool: 'raditi_artifact_edit', ok: true })).toBe(
+      'Правит артефакт',
+    )
+    expect(activityLine({ type: 'tool_call', tool: 'raditi_doc_section_write', ok: true })).toBe(
+      'Правит артефакт',
+    )
     expect(activityLine({ type: 'tool_call', tool: 'raditi_web_open', ok: true })).toBe(
       'Открывает страницу',
     )
+    // The look of the cabinet (docs/plan/109-appearance.md, §C.6).
+    for (const tool of ['raditi_appearance_get', 'raditi_appearance_check'])
+      expect(activityLine({ type: 'tool_call', tool, ok: true })).toBe(
+        'Смотрит оформление кабинета',
+      )
+    for (const tool of ['raditi_appearance_set', 'raditi_appearance_reset'])
+      expect(activityLine({ type: 'tool_call', tool, ok: true })).toBe(
+        'Готовит оформление кабинета',
+      )
     expect(
       activityLine({ type: 'command', command: 'grep -rn  "price"   .', exitCode: null }),
     ).toBe('Выполняет команду: grep -rn "price" .')

@@ -1,4 +1,4 @@
-import { amountRubSchema } from '@repo/domain'
+import { agentMailBodySchema, agentMailSubjectSchema, amountRubSchema } from '@repo/domain'
 import { z } from 'zod'
 
 // Links end up in href attributes: only http(s), never javascript: or data:.
@@ -118,6 +118,39 @@ export const mailDataSchemas = {
     /** The chat in the cabinet; of a task itself — its page. */
     url: httpUrl,
     /** «Уведомления» of the settings, where the letters are turned off. */
+    settingsUrl: httpUrl,
+  }),
+  // A notice of an artifact (docs/plan/88-artifacts.md, Ар54): what happened in our words, a link
+  // to the cabinet and to the settings where letters are turned off — no title, no words of anyone.
+  'artifact-notice': z.object({
+    kind: z.enum([
+      'artifact_shared',
+      'artifact_comment',
+      'artifact_agent_reply',
+      'artifact_changed',
+    ]),
+    url: httpUrl,
+    settingsUrl: httpUrl,
+  }),
+  // An invitation to an artifact (docs/plan/88-artifacts.md, Ар35, slice 88.16-2): to any address
+  // the owner typed, so its words are ours alone — the inviter's name only if greetingName finds it
+  // safe, the kind as a word, never a title or anything of the artifact.
+  'artifact-invite': z.object({
+    inviterName: recipientName,
+    /** «документ», «холст», «презентацию»… — the accusative of the kind (plan 93: four kinds). */
+    kindWord: z.enum(['документ', 'холст', 'презентацию', 'изображение', 'артефакт']),
+    /** «Приглашения» in the cabinet: after sign-in with this address. */
+    url: httpUrl,
+  }),
+  // A letter the agent composed at the client's request (docs/plan/107-agent-mail.md, Пч7): only
+  // ever to the verified address of the chat's author. Its subject is one line without control
+  // characters; its body is escaped and only a safe subset of Markdown becomes markup.
+  'agent-letter': z.object({
+    subject: agentMailSubjectSchema,
+    body: agentMailBodySchema,
+    /** The chat the letter was asked in. */
+    chatUrl: httpUrl,
+    /** «Настройки → Встроенные MCP», where the agent's letters are turned off. */
     settingsUrl: httpUrl,
   }),
 }

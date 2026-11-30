@@ -16,8 +16,18 @@ import {
 } from '@repo/domain'
 import { z } from 'zod'
 
+import type { TurnAuditOutcome, TurnAuditTarget } from './turn-audit.ts'
+
 /** Entries an owner may append for its own epoch after its lease expired or was held. */
 const endings: readonly TurnPhase[] = ['failed', 'recovery', 'vacating']
+
+/** The entries that end a turn, and the outcome its audit names (plan 101, С6). */
+const auditOutcomes: Partial<Record<TurnPhase, TurnAuditOutcome>> = {
+  completed: 'completed',
+  checkpoint_recovered: 'completed',
+  publication_recovered: 'completed',
+  failed: 'failed',
+}
 
 /** The phases that mean the agent works: the task becomes `running` with the first of them. */
 const workPhases: readonly TurnPhase[] = ['running', 'resumed']
@@ -65,7 +75,14 @@ const rangeSchema = z.object({
  * nothing. No billing or dispatch.
  */
 export class TaskEventTurnJournal implements TurnJournal {
-  constructor(private readonly db: Pick<PrismaClient, '$queryRaw'>) {}
+  /**
+   * `audits` — the operator's summary of a turn that ended (plan 101, С6), scheduled after the
+   * entry is in and never awaited: the turn's path does not wait for it or fail with it.
+   */
+  constructor(
+    private readonly db: Pick<PrismaClient, '$queryRaw'>,
+    private readonly audits: { schedule(target: TurnAuditTarget): void } | null = null,
+  ) {}
 
   async record(input: TurnEvidence): Promise<void> {
     const evidence = turnEvidenceSchema.parse(input)
@@ -87,7 +104,7 @@ export class TaskEventTurnJournal implements TurnJournal {
     // owner writes `resumed` again under its new epoch: the status condition and NOT EXISTS
     // leave the move and the stage as they were. The feed reads stages by id, and a hash anti
     // join gives its rows in any order, so the stages of one entry are numbered explicitly.
-    const rows = await this.db.$queryRaw<Array<{ id: bigint }>>`
+    const rows = await this.db.$queryRaw<Array<{ id: bigint; turn_id?: string | null }>>`
       WITH owned_lease AS MATERIALIZED (
         SELECT site_id, expires_at, held_for_operator FROM site_leases
         WHERE site_id = ${fence.siteId}::uuid AND holder_task_id = ${fence.taskId}::uuid
@@ -136,9 +153,13 @@ export class TaskEventTurnJournal implements TurnJournal {
               AND e.payload->>'step' = stage.step)
         ORDER BY stage.ordinal
         RETURNING id
-      ) SELECT id FROM inserted`
+      ) SELECT id, turn_id FROM inserted`
     // Fence lost, not an outage: a failed statement rejects with its own database error.
     if (rows.length !== 1) throw leaseLost('Turn evidence no longer owns its site lease')
+    const outcome = auditOutcomes[evidence.phase]
+    const turnId = rows[0]!.turn_id
+    if (this.audits && outcome && turnId)
+      this.audits.schedule({ taskId: fence.taskId, turnId, turn: evidence.turn, outcome })
   }
 
   /**

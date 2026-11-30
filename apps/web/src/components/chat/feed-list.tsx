@@ -1,6 +1,5 @@
 'use client'
 
-import type { FeedReleaseOutcome, FeedUpdateOutcome } from '@repo/domain'
 import { chatDocumentsOf } from '@repo/domain/tasks/chat-documents'
 import { feedFailureTextOf, usageLimitText } from '@repo/domain/tasks/client-feed-failures'
 import {
@@ -9,8 +8,6 @@ import {
   feedBrowserQuestionTextOf,
   feedBrowserQuestionTitle,
   feedCancelledSentence,
-  feedCandidateText,
-  feedCandidateVersionText,
   feedCardTitle,
   feedCeilingButtons,
   feedCeilingText,
@@ -19,12 +16,13 @@ import {
   feedRedoText,
   feedRewindText,
   feedCreditsSentence,
-  feedDecisionText,
   feedDoneSiteText,
   feedEndedSiteText,
   feedFailureKeptText,
-  feedFailureOpenText,
+  feedFailureOpenTextOf,
   feedFileLeftText,
+  feedArtifactLeftText,
+  feedFactsText,
   feedDocLeftText,
   feedMemoryLeftText,
   feedRepoLeftText,
@@ -32,26 +30,12 @@ import {
   feedPageLeftText,
   feedFilesChangedText,
   feedLiveText,
-  feedMediaAddedText,
   feedObjectKindLabel,
   feedObjectStatusLabel,
   feedObjectText,
   FEED_QUEUE_TIMEOUT_CLOSING,
   feedQueuedText,
-  feedRecordsChangedText,
-  feedReleaseKeptText,
-  feedReleaseReasonText,
-  feedReleaseText,
-  feedReleaseTitle,
   feedRowText,
-  feedUndoConfirmedText,
-  feedUndoKeptText,
-  feedUndoReasonText,
-  feedUndoText,
-  feedUndoTitle,
-  feedUpdateText,
-  feedUpdateTitle,
-  feedVersionBumpLabel,
   feedWorkedText,
   feedDurationText,
   taskStatusLabel,
@@ -61,8 +45,12 @@ import Button from '@mui/material/Button'
 import MuiLink from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
 import { BrandProgress } from '@repo/ui/brand-progress'
+import { LockedSurface } from '@repo/ui/components'
 import Link from 'next/link'
 import {
+  createContext,
+  memo,
+  use,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -72,8 +60,10 @@ import {
   type ReactNode,
 } from 'react'
 
+import { ArtifactTurnUndo } from '@/components/artifacts/artifact-turn-undo'
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
 import { nbsp } from '@/lib/nbsp'
+import { motionMs, radius } from '@/lib/look'
 
 import { AgentMarkdown } from './agent-markdown'
 import { SentFiles, type SentFile } from './attachment-chips'
@@ -89,24 +79,24 @@ import {
 } from './chat-texts'
 import type { FeedRow, ScheduledTaskItem } from './chat-types'
 import { offScreen } from './composer'
-import {
-  feedEntries,
-  type CandidateRow,
-  type FeedEntry,
-  type QuestionRow,
-  type StepRow,
-} from './feed-model'
+import { feedEntries, type FeedEntry, type QuestionRow, type StepRow } from './feed-model'
 import { CopyButton } from './copy-button'
 import { FeedDocuments } from './feed-document'
 import { workingPhraseOf } from './working-phrases'
+import { AppearanceChangeIds, appearanceChangeIdsOf, FeedAppearanceChange } from './feed-appearance'
+import { FeedArtifact } from './feed-artifact'
 import { DocRevisions, docRevisionsOf, FeedDoc } from './feed-doc'
 import { FeedFile } from './feed-file'
+import { legacyRowText, type LegacyRow } from './feed-legacy'
 import { FeedMemoryChange } from './feed-memory'
 import { FeedRepoAction, FeedRepoChanges, FeedRepoProposal } from './feed-repo'
+import { FeedMailLeft, FeedMailSent } from './feed-mail'
+import { FeedVkAction, FeedVkProposal, VkPressed, vkPressedOf } from './feed-vk'
 import { FeedPage, FeedPageChange, FeedPageWarnings } from './feed-page'
 import { FeedScheduleChange, FeedScheduleLeft } from './feed-schedule'
 import { FeedScreenshot } from './feed-screenshot'
 import type { FeedHeadState } from './feed-state'
+import { useMinuteNow } from './use-minute-now'
 
 // The rows of a dialog and its live block (feed design, «Экраны, которых нет на макетах»; plan
 // 53, R9). The client's words stand on the right, everything else on the left. Every text is
@@ -161,12 +151,77 @@ export interface FeedActions {
 
 const PLANS_PATH = '/settings/plans'
 
+/**
+ * «Фон в чате» (docs/plan/109-appearance.md, §B.4 item 5, И3): the rows lie on the background of
+ * the look, each on a surface of its own — no text of the chat stands on the layer itself.
+ */
+const FeedWallpaper = createContext(false)
+
+/** A row of the feed on the background: the surface of the cards, rounded. */
+export const wallpaperCardSx = {
+  bgcolor: 'background.paper',
+  borderRadius: radius(18),
+  px: { xs: 2, md: 2.5 },
+  py: { xs: 1.75, md: 2 },
+  // A row that shows nothing leaves no empty surface.
+  '&:empty': { display: 'none' },
+} as const
+
+/** A quiet line on the background — a press, «Агент работал…», «Работает…»: a plate as wide as it. */
+export const wallpaperPlateSx = {
+  bgcolor: 'background.paper',
+  borderRadius: radius(14),
+  px: 1.5,
+  py: 0.5,
+  maxWidth: '100%',
+  '&:empty': { display: 'none' },
+} as const
+
+/**
+ * The surface a row of the feed takes over the background: `card` — the agent's answers (its
+ * `agentBubble` is `card` whatever the look says) and every card; `plate` — a quiet line at the
+ * left; `own` — the client's words and presses, which draw their opaque bubble or plate themselves.
+ */
+export function wallpaperSurfaceOf(entry: FeedEntry): 'card' | 'plate' | 'own' {
+  if (entry.kind === 'worked') return 'plate'
+  if (entry.kind === 'row' && entry.row.type === 'feed.request') return 'own'
+  return 'card'
+}
+
+/**
+ * The surface of a row without «Фон в чате»: «Ответы агента» → «Карточкой» (`chat.agentBubble`,
+ * plan 109, §A.6) puts the agent's answers on a card; every other row stays as it was.
+ */
+export function plainSurfaceOf(
+  entry: FeedEntry,
+  agentBubble: 'plain' | 'card',
+): 'card' | undefined {
+  return agentBubble === 'card' && entry.kind === 'row' && entry.row.type === 'feed.result'
+    ? 'card'
+    : undefined
+}
+
+const surfaceOf = (entry: FeedEntry, wallpaper: boolean, agentBubble: 'plain' | 'card') =>
+  wallpaper ? wallpaperSurfaceOf(entry) : plainSurfaceOf(entry, agentBubble)
+
+const surfaceSx = (surface: 'card' | 'plate' | 'own' | undefined) => {
+  switch (surface) {
+    case 'card':
+      return wallpaperCardSx
+    case 'plate':
+      return { ...wallpaperPlateSx, alignSelf: 'flex-start' }
+    case 'own':
+    case undefined:
+      return {}
+  }
+}
+
 function Paragraph({ children }: { children: ReactNode }) {
   return (
     <Typography
       sx={{
         m: 0,
-        fontSize: 16,
+        fontSize: '1rem',
         whiteSpace: 'pre-wrap',
         overflowWrap: 'anywhere',
         lineHeight: 1.65,
@@ -183,15 +238,19 @@ function AgentMessage({
   children,
   actions,
   copy,
+  locked = false,
 }: {
   title: string
   children?: ReactNode
   actions?: ReactNode
   /** The words «Скопировать текст» copies (owner's request of 14.11.2026). */
   copy?: string
+  /** In the platform's look under any appearance (plan 109, §E.4): what asks for a confirmation. */
+  locked?: boolean
 }) {
+  const Root = locked ? LockedSurface : Box
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }}>
+    <Root sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }}>
       {/* Read by a screen reader, not shown: the answer of the agent stands as plain text. */}
       <Typography component="h2" sx={offScreen}>
         {title}
@@ -206,7 +265,7 @@ function AgentMessage({
           <CopyButton text={copy} />
         </Box>
       ) : null}
-    </Box>
+    </Root>
   )
 }
 
@@ -217,22 +276,26 @@ function Card({
   tone = 'text.primary',
   children,
   actions,
+  locked = false,
 }: {
   icon: AppIconName
   title: string
   tone?: 'text.primary' | 'error.main' | 'primary.main'
   children?: ReactNode
   actions?: ReactNode
+  /** In the platform's look under any appearance (plan 109, §E.4): credits and confirmations. */
+  locked?: boolean
 }) {
+  const Root = locked ? LockedSurface : Box
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0 }}>
+    <Root sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0 }}>
       <Typography
         component="h2"
         sx={{
           display: 'flex',
           alignItems: 'center',
           gap: 1,
-          fontSize: 16,
+          fontSize: '1rem',
           lineHeight: 1.5,
           fontWeight: 600,
           color: tone,
@@ -245,9 +308,20 @@ function Card({
       {actions ? (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 0.5 }}>{actions}</Box>
       ) : null}
-    </Box>
+    </Root>
   )
 }
+
+/**
+ * The fill of the client's own words: the theme's bubble roles (plan 109, §A.6). In the platform's
+ * look the selection tint over the surface, the text colour and no border. The border is an inset
+ * shadow, so a bubble with one keeps its size.
+ */
+const userBubbleSx = {
+  bgcolor: 'var(--mui-palette-brand-bubble)',
+  color: 'var(--mui-palette-brand-onBubble)',
+  boxShadow: 'inset 0 0 0 1px var(--mui-palette-brand-bubbleBorder)',
+} as const
 
 /** The client's own words on the right, as wide as they are, with the files they sent. */
 function Bubble({
@@ -288,6 +362,7 @@ function EditableBubble({
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  const wallpaper = use(FeedWallpaper)
   if (draft === null)
     return <BubbleView text={text} at={at} now={now} files={files} onEdit={() => setDraft(text)} />
   const changed = draft.trim() !== '' && draft.trim() !== text.trim()
@@ -308,8 +383,9 @@ function EditableBubble({
         gap: 1,
         px: 2.5,
         py: 1.25,
-        borderRadius: '24px',
-        bgcolor: 'var(--mui-palette-action-selected)',
+        borderRadius: radius(24),
+        ...userBubbleSx,
+        ...(wallpaper ? opaqueBubbleSx : {}),
       }}
     >
       <Box
@@ -329,9 +405,9 @@ function EditableBubble({
         }}
         sx={{
           font: 'inherit',
-          fontSize: 16,
+          fontSize: '1rem',
           lineHeight: 1.65,
-          color: 'text.primary',
+          color: 'inherit',
           bgcolor: 'transparent',
           border: 0,
           outline: 'none',
@@ -367,6 +443,16 @@ function EditableBubble({
   )
 }
 
+/**
+ * The bubble over the background (§B.4 item 5): the platform's bubble is a tint of the surface,
+ * so it is laid over the surface itself — never the layer.
+ */
+const opaqueBubbleSx = {
+  bgcolor: 'background.paper',
+  backgroundImage:
+    'linear-gradient(var(--mui-palette-brand-bubble), var(--mui-palette-brand-bubble))',
+} as const
+
 function BubbleView({
   text,
   at,
@@ -380,6 +466,7 @@ function BubbleView({
   files: readonly SentFile[]
   onEdit?: () => void
 }) {
+  const wallpaper = use(FeedWallpaper)
   return (
     <Box
       sx={{
@@ -398,21 +485,30 @@ function BubbleView({
           maxWidth: '100%',
           px: 2.5,
           py: 1.25,
-          borderRadius: '24px',
-          bgcolor: 'var(--mui-palette-action-selected)',
-          color: 'text.primary',
+          borderRadius: radius(24),
+          ...userBubbleSx,
+          ...(wallpaper ? opaqueBubbleSx : {}),
         }}
       >
         <ClampedWords text={text} />
       </Box>
       {/* Its buttons are 44 px for a finger: the row moves up by the half of what they grew. */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: -1 }}>
+      <Box
+        data-feed-plate={wallpaper ? '' : undefined}
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.5,
+          mt: -1,
+          ...(wallpaper ? { ...wallpaperPlateSx, py: 0, mt: 0 } : {}),
+        }}
+      >
         <Typography
           component="time"
           dateTime={at}
           variant="caption"
           color="text.secondary"
-          sx={{ fontSize: 12, mr: 0.5 }}
+          sx={{ fontSize: '0.75rem', mr: 0.5 }}
         >
           {feedTime(new Date(at), now)}
         </Typography>
@@ -422,7 +518,7 @@ function BubbleView({
             size="small"
             onClick={onEdit}
             startIcon={<AppIcon name="pencil" size={16} />}
-            sx={{ minHeight: 44, color: 'text.secondary', fontSize: 13 }}
+            sx={{ minHeight: 44, color: 'text.secondary', fontSize: '0.8125rem' }}
           >
             {messageEditText.edit}
           </Button>
@@ -465,7 +561,7 @@ function ClampedWords({ text }: { text: string }) {
         data-message-words=""
         sx={{
           m: 0,
-          fontSize: 16,
+          fontSize: '1rem',
           whiteSpace: 'pre-wrap',
           overflowWrap: 'anywhere',
           lineHeight: 1.65,
@@ -494,7 +590,7 @@ function ClampedWords({ text }: { text: string }) {
               <AppIcon name="down" size={16} />
             </Box>
           }
-          sx={{ minHeight: 44, ml: -1, mb: -1, color: 'text.secondary', fontSize: 13 }}
+          sx={{ minHeight: 44, ml: -1, mb: -1, color: 'text.secondary', fontSize: '0.8125rem' }}
         >
           {open ? messageClampText.less : messageClampText.more}
         </Button>
@@ -505,16 +601,19 @@ function ClampedWords({ text }: { text: string }) {
 
 /** A press of the client — a command, «Продолжить», a decision: a quiet line on the right. */
 function Press({ text, icon = 'slash' }: { text: string; icon?: AppIconName }) {
+  const wallpaper = use(FeedWallpaper)
   return (
     <Typography
+      data-feed-plate={wallpaper ? '' : undefined}
       sx={{
+        ...(wallpaper ? wallpaperPlateSx : {}),
         alignSelf: 'flex-end',
         display: 'inline-flex',
         alignItems: 'center',
         gap: 0.75,
         maxWidth: '80%',
         color: 'text.secondary',
-        fontSize: 14,
+        fontSize: '0.875rem',
         textAlign: 'right',
       }}
     >
@@ -561,7 +660,7 @@ function Disclosure({
       }}
       sx={{
         color: 'text.secondary',
-        fontSize: 14,
+        fontSize: '0.875rem',
         '& > summary': {
           display: 'inline-flex',
           alignItems: 'center',
@@ -569,7 +668,7 @@ function Disclosure({
           minHeight: 44,
           cursor: 'pointer',
           listStyle: 'none',
-          borderRadius: '8px',
+          borderRadius: radius(8),
         },
         '& > summary::-webkit-details-marker': { display: 'none' },
         '& > summary:hover': { color: 'text.primary' },
@@ -686,6 +785,7 @@ function QuestionCard({
         title={taskStatusLabel.awaiting_user}
         tone={open ? 'primary.main' : 'text.primary'}
         actions={open ? ceilingButtons(row, actions) : undefined}
+        locked
       >
         <Paragraph>{nbsp(feedCeilingText(row))}</Paragraph>
       </Card>
@@ -812,7 +912,10 @@ function SiteObjects({ objects, heading }: { objects: readonly ShownObject[]; he
   } as const
   return (
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-      <Typography component="h3" sx={{ fontSize: 14, fontWeight: 600, color: 'text.secondary' }}>
+      <Typography
+        component="h3"
+        sx={{ fontSize: '0.875rem', fontWeight: 600, color: 'text.secondary' }}
+      >
         {heading}
       </Typography>
       <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none', display: 'grid', gap: 1 }}>
@@ -861,50 +964,37 @@ function SiteObjects({ objects, heading }: { objects: readonly ShownObject[]; he
 }
 
 /**
- * The changes of a chat of a project that is no more (docs/plan/83-remove-projects.md): a row of
- * its history, nothing to do with it.
+ * A row of the sites of before (docs/plan/83-remove-projects.md): a compact title and its words —
+ * history that still reads, with nothing to press (P33.7).
  */
-function CandidateCard({ row }: { row: CandidateRow }) {
-  const changed = row.files.added + row.files.modified + row.files.deleted
+function LegacyRowView({ row }: { row: LegacyRow }) {
+  const { title, text, failed } = legacyRowText(row)
+  if (title === null) return <Press text={text} icon="back" />
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-      <Card icon="eye" title={feedCandidateText.title} tone="text.primary">
-        <Paragraph>
-          {nbsp(feedCandidateVersionText(row.version))}
-          {row.bump ? ` (${feedVersionBumpLabel[row.bump].toLocaleLowerCase('ru')})` : ''}.
-        </Paragraph>
-        <Box
-          component="ul"
-          sx={{ m: 0, pl: 2.5, color: 'text.secondary', display: 'grid', gap: 0.25 }}
-        >
-          {changed > 0 ? <li>{nbsp(feedFilesChangedText(changed))}</li> : null}
-          {row.media > 0 ? <li>{nbsp(feedMediaAddedText(row.media))}</li> : null}
-          {row.records > 0 ? <li>{nbsp(feedRecordsChangedText(row.records))}</li> : null}
-        </Box>
-      </Card>
+    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5, minWidth: 0 }}>
+      <Typography
+        component="h2"
+        sx={{
+          fontSize: '0.875rem',
+          fontWeight: 600,
+          lineHeight: 1.5,
+          color: failed ? 'error.main' : 'text.secondary',
+        }}
+      >
+        {title}
+      </Typography>
+      <Typography variant="body2" color="text.secondary">
+        {nbsp(text)}
+      </Typography>
     </Box>
   )
 }
 
-const releaseIcon: Readonly<Record<FeedReleaseOutcome, AppIconName>> = {
-  installed: 'check',
-  rolled_back: 'changes',
-  failed: 'warning',
-  unknown: 'clock',
-  refused: 'warning',
-}
-
-const updateIcon: Readonly<Record<FeedUpdateOutcome, AppIconName>> = {
-  emptied: 'check',
-  conflict: 'warning',
-  current: 'check',
-  withdrawn: 'clock',
-  failed: 'warning',
-  rewind_failed: 'warning',
-  redo_failed: 'warning',
-}
-
-function RowView({
+/**
+ * One row of the feed. Drawn again only when what it shows changed: the dialog reads its feed
+ * every few seconds, and a long chat would draw every row each time (P33.3).
+ */
+const RowView = memo(function RowView({
   row,
   now,
   openQuestionId,
@@ -982,6 +1072,7 @@ function RowView({
           title={
             approval ? feedCardTitle.approval : open ? feedCardTitle.answer : feedCardTitle.result
           }
+          locked={approval}
         >
           <AgentMarkdown text={row.message} />
           <Sentences
@@ -1009,7 +1100,7 @@ function RowView({
               // The dialog kept its candidate: the card of the changes above says what to do.
               row.next === 'awaiting_approval' ? feedFailureKeptText : null,
               // The dialog stays open: the client writes «продолжи» (28.10.2026).
-              row.next === 'awaiting_user' ? feedFailureOpenText : null,
+              row.next === 'awaiting_user' ? feedFailureOpenTextOf(row.code) : null,
             ]}
           />
           <SiteObjects objects={row.objects ?? []} heading={feedObjectText.ended} />
@@ -1029,78 +1120,13 @@ function RowView({
           <SiteObjects objects={row.objects ?? []} heading={feedObjectText.ended} />
         </Card>
       )
+    // The rows of the sites of before (docs/plan/83): history, one compact row each (P33.7).
     case 'feed.candidate':
-      return <CandidateCard row={row} />
     case 'feed.decision':
-      return <Press text={feedDecisionText(row.version)} icon="check" />
     case 'feed.release':
-      return (
-        <Card
-          icon={releaseIcon[row.outcome]}
-          title={feedReleaseTitle[row.outcome]}
-          tone={
-            row.outcome === 'installed'
-              ? 'text.primary'
-              : row.outcome === 'unknown'
-                ? 'primary.main'
-                : 'error.main'
-          }
-        >
-          <Sentences
-            parts={[
-              feedReleaseText(row.outcome, row.version),
-              row.reason === null ? null : feedReleaseReasonText[row.reason],
-              ...feedReleaseKeptText(row.kept),
-              feedCreditsSentence(row.credits),
-            ]}
-          />
-        </Card>
-      )
     case 'feed.undo':
-      if (row.stage === 'confirmed')
-        return <Press text={feedUndoConfirmedText(row.undoneVersion)} icon="back" />
-      return (
-        <Card
-          icon={releaseIcon[row.stage]}
-          title={feedUndoTitle[row.stage]}
-          tone={
-            row.stage === 'installed'
-              ? 'text.primary'
-              : row.stage === 'unknown'
-                ? 'primary.main'
-                : 'error.main'
-          }
-        >
-          <Sentences
-            parts={[
-              feedUndoText(row.stage, {
-                undone: row.undoneVersion,
-                version: row.version,
-                returnsTo: row.returnsTo,
-              }),
-              row.reason === null ? null : feedUndoReasonText(row.reason),
-              row.stage === 'installed' ? feedUndoKeptText(row.records.kept) : null,
-            ]}
-          />
-        </Card>
-      )
     case 'feed.update':
-      return (
-        <Card
-          icon={updateIcon[row.outcome]}
-          title={feedUpdateTitle[row.outcome]}
-          tone={
-            row.outcome === 'conflict' ||
-            row.outcome === 'failed' ||
-            row.outcome === 'rewind_failed' ||
-            row.outcome === 'redo_failed'
-              ? 'error.main'
-              : 'text.primary'
-          }
-        >
-          <Sentences parts={[feedUpdateText(row.outcome, row.conflicts)]} />
-        </Card>
-      )
+      return <LegacyRowView row={row} />
     case 'feed.screenshot':
       return (
         <FeedScreenshot
@@ -1153,14 +1179,28 @@ function RowView({
     // of the turn that wrote it (`feedEntries`), the rows themselves show nothing.
     case 'feed.doc':
     case 'feed.doc_touch':
+    case 'feed.artifact':
       return null
     case 'feed.doc_left':
       return <Note text={feedDocLeftText(row)} />
+    // Writes of the turn the check sent back (docs/plan/88-artifacts.md, Ар19): never why.
+    case 'feed.artifact_left':
+      return <Note text={feedArtifactLeftText(row)} />
+    // What the platform found unchecked in the turn (plan 101, С2, ОН13): its own line below the
+    // answer, never the agent's words; nothing when the row has nothing to tell.
+    case 'feed.facts': {
+      const text = feedFactsText(row)
+      return text === '' ? null : <Note text={text} />
+    }
     // What the end of a pass did with the memory (docs/plan/84-projects.md, ПР18; P-chat).
     case 'feed.memory_change':
       return <FeedMemoryChange entryId={row.entryId} action={row.action} text={row.text} />
     case 'feed.memory_left':
       return <Note text={feedMemoryLeftText(row)} />
+    // What the end of a pass did with the agent's change of the cabinet's look
+    // (docs/plan/109-appearance.md, §C.4): a locked card with «Вернуть как было».
+    case 'feed.appearance_change':
+      return <FeedAppearanceChange row={row} />
     // What a turn left in the chat's branch, and changes it did not keep (docs/plan/84-projects.md,
     // ПР12, ПР26): the card «Изменения в ветке» with its buttons (ПР13).
     case 'feed.repo_changes':
@@ -1173,8 +1213,26 @@ function RowView({
       return <FeedRepoAction kind={row.kind} state={row.state} url={row.url} error={row.error} />
     case 'feed.repo_left':
       return <Note text={feedRepoLeftText(row)} />
+    // A post or a reply the agent prepared for VK, and what the press did
+    // (docs/plan/99-vk-community.md, §3.3): it reaches VK only by the button of the card.
+    case 'feed.vk_proposal':
+      return <FeedVkProposal row={row} />
+    case 'feed.vk_action':
+      return <FeedVkAction row={row} />
+    // An email the agent sent to the client's verified address, or why it was not sent
+    // (docs/plan/107-agent-mail.md, Пч5): never the address.
+    case 'feed.mail_sent':
+      return <FeedMailSent row={row} />
+    case 'feed.mail_left':
+      return <FeedMailLeft row={row} />
     case 'feed.rewind':
-      return <Note text={feedRewindText(row)} />
+      return (
+        <>
+          <Note text={feedRewindText(row)} />
+          {/* The edits of the turn in artifacts stay: undone in their history (Ар13). */}
+          {actions.taskId ? <ArtifactTurnUndo taskId={actions.taskId} turn={row.turn} /> : null}
+        </>
+      )
     case 'feed.redo':
       return <Note text={feedRedoText(row)} />
     // The client's edit of a file in «Терминал» (06.11.2026).
@@ -1188,10 +1246,10 @@ function RowView({
     case 'skipped':
       return null
   }
-}
+})
 
-/** The rows of a dialog, top to bottom. */
-export function FeedList({
+/** The rows of a dialog, top to bottom: drawn again only when they or the head changed (P33.3). */
+export const FeedList = memo(function FeedList({
   head,
   rows,
   openQuestionId,
@@ -1199,6 +1257,8 @@ export function FeedList({
   filesOf = noFiles,
   details = false,
   activityOf,
+  wallpaper = false,
+  agentBubble = 'plain',
 }: {
   head: FeedHeadState | null
   rows: readonly FeedRow[]
@@ -1206,13 +1266,23 @@ export function FeedList({
   actions: FeedActions
   /** The files a message sent, by their ids, as their chips name them. */
   filesOf?: (ids: readonly string[]) => SentFile[]
-  /** «Подробности работы» (`/details`): «Ход работы» of finished turns stands open. */
+  /**
+   * «Подробности работы» (`/details`) with «Размышления агента» (`/thinking`): «Ход работы» of
+   * finished turns stands open while the choice holds. The dialog passes the choice made on it
+   * (owner's request of 21.11.2026): a chat that has just been opened folds every line whatever
+   * this browser chose before.
+   */
   details?: boolean
   /** «Ход работы» of a finished turn (owner's decision of 26.10.2026). */
   activityOf?: (turn: number) => ReactNode
+  /** «Фон в чате» (plan 109, §B.4 item 5): every row on a surface of its own over the background. */
+  wallpaper?: boolean
+  /** «Ответы агента» (`chat.agentBubble`, plan 109, §A.6): `card` puts the agent's answers on a card. */
+  agentBubble?: 'plain' | 'card'
 }) {
-  const now = new Date()
-  const entries: FeedEntry[] = feedEntries(rows, head)
+  // One time for every row, which turns with the minute (P33.3).
+  const now = useMinuteNow()
+  const entries: FeedEntry[] = useMemo(() => feedEntries(rows, head), [rows, head])
   const documents = useMemo(() => chatDocumentsOf(rows), [rows])
   const commands = head?.commands ?? []
   // «Изменить» stands under the client's last message while `/undo` can take its turn back.
@@ -1224,81 +1294,115 @@ export function FeedList({
   // animation plays once, when its element mounts: later renders do not start it again.
   const [initial] = useState(() => new Set(entries.map((entry) => entry.key)))
   // The documents of the chat read themselves again when a change of them comes (Ст22).
-  const revisions = docRevisionsOf(
-    rows as readonly { type: string; docId?: string; revision?: number }[],
+  const revisions = useMemo(
+    () => docRevisionsOf(rows as readonly { type: string; docId?: string; revision?: number }[]),
+    [rows],
   )
   // «Включить в этом браузере» once in the chat, on its newest card of a task that stays (Зп36).
-  const pushRowId = schedulePushRowId(rows)
-  return (
-    <DocRevisions.Provider value={revisions}>
-      <Box
-        component="ol"
-        aria-label="Сообщения чата"
-        sx={{
-          m: 0,
-          p: 0,
-          listStyle: 'none',
-          display: 'flex',
-          flexDirection: 'column',
-          gap: { xs: 3, md: 4 },
-        }}
-      >
-        {entries.map((entry) => (
-          <Box
-            component="li"
-            key={entry.key}
-            // Where the dialog keeps its place when the area around the rows changes (docs/plan/59,
-            // И19): the row at the top of the screen stays there.
-            data-feed-row=""
-            sx={{
-              display: 'flex',
-              flexDirection: 'column',
-              minWidth: 0,
-              ...(initial.has(entry.key) ? {} : riseIn),
-            }}
-          >
-            {entry.kind === 'documents' ? (
-              <FeedDocuments
-                fileIds={entry.fileIds}
-                documents={documents}
-                {...(actions.onOpenDocument ? { onOpen: actions.onOpenDocument } : {})}
-              />
-            ) : entry.kind === 'agentDocs' ? (
-              <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
-                {entry.docIds.map((docId) => (
-                  <FeedDoc
-                    key={docId}
-                    docId={docId}
-                    open={actions.shownAgentDocument === docId}
-                    {...(actions.onOpenAgentDocument
-                      ? { onOpen: actions.onOpenAgentDocument }
-                      : {})}
-                  />
-                ))}
-              </Box>
-            ) : entry.kind === 'worked' ? (
-              <Worked
-                seconds={entry.seconds}
-                activity={activityOf ? () => activityOf(entry.turn) : undefined}
-                details={details}
-              />
-            ) : (
-              <RowView
-                row={entry.row}
-                now={now}
-                openQuestionId={openQuestionId}
-                actions={actions}
-                filesOf={filesOf}
-                editable={entry.row.id === editableId}
-                pushHere={entry.row.id === pushRowId}
-              />
-            )}
-          </Box>
-        ))}
-      </Box>
-    </DocRevisions.Provider>
+  const pushRowId = useMemo(() => schedulePushRowId(rows), [rows])
+  // The cards of VK a press has reached already (docs/plan/99-vk-community.md, §3.3).
+  const vkPressed = useMemo(
+    () => vkPressedOf(rows as readonly { type: string; reservedId?: unknown }[]),
+    [rows],
   )
-}
+  // The changes of the look the chat names: their cards read them in one request (§C.4).
+  const appearanceChanges = useMemo(
+    () => appearanceChangeIdsOf(rows as readonly { type: string; changeId?: unknown }[]),
+    [rows],
+  )
+  return (
+    <FeedWallpaper.Provider value={wallpaper}>
+      <AppearanceChangeIds.Provider value={appearanceChanges}>
+        <VkPressed.Provider value={vkPressed}>
+          <DocRevisions.Provider value={revisions}>
+            <Box
+              component="ol"
+              aria-label="Сообщения чата"
+              sx={{
+                m: 0,
+                p: 0,
+                listStyle: 'none',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: { xs: 3, md: 4 },
+              }}
+            >
+              {entries.map((entry) => (
+                <Box
+                  component="li"
+                  key={entry.key}
+                  // Where the dialog keeps its place when the area around the rows changes (docs/plan/59,
+                  // И19): the row at the top of the screen stays there.
+                  data-feed-row=""
+                  data-feed-surface={surfaceOf(entry, wallpaper, agentBubble)}
+                  sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    minWidth: 0,
+                    ...surfaceSx(surfaceOf(entry, wallpaper, agentBubble)),
+                    ...(initial.has(entry.key) ? {} : riseIn),
+                  }}
+                >
+                  {entry.kind === 'documents' ? (
+                    <FeedDocuments
+                      fileIds={entry.fileIds}
+                      documents={documents}
+                      {...(actions.onOpenDocument ? { onOpen: actions.onOpenDocument } : {})}
+                    />
+                  ) : entry.kind === 'agentDocs' ? (
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+                      {entry.docIds.map((docId) => (
+                        <FeedDoc
+                          key={docId}
+                          docId={docId}
+                          open={actions.shownAgentDocument === docId}
+                          {...(actions.onOpenAgentDocument
+                            ? { onOpen: actions.onOpenAgentDocument }
+                            : {})}
+                        />
+                      ))}
+                    </Box>
+                  ) : entry.kind === 'agentArtifacts' ? (
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+                      {entry.artifacts.map((artifact) => (
+                        <FeedArtifact
+                          key={artifact.id}
+                          artifactId={artifact.id}
+                          kind={artifact.kind}
+                          open={actions.shownAgentDocument === artifact.id}
+                          {...(actions.taskId ? { taskId: actions.taskId } : {})}
+                          {...(actions.onOpenAgentDocument
+                            ? { onOpen: actions.onOpenAgentDocument }
+                            : {})}
+                        />
+                      ))}
+                    </Box>
+                  ) : entry.kind === 'worked' ? (
+                    <Worked
+                      seconds={entry.seconds}
+                      activity={activityOf ? () => activityOf(entry.turn) : undefined}
+                      details={details}
+                    />
+                  ) : (
+                    <RowView
+                      row={entry.row}
+                      now={now}
+                      openQuestionId={openQuestionId}
+                      actions={actions}
+                      filesOf={filesOf}
+                      editable={entry.row.id === editableId}
+                      pushHere={entry.row.id === pushRowId}
+                    />
+                  )}
+                </Box>
+              ))}
+            </Box>
+          </DocRevisions.Provider>
+        </VkPressed.Provider>
+      </AppearanceChangeIds.Provider>
+    </FeedWallpaper.Provider>
+  )
+})
 
 /**
  * The newest card of a scheduled task the agent created or changed — not deleted — in the feed:
@@ -1353,7 +1457,7 @@ function WorkingLine({ turn, seconds, label }: { turn: number; seconds: number; 
         component="span"
         aria-hidden="true"
         sx={{
-          fontSize: 15,
+          fontSize: '0.9375rem',
           fontWeight: 500,
           lineHeight: 1.5,
           color: 'text.secondary',
@@ -1364,7 +1468,7 @@ function WorkingLine({ turn, seconds, label }: { turn: number; seconds: number; 
             backgroundClip: 'text',
             WebkitBackgroundClip: 'text',
             color: 'transparent',
-            animation: 'raditi-working-shimmer 2.4s linear infinite',
+            animation: `raditi-working-shimmer ${motionMs(2400)} linear infinite`,
             '@keyframes raditi-working-shimmer': {
               from: { backgroundPosition: '100% 0' },
               to: { backgroundPosition: '-150% 0' },
@@ -1377,7 +1481,7 @@ function WorkingLine({ turn, seconds, label }: { turn: number; seconds: number; 
       <Typography
         component="span"
         aria-hidden="true"
-        sx={{ color: 'text.secondary', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}
+        sx={{ color: 'text.secondary', fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums' }}
       >
         {feedDurationText(seconds)}
       </Typography>
@@ -1479,7 +1583,7 @@ export function LiveBlock({
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0, ...riseIn }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
         {working ? <BrandProgress size={22} variant={motion} /> : null}
-        <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600, lineHeight: 1.5 }}>
+        <Typography component="h2" sx={{ fontSize: '1rem', fontWeight: 600, lineHeight: 1.5 }}>
           {title}
         </Typography>
         {running && !task.held && task.runningSince !== null ? (
@@ -1487,14 +1591,18 @@ export function LiveBlock({
           <Typography
             component="span"
             aria-hidden="true"
-            sx={{ color: 'text.secondary', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}
+            sx={{
+              color: 'text.secondary',
+              fontSize: '0.8125rem',
+              fontVariantNumeric: 'tabular-nums',
+            }}
           >
             {feedDurationText(seconds)}
           </Typography>
         ) : null}
       </Box>
       {text ? (
-        <Typography color="text.secondary" sx={{ fontSize: 15, lineHeight: 1.6 }}>
+        <Typography color="text.secondary" sx={{ fontSize: '0.9375rem', lineHeight: 1.6 }}>
           {nbsp(text)}
         </Typography>
       ) : null}

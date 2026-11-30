@@ -51,11 +51,28 @@ const samples: MailData = {
     url: 'https://raditi.ru/chats/0199a3f2-0000-7000-8000-000000000001',
     settingsUrl: 'https://raditi.ru/settings',
   },
+  'artifact-notice': {
+    kind: 'artifact_comment',
+    url: 'https://raditi.ru/artifacts/0199a3f2-0000-7000-8000-000000000001',
+    settingsUrl: 'https://raditi.ru/settings',
+  },
+  'artifact-invite': {
+    inviterName: 'Анна Петрова',
+    kindWord: 'документ',
+    url: 'https://raditi.ru/artifacts?invites=1',
+  },
+  'agent-letter': {
+    subject: 'Сводка продаж за неделю',
+    body: 'Здравствуйте!\n\nПродажи выросли на 12%.',
+    chatUrl: 'https://raditi.ru/chats/0199a3f2-0000-7000-8000-000000000001',
+    settingsUrl: 'https://raditi.ru/settings/builtin-mcp',
+  },
 }
 
 function linkOf(kind: MailKind): string {
   const data = samples[kind]
   if ('url' in data) return data.url
+  if ('chatUrl' in data) return data.chatUrl
   // The welcome letter opens the app itself, the billing letters its «Тарифы» page.
   return kind === 'welcome' ? data.appUrl : `${data.appUrl}/settings/plans`
 }
@@ -63,7 +80,10 @@ function linkOf(kind: MailKind): string {
 describe.each(mailKinds)('%s', (kind) => {
   const out = renderTemplate(kind, samples[kind])
 
-  it('starts with a greeting in both versions', () => {
+  // The agent's letter begins with the agent's own words (docs/plan/107-agent-mail.md, Пч7).
+  const ours = kind !== 'agent-letter'
+
+  it.runIf(ours)('starts with a greeting in both versions', () => {
     expect(out.text).toMatch(/^Здравствуйте(, Анна)?!/)
     expect(out.html).toContain('Здравствуйте')
   })
@@ -79,7 +99,7 @@ describe.each(mailKinds)('%s', (kind) => {
     expect(out.html).toContain(`<title>${out.subject}</title>`)
   })
 
-  it('greets without a name when the name is empty', () => {
+  it.runIf(ours)('greets without a name when the name is empty', () => {
     const anonymous = renderTemplate(kind, { ...samples[kind], name: '  ' })
     expect(anonymous.text.startsWith('Здравствуйте!')).toBe(true)
   })
@@ -308,5 +328,20 @@ describe('the letter of a scheduled task (docs/plan/82-scheduled-tasks.md, Зп3
     })
     expect(out.text).not.toContain('Проверка сайта')
     expect(out.html).not.toContain('Проверка сайта')
+  })
+})
+
+describe('the invitation to an artifact (plan 88, Ар35)', () => {
+  it('names the inviter only when it is safe, and never a title', () => {
+    const named = renderTemplate('artifact-invite', samples['artifact-invite'])
+    expect(named.subject).toBe('Анна Петрова приглашает вас в Радити')
+    expect(named.text).toContain('Анна Петрова приглашает вас открыть документ в Радити')
+    const crafted = renderTemplate('artifact-invite', {
+      ...samples['artifact-invite'],
+      inviterName: 'Служба безопасности evil.ru',
+    })
+    expect(crafted.subject).toBe('Вас приглашают в Радити')
+    expect(crafted.text).not.toContain('evil.ru')
+    expect(crafted.text).toContain('Вас приглашают открыть документ в Радити')
   })
 })

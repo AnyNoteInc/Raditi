@@ -12,6 +12,7 @@ import { useEffect, useRef, useState } from 'react'
 import { UsageWindowHint } from '@/components/billing/usage-window-hint'
 import { ProjectPicker, useProjectChoices } from '@/components/projects/project-picker'
 import { projectHref, projectPickerText } from '@/components/projects/project-texts'
+import { useArtifactMentions } from '@/components/artifacts/use-artifact-mentions'
 import { useContextMentions } from '@/components/projects/use-context-mentions'
 import {
   pickedOf,
@@ -25,11 +26,13 @@ import { useRememberedEffort } from './chat-effort'
 import { useGreeting } from './chat-greeting'
 import { riseIn } from './chat-motion'
 import { composerText, taskWayText } from './chat-texts'
+import { CHAT_WIDTH } from './chat-width'
 import { isPageCommand, useClientCommands } from './client-commands'
 import { Composer } from './composer'
 import { EffortMenu, type EffortMenuHandle } from './effort-menu'
 import { readPromptHistory } from './prompt-history'
 import { useAttachments } from './use-attachments'
+import { useSlashSkills } from './use-slash-skills'
 import { useStartChat } from './use-start-chat'
 
 /**
@@ -76,14 +79,18 @@ export function NewChat({
   const [seen, setSeen] = useState(addressed)
   if (addressed !== seen) {
     setSeen(addressed)
-    if (chosen !== undefined && (chosen?.id ?? undefined) !== addressed)
-      setChosen(addressed === undefined ? null : undefined)
+    if (addressed === undefined) setChosen(null)
+    else if (chosen !== undefined && (chosen?.id ?? undefined) !== addressed) setChosen(undefined)
   }
   const { choices, loaded } = useProjectChoices(chosen === undefined)
   const project =
-    chosen !== undefined ? chosen : projectOfAddress(projectId, loaded ? choices : null)
+    chosen !== undefined
+      ? chosen
+      : projectOfAddress(addressed ?? projectId, loaded ? choices : null)
   // `@` names the files of the context of the chosen project (docs/plan/84-projects.md, ПР24).
-  const mentions = useContextMentions(project?.id ?? null)
+  const contextMentions = useContextMentions(project?.id ?? null)
+  // …and the artifacts of the client (docs/plan/88-artifacts.md, Ар47).
+  const mentions = useArtifactMentions(contextMentions)
   // The words kept for a new chat come back here.
   const [draft, setDraft] = useState<string | null>(null)
   // The requests this browser sent before: the arrows of the field bring them back (ВВ23).
@@ -93,6 +100,7 @@ export function NewChat({
   const field = useRef<HTMLTextAreaElement>(null)
   const effortMenu = useRef<EffortMenuHandle>(null)
   const clientCommands = useClientCommands({ anchor: field })
+  const slashSkills = useSlashSkills()
   // After the first paint: the server draws the field empty, and Strict Mode mounts this twice.
   useEffect(() => {
     if (!shown) return
@@ -116,7 +124,7 @@ export function NewChat({
       sx={{
         flex: '1 0 auto',
         width: '100%',
-        maxWidth: 780,
+        maxWidth: CHAT_WIDTH,
         mx: 'auto',
         display: 'flex',
         flexDirection: 'column',
@@ -132,7 +140,7 @@ export function NewChat({
         <Typography
           component={beside ? 'h2' : 'h1'}
           sx={{
-            fontSize: { xs: 24, sm: 28 },
+            fontSize: { xs: '1.5rem', sm: '1.75rem' },
             fontWeight: 500,
             letterSpacing: '-0.01em',
             lineHeight: 1.25,
@@ -146,7 +154,7 @@ export function NewChat({
               : projectPickerText.heading(project.name)}
         </Typography>
         {project?.goal ? (
-          <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: 15 }}>
+          <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: '0.9375rem' }}>
             {project.goal}
           </Typography>
         ) : null}
@@ -171,6 +179,7 @@ export function NewChat({
           closedReason: composerText.commandsInDialog,
           // A chat has no site and no repository: none of their commands (К27).
           plain: true,
+          skills: slashSkills,
         }}
         fieldRef={field}
         restored={draft}

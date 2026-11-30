@@ -1,0 +1,20 @@
+/* The fonts of the look of the cabinet (docs/plan/109-appearance.md, §A.7, Оф14): self-hosted
+   @fontsource-variable packages with a cyrillic subset, imported only by the cabinet. A browser
+   downloads a font's files only when a page uses its family. Golos Text, Unbounded and JetBrains
+   Mono come with every page (app/layout.tsx). The family names are the packages' own, and
+   `FONT_STACKS` of @repo/ui names them directly, so no `--font-*` variable is needed for these. */
+@import '@fontsource-variable/onest/index.css';
+@import '@fontsource-variable/inter/index.css';
+@import '@fontsource-variable/manrope/index.css';
+@import '@fontsource-variable/rubik/index.css';
+@import '@fontsource-variable/nunito/index.css';
+@import '@fontsource-variable/commissioner/index.css';
+@import '@fontsource-variable/geologica/index.css';
+@import '@fontsource-variable/montserrat/index.css';
+@import '@fontsource-variable/literata/index.css';
+@import '@fontsource-variable/lora/index.css';
+@import '@fontsource-variable/source-serif-4/index.css';
+@import '@fontsource-variable/comfortaa/index.css';
+@import '@fontsource-variable/playfair-display/index.css';
+@import '@fontsource-variable/fira-code/index.css';
+@import '@fontsource-variable/roboto-mono/index.css';

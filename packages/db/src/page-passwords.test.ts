@@ -9,6 +9,7 @@ import {
 import type { PrismaClient } from './generated/prisma/client.ts'
 import {
   admitInWindow,
+  countInWindow,
   hashPagePassword,
   pagePasswordProblem,
   verifyPagePassword,
@@ -64,6 +65,15 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the attempts of a window', () => {
     expect(await admitInWindow(db, { ...window, now: 10 })).toBe(true)
     expect(await admitInWindow(db, { ...window, now: 20 })).toBe(false)
     expect(await admitInWindow(db, { ...window, now: 1000 })).toBe(true)
+  })
+
+  it('returns the number of this attempt from the same statement', async () => {
+    const window = { key: `page-password:${crypto.randomUUID()}`, limit: 2, windowMs: 1000 }
+    expect(await countInWindow(db, { ...window, now: 0 })).toBe(1)
+    expect(await countInWindow(db, { ...window, now: 10 })).toBe(2)
+    expect(await countInWindow(db, { ...window, now: 20 })).toBe(3)
+    expect(await countInWindow(db, { ...window, now: 30 })).toBe(3)
+    expect(await countInWindow(db, { ...window, now: 1000 })).toBe(1)
   })
 
   it('does not let parallel attempts pass the limit together', async () => {

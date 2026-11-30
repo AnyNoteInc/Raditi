@@ -590,6 +590,25 @@ test('Traefik: static config only as flags, dashboard off by default, no Docker 
     '--providers.file.directory=/etc/traefik/dynamic',
   ])
     assert.ok(command.includes(flag), flag)
+  // The address of a link to an artifact stays out of the access log (plan 88, Ар33; spike 8):
+  // exactly one drop of the query and of the headers, never a config file that would replace the
+  // flags, and the log at INFO — DEBUG prints requests whole.
+  for (const flag of [
+    '--accesslog.fields.queryparameters.defaultmode=drop',
+    '--accesslog.fields.headers.defaultmode=drop',
+  ])
+    assert.equal(command.filter((each) => each.startsWith(flag.split('=')[0])).length, 1, flag)
+  // One header is kept by name — web's random key of a fact of the ORI (88.16а-2) — and nothing
+  // else: a `keep` of another header would put Cookie, Referer or Location in the log.
+  assert.deepEqual(
+    command.filter((flag) => /--accesslog\.fields\.headers\./.test(flag) && /=keep$/i.test(flag)),
+    ['--accesslog.fields.headers.names.X-Raditi-Fact=keep'],
+  )
+  assert.doesNotMatch(flags, /--configfile/i)
+  assert.deepEqual(
+    command.filter((flag) => flag.startsWith('--log.level')),
+    ['--log.level=INFO'],
+  )
   // A static config file would silently switch every flag off.
   for (const volume of volumes) assert.doesNotMatch(volume.target, /^\/etc\/traefik\/traefik\./)
   for (const variable of Object.keys(environment ?? {})) assert.doesNotMatch(variable, /^TRAEFIK_/)
@@ -691,4 +710,19 @@ test('the single server gives preview a network that reaches the browser worker'
     listed.some((name) => !internal(name)),
     `preview has only internal networks: ${listed.join(', ')}`,
   )
+})
+
+test('web and core share YOOKASSA_AUTOPAYMENTS while shop credentials stay in Vault secrets', () => {
+  assert.equal(services.web.environment.YOOKASSA_AUTOPAYMENTS, 'off')
+  assert.equal(services.core.environment.YOOKASSA_AUTOPAYMENTS, 'off')
+  for (const service of ['web', 'core']) {
+    assert.equal(services[service].environment.YOOKASSA_SHOP_ID, undefined)
+    assert.equal(services[service].environment.YOOKASSA_SECRET_KEY, undefined)
+    const secrets = readFileSync(
+      new URL(`./secrets.example/${service}/app.env`, import.meta.url),
+      'utf8',
+    )
+    assert.match(secrets, /YOOKASSA_SHOP_ID=/)
+    assert.match(secrets, /YOOKASSA_SECRET_KEY=/)
+  }
 })

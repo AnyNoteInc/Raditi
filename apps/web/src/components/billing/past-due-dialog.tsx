@@ -97,7 +97,7 @@ export function PastDueDialog({
         {/* The period is counted from the moment of the payment, which is not known yet. */}
         <DetailRow label="Период">С&nbsp;сегодняшнего дня на&nbsp;месяц</DetailRow>
         <DetailRow label="К оплате сегодня">
-          <Box component="span" sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3 }}>
+          <Box component="span" sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3 }}>
             {formatRubles(plan.price)}&nbsp;₽
           </Box>
         </DetailRow>

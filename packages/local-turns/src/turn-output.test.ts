@@ -10,7 +10,13 @@ import {
 } from '@repo/domain'
 import { describe, expect, it, vi } from 'vitest'
 
-import { maskOutputLine, readTurnOutput, SKIPPED_LINE_MESSAGE } from './turn-output.ts'
+import {
+  maskOutputLine,
+  RAW_SKIPPED_LINE,
+  readTurnOutput,
+  SKIPPED_LINE_MESSAGE,
+  withLatestDrafts,
+} from './turn-output.ts'
 
 const driver: Pick<AgentDriver, 'parseEvent'> = {
   parseEvent: (line: string) => [JSON.parse(line) as AgentEvent],
@@ -66,6 +72,44 @@ describe('bounded turn output', () => {
     )
     expect(record).toHaveBeenCalledOnce()
     expect(record).toHaveBeenCalledWith({ stdout: 13, stderr: 0 }, [])
+  })
+
+  it('hands the raw lines and stderr to the sealed log, never stopping on it (plan 101, К2)', async () => {
+    const line = JSON.stringify({ type: 'message', text: 'Привет' })
+    const bytes = Buffer.from(`${line}\nprogress\n`)
+    const err = Buffer.from('ошибка')
+    const raw: unknown[] = []
+    const record = vi.fn(async () => {})
+    const read = await readTurnOutput(
+      handle([
+        { stream: 'stdout', offset: 0, data: bytes.subarray(0, 5) },
+        // A Cyrillic letter split between two chunks of stderr is decoded whole.
+        { stream: 'stderr', offset: 0, data: err.subarray(0, 1) },
+        { stream: 'stderr', offset: 1, data: err.subarray(1) },
+        { stream: 'stdout', offset: 5, data: bytes.subarray(5) },
+        {
+          stream: 'stdout',
+          offset: bytes.length,
+          data: Buffer.from('x'.repeat(300 * 1024) + '\n'),
+        },
+      ]),
+      { parseEvent: (text) => (text.startsWith('{') ? [JSON.parse(text) as AgentEvent] : []) },
+      record,
+      () => {},
+      [],
+      undefined,
+      [],
+      (output) => {
+        raw.push(output)
+        throw new Error('a broken log never stops the turn')
+      },
+    )
+    expect(read.events[0]).toEqual({ type: 'message', text: 'Привет' })
+    expect(raw).toEqual([
+      { stderr: 'ошибка' },
+      { stdout: [line, 'progress'] },
+      { stdout: [RAW_SKIPPED_LINE] },
+    ])
   })
 
   // The agent's output, not the client's input: never a 400 «check the data you entered».
@@ -274,5 +318,102 @@ describe('the client variables of a turn in its events (plan 53, Р13)', () => {
     expect(maskOutputLine(`plain ${value} line`, [value])).toBe(`plain ${ENV_VALUE_MASK} line`)
     expect(maskOutputLine(json, [])).toBe(json)
     expect(maskOutputLine('{"type":"completed"}', [value])).toBe('{"type":"completed"}')
+  })
+})
+
+// A draft carries its part's whole text from the start (plan 101, Б8).
+describe('superseded drafts in a batch', () => {
+  const draft = (text: string, kind: 'text' | 'reasoning' = 'reasoning'): AgentEvent => ({
+    type: 'draft',
+    kind,
+    text,
+  })
+
+  it('keeps only the last draft of a part', () => {
+    expect(withLatestDrafts([draft('Ду'), draft('Думаю'), draft('Думаю, как')])).toEqual([
+      draft('Думаю, как'),
+    ])
+  })
+
+  it('keeps the drafts of each kind apart and the other events in their order', () => {
+    const batch: AgentEvent[] = [
+      draft('Мысль'),
+      { type: 'command', command: 'ls', exitCode: 0 },
+      draft('От', 'text'),
+      draft('Мысль длиннее'),
+      draft('Ответ', 'text'),
+    ]
+    expect(withLatestDrafts(batch)).toEqual([
+      { type: 'command', command: 'ls', exitCode: 0 },
+      draft('Мысль длиннее'),
+      draft('Ответ', 'text'),
+    ])
+  })
+
+  it('does not merge across the finished event of the part', () => {
+    const batch: AgentEvent[] = [
+      draft('План'),
+      { type: 'reasoning', text: 'План' },
+      draft('План второй'),
+      draft('Ок', 'text'),
+      { type: 'message', text: 'Ок' },
+      draft('Ок, дальше', 'text'),
+    ]
+    expect(withLatestDrafts(batch)).toEqual(batch)
+  })
+
+  it('keeps a draft the next one does not continue: that is another part', () => {
+    const batch = [draft('Первая часть'), draft('Вторая')]
+    expect(withLatestDrafts(batch)).toEqual(batch)
+  })
+
+  it('keeps every delta piece: a piece holds only its added text (plan 101, Б8)', () => {
+    const piece = (from: number, text: string): AgentEvent => ({
+      type: 'draft',
+      kind: 'text',
+      text,
+      from,
+    })
+    const batch = [piece(0, 'ab'), piece(2, 'abc'), piece(5, ' ')]
+    expect(withLatestDrafts(batch)).toEqual(batch)
+    // A whole draft followed by a piece of its part is not superseded by the piece.
+    const mixed = [draft('Ответ', 'text'), piece(5, 'Ответ дальше')]
+    expect(withLatestDrafts(mixed)).toEqual(mixed)
+  })
+
+  it('journals one draft per part, counted as journaled against the turn limit', async () => {
+    const lines = ['Ду', 'Думаю', 'Думаю, как'].map(
+      (text) => JSON.stringify({ type: 'draft', kind: 'reasoning', text }) + '\n',
+    )
+    const bytes = Buffer.from(lines.join(''))
+    const record = vi.fn(async () => {})
+    const read = await readTurnOutput(
+      handle([{ stream: 'stdout', offset: 0, data: bytes }]),
+      driver,
+      record,
+      () => {},
+      [],
+      { cursor: { stdout: 0, stderr: 0 }, eventCount: agentOutputLimits.turnEvents - 1 },
+    )
+    expect(read.events).toEqual([draft('Думаю, как')])
+    expect(record).toHaveBeenCalledExactlyOnceWith({ stdout: bytes.length, stderr: 0 }, [
+      draft('Думаю, как'),
+    ])
+  })
+
+  it('keeps the last draft of a batch when the next batch continues it', async () => {
+    const first = Buffer.from(JSON.stringify(draft('Ду')) + '\n')
+    const second = Buffer.from(JSON.stringify(draft('Думаю')) + '\n')
+    const record = vi.fn(async (_cursor: unknown, _events: AgentEvent[]) => {})
+    await readTurnOutput(
+      handle([
+        { stream: 'stdout', offset: 0, data: first },
+        { stream: 'stdout', offset: first.length, data: second },
+      ]),
+      driver,
+      record,
+      () => {},
+    )
+    expect(record.mock.calls.map(([, events]) => events)).toEqual([[draft('Ду')], [draft('Думаю')]])
   })
 })

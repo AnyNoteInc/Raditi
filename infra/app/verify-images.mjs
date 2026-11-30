@@ -157,23 +157,38 @@ export const STAND_FILE =
 export const OPERATOR_SCRIPTS = {
   // Run in its image on the app VM (`docker compose run --entrypoint node core scripts/… …`).
   core: [
+    // The support's take-down and return of an artifact (docs/plan/88-artifacts.md, Ар57).
+    'artifacts-return.mjs',
+    'artifacts-take-down.mjs',
     'billing-rates.mjs',
     'billing-refund.mjs',
     'billing-refunds-needed.mjs',
     'billing-settle-payment.mjs',
     'billing-stop-renewal.mjs',
+    // The metrics of the harness before and after a release (docs/plan/106-harness-followups.md, Н5).
+    'harness-metrics.mjs',
     // The pool and the windows of the workspaces (docs/plan/71-usage-limits.md, §4.4).
     'llm-plan-rates.mjs',
     'llm-usage.mjs',
+    // The export for a request of an authorised body and the collector of the edge's ports of the
+    // facts (docs/plan/88-artifacts.md, Ар56, 88.16а-2).
+    'ori-export.mjs',
+    'ori-ports.mjs',
     // The support's take-down and return of a site of pages (docs/plan/73-pages-sites.md, Дер18).
     'pages-return.mjs',
     'pages-take-down.mjs',
+    // The post-mortem of a task's turns and the reading of the sealed raw log of a turn
+    // (docs/plan/101-harness-reliability.md, С6, К2).
+    'turn-postmortem.mjs',
+    'turn-raw-log.mjs',
   ],
   llm: [
     'subscription-login.mjs',
     'subscription-retire.mjs',
     'subscription-search-key.mjs',
     'subscription-token.mjs',
+    // The service key of Raditi's VK app (docs/plan/99-vk-community.md, ВК4).
+    'subscription-vk-key.mjs',
   ],
   mcp: [],
   preview: [],

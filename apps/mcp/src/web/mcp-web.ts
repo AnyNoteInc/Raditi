@@ -19,7 +19,9 @@ import { TURN_KEY_IN_TEXT } from '@repo/turn-keys'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
 import type { ContentPrivacy } from '../privacy/content-privacy.ts'
+import { HOST_FAILURES_TO_LEAVE, WebHostFailures } from './host-failures.ts'
 import type { McpWebAdmission, McpWebStore } from './mcp-web-store.ts'
+import { blockOfResult, pageBlockCodes, pageHostOf } from './page-block.ts'
 
 /**
  * The `web` tools of a browser task (docs/plan/57-browser-tasks.md, Б20, §3.7): the agent works in
@@ -27,31 +29,67 @@ import type { McpWebAdmission, McpWebStore } from './mcp-web-store.ts'
  * Every call is admitted again for its turn; the first one opens the task's browser session and
  * waits for it (docs/plan/61-chats-first.md, К11), or answers `BROWSER_STARTING` when the start takes
  * longer than the call may wait. One call per turn runs at a time. The agent never gets Playwright, CDP, cookies or pixels — the worker's
- * answer is text, its addresses without their secret parameters and fragments, its contacts hidden
- * by the task's contact map, at most 64 KiB; a refusal is a fixed code with a fixed text that names
- * no address and no value of a field.
+ * answer is text, its addresses without their secret parameters and fragments, at most 64 KiB; a
+ * refusal is a fixed code with a fixed text that names no address and no value of a field.
  */
 
-/** Codes a `web` call answers with: those of §3.7, and the full contact map of the task. */
-export const webAgentCodes = [...browserTaskCodeNames, 'CONTENT_PRIVACY_LIMIT'] as const
+/**
+ * Codes a `web` call answers with: those of §3.7, and the pages that are no content which
+ * `apps/mcp` itself recognises in the worker's answer (docs/plan/101-harness-reliability.md, С8).
+ */
+export const webAgentCodes = [...browserTaskCodeNames, ...pageBlockCodes] as const
 export type WebAgentCode = (typeof webAgentCodes)[number]
 
 const webAgentTexts: Readonly<Record<WebAgentCode, Readonly<{ status: number; message: string }>>> =
   Object.freeze({
     ...browserTaskCodes,
-    CONTENT_PRIVACY_LIMIT: {
-      status: 413,
+    PAGE_BLOCKED: {
+      status: 403,
       message:
-        'This page shows more contacts than the task can hide. Do not read it again; end the turn and tell the client.',
+        'The page shows an anti-bot check or a CAPTCHA, not its content. Leave it: do not wait for it and do not open it again in this turn. Only when it is a site the client needs, call web_help with reason captcha and end the turn.',
+    },
+    SEARCH_ENGINE: {
+      status: 403,
+      message:
+        'The search engine answered the browser with a CAPTCHA, a consent page or an empty result: the browser is not for search. Leave it and do not open a search engine again in this turn; search with search_web when you have it, or go on with the addresses you have.',
     },
   })
+
+/** Said after a refused page of a site that failed twice in this turn; it names no address. */
+export const WEB_LEAVE_SITE =
+  'This site has failed twice in this turn: do not open it again now. Leave out what you wanted from it, or mark it as not checked in client_message.'
 
 const webCodes: ReadonlySet<string> = new Set(webAgentCodes)
 export const isWebAgentCode = (code: string): code is WebAgentCode => webCodes.has(code)
 
-/** The error a refused call raises: its fixed code and text, nothing of the call. */
-export const webRefusal = (code: WebAgentCode): DomainError =>
-  new DomainError(code, webAgentTexts[code].message, webAgentTexts[code].status)
+/**
+ * The error a refused call raises: its fixed code and text, nothing of the call; `leaveSite` adds
+ * the fixed words of a site that failed twice.
+ */
+export const webRefusal = (code: WebAgentCode, leaveSite = false): DomainError =>
+  new DomainError(
+    code,
+    leaveSite ? `${webAgentTexts[code].message} ${WEB_LEAVE_SITE}` : webAgentTexts[code].message,
+    webAgentTexts[code].status,
+  )
+
+/**
+ * The refusal an error of a call is answered with: one of `webRefusal`, its text as it was made;
+ * anything else is `BROWSER_ACTION_FAILED` — no text of an error that is not ours reaches the agent.
+ */
+export function webRefusalOf(error: unknown): DomainError {
+  if (!isDomainError(error) || !isWebAgentCode(error.code))
+    return webRefusal('BROWSER_ACTION_FAILED')
+  const leaveSite = error.message === webRefusal(error.code, true).message
+  return webRefusal(error.code, leaveSite)
+}
+
+/** Refusals of `web_open` that are a failure of the site it opened, not of the platform. */
+const SITE_FAILURES: ReadonlySet<WebAgentCode> = new Set([
+  'BROWSER_TIMEOUT',
+  'BROWSER_ACTION_FAILED',
+  ...pageBlockCodes,
+])
 
 /** What a tool answers the agent: the worker's result, without secrets of addresses, bounded. */
 export type WebToolResponse = Record<string, unknown>
@@ -76,6 +114,8 @@ export interface McpWebOptions {
   now?: () => number
   /** The pause between two looks at a starting browser. */
   sleep?: (ms: number) => Promise<void>
+  /** Failed pages of each turn by host (С8); one of the service's own when absent. */
+  hostFailures?: WebHostFailures
 }
 
 const defaults: {
@@ -111,10 +151,12 @@ export class McpWebService {
   readonly #options: typeof defaults & Pick<McpWebOptions, 'now'>
   /** One call at a time per turn: one browser, one sequence of actions. */
   readonly #locks = new Map<string, Promise<unknown>>()
+  readonly #hostFailures: WebHostFailures
 
   constructor(deps: McpWebDeps, options: McpWebOptions = {}) {
     this.#deps = deps
     this.#options = { ...defaults, ...options }
+    this.#hostFailures = options.hostFailures ?? new WebHostFailures({ now: options.now })
   }
 
   #now() {
@@ -151,12 +193,52 @@ export class McpWebService {
       const left = ends - this.#now()
       if (left < MIN_ACTION_MS) throw webRefusal('BROWSER_TIMEOUT')
       const action = await this.#action(scope, tool, args)
-      const result = await this.#act(admission, scope, action, left)
+      const result = await this.#pageOf(scope, action, () =>
+        this.#act(admission, scope, action, left),
+      )
       // What the page shows goes to the agent as it is: the data of the site and of the pages the
       // client signed in to is the client's own (the owner's decision of 09.11.2026, spec §20,
       // «Данные сайта клиента»). Only the secret parameters of addresses go.
       return this.#bounded(redactResultAddresses(result) as unknown as WebToolResponse)
     })
+  }
+
+  // -------------------------------------------------------------------------------------------
+  // Pages that are no content (С8)
+  // -------------------------------------------------------------------------------------------
+
+  /**
+   * The worker's answer, refused when its page is an anti-bot check or a search engine's wall; a
+   * failed page of `web_open` counts against its host for the turn, and from the second failure
+   * on a host the refusal says to leave the site. Only the host is kept, only in memory.
+   */
+  async #pageOf(
+    scope: McpTurnAccess,
+    action: BrowserAction,
+    act: () => Promise<BrowserToolResult>,
+  ): Promise<BrowserToolResult> {
+    // The turn as `web_search_calls` names it: a retried attempt that numbers its turns anew is
+    // another turn.
+    const turn = `${scope.taskId}:${scope.sessionId}:${scope.firstEpoch}:${scope.turn}`
+    const opens = action.tool === 'web_open'
+    if (opens) this.#hostFailures.navigated(turn)
+    let result: BrowserToolResult
+    try {
+      result = await act()
+    } catch (error) {
+      const host = opens ? pageHostOf(action.url) : undefined
+      if (host === undefined || !isDomainError(error) || !isWebAgentCode(error.code)) throw error
+      if (!SITE_FAILURES.has(error.code)) throw error
+      const failures = this.#hostFailures.fail(turn, host)
+      throw webRefusal(error.code, failures >= HOST_FAILURES_TO_LEAVE)
+    }
+    const wholePage = !(action.tool === 'web_observe' && action.ref !== undefined)
+    const block = blockOfResult(result, wholePage)
+    if (block === undefined || (result.tool !== 'web_open' && result.tool !== 'web_observe'))
+      return result
+    const host = pageHostOf(result.page.url)
+    const failures = host === undefined ? 0 : this.#hostFailures.failShown(turn, host)
+    throw webRefusal(block, failures >= HOST_FAILURES_TO_LEAVE)
   }
 
   // -------------------------------------------------------------------------------------------

@@ -5,6 +5,7 @@ import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { agentDocTexts, documentDownloadHref, useAgentDocument } from './agent-document'
 
@@ -48,7 +49,7 @@ export function FeedDoc({
         gap: 1.5,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '14px',
+        borderRadius: radius(14),
         bgcolor: 'background.paper',
         px: 1.75,
         py: 1.25,
@@ -59,7 +60,7 @@ export function FeedDoc({
         <AppIcon name="pages" size={20} />
       </Box>
       <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-        <Typography sx={{ fontWeight: 600, fontSize: 15, overflowWrap: 'anywhere' }}>
+        <Typography sx={{ fontWeight: 600, fontSize: '0.9375rem', overflowWrap: 'anywhere' }}>
           {data.title}
         </Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
@@ -80,7 +81,7 @@ export function FeedDoc({
             variant="outlined"
             onClick={() => onOpen(docId)}
             aria-label={agentDocTexts.openLabel(data.title)}
-            sx={{ minHeight: 40, flexShrink: 0, borderRadius: '20px' }}
+            sx={{ minHeight: 40, flexShrink: 0, borderRadius: radius(20) }}
           >
             {agentDocTexts.open}
           </Button>

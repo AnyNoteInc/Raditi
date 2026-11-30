@@ -91,7 +91,12 @@ function ArchivedRow({
       >
         <Typography
           component="span"
-          sx={{ fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}
+          sx={{
+            fontSize: '0.875rem',
+            whiteSpace: 'nowrap',
+            overflow: 'hidden',
+            textOverflow: 'ellipsis',
+          }}
         >
           {item.title ?? listText.untitled}
         </Typography>

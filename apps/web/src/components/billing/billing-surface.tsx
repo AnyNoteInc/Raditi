@@ -4,6 +4,7 @@ import Typography from '@mui/material/Typography'
 import type { ReactNode } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 // The pieces the tariff pages share: a surface with sections, their headings, the rows of
 // «label — value» and the sign of a section about payments.
@@ -13,7 +14,7 @@ export const surface = {
   bgcolor: 'background.paper',
   border: 1,
   borderColor: 'divider',
-  borderRadius: '14px',
+  borderRadius: radius(14),
 } as const
 
 /** The inner fields of one section of a surface. */
@@ -22,14 +23,14 @@ export const sectionPadding = { xs: 2.5, sm: 4 } as const
 /** The heading of a page: the name of its settings section. */
 export const pageHeading = {
   fontFamily: 'inherit',
-  fontSize: { xs: 28, md: 32 },
+  fontSize: { xs: '1.75rem', md: '2rem' },
   fontWeight: 600,
   lineHeight: 1.2,
   letterSpacing: '-0.025em',
 } as const
 
 /** The heading of a section. */
-export const sectionHeading = { fontSize: 19, fontWeight: 600, lineHeight: 1.35 } as const
+export const sectionHeading = { fontSize: '1.1875rem', fontWeight: 600, lineHeight: 1.35 } as const
 
 /**
  * The palette that follows the colour scheme: CSS variables under the app theme, plain values
@@ -89,7 +90,7 @@ export function PaymentTile() {
         height: 48,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '12px',
+        borderRadius: radius(12),
         bgcolor: 'background.default',
         color: 'text.secondary',
       }}

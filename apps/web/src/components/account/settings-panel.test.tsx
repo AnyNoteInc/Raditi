@@ -14,18 +14,28 @@ type Consent = {
   acceptedVersion: string | null
 }
 
-const { listConsents, setMarketing, setThemePreference } = vi.hoisted(() => ({
+const { listConsents, setMarketing, currentAppearance } = vi.hoisted(() => ({
   listConsents: vi.fn<() => Promise<Consent[]>>(),
   setMarketing: vi.fn<(input: { granted: boolean }) => Promise<{ changed: boolean }>>(),
-  setThemePreference: vi.fn(),
-}))
-
-vi.mock('@repo/ui/providers', () => ({
-  useThemePreference: () => ({ preference: 'system', setPreference: setThemePreference }),
+  currentAppearance: vi.fn(),
 }))
 
 vi.mock('@/trpc/client', () => ({
   useTRPC: () => ({
+    // «Оформление» moved to its own section (docs/plan/109-appearance.md, §E.7): a row remains.
+    appearance: {
+      current: {
+        queryOptions: () => ({ queryKey: ['appearance', 'current'], queryFn: currentAppearance }),
+      },
+      themes: {
+        list: {
+          queryOptions: () => ({
+            queryKey: ['appearance', 'themes'],
+            queryFn: async () => [{ id: 't1', name: 'Офис' }],
+          }),
+        },
+      },
+    },
     consent: {
       list: {
         queryOptions: () => ({ queryKey: ['consent', 'list'], queryFn: listConsents }),
@@ -136,34 +146,40 @@ function renderSettings() {
 beforeEach(() => {
   vi.clearAllMocks()
   listConsents.mockResolvedValue(marketingConsent(false))
+  currentAppearance.mockResolvedValue({
+    version: 1,
+    spec: { v: 1, preset: 'forest', text: { body: 'lora' } },
+    agentMayChange: true,
+    updatedBy: 'user',
+    updatedAt: null,
+    themeId: null,
+  })
 })
 
 describe('SettingsPanel marketing preference', () => {
-  it('exposes the current theme and lets the user select a different appearance', () => {
+  it('names the look of the account and leads to its section', async () => {
     renderSettings()
 
-    expect(screen.getByRole('radiogroup', { name: 'Тема оформления' })).toBeInTheDocument()
-    expect(screen.getByRole('radio', { name: 'Системная' })).toBeChecked()
-
-    fireEvent.click(screen.getByRole('radio', { name: 'Тёмная' }))
-
-    expect(setThemePreference).toHaveBeenCalledWith('dark')
-    expect(setMarketing).not.toHaveBeenCalled()
+    expect(screen.queryByRole('radiogroup', { name: 'Тема оформления' })).toBeNull()
+    expect(await screen.findByText('Лес, со своими настройками')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Настроить оформление' })).toHaveAttribute(
+      'href',
+      '/settings/appearance',
+    )
   })
 
-  it('wraps the theme cards in a narrow column instead of squeezing three into it', () => {
+  it('names a saved look by its own name', async () => {
+    currentAppearance.mockResolvedValue({
+      version: 2,
+      spec: { v: 1, preset: 'forest' },
+      agentMayChange: true,
+      updatedBy: 'user',
+      updatedAt: null,
+      themeId: 't1',
+    })
     renderSettings()
 
-    // jsdom lays nothing out, so the rule is pinned: with three fixed columns the settings rail
-    // left 55px per card on a 320px phone and «Системная» was cut to «истемна».
-    const columns = getComputedStyle(
-      screen.getByRole('radiogroup', { name: 'Тема оформления' }),
-    ).gridTemplateColumns
-    const minimum = /^repeat\(auto-fit, minmax\((\d+)px, 1fr\)\)$/.exec(columns)?.[1]
-
-    expect(columns).toMatch(/^repeat\(auto-fit, /)
-    // The label is 70px wide inside a 2px border on each side.
-    expect(Number(minimum)).toBeGreaterThanOrEqual(75)
+    expect(await screen.findByText('Офис')).toBeInTheDocument()
   })
 
   it('waits for persistence and updates the saved choice and query cache', async () => {

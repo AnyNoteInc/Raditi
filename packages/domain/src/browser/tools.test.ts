@@ -25,7 +25,11 @@ const page = {
 
 /** Arguments every tool takes, the way an agent would send them. */
 const valid: Record<(typeof browserToolNames)[number], Record<string, unknown>[]> = {
-  web_open: [{ url: 'https://news.example.ru/wp-admin/post-new.php' }],
+  web_open: [
+    { url: 'https://news.example.ru/wp-admin/post-new.php' },
+    { url: 'https://news.example.ru/', observe: true },
+    { url: 'https://news.example.ru/', observe: false },
+  ],
   web_observe: [{}, { maxChars: 8_000 }, { ref: 'f1e3' }],
   web_click: [
     { observation: 'o2', ref: 'e31' },
@@ -64,7 +68,13 @@ const valid: Record<(typeof browserToolNames)[number], Record<string, unknown>[]
 }
 
 const invalid: Record<(typeof browserToolNames)[number], Record<string, unknown>[]> = {
-  web_open: [{}, { url: '' }, { url: `https://x.ru/${'a'.repeat(2048)}` }],
+  web_open: [
+    {},
+    { url: '' },
+    { url: `https://x.ru/${'a'.repeat(2048)}` },
+    { url: 'https://x.ru/', observe: 'yes' },
+    { url: 'https://x.ru/', maxChars: 8_000 },
+  ],
   web_observe: [{ maxChars: 999 }, { maxChars: 24_001 }, { ref: 'button' }, { selector: '#title' }],
   web_click: [
     { ref: 'e31' },
@@ -178,6 +188,15 @@ describe('results of the web tools', () => {
     const results: BrowserToolResult[] = [
       { tool: 'web_open', page },
       {
+        tool: 'web_open',
+        page,
+        observation: 'o4',
+        tabs: [page],
+        controller: 'agent',
+        tree: '- heading "Новости" [level=1]',
+        truncated: false,
+      },
+      {
         tool: 'web_observe',
         observation: 'o3',
         page,
@@ -262,6 +281,8 @@ describe('results of the web tools', () => {
   it('refuses answers that carry more than the tool gives', () => {
     for (const bad of [
       { tool: 'web_open', page, screenshot: 'iVBORw0' },
+      { tool: 'web_open', page, tree: '- heading "Новости"' },
+      { tool: 'web_open', page, observation: 'o4', tabs: [page], controller: 'agent' },
       { tool: 'web_click', page: { ...page, url: undefined } },
       { tool: 'web_upload', page, uploaded: 0 },
       { tool: 'web_help', requested: false, reason: 'login' },

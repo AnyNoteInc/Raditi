@@ -151,6 +151,22 @@ async function chat(run, request, response, path) {
     sendJson(response, 401, { error: { code: '401', message: 'spike cap reached' } })
     return
   }
+  // OpenCode 2 spike, q8: a request that names none of the tools with this prefix gets a brief
+  // refusal (503 with retry-after), as the relay of the driver could answer one.
+  const { busyWithoutTools } = run.scenario
+  if (
+    busyWithoutTools &&
+    !(body?.tools ?? []).some((tool) => tool?.function?.name?.startsWith(busyWithoutTools.prefix))
+  ) {
+    record.response = { status: 503, busyWithoutTools: true }
+    sendJson(
+      response,
+      503,
+      { error: { type: 'api_error', code: 'raditi_busy', message: 'The gateway is busy.' } },
+      { 'retry-after': String(busyWithoutTools.retryAfter ?? 2) },
+    )
+    return
+  }
   if (enforceAuth && seen.credentialKinds.authorization !== 'turn-key') {
     record.response = { refused: 'not the turn key', status: 401 }
     sendJson(response, 401, { error: { code: '401', message: 'token expired or incorrect' } })
@@ -269,6 +285,10 @@ async function mcp(run, request, response, path) {
     return
   }
   const options = run.scenario.mcp ?? {}
+  // A slow but healthy server (OpenCode 2 spike, q8): the answer to the handshake and the catalogue
+  // comes after `delayMs`.
+  if (options.delayMs && (body.method === 'initialize' || body.method === 'tools/list'))
+    await sleep(options.delayMs)
   const extra = {}
   let result
   if (body.method === 'initialize') {
@@ -301,7 +321,10 @@ async function mcp(run, request, response, path) {
     result = { tools: MCP_TOOLS }
   } else if (body.method === 'tools/call') {
     record.call = { name: body.params?.name, arguments: body.params?.arguments }
-    if (body.params?.name === 'site_info')
+    // `mcp.isError: { tool, text }` — that tool answers with a result marked isError (spike q9).
+    if (options.isError && body.params?.name === options.isError.tool)
+      result = { content: [{ type: 'text', text: options.isError.text }], isError: true }
+    else if (body.params?.name === 'site_info')
       result = {
         content: [
           {

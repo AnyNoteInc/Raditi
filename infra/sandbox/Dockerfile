@@ -10,8 +10,13 @@ FROM base AS runtime
 # against its sha512. No lifecycle script runs as root, and none is needed: OpenCode's only
 # copies the binary of its platform package over a launcher stub. The image links that binary
 # itself, by its own architecture: arm64, or the x64 baseline build, which needs no AVX2 (the
-# other x64 package that npm installs next to it leaves the layer). `npm ls` fails the build if
-# the lockfile stops holding the verified version.
+# other x64 package and the musl builds that npm installs next to it — the lockfile of
+# @opencode/cli names no libc — leave the layer). `npm ls` fails the build if the lockfile stops
+# holding the verified version. The binary is execute-only (0711, root): a process run from a
+# file it cannot read is not dumpable, so the commands of the agent, under the same uid, read
+# neither /proc/<pid>/environ nor the memory of the CLI and its own server — the password of
+# that server, and through its API the credentials of the turn (docs/plan/105-opencode-v2-spike.md,
+# point 5).
 # The browser skill of the agent (owner's request of 26.10.2026): Playwright MCP from the same
 # lockfile and the Chromium of its Playwright, with the system libraries Playwright names,
 # installed while building — a turn downloads nothing. The skill runs it headless, through the
@@ -34,12 +39,12 @@ COPY packages/agent-drivers/cli/package.json packages/agent-drivers/cli/package-
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       git zstd ca-certificates curl jq ripgrep fd-find php-cli composer \
-      python3 python3-docx python3-openpyxl poppler-utils \
+      python3 python3-docx python3-openpyxl python3-yaml poppler-utils \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
     && rm -rf /var/lib/apt/lists/* \
     && cd /usr/local/lib/raditi/agent-clis \
     && npm ci --ignore-scripts --no-audit --no-fund \
-    && npm ls opencode-ai@1.18.34 \
+    && npm ls @opencode/cli@2.4.2 \
     && npm ls @playwright/mcp@0.0.83 \
     && npm ls pnpm@12.6.0 \
     && PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright \
@@ -48,11 +53,15 @@ RUN apt-get update \
     && chmod -R a+rX /opt/ms-playwright \
     && npm cache clean --force \
     && case "$(dpkg --print-architecture)" in \
-      arm64) opencode=opencode-linux-arm64 ;; \
-      amd64) opencode=opencode-linux-x64-baseline; rm -rf node_modules/opencode-linux-x64 ;; \
+      arm64) opencode=@opencode/cli-linux-arm64 ;; \
+      amd64) opencode=@opencode/cli-linux-x64-baseline; rm -rf node_modules/@opencode/cli-linux-x64 ;; \
       *) echo 'No OpenCode binary for this architecture' >&2; exit 1 ;; \
     esac \
+    && rm -rf node_modules/@opencode/cli-linux-*-musl \
+    && test "$(echo node_modules/@opencode/cli-linux-*)" = "node_modules/${opencode}" \
     && test -x "node_modules/${opencode}/bin/opencode" \
+    && chown root:root "node_modules/${opencode}/bin/opencode" \
+    && chmod 0711 "node_modules/${opencode}/bin/opencode" \
     && ln -s "/usr/local/lib/raditi/agent-clis/node_modules/${opencode}/bin/opencode" /usr/local/bin/opencode \
     && case "$(dpkg --print-architecture)" in \
       arm64) pnpm=@pnpm/exe.linux-arm64; rm -rf node_modules/@pnpm/exe.linux-arm64-musl ;; \
@@ -67,6 +76,13 @@ RUN apt-get update \
     && mkdir -p /workspace /agent-home /run/raditi/exec /run/raditi/secrets \
     && chown -R 10001:10001 /workspace /agent-home /run/raditi
 COPY packages/sandbox-providers/runtime/runtime.mjs /usr/local/lib/raditi/runtime.mjs
+# The built-in skills of the platform (docs/plan/97-skills.md, Нв5): read and run by the agent,
+# never changed — the root filesystem of a turn is read-only besides. The last layer: they change
+# more often than the rest.
+COPY infra/sandbox/skills /usr/local/lib/raditi/skills
+RUN find /usr/local/lib/raditi/skills -type d -exec chmod 0555 {} + \
+    && find /usr/local/lib/raditi/skills -type f -exec chmod 0444 {} + \
+    && find /usr/local/lib/raditi/skills -path '*/scripts/*' -type f -exec chmod 0555 {} +
 ENV HOME=/agent-home LANG=C.UTF-8
 USER 10001:10001
 ENTRYPOINT ["/usr/bin/tini", "--"]

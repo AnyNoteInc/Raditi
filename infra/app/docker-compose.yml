@@ -46,6 +46,10 @@ x-platform-env: &platform-env
   # subscribes browsers with it, core signs with it and the private key of its app.env. Empty —
   # no notifications in browsers.
   WEB_PUSH_VAPID_PUBLIC: ${WEB_PUSH_VAPID_PUBLIC:-}
+  # YooKassa autopayments switch (docs/plan/51-yookassa-shop-setup.md): on or off; required in
+  # production whenever YOOKASSA_SHOP_ID and YOOKASSA_SECRET_KEY are set in app.env, same for web
+  # and core.
+  YOOKASSA_AUTOPAYMENTS: ${YOOKASSA_AUTOPAYMENTS:-}
 
 # Vault by its pinned TLS name for every service that talks to it: no resolver is involved, and
 # core writes the turn keys to the very host llm reads them from.
@@ -116,6 +120,10 @@ services:
       - --accesslog.fields.defaultmode=keep
       - --accesslog.fields.names.ClientUsername=drop
       - --accesslog.fields.headers.defaultmode=drop
+      # One header of the answer, web's random key of a fact of the ORI (plan 88, 88.16а-2): the
+      # collector moves it with ClientPort into ori_fact_ports. Never another name, never a request
+      # header — `request_X-Raditi-Fact` a client may send is ignored by the collector.
+      - --accesslog.fields.headers.names.X-Raditi-Fact=keep
       - --accesslog.fields.queryparameters.defaultmode=drop
       - --entrypoints.web.address=:8000
       # ':443', not 'websecure': the entry point's own port (8443) would land in Location

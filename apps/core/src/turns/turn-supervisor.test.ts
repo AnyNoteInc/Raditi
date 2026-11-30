@@ -534,6 +534,41 @@ describe.each(executorKinds)('PoC TurnSupervisor (%s executor)', (kind) => {
     expect(f.leases.release).toHaveBeenCalledOnce()
   })
 
+  it('reads the checkpoint while the key is issued, and settles both before a failure ends the turn', async () => {
+    const f = fixture()
+    f.request.sandbox = { ...f.request.sandbox, labels: { ...labels, turn: 2 } }
+    f.request.context = { ...f.request.context, turn: 2 }
+    f.request.previous = {
+      workspaceId: labels.workspaceId,
+      sessionId: labels.sessionId,
+      turn: 1,
+      image,
+      driver: { id: sampleDriverId, version: '1.0.0' },
+      home,
+    }
+    let issued: (() => void) | undefined
+    let issueSettled = false
+    vi.mocked(f.credentials.issue).mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (issued = resolve))
+      const values = await MemoryTurnCredentials.prototype.issue.apply(f.credentials, args)
+      issueSettled = true
+      return values
+    })
+    let restoreStarted = false
+    f.snapshots.restoreSource.mockImplementationOnce(async () => {
+      restoreStarted = true
+      // The key is still being issued: the turn waits for it before it gives up.
+      setTimeout(() => issued?.(), 10)
+      throw new Error('Synthetic restore failure')
+    })
+    await expect(f.run()).rejects.toThrow('Synthetic restore failure')
+    expect(restoreStarted).toBe(true)
+    expect(issueSettled).toBe(true)
+    expect(f.credentials.revoke).toHaveBeenCalledOnce()
+    expect(f.sandboxes.create).not.toHaveBeenCalled()
+    expect(f.leases.release).toHaveBeenCalledOnce()
+  })
+
   it('refuses supplied keys and a mismatched policy before leasing', async () => {
     const f = fixture()
     const supervisor = new TurnSupervisor(f.deps)
@@ -1416,6 +1451,45 @@ describe.each(executorKinds)('PoC TurnSupervisor (%s executor)', (kind) => {
     expect(f.handle.kill).not.toHaveBeenCalled()
     expect(f.evidence.map((entry) => entry.phase)).toContain('output')
     expect(f.evidence.at(-1)?.phase).toBe('completed')
+  })
+
+  it('hands the raw output of the attempt to its sealed log and closes it (plan 101, К2)', async () => {
+    const f = fixture()
+    const appended: unknown[] = []
+    const close = vi.fn(async () => {})
+    const open = vi.fn((ref: Record<string, unknown>, masks: unknown) => {
+      void masks
+      void ref
+      return { append: (output: unknown) => appended.push(output), close }
+    })
+    Object.assign(f.deps, { rawLogs: { open } })
+    vi.mocked(f.handle.output).mockImplementation(async function* () {
+      yield { stream: 'stderr' as const, offset: 0, data: Buffer.from('warning\n') }
+      yield {
+        stream: 'stdout' as const,
+        offset: 0,
+        data: Buffer.from(nativeEvents.map((event) => JSON.stringify(event)).join('\n') + '\n'),
+      }
+    })
+    await expect(f.run()).resolves.toMatchObject({ result })
+    expect(open).toHaveBeenCalledOnce()
+    expect(open.mock.calls[0]![0]).toMatchObject({
+      taskId: f.request.sandbox.labels.taskId,
+      turnNo: f.request.sandbox.labels.turn,
+      workspaceId: f.request.sandbox.labels.workspaceId,
+    })
+    if (kind === 'local') {
+      expect(appended[0]).toEqual({ stderr: 'warning\n' })
+      expect(appended[1]).toEqual({
+        stdout: nativeEvents.map((event) => JSON.stringify(event)),
+      })
+    } else {
+      // The runner carries what it read before a batch with that batch: stderr and stdout at once.
+      expect(appended).toEqual([
+        { stdout: nativeEvents.map((event) => JSON.stringify(event)), stderr: 'warning\n' },
+      ])
+    }
+    expect(close).toHaveBeenCalledOnce()
   })
 
   it('stops the agent as lease_lost when the fence is explicitly lost while it prints', async () => {
@@ -2525,6 +2599,44 @@ describe.each(executorKinds)(
       // The dry run and the driver's own prepare: the checkpoint was let through.
       expect(second.f.order.filter((step) => step === 'prepare')).toHaveLength(2)
       expect(first.f.order.filter((step) => step === 'prepare')).toHaveLength(1)
+    })
+
+    // The chat of 21.11.2026: the agent renamed the chat as turn 3 ended, the branch row took the
+    // new name, and turn 4 failed with CONFLICT on a checkpoint of the old one.
+    it('goes on from a checkpoint whose branch had another name', async () => {
+      const { f } = await repositoryTurn(kind)
+      const previous = {
+        workspaceId: labels.workspaceId,
+        sessionId: labels.sessionId,
+        turn: 1,
+        image,
+        driver: { id: sampleDriverId, version: '1.0.0' },
+        home,
+      }
+      f.request.sandbox = { ...f.request.sandbox, labels: { ...labels, turn: 2 } }
+      f.request.context = { ...f.request.context, turn: 2 }
+      f.request.previous = previous
+      f.snapshots.restoreSource.mockResolvedValue({
+        manifest: {
+          ...previous,
+          schemaVersion: 1,
+          createdAt: f.request.committedAt,
+          parts: [],
+          git: { branch: 'raditi/staroe-imya-0000aaaa' },
+        } as unknown as SnapshotManifest,
+        parts: {
+          home: {
+            method: 'GET',
+            url: 'https://s3.invalid/home',
+            headers: {},
+            expiresAt: new Date(Date.now() + 60_000),
+          },
+        },
+        dataKey: async () => new Uint8Array(32),
+      })
+      // Past the check: the turn goes on to its prepare, which this fake checkpoint then fails.
+      await expect(f.run()).rejects.not.toThrow('Previous checkpoint differs')
+      expect(f.order.filter((step) => step === 'prepare')).toHaveLength(2)
     })
   },
 )

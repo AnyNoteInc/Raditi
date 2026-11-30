@@ -1,6 +1,13 @@
 import type { AttemptCreditBudget } from '@repo/billing'
+import type { TurnAccountSkillRow } from '@repo/db'
 import {
+  accountSkillsSection,
+  appearanceSection,
+  appearanceToolsOffered,
+  askedAboutAppearance,
   askedToRemember,
+  skillCallOf,
+  turnSkillPath,
   clientInstructionsSection,
   memorySection,
   projectContextSection,
@@ -26,7 +33,6 @@ import {
   turnPlanLimits,
   turnPlanSchema,
   requestedFileFormats,
-  withTurnCredentials,
   type AgentDriver,
   type FeedFailureCode,
   type FeedQuestionPayload,
@@ -42,6 +48,13 @@ import {
   type TurnSkill,
   type UnkeyedTurnRequest,
 } from '@repo/domain'
+
+import {
+  artifactCommentsSection,
+  artifactsSection,
+  type ArtifactCommentSection,
+  type ChatArtifactLine,
+} from '@repo/domain/artifacts'
 
 import { llmGatewayBaseUrl } from '../llm/backends.ts'
 import { ceilingQuestionOf } from './turn-outcome.ts'
@@ -95,6 +108,8 @@ export interface ClientRequest {
   command: string | null
   /** The ids of the files sent with these words. */
   attachments?: readonly string[]
+  /** Who wrote or pressed it (`feed.request.authorId`); absent — not known. */
+  authorId?: string | null
   createdAt: Date
 }
 
@@ -114,8 +129,18 @@ export interface FinishedTurn {
   undone: boolean
   startedAt: Date | null
   nativeSessionId: string | null
-  /** `turn_assignments.plan`; null — it no longer passes its schema (a removed driver). */
-  plan: TurnPlan | null
+  /** Only the checkpoint metadata of `turn_assignments.plan`, never its instructions or input. */
+  plan: CheckpointPlan | null
+}
+
+type CheckpointPlan = Pick<TurnPlan, 'driverId' | 'driverVersion'> & {
+  sandbox: Pick<TurnPlan['sandbox'], 'image'>
+  context: Pick<
+    TurnPlan['context'],
+    'taskId' | 'sessionId' | 'turn' | 'llm' | 'mcp' | 'nativeSessionId'
+  >
+  previous?: TurnPlan['previous'] | null
+  repository?: Pick<TurnRepository, 'projectRepositoryId'> | null
 }
 
 /** A file the client sent with the task, as the agent is told of it: never its key or address. */
@@ -167,7 +192,14 @@ export interface PassFacts {
     /** `tasks.turn_no` when the pass was claimed. */
     turnNo: number
     modelClass: ModelClass
+    /** The author of the chat (`tasks.created_by_id`); absent or null — none. */
+    createdBy?: { id: string } | null
   }
+  /**
+   * «Агент может менять оформление» of the author of the chat (docs/plan/109-appearance.md, §C.7):
+   * absent — the default, allowed.
+   */
+  appearanceAgent?: boolean
   /**
    * What the task works with (`tasks.needs_browser`): the browser, when the worker is configured.
    * No chat has a repository (docs/plan/83-remove-projects.md, БП2).
@@ -199,11 +231,29 @@ export interface PassFacts {
    */
   projectFiles?: readonly ProjectContextFile[]
   /**
+   * The skills of the author of the chat (docs/plan/97-skills.md, Нв13): built-in ones, and own
+   * ones with the files of their current versions. Absent or empty — none: skills stay off.
+   */
+  accountSkills?: readonly TurnAccountSkillRow[]
+  /**
    * The active notes of the chat's memory (docs/plan/84-projects.md, ПР18): of its project, with
    * the account's when the project reads them, or the account's. Absent or null — the memory is
    * off for the author of the chat: no section, and the agent has no tools of it.
    */
   memory?: readonly MemorySectionEntry[] | null
+  /**
+   * The artifacts the chat made or edited, newest first (docs/plan/88-artifacts.md, Ар26): the
+   * section `## Artifacts` lists them as data. Absent or empty — none yet.
+   */
+  chatArtifacts?: readonly ChatArtifactLine[]
+  /**
+   * The artifacts of the chat's project (Ар26, slice 88.20): `<project-artifacts>` lists those not
+   * in `chatArtifacts`, up to 30, without content. Absent — no project, or none.
+   */
+  projectArtifacts?: readonly ChatArtifactLine[]
+  /** Private data selected for this exact request, never the history of notes. */
+  artifactComments?: ArtifactCommentSection
+  artifactCommentSourceId?: bigint
   /**
    * The pass of a run of a scheduled task before the first words of its client (`passUnattended`,
    * docs/plan/82-scheduled-tasks.md, Зп27, Зп29), with the name of its task; absent — an ordinary
@@ -259,9 +309,19 @@ export type PassPlan =
        * of memory are only proposed (docs/plan/84-projects.md, ПР19).
        */
       unattended: boolean
+      /**
+       * The author's own words of the pass speak of the look of the cabinet, and every request of
+       * the pass is the author's (docs/plan/109-appearance.md, §C.3, step 2): a change of the look
+       * the turn reserved applies at once only then; otherwise it is a proposal.
+       */
+      appearanceAsked: boolean
     }
   /** The key cannot cover a first call: the platform asks «Продолжить?» (Р8). */
-  | { kind: 'ceiling'; question: Extract<FeedQuestionPayload, { kind: 'ceiling' }> }
+  | {
+      kind: 'ceiling'
+      question: Extract<FeedQuestionPayload, { kind: 'ceiling' }>
+      artifactCommentSourceId?: bigint
+    }
   /** The pass cannot be planned; the task fails with this code, no turn is opened. */
   | { kind: 'refused'; code: FeedFailureCode }
 
@@ -275,6 +335,7 @@ export function promptOf(
   requests: readonly ClientRequest[],
   since: Date | null,
   limit: number = turnPlanLimits.prompt,
+  fallback = CONTINUE_PROMPT,
 ): string {
   const told = requests.filter((request) => request.text !== null)
   const newest = told.at(-1)
@@ -292,7 +353,7 @@ export function promptOf(
     kept.unshift(text)
     length += added
   }
-  return kept.length > 0 ? kept.join('\n\n') : CONTINUE_PROMPT
+  return kept.length > 0 ? kept.join('\n\n') : fallback
 }
 
 /** A turn with an action reads no words, and a plan has them: no model is told this. */
@@ -313,10 +374,12 @@ function snapshotOf(
 ): SnapshotReference | null {
   const plan = turn.plan
   if (!plan || plan.driverId !== driver.id) return null
-  const { context } = withTurnCredentials(plan, { llmApiKey: '', mcpToken: '' })
   const prepared = {
     context: {
-      ...context,
+      ...plan.context,
+      llm: { ...plan.context.llm, apiKey: '' },
+      mcp: { ...plan.context.mcp, token: '' },
+      instructions: '',
       ...(turn.nativeSessionId ? { nativeSessionId: turn.nativeSessionId } : {}),
     },
     files: [],
@@ -369,10 +432,18 @@ function browserFilesContext(
 }
 
 /** A prompt: the client's words, then what the platform adds, which is always kept whole. */
-function promptWith(facts: PassFacts, context: string, since: Date | null): string {
+function promptWith(
+  facts: PassFacts,
+  context: string,
+  since: Date | null,
+  hasNotes: boolean,
+): string {
   const requests = requestsNotUndone(facts)
-  if (context === '') return promptOf(requests, since)
-  const words = promptOf(requests, since, turnPlanLimits.prompt - context.length - 2)
+  const fallback = hasNotes
+    ? 'Рассмотрите выбранные клиентом заметки к артефакту. Если следующая задача неясна, попросите уточнить её.'
+    : CONTINUE_PROMPT
+  if (context === '') return promptOf(requests, since, turnPlanLimits.prompt, fallback)
+  const words = promptOf(requests, since, turnPlanLimits.prompt - context.length - 2, fallback)
   return `${words}\n\n${context}`
 }
 
@@ -441,6 +512,37 @@ function filesNotUndone<File extends { id: string }>(
  * The client's own words of the pass, as the prompt carries them and nothing the platform adds:
  * the format the client asks for is read from them (docs/plan/67-agent-documents.md, Д1).
  */
+/**
+ * The skill the client called with `/<name>` in the words this pass answers
+ * (docs/plan/97-skills.md, Нв18): the first request of theirs that starts with the name of a skill
+ * of the turn. null — none.
+ */
+function calledSkillOf(facts: PassFacts): string | null {
+  const names = new Set((facts.accountSkills ?? []).map((skill) => skill.name))
+  if (names.size === 0) return null
+  const since = facts.turns.get(facts.task.turnNo)?.startedAt ?? null
+  for (const request of requestsNotUndone(facts)) {
+    if (request.kind === 'agent_command' || request.kind === 'command' || request.text === null)
+      continue
+    if (since !== null && request.createdAt.getTime() <= since.getTime()) continue
+    const name = skillCallOf(request.text)
+    if (name !== null && names.has(name)) return name
+  }
+  return null
+}
+
+/** The paths of the files of the own skills of a turn under SANDBOX_SKILLS (Нв13). */
+function skillFilesOf(skills: readonly TurnAccountSkillRow[]): string[] {
+  return skills.flatMap((skill) =>
+    skill.builtin
+      ? []
+      : (skill.files ?? []).flatMap((file) => {
+          const path = turnSkillPath(skill.name, file.path)
+          return path === null ? [] : [path]
+        }),
+  )
+}
+
 function clientWordsOf(facts: PassFacts, since: Date | null): string {
   return promptOf(requestsNotUndone(facts), since)
 }
@@ -451,12 +553,44 @@ function clientWordsOf(facts: PassFacts, since: Date | null): string {
  * platform of a command. Whether they ask to remember is read from them alone.
  */
 function passWordsOf(facts: PassFacts): string {
+  return passRequestsOf(facts)
+    .map((request) => request.text!)
+    .join('\n\n')
+}
+
+/** The requests of the pass whose words passWordsOf reads. */
+function passRequestsOf(facts: PassFacts): ClientRequest[] {
   const since = facts.turns.get(facts.task.turnNo)?.startedAt ?? null
   return requestsNotUndone(facts)
     .filter((request) => request.kind !== 'agent_command' && request.text !== null)
     .filter((request) => since === null || request.createdAt.getTime() > since.getTime())
-    .map((request) => request.text!)
-    .join('\n\n')
+}
+
+/**
+ * Every request of the pass whose words are read is the author's of the chat
+ * (docs/plan/109-appearance.md, §C.3, step 2): the look of the author's cabinet changes at once only
+ * on the author's own words. A pass without such words is not.
+ */
+export function passAuthoredByChatAuthor(facts: PassFacts): boolean {
+  const authorId = facts.task.createdBy?.id ?? null
+  const requests = passRequestsOf(facts)
+  return (
+    authorId !== null &&
+    requests.length > 0 &&
+    requests.every((request) => request.authorId === authorId)
+  )
+}
+
+/**
+ * The pass gets the tools of the look (§C.1, §C.7, К12): the same predicate mcp offers the
+ * families `appearance` and `appearance_changes` by, so the section and the tools go together.
+ */
+export function appearanceOffered(facts: PassFacts): boolean {
+  return appearanceToolsOffered({
+    authorId: facts.task.createdBy?.id ?? null,
+    agentMayChange: facts.appearanceAgent ?? true,
+    unattended: Boolean(facts.unattended),
+  })
 }
 
 /**
@@ -527,6 +661,11 @@ export async function planTurn(facts: PassFacts, env: PlannerEnvironment): Promi
     if (key.isZero() || key.lt(budget.finishRub))
       return {
         kind: 'ceiling',
+        ...(!facts.unattended &&
+        facts.artifactComments &&
+        facts.artifactCommentSourceId !== undefined
+          ? { artifactCommentSourceId: facts.artifactCommentSourceId }
+          : {}),
         question: ceilingQuestionOf(
           {
             chainAttempts: budget.chainAttempts,
@@ -555,7 +694,8 @@ export async function planTurn(facts: PassFacts, env: PlannerEnvironment): Promi
 
   const start = startOf(facts, env.driver)
   if (!start) return { kind: 'refused', code: 'technical' }
-  const action = actionOf(facts, start)
+  const comments = facts.unattended ? undefined : facts.artifactComments
+  const action = comments ? undefined : actionOf(facts, start)
   // Whether the repository of the chat came, went or changed since the turn whose session this
   // pass restores (ПР32): only the session of that checkpoint is taken then.
   const before = start.previous
@@ -606,6 +746,10 @@ export async function planTurn(facts: PassFacts, env: PlannerEnvironment): Promi
     : null
   // The files of the project, with the project: an action (a compaction) reads no file.
   const projectFiles = action || !facts.project ? [] : projectFilesOf(facts.projectFiles ?? [])
+  // The skills of the author of the chat (docs/plan/97-skills.md, Нв13–Нв18): an action loads none.
+  const accountSkills = action ? [] : (facts.accountSkills ?? [])
+  const calledSkill = action ? null : calledSkillOf(facts)
+  const skillFiles = skillFilesOf(accountSkills)
   const request: UnkeyedTurnRequest = {
     sandbox: {
       image: env.driver.image,
@@ -643,10 +787,20 @@ export async function planTurn(facts: PassFacts, env: PlannerEnvironment): Promi
         inbox: inboxFacts,
         variables: facts.variables ?? [],
         repository: repository !== null,
-      })}${facts.task.turnNo === 0 && !facts.unattended ? CHAT_TITLE_SECTION : ''}${requestedFormatsSection(requestedFileFormats(clientWordsOf(facts, start.since)))}${repoSection}${facts.unattended ? unattendedSection(facts.unattended.name, { project: Boolean(facts.project), repository: repository !== null }) : ''}${clientInstructionsSection(facts.clientInstructions)}${projectSection(facts.project)}${projectContextSection(projectFiles.map((file) => file.facts))}${memorySection(facts.memory)}`,
+      })}${facts.task.turnNo === 0 && !facts.unattended ? CHAT_TITLE_SECTION : ''}${requestedFormatsSection(requestedFileFormats(clientWordsOf(facts, start.since)))}${repoSection}${facts.unattended ? unattendedSection(facts.unattended.name, { project: Boolean(facts.project), repository: repository !== null }) : ''}${clientInstructionsSection(facts.clientInstructions)}${projectSection(facts.project)}${projectContextSection(projectFiles.map((file) => file.facts))}${action ? '' : artifactsSection(facts.chatArtifacts ?? [], undefined, { project: facts.projectArtifacts ?? [] })}${memorySection(facts.memory)}${appearanceOffered(facts) ? appearanceSection() : ''}${accountSkillsSection(accountSkills, calledSkill)}${comments ? artifactCommentsSection(comments) : ''}`,
       egressProxy: SANDBOX_EGRESS_PROXY_URL,
       internet: true,
       ...(skills.length ? { skills: [...skills] } : {}),
+      ...(accountSkills.length
+        ? {
+            accountSkills: accountSkills.map(({ name, builtin, userOnly }) => ({
+              name,
+              builtin,
+              userOnly,
+            })),
+          }
+        : {}),
+      ...(calledSkill ? { calledSkill } : {}),
     },
     input: action
       ? { prompt: ACTION_PROMPT, attachments: [], action }
@@ -660,10 +814,12 @@ export async function planTurn(facts: PassFacts, env: PlannerEnvironment): Promi
                 )
               : '',
             start.since,
+            comments !== undefined,
           ),
           // Their paths only: core puts the files there when the sandbox is prepared.
           attachments: inbox?.paths ?? [],
           ...(projectFiles.length ? { projectFiles: projectFiles.map((file) => file.path) } : {}),
+          ...(skillFiles.length ? { skillFiles } : {}),
         },
     driverVersion: env.driver.cliVersion,
     requirements: { ...requirements },
@@ -690,6 +846,12 @@ export async function planTurn(facts: PassFacts, env: PlannerEnvironment): Promi
     requirements: { ...requirements },
     remember: !action && askedToRemember(passWordsOf(facts)),
     unattended: Boolean(facts.unattended),
+    // Never in a pass without its client (И7), even if a stale reservation reached its end.
+    appearanceAsked:
+      !action &&
+      !facts.unattended &&
+      askedAboutAppearance(passWordsOf(facts)) &&
+      passAuthoredByChatAuthor(facts),
   }
 }
 

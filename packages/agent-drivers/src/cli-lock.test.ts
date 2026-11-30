@@ -40,7 +40,7 @@ describe('agent CLI lockfile', () => {
   it('pins every CLI to an exact version', () => {
     // The agent CLI, the browser skill's MCP server (owner's request of 26.10.2026) and the pnpm
     // of the agent's checks (spec §20, «Инструменты песочницы — решения 19.11.2026», ИП3).
-    expect(Object.keys(manifest.dependencies)).toEqual(['@playwright/mcp', 'opencode-ai', 'pnpm'])
+    expect(Object.keys(manifest.dependencies)).toEqual(['@opencode/cli', '@playwright/mcp', 'pnpm'])
     for (const [name, version] of Object.entries(manifest.dependencies)) {
       expect(version).toMatch(/^\d+\.\d+\.\d+$/)
       expect(lock.packages[`node_modules/${name}`]?.version).toBe(version)
@@ -111,26 +111,45 @@ describe('agent CLI lockfile', () => {
   })
 
   it('is the version the driver declares to the planner', () => {
-    expect(manifest.dependencies['opencode-ai']).toBe(OPENCODE_CLI_VERSION)
+    expect(manifest.dependencies['@opencode/cli']).toBe(OPENCODE_CLI_VERSION)
   })
 
   it('links the OpenCode binary of the image architecture, never the launcher stub', () => {
-    const version = manifest.dependencies['opencode-ai']
+    const version = manifest.dependencies['@opencode/cli']
     // The launcher package only holds a stub that its postinstall would replace; no lifecycle
     // script runs, so the image links the platform package's own binary.
-    expect(lock.packages['node_modules/opencode-ai']).toMatchObject({ hasInstallScript: true })
-    for (const platform of ['opencode-linux-arm64', 'opencode-linux-x64-baseline'])
+    expect(lock.packages['node_modules/@opencode/cli']).toMatchObject({ hasInstallScript: true })
+    for (const platform of ['@opencode/cli-linux-arm64', '@opencode/cli-linux-x64-baseline'])
       expect(lock.packages[`node_modules/${platform}`]?.version).toBe(version)
-    expect(runtime).toMatch(/arm64\) opencode=opencode-linux-arm64 ;;/)
+    expect(runtime).toMatch(/arm64\) opencode=@opencode\/cli-linux-arm64 ;;/)
     // The baseline build runs on an x64 CPU without AVX2; the other x64 package leaves the layer.
     expect(runtime).toMatch(
-      /amd64\) opencode=opencode-linux-x64-baseline; rm -rf node_modules\/opencode-linux-x64 ;;/,
+      /amd64\) opencode=@opencode\/cli-linux-x64-baseline; rm -rf node_modules\/@opencode\/cli-linux-x64 ;;/,
+    )
+    // The lockfile names no libc: npm installs the musl builds as well, and they leave the layer.
+    expect(runtime).toContain('rm -rf node_modules/@opencode/cli-linux-*-musl')
+    expect(runtime).toContain(
+      'test "$(echo node_modules/@opencode/cli-linux-*)" = "node_modules/${opencode}"',
     )
     expect(runtime).toContain('test -x "node_modules/${opencode}/bin/opencode"')
     expect(runtime).toContain(
       'ln -s "/usr/local/lib/raditi/agent-clis/node_modules/${opencode}/bin/opencode" /usr/local/bin/opencode',
     )
-    expect(runtime).not.toMatch(/opencode\.exe|node_modules\/opencode-ai\/bin/)
+    expect(runtime).not.toMatch(/opencode\.exe|node_modules\/@opencode\/cli\/bin/)
+  })
+
+  // A process run from a file it cannot read is not dumpable: the agent's commands, under the
+  // same uid, cannot read the environment (the password of the CLI's own server) or the memory
+  // of the CLI (docs/plan/105-opencode-v2-spike.md, point 5).
+  it('makes the OpenCode binary execute-only and root-owned', () => {
+    const chown = runtime.indexOf('chown root:root "node_modules/${opencode}/bin/opencode"')
+    const chmod = runtime.indexOf('chmod 0711 "node_modules/${opencode}/bin/opencode"')
+    const link = runtime.indexOf('/usr/local/bin/opencode \\')
+    expect(chown).toBeGreaterThan(0)
+    expect(chmod).toBeGreaterThan(chown)
+    expect(link).toBeGreaterThan(chmod)
+    // Nothing after it widens the mode again: the later `chown -R` covers other paths only.
+    expect(runtime.slice(chmod)).not.toMatch(/chmod[^\n]*agent-clis|chown -R[^\n]*agent-clis/)
   })
 
   it('puts the pnpm binary of the image architecture over its launcher placeholder', () => {

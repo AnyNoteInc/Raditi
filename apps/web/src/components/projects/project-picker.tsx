@@ -19,6 +19,7 @@ import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { fieldControl } from '@/components/chat/composer'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { ProjectCreateDialog } from './project-create-dialog'
 import { projectHref, projectPickerText } from './project-texts'
@@ -188,7 +189,7 @@ export function ProjectPicker({
           <Typography
             component="li"
             role="presentation"
-            sx={{ px: 2, py: 1, fontSize: 14, color: 'text.secondary' }}
+            sx={{ px: 2, py: 1, fontSize: '0.875rem', color: 'text.secondary' }}
           >
             {projectPickerText.nothingFound}
           </Typography>
@@ -232,7 +233,7 @@ export function ProjectPicker({
           pr: 1,
           maxWidth: { xs: 160, sm: 220 },
           borderRadius: '999px',
-          fontSize: 13,
+          fontSize: '0.8125rem',
           color: value === null ? 'text.secondary' : 'text.primary',
           whiteSpace: 'nowrap',
           '&:hover': { bgcolor: 'transparent', color: 'text.primary' },
@@ -272,7 +273,7 @@ export function ProjectPicker({
           onClose={close}
           anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
           transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
-          slotProps={{ paper: { sx: { borderRadius: '14px', width: 340, mt: -1 } } }}
+          slotProps={{ paper: { sx: { borderRadius: radius(14), width: 340, mt: -1 } } }}
         >
           {content}
         </Popover>
@@ -309,8 +310,8 @@ function Check({ on }: { on: boolean }) {
 
 const itemSx = { gap: 1.5, py: 1, minHeight: { xs: 44 }, alignItems: 'flex-start' } as const
 const textSlots = {
-  primary: { sx: { fontSize: 14, fontWeight: 500, overflowWrap: 'anywhere' } },
-  secondary: { sx: { fontSize: 13, overflowWrap: 'anywhere' } },
+  primary: { sx: { fontSize: '0.875rem', fontWeight: 500, overflowWrap: 'anywhere' } },
+  secondary: { sx: { fontSize: '0.8125rem', overflowWrap: 'anywhere' } },
 } as const
 const offscreen = {
   position: 'absolute',

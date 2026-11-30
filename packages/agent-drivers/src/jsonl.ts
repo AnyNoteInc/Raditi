@@ -1,6 +1,7 @@
 import {
   agentEventSchema,
   agentOutputLimits,
+  COMMAND_OUTPUT_GAP,
   nativeSessionIdSchema,
   turnResultSchema,
   type AgentEvent,
@@ -97,10 +98,30 @@ export function message(value: unknown): AgentEvent[] {
   return events({ type: 'message', text: clipped(value) })
 }
 
-/** Clipped as a message is, with the same mark; nothing reads a result from it. */
+/**
+ * A thought too long for an event, as `clipCommandOutput` clips a command's output: its first
+ * three quarters and its last quarter with COMMAND_OUTPUT_GAP between them. The end of a thought
+ * is where the model decides what to do next (plan 101, Б8); nothing reads a result from it, so
+ * the cut need not stay invalid JSON as a message's must. Whole characters only.
+ */
+function clipThought(value: string): string {
+  const whole = storable(value)
+  const room = agentOutputLimits.messageText
+  if (whole.length <= room) return whole
+  const keep = room - COMMAND_OUTPUT_GAP.length
+  const headRoom = Math.ceil(keep * 0.75)
+  const head = cut(whole, headRoom)
+  const tailRoom = keep - headRoom
+  let tail = whole.slice(whole.length - tailRoom)
+  const first = tail.charCodeAt(0)
+  // A low surrogate first: its high half stayed outside, drop it too.
+  if (first >= 0xdc00 && first <= 0xdfff) tail = tail.slice(1)
+  return head + COMMAND_OUTPUT_GAP + tail
+}
+
 export function reasoning(value: unknown): AgentEvent[] {
   if (typeof value !== 'string') return []
-  const thought = clipped(value)
+  const thought = clipThought(value)
   return thought.trim() === '' ? [] : events({ type: 'reasoning', text: thought })
 }
 
@@ -114,6 +135,41 @@ export function failed(value?: unknown): AgentEvent[] {
   })
 }
 
+const CONTROL_ESCAPES: Readonly<Record<string, string>> = { '\n': '\\n', '\r': '\\r', '\t': '\\t' }
+
+/**
+ * A model writing a multi-line client_message by hand tends to put real line breaks inside the
+ * JSON string instead of `\n`, which JSON.parse refuses (task 01a204e8, 22.11.2026). Only control
+ * characters inside string literals are escaped — the text they stand for is what the model meant,
+ * and whitespace between tokens stays as it is. Nothing else is repaired: the object still has to
+ * parse and pass the schema as a whole.
+ */
+export function escapeControlsInStrings(text: string): string {
+  let out = ''
+  let inString = false
+  let escaped = false
+  for (const char of text) {
+    if (!inString) {
+      if (char === '"') inString = true
+      out += char
+      continue
+    }
+    if (escaped) {
+      escaped = false
+      out += char
+      continue
+    }
+    if (char === '\\') escaped = true
+    else if (char === '"') inString = false
+    else if (char < ' ') {
+      out += CONTROL_ESCAPES[char] ?? `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
+      continue
+    }
+    out += char
+  }
+  return out
+}
+
 /** Only the current final message is eligible; never recover an older successful result. */
 export function extractJsonResult(
   source: readonly AgentEvent[],
@@ -124,7 +180,8 @@ export function extractJsonResult(
   if (candidate === undefined || candidate.length > MAX_JSONL_BYTES) return null
   const trimmed = candidate.trim()
   const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed)
-  const raw = parseJsonObject(fenced?.[1] ?? trimmed)
+  const body = fenced?.[1] ?? trimmed
+  const raw = parseJsonObject(body) ?? parseJsonObject(escapeControlsInStrings(body))
   if (!raw) return null
   const result = turnResultSchema.safeParse(raw)
   return result.success ? result.data : null

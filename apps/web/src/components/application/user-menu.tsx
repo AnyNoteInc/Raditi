@@ -15,7 +15,9 @@ import { useId, useState, useTransition } from 'react'
 
 import { signOut } from '@/app/(protected)/app/actions'
 import { PLANS_PAGE, PlansDialog } from '@/components/billing/plans-dialog'
+import { announceCabinetSignOut } from '@/lib/cabinet-session-signal'
 import { hardNavigate } from '@/lib/hard-navigate'
+import { radius } from '@/lib/look'
 
 import { AppIcon } from './app-icon'
 import { applicationUserName, UserAvatar, type ApplicationUser } from './user-avatar'
@@ -70,7 +72,7 @@ export function UserMenu({
   const close = () => setAnchor(null)
   const leave = () =>
     startTransition(async () => {
-      await signOut().catch(() => undefined)
+      await signOut().then(announceCabinetSignOut, () => undefined)
       hardNavigate('/sign-in')
     })
   return (
@@ -102,7 +104,7 @@ export function UserMenu({
                   justifyContent: 'flex-start',
                   // A sidebar narrowed to a rail leaves room for the avatar only.
                   overflow: 'hidden',
-                  borderRadius: '12px',
+                  borderRadius: radius(12),
                   color: 'text.primary',
                   textAlign: 'left',
                 }
@@ -151,7 +153,7 @@ export function UserMenu({
             sx: {
               minWidth: 240,
               maxWidth: 'calc(100vw - 32px)',
-              borderRadius: '12px',
+              borderRadius: radius(12),
               mt: menuPosition[placement].mt,
             },
           },

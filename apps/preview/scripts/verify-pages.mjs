@@ -717,7 +717,7 @@ async function sharedFiles(stand) {
     chat,
     'Файлы',
     `<!doctype html><link rel="stylesheet" href="/_files/style.css">
-<style>@font-face{font-family:StandFont;src:url(/_files/stand.woff2) format('woff2')}#f{font-family:StandFont,serif}#g{font-family:serif}#f,#g{display:inline-block;font-size:40px}</style>
+<style>@font-face{font-family:StandFont;src:url(/_files/golos.woff2) format('woff2')}#f{font-family:StandFont,serif}#g{font-family:serif}#f,#g{display:inline-block;font-size:40px}</style>
 <p id="v">Файлы</p><img id="logo" src="/_files/logo.png" alt="">
 <span id="f">Шрифт сайта</span> <span id="g">Шрифт сайта</span>
 <script type="module" src="/_files/probe.mjs"></script>
@@ -741,15 +741,17 @@ async function sharedFiles(stand) {
   }
   await put('style.css', '/_files/style.css', html('#v{color:rgb(1, 2, 3)}'), 31)
   await put('logo.png', '/_files/logo.png', new Uint8Array(png), 32)
-  // A font and a module the page asks for by a CORS request from its opaque origin (Chromium and
-  // Firefox for the font, every engine for the module): they load only with
-  // `Access-Control-Allow-Origin: *`.
-  const font = await readFile(
-    createRequire(join(root, 'apps/web/package.json')).resolve(
-      '@fontsource-variable/golos-text/files/golos-text-cyrillic-wght-normal.woff2',
-    ),
+  // A font of the site (docs/plan/88-artifacts.md, spike 2, question 25): a sandboxed page asks it
+  // by CORS from an opaque origin, so it loads only with `Access-Control-Allow-Origin: *`.
+  const { artifactFontSources } = await import(
+    join(root, 'apps/web/src/server/artifact-fonts.generated.ts')
   )
-  await put('stand.woff2', '/_files/stand.woff2', new Uint8Array(font), 33)
+  await put(
+    'golos.woff2',
+    '/_files/golos.woff2',
+    new Uint8Array(Buffer.from(artifactFontSources['lib-golos-cyr'].base64, 'base64')),
+    33,
+  )
   await put(
     'probe.mjs',
     '/_files/probe.mjs',
@@ -769,6 +771,13 @@ async function sharedFiles(stand) {
   rt.check(
     (await hit(port, host(page.slug), { path: '/_files/index.html' })).status === 404,
     'no HTML is a shared file',
+  )
+  const font = await hit(port, host(page.slug), { path: '/_files/golos.woff2' })
+  rt.check(
+    font.status === 200 &&
+      font.headers['content-type'] === 'font/woff2' &&
+      font.headers['access-control-allow-origin'] === '*',
+    'a font of the site goes with Access-Control-Allow-Origin: * (question 25)',
   )
   const require = createRequire(join(root, 'packages/browser-providers/package.json'))
   const { chromium } = require('playwright-core')

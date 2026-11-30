@@ -18,6 +18,7 @@ import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { uuidv7 } from '@/components/chat/uuid'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { ContextAddMenu } from './context-add-menu'
 import { ContextDropArea, ContextUploadChips } from './context-parts'
@@ -68,7 +69,7 @@ export function ProjectCreateDialog({
             m: { sm: 2 },
             border: { sm: 1 },
             borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: '14px' },
+            borderRadius: { xs: 0, sm: radius(14) },
           },
         },
       }}
@@ -165,7 +166,7 @@ function CreateForm({
       <Typography
         id="project-create-title"
         component="h2"
-        sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3 }}
+        sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3 }}
       >
         {projectCreateText.title}
       </Typography>
@@ -197,10 +198,14 @@ function CreateForm({
       />
       <Box>
         <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1, mb: 1 }}>
-          <Typography id={contextId} component="span" sx={{ fontSize: 14, fontWeight: 500 }}>
+          <Typography
+            id={contextId}
+            component="span"
+            sx={{ fontSize: '0.875rem', fontWeight: 500 }}
+          >
             {contextText.title}
           </Typography>
-          <Typography component="span" sx={{ fontSize: 12, color: 'text.secondary' }}>
+          <Typography component="span" sx={{ fontSize: '0.75rem', color: 'text.secondary' }}>
             {contextText.optional}
           </Typography>
         </Box>
@@ -231,7 +236,7 @@ function CreateForm({
               {...(githubOffered ? { onGithub: () => setConnectRepository(true) } : {})}
               repositoryAttached={link !== null || connectRepository}
             />
-            <Typography sx={{ flex: '1 1 200px', fontSize: 13, color: 'text.secondary' }}>
+            <Typography sx={{ flex: '1 1 200px', fontSize: '0.8125rem', color: 'text.secondary' }}>
               {contextText.createHint}
             </Typography>
           </Box>

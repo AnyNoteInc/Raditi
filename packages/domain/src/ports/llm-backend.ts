@@ -24,14 +24,24 @@ export interface LlmStreamEvent {
   data: string
 }
 
+/**
+ * The JSON object of a forwarded event's data, as its inspector read it: the usage meter takes
+ * it from there instead of parsing the event again. Null — the data is not a JSON object; left
+ * out — the inspector did not read it, and the meter reads it itself. A failure never carries
+ * it: nothing of the provider's failed event stays in the inspection (its meter, once per
+ * stream, reads that event itself).
+ */
+export type LlmStreamPayload = Record<string, unknown> | null
+
 export interface LlmStreamFailure {
   kind: 'failure'
+  /** What goes to the CLI in place of the provider's event. */
   event: LlmStreamEvent
   signal: CallSignal
 }
 
 export type LlmStreamInspection =
-  | { kind: 'forward'; event: LlmStreamEvent; terminal?: true }
+  | { kind: 'forward'; event: LlmStreamEvent; terminal?: true; parsed?: LlmStreamPayload }
   | LlmStreamFailure
   | { kind: 'skip' }
   | { kind: 'invalid' }
@@ -319,6 +329,20 @@ export interface EgressHttp {
   request(request: EgressRequest, options: { signal: AbortSignal }): Promise<EgressResponse>
 }
 
+/**
+ * Who calls the gateway with a key: `cli` — the pinned CLI of the sandbox (OpenCode); `platform`
+ * — core itself, for a quick edit of an artifact (docs/plan/98-quick-edits.md, БПр1, БПр6). The
+ * client follows from the driver of the key, never from the request.
+ */
+export const llmClientKinds = ['cli', 'platform'] as const
+export type LlmClientKind = (typeof llmClientKinds)[number]
+
+/** The drivers whose keys core uses itself; every other driver is a CLI of a sandbox. */
+export const platformDriverIds = ['quick'] as const
+
+export const llmClientOf = (driverId: string): LlmClientKind =>
+  (platformDriverIds as readonly string[]).includes(driverId) ? 'platform' : 'cli'
+
 /** Subscription backend port (spec §9; p3-design §11). No provider branches in the core. */
 export interface LlmBackend {
   readonly id: LlmBackendId
@@ -336,10 +360,24 @@ export interface LlmBackend {
   readonly responseHeaders: readonly string[]
   /** Every provider request of this adapter; the egress and its configuration derive from it. */
   readonly egress: readonly LlmEgressOrigin[]
+  /**
+   * The provider's model ids that take images (docs/plan/88-artifacts.md, Ар32): a key's profile
+   * of one of them may send pictures, `normalizeBody` refuses them to every other. Absent — none.
+   */
+  readonly imageModels?: readonly string[]
+  /**
+   * The identity of the platform's own calls (a quick edit, docs/plan/98-quick-edits.md, БПр1):
+   * only a backend whose provider allows embedding has one. Absent — core never calls it itself,
+   * and no account of a platform driver is imported on it.
+   */
+  readonly platformUserAgent?: string
   /** Extract facts without making the caller interpret provider-specific token fields. */
   credentialMetadata(credential: SubscriptionCredential): CredentialMetadata
-  /** CLI identity is checked by its adapter before any call is reserved. */
-  validateClientHeaders(headers: Headers): void
+  /**
+   * Client identity is checked by its adapter before any call is reserved. An adapter whose
+   * provider forbids calls of the platform's own (a personal plan) refuses `platform` here.
+   */
+  validateClientHeaders(headers: Headers, client?: LlmClientKind): void
   /**
    * Per-stream policy: provider failure metadata must never reach the sandbox. `end` is asked
    * once when the provider closes the stream cleanly before an event the inspector took for
@@ -354,15 +392,31 @@ export interface LlmBackend {
   normalizeBody(
     route: LlmRoute,
     body: Uint8Array,
-    ctx: { model: string; reasoningEffort: string | null },
+    ctx: {
+      model: string
+      reasoningEffort: string | null
+      /** The key's profile that sees images is the one of this call (Ар32). */
+      images?: boolean
+      /** A cap of the output below the provider's own: the reserve of a quick edit (БПр6). */
+      maxOutputTokens?: number
+    },
   ): NormalizedBody
   upstream(
     route: LlmRoute,
     body: NormalizedBody,
     clientHeaders: Headers,
     credential: SubscriptionCredential,
+    client?: LlmClientKind,
   ): { url: string; method: string; headers: Headers }
-  usageMeter(): { push(chunk: Uint8Array): void; end(): MeterResult }
+  /**
+   * The meter of one stream. It reads each event the gateway decoded, in order, with what the
+   * inspector of the same stream made of it; it is not told of an event after the inspector has
+   * found the stream invalid, failed or ended.
+   */
+  usageMeter(): {
+    observe(event: LlmStreamEvent, inspection: LlmStreamInspection): void
+    end(): MeterResult
+  }
   classify(status: number, headers: Headers, errorJson: unknown | null): CallSignal
   /** CLI-shaped refusal, assembled locally; provider bodies never go back to the sandbox. */
   refusal(

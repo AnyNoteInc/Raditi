@@ -9,12 +9,14 @@ import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Skeleton from '@mui/material/Skeleton'
 import Typography from '@mui/material/Typography'
+import { lockedSlotProps } from '@repo/ui/components'
 import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
 
 import { formatCount } from '@/lib/count'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import type { PlanOffer } from './billing-types'
 import { creditsWord } from './plan-format'
@@ -57,6 +59,7 @@ export function PlansDialog({ open, onClose }: { open: boolean; onClose: () => v
       fullWidth
       maxWidth="md"
       aria-labelledby="plans-dialog-title"
+      slotProps={lockedSlotProps}
     >
       <DialogTitle id="plans-dialog-title">Тарифы</DialogTitle>
       <DialogContent>
@@ -64,8 +67,8 @@ export function PlansDialog({ open, onClose }: { open: boolean; onClose: () => v
           <Alert severity="error">Не удалось загрузить тарифы. Попробуйте ещё раз.</Alert>
         ) : !overview.data || !offers.data ? (
           <Box role="status" aria-label="Загрузка тарифов">
-            <Skeleton variant="text" width={360} sx={{ maxWidth: '100%', fontSize: 16 }} />
-            <Skeleton variant="rounded" height={360} sx={{ mt: 3, borderRadius: '12px' }} />
+            <Skeleton variant="text" width={360} sx={{ maxWidth: '100%', fontSize: '1rem' }} />
+            <Skeleton variant="rounded" height={360} sx={{ mt: 3, borderRadius: radius(12) }} />
           </Box>
         ) : (
           // The cards fold by the width of the dialog, as on «Тарифы» by its column.

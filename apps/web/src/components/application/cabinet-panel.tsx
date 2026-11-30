@@ -9,6 +9,7 @@ import {
   serializeCabinetPanelCookie,
   type CabinetPanelState,
 } from '@/lib/cabinet-panel'
+import { radius } from '@/lib/look'
 
 import { AppIcon } from './app-icon'
 
@@ -138,7 +139,7 @@ export function PanelToggle({ place }: { place: 'panel' | 'content' }) {
           justifyContent: 'center',
           width: 44,
           height: 44,
-          borderRadius: '12px',
+          borderRadius: radius(12),
           color: 'text.secondary',
           '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
         }}

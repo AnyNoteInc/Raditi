@@ -87,7 +87,7 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
           image,
         },
       })
-    await insertFeedEvent(db, {
+    const requestEventId = await insertFeedEvent(db, {
       taskId,
       row: {
         type: 'feed.request',
@@ -107,7 +107,13 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
       now: NOW,
       expiresAt: new Date(NOW.getTime() + 3_600_000),
     })
-    return { userId, workspaceId: workspace.id, taskId, turnNo: status === 'running' ? 1 : 0 }
+    return {
+      userId,
+      workspaceId: workspace.id,
+      taskId,
+      requestEventId,
+      turnNo: status === 'running' ? 1 : 0,
+    }
   }
 
   const settlement = () => new PassSettlement({ db, logger: quiet, now: () => NOW })
@@ -350,10 +356,21 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
       left: 0,
     }
 
-    expect(await settlement().settle(ref(task), { kind: 'ceiling', question })).toBe('moved')
+    expect(
+      await settlement().settle(ref(task), {
+        kind: 'ceiling',
+        question,
+        artifactCommentSourceId: task.requestEventId,
+      }),
+    ).toBe('moved')
 
     expect(await status(task.taskId)).toBe('awaiting_user')
     expect(await feed(task.taskId)).toEqual([['feed.question', question]])
+    expect(
+      await db.taskEvent.findFirstOrThrow({
+        where: { taskId: task.taskId, type: 'feed.question' },
+      }),
+    ).toMatchObject({ turnId: null, artifactCommentSourceId: task.requestEventId })
   })
 
   it('writes nothing while a turn of the task is still assigned', async () => {
@@ -491,6 +508,39 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
       ).toEqual([['feed.question', 'ceiling']])
     })
 
+    const ceilingQuestion = (taskId: string) =>
+      db.taskEvent.findFirstOrThrow({
+        where: { taskId, type: 'feed.question' },
+        select: { turnId: true, artifactCommentSourceId: true },
+      })
+    const dispatchedRefusal = async () => {
+      const task = await refused('1.0100000000')
+      await db.taskEvent.update({
+        where: { id: task.requestEventId },
+        data: { artifactCommentHasWords: false },
+      })
+      return task
+    }
+
+    it('names the dispatch of notes in a ceiling inside its turn (88.18в)', async () => {
+      const task = await dispatchedRefusal()
+      const pass = { ...ref(task), requestEventId: String(task.requestEventId) }
+
+      expect(await settlement().settle(pass, failedTurn)).toBe('moved')
+      const question = await ceilingQuestion(task.taskId)
+      expect(question.turnId).not.toBeNull()
+      expect(question.artifactCommentSourceId).toBe(task.requestEventId)
+    })
+
+    it('links nothing when the sweep settles: it does not know the request of the pass', async () => {
+      const task = await dispatchedRefusal()
+
+      expect(await settlement().settle(ref(task), failedTurn)).toBe('moved')
+      expect((await ceilingQuestion(task.taskId)).artifactCommentSourceId).toBeNull()
+    })
+
+    // The work up to the failure is charged (owner's answer of 22.11.2026): the row says nothing
+    // of credits returned.
     it('fails the pass when the key still had money: the gateway stopped its pace', async () => {
       const task = await refused('750.0000000000')
 
@@ -503,7 +553,7 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
           turn: 1,
           code: 'technical',
           site: 'none',
-          credits: 'returned',
+          credits: null,
           next: 'awaiting_user',
         },
       ])
@@ -543,7 +593,7 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
     const code = async (taskId: string) =>
       (await feed(taskId)).map(([type, payload]) => [type, (payload as { code?: string }).code])
 
-    it('tells the client the limits are out, keeps the dialog open and gives the reserve back', async () => {
+    it('tells the client the limits are out, keeps the dialog open and charges the work done', async () => {
       const task = await refusedWith('subscription_limit')
 
       expect(await settlement().settle(ref(task), execFailed(1))).toBe('moved')
@@ -557,12 +607,12 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
             turn: 1,
             code: 'agent_limits',
             site: 'none',
-            credits: 'returned',
+            credits: null,
             next: 'awaiting_user',
           },
         ],
       ])
-      expect((await holds(task.taskId)).every((hold) => hold.status === 'released')).toBe(true)
+      expect((await holds(task.taskId)).every((hold) => hold.status === 'captured')).toBe(true)
     })
 
     it('keeps a failure that names its own cause: the limits did not end this turn', async () => {

@@ -1,21 +1,10 @@
-import type { MemberRole, Prisma } from '@repo/db'
-import { DomainError, type TaskRequirements, type TaskStatus } from '@repo/domain'
+import { accessibleTasks, type MemberRole, type Prisma } from '@repo/db'
+import { DomainError, type TaskKind, type TaskRequirements, type TaskStatus } from '@repo/domain'
 
-/**
- * A chat the user may open: a task of a workspace they are a member of, not deleted itself
- * («Удалить диалог») and not of a project in the trash, where its chats go with it
- * (docs/plan/84-projects.md, ПР20), and of a project only by its author (ПР1). A task of someone else and a task that does not exist answer
- * the same NOT_FOUND.
- */
-export const accessibleTask = (userId: string, id: string) =>
-  ({
-    id,
-    deletedAt: null,
-    workspace: { members: { some: { userId } } },
-    // A project is its author's alone (ПР1): another member never drives its chats, nor reads
-    // the private code and the memory they carry (ревью, безопасность 9).
-    OR: [{ projectId: null }, { project: { deletedAt: null, createdById: userId } }],
-  }) satisfies Prisma.TaskWhereInput
+/** A chat the user may open (`@repo/db`): one rule for the cabinet and the stores of roles. */
+export { accessibleTasks }
+
+export const accessibleTask = (userId: string, id: string) => ({ ...accessibleTasks(userId), id })
 
 export const taskNotFound = () =>
   new DomainError('NOT_FOUND', 'No such chat among the chats of the user', 404)
@@ -46,6 +35,8 @@ export interface LockedTask {
   turnNo: number
   /** What the task works with (docs/plan/57, Б2): fixed when it was created. */
   requirements: TaskRequirements
+  /** `quick_edits` — the service task «Быстрые правки» (docs/plan/98-quick-edits.md, БПр2). */
+  kind: TaskKind
 }
 
 /**
@@ -68,10 +59,11 @@ export async function lockTask(
       attempt: number
       turn_no: number
       needs_browser: boolean
+      kind: TaskKind
     }>
   >`
     SELECT id, workspace_id, status::text AS status, attempt, turn_no,
-           needs_browser
+           needs_browser, kind::text AS kind
     FROM tasks WHERE id = ${taskId}::uuid AND deleted_at IS NULL FOR UPDATE`
   const row = rows[0]
   if (row === undefined) return null
@@ -82,5 +74,6 @@ export async function lockTask(
     attempt: row.attempt,
     turnNo: row.turn_no,
     requirements: { repository: false, browser: row.needs_browser },
+    kind: row.kind,
   }
 }

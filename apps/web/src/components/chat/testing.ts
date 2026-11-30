@@ -1,4 +1,4 @@
-import { serverCommandIds } from '@repo/domain/release/chat-commands'
+import { serverCommandIds } from '@repo/domain/chat/chat-commands'
 import type { FeedAgentCommandId, FeedCommandId, TaskStatus } from '@repo/domain'
 
 import type { CommandVerdict, DialogFeed, FeedHead, FeedRow } from './chat-types'
@@ -44,6 +44,7 @@ export function taskHead(patch: Partial<FeedHead> = {}): FeedHead {
     requirements: { repository: false, browser: false },
     effort: 'high',
     project: null,
+    quick: false,
     ...patch,
   }
 }
@@ -211,6 +212,30 @@ export function scheduleLeftRow(
     reason: 'limit',
     ...patch,
   }
+}
+
+/** An email the agent sent to the chat author (docs/plan/107-agent-mail.md, Пч5). */
+export function mailSentRow(
+  id: string,
+  patch: Partial<Extract<FeedRow, { type: 'feed.mail_sent' }>> = {},
+): Extract<FeedRow, { type: 'feed.mail_sent' }> {
+  return {
+    id,
+    at: nextAt(),
+    type: 'feed.mail_sent',
+    reservedId: '0199a000-0000-7000-8000-0000000000d1',
+    subject: 'Отчёт о продажах за неделю',
+    preview: 'Здравствуйте! Выручка за неделю выросла на 12 %…',
+    ...patch,
+  }
+}
+
+/** An email the agent reserved that was not sent (Пч4). */
+export function mailLeftRow(
+  id: string,
+  patch: Partial<Extract<FeedRow, { type: 'feed.mail_left' }>> = {},
+): Extract<FeedRow, { type: 'feed.mail_left' }> {
+  return { id, at: nextAt(), type: 'feed.mail_left', reason: 'limit', ...patch }
 }
 
 /** A pass that failed and left the chat open: the client writes «продолжи» (28.10.2026). */

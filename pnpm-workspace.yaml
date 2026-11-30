@@ -50,14 +50,25 @@ catalog:
   vite: ^8.3.1
   '@vitejs/plugin-react': ^6.1.1
   jsdom: ^30.1.1
+  '@types/jsdom': ^30.0.0
   '@testing-library/react': ^16.3.3
   '@testing-library/jest-dom': ^7.0.1
   '@testing-library/user-event': ^14.6.7
 
   # Runtime
+  # The diagrams of chat answers (plan 91; spike 7 of plan 88): Mermaid 12 in a Chromium,
+  # DOMPurify in jsdom
+  mermaid: 12.3.0
+  # The PDF and the PPTX of «Презентация» (plan 88, 88.25в): a picture of each slide
+  pptxgenjs: 4.0.1
+  pdf-lib: 1.17.1
+  dompurify: 3.4.18
   dockerode: ^5.0.1
   '@types/dockerode': ^4.0.1
   tar-stream: ^3.2.1
+  # The frontmatter of SKILL.md and the archives of skills (docs/plan/97-skills.md).
+  yaml: 2.9.1
+  fflate: 0.8.3
   zod: ^4.6.5
   decimal.js: ^10.6.0
   superjson: ^2.2.6
@@ -140,6 +151,18 @@ catalog:
   highlight.js: ^11.12.0
   # The agent's words in a dialog: Markdown drawn as React, never as HTML
   react-markdown: ^10.1.0
+  # The editor of a section of a document (docs/plan/88-artifacts.md, §7.7, §7.13): Tiptap 3 and
+  # mui-tiptap, pinned exactly with the bridge of @repo/doc-bridge — no @tiptap/markdown.
+  '@tiptap/core': 3.34.0
+  '@tiptap/pm': 3.34.0
+  '@tiptap/react': 3.34.0
+  '@tiptap/starter-kit': 3.34.0
+  '@tiptap/extension-code': 3.34.0
+  '@tiptap/extension-image': 3.34.0
+  '@tiptap/extension-list': 3.34.0
+  '@tiptap/extension-table': 3.34.0
+  '@tiptap/extension-unique-id': 3.34.0
+  mui-tiptap: 1.31.0
   # The tree of a text document the agent made, bound by its rules (docs/plan/67, Д6)
   '@types/hast': ^3.0.5
   server-only: ^0.0.1
@@ -151,3 +174,20 @@ catalog:
   '@fontsource-variable/golos-text': ^5.3.0
   '@fontsource-variable/unbounded': ^5.3.0
   '@fontsource-variable/jetbrains-mono': ^5.3.0
+  '@fontsource-variable/onest': ^5.3.1
+  '@fontsource-variable/inter': ^5.3.0
+  '@fontsource-variable/manrope': ^5.3.0
+  '@fontsource-variable/rubik': ^5.3.0
+  '@fontsource-variable/nunito': ^5.3.0
+  '@fontsource-variable/commissioner': ^5.3.0
+  '@fontsource-variable/geologica': ^5.3.0
+  '@fontsource-variable/montserrat': ^5.3.0
+  '@fontsource-variable/literata': ^5.3.0
+  '@fontsource-variable/lora': ^5.3.0
+  '@fontsource-variable/source-serif-4': ^5.3.1
+  '@fontsource-variable/comfortaa': ^5.3.0
+  '@fontsource-variable/playfair-display': ^5.3.0
+  '@fontsource-variable/fira-code': ^5.3.0
+  '@fontsource-variable/roboto-mono': ^5.3.0
+  # The edit frame of artifacts patches HTML by parse5 offsets (docs/plan/88-artifacts.md, spike 1).
+  parse5: 8.1.1

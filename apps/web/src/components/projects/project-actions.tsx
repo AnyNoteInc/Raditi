@@ -20,6 +20,7 @@ import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { callErrorText } from '@/components/chat/call-error'
 import { dialogListKey } from '@/components/chat/dialog-actions'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { projectsText } from './project-texts'
 
@@ -191,7 +192,7 @@ export function ProjectMenuButton({
         setAnchor(null)
         press()
       }}
-      sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+      sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
     >
       <ListItemIcon>
         <AppIcon name={icon} size={18} />
@@ -229,7 +230,7 @@ export function ProjectMenuButton({
         onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { borderRadius: '12px', minWidth: 220 } } }}
+        slotProps={{ paper: { sx: { borderRadius: radius(12), minWidth: 220 } } }}
       >
         {project.archived
           ? null
@@ -265,7 +266,7 @@ export function ProjectMenuButton({
           }}
           sx={{
             minHeight: { xs: 44 },
-            fontSize: 14,
+            fontSize: '0.875rem',
             color: 'error.main',
             alignItems: 'flex-start',
           }}
@@ -277,8 +278,8 @@ export function ProjectMenuButton({
             primary={projectsText.remove}
             secondary={projectsText.removeHint}
             slotProps={{
-              primary: { sx: { fontSize: 14 } },
-              secondary: { sx: { fontSize: 12 } },
+              primary: { sx: { fontSize: '0.875rem' } },
+              secondary: { sx: { fontSize: '0.75rem' } },
             }}
           />
         </MenuItem>
@@ -336,7 +337,7 @@ export function RenameProjectDialog({
             m: 2,
             border: 1,
             borderColor: 'divider',
-            borderRadius: '14px',
+            borderRadius: radius(14),
           },
         },
       }}
@@ -387,7 +388,7 @@ function RenameForm({
       onSubmit={(event: FormEvent) => void submit(event)}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, p: 3 }}
     >
-      <Typography id={titleId} component="h2" sx={{ fontSize: 20, fontWeight: 600 }}>
+      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
         {projectsText.renameTitle}
       </Typography>
       <TextField

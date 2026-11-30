@@ -56,6 +56,8 @@ describe('proxy', () => {
         '/v/nodot',
         '/v/a.b/c',
         '/favicon.ico',
+        '/appearance-safe',
+        '/api/appearance/images/0196a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6b/0196a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6c.webp',
       ]) {
         const response = proxy(at('pages.localhost:3000', path))
         expect(response.status, path).toBe(404)
@@ -126,8 +128,11 @@ describe('proxy', () => {
       for (const path of [
         attachment,
         '/api/project-files/0196a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6b',
+        '/api/artifact-files/0196a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6b',
         '/api/profile/avatar',
+        '/api/appearance/images',
         '/api/speech',
+        '/api/skills/upload',
       ])
         expect(passes(path), path).toBe(false)
     })
@@ -148,9 +153,17 @@ describe('proxy', () => {
         '/api/attachments/',
         `${attachment}/x`,
         '/api/project-files/x/y',
+        '/api/artifact-files/x/y',
+        '/api/artifact-frame/a.b',
         '/api/profile/avatars',
         '/api/profile/avatar/x',
+        '/api/appearance/images/',
+        '/api/appearance/imagesx',
+        '/api/appearance/images/0196a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6b/0196a3b2-7c4d-7e8f-9a0b-1c2d3e4f5a6c.webp',
+        '/appearance-safe',
         '/api/speech/x',
+        '/api/skills/upload/x',
+        '/api/skills',
       ])
         expect(passes(path), path).toBe(true)
     })

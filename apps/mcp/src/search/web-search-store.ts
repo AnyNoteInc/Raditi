@@ -1,5 +1,5 @@
 import type { Prisma, PrismaClient } from '@repo/db'
-import { terminalTaskStatuses } from '@repo/domain'
+import { terminalTaskStatuses, WEB_SEARCH_RESULT_HASHES_MAX } from '@repo/domain'
 import { z } from 'zod'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
@@ -13,7 +13,31 @@ import type { WebSearchStatus } from './yandex-search.ts'
 export type WebSearchRefusal = 'turn_limit' | 'service_limit' | 'no_credits' | 'unavailable'
 
 /**
- * What the calls before this one used, as the reservation counted them (this one not included).
+ * The status of the row a refusal leaves (plan 101, С5): a refusal by a limit or by credits is
+ * written, so the searches a turn wanted are seen, not only the ones it got. Such a row never left
+ * for the service and counts toward no limit. A turn that is not live or a database that is out
+ * leaves none: there is no turn to write it for, or nowhere to write it.
+ */
+export const webSearchRefusalStatuses = {
+  turn_limit: 'refused_turn',
+  service_limit: 'refused_service',
+  no_credits: 'refused_credits',
+} as const satisfies Partial<Record<WebSearchRefusal, string>>
+type RecordedRefusal = keyof typeof webSearchRefusalStatuses
+/**
+ * A reserved call the queue of this process refused before it left (RequestPacer: no turn within
+ * the wait; docs/plan/102-harness-eval.md, И6; plan 101, ВЯ3): a refusal, counted toward no limit.
+ * A `rate_limited` answer of the service itself left and stays a call.
+ */
+export const WEB_SEARCH_BUSY_STATUS = 'refused_busy'
+const refusedStatuses: string[] = [
+  ...Object.values(webSearchRefusalStatuses),
+  WEB_SEARCH_BUSY_STATUS,
+]
+
+/**
+ * What the calls before this one used, as the reservation counted them (this one and refusals not
+ * included).
  * The workspace's month is counted, not limited: its average tells the price of a search later.
  */
 export interface WebSearchUsage {
@@ -27,10 +51,26 @@ export type WebSearchReservation =
   | { reserved: false; refusal: WebSearchRefusal; usage?: WebSearchUsage }
 
 export interface WebSearchStore {
-  /** Counts the call before it leaves, or refuses it; never throws. */
+  /**
+   * Counts the call before it leaves, or refuses it and writes the refusal (best effort); never
+   * throws.
+   */
   reserve(scope: McpTurnAccess, limits: McpWebSearchConfig['limits']): Promise<WebSearchReservation>
-  /** How the reserved call ended; a failure to write it is the caller's to log, not the agent's. */
-  finish(id: string, status: WebSearchStatus, latencyMs: number): Promise<void>
+  /**
+   * How the reserved call ended, with the sha256 of each result address (`webSearchResultHashes`;
+   * plan 102, finding B); a failure to write it is the caller's to log, not the agent's.
+   */
+  finish(
+    id: string,
+    status: WebSearchStatus,
+    latencyMs: number,
+    resultUrlHashes?: readonly string[],
+  ): Promise<void>
+  /**
+   * The reserved call never left (the queue of this process refused it): its row becomes a refusal
+   * (`refused_busy`) and gives its place back to every limit. A failure is the caller's to log.
+   */
+  refuseBusy(id: string): Promise<void>
 }
 
 /**
@@ -51,7 +91,8 @@ type Db = Pick<PrismaClient, '$transaction' | 'webSearchCall'>
  * The counts of `raditi_search_web` in PostgreSQL (`web_search_calls`): the turn is admitted once
  * more for the call and its task must hold an active reserve of credits — no credits, no searches;
  * the month is the calendar month in Moscow, and a reserved call counts whatever becomes of it —
- * the service may bill a request that timed out here.
+ * the service may bill a request that timed out here. A refusal by a limit or by credits is a row
+ * too (`refused_*`, written after the reservation, outside its lock), which no count includes.
  */
 export class PostgresWebSearchStore implements WebSearchStore {
   constructor(private readonly db: Db) {}
@@ -60,8 +101,9 @@ export class PostgresWebSearchStore implements WebSearchStore {
     scope: McpTurnAccess,
     limits: McpWebSearchConfig['limits'],
   ): Promise<WebSearchReservation> {
+    let reservation: WebSearchReservation
     try {
-      return await this.db.$transaction(async (tx) => {
+      reservation = await this.db.$transaction(async (tx): Promise<WebSearchReservation> => {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${RESERVATION_LOCK}, 0))::text`
         if (!(await turnIsLive(tx, scope))) return { reserved: false, refusal: 'unavailable' }
         if (!(await holdsCredits(tx, scope))) return { reserved: false, refusal: 'no_credits' }
@@ -72,12 +114,15 @@ export class PostgresWebSearchStore implements WebSearchStore {
           SELECT
             (SELECT count(*)::int FROM web_search_calls
               WHERE task_id = ${scope.taskId}::uuid AND session_id = ${scope.sessionId}
-                AND turn_no = ${scope.turn} AND first_epoch = ${scope.firstEpoch}) AS turn,
+                AND turn_no = ${scope.turn} AND first_epoch = ${scope.firstEpoch}
+                AND (status IS NULL OR status <> ALL(${refusedStatuses}::text[]))) AS turn,
             (SELECT count(*)::int FROM web_search_calls, month
               WHERE workspace_id = ${scope.workspaceId}::uuid
-                AND created_at >= month.start) AS "workspaceMonth",
+                AND created_at >= month.start
+                AND (status IS NULL OR status <> ALL(${refusedStatuses}::text[]))) AS "workspaceMonth",
             (SELECT count(*)::int FROM web_search_calls, month
-              WHERE created_at >= month.start) AS "serviceMonth"`
+              WHERE created_at >= month.start
+                AND (status IS NULL OR status <> ALL(${refusedStatuses}::text[]))) AS "serviceMonth"`
         const usage = usageRowSchema.parse(row)
         const refusal: WebSearchRefusal | null =
           usage.turn >= limits.turn
@@ -102,15 +147,65 @@ export class PostgresWebSearchStore implements WebSearchStore {
       // An outage of the database: the call does not leave uncounted.
       return { reserved: false, refusal: 'unavailable' }
     }
+    if (!reservation.reserved && isRecorded(reservation.refusal)) {
+      await this.#recordRefusal(scope, reservation.refusal)
+    }
+    return reservation
   }
 
-  async finish(id: string, status: WebSearchStatus, latencyMs: number): Promise<void> {
+  /**
+   * The row of a refused call: who and when, with its status, never the query. A failure to write
+   * it changes nothing for the agent — the refusal stands, and the caller logs it anyway.
+   */
+  async #recordRefusal(scope: McpTurnAccess, refusal: RecordedRefusal): Promise<void> {
+    try {
+      const now = new Date()
+      await this.db.webSearchCall.create({
+        data: {
+          workspaceId: scope.workspaceId,
+          taskId: scope.taskId,
+          sessionId: scope.sessionId,
+          turnNo: scope.turn,
+          firstEpoch: scope.firstEpoch,
+          status: webSearchRefusalStatuses[refusal],
+          latencyMs: 0,
+          createdAt: now,
+          finishedAt: now,
+        },
+        select: { id: true },
+      })
+    } catch {
+      // Best effort: the journal line of the refusal still counts it.
+    }
+  }
+
+  async refuseBusy(id: string): Promise<void> {
     await this.db.webSearchCall.updateMany({
       where: { id, status: null },
-      data: { status, latencyMs: Math.max(0, Math.round(latencyMs)), finishedAt: new Date() },
+      data: { status: WEB_SEARCH_BUSY_STATUS, latencyMs: 0, finishedAt: new Date() },
+    })
+  }
+
+  async finish(
+    id: string,
+    status: WebSearchStatus,
+    latencyMs: number,
+    resultUrlHashes: readonly string[] = [],
+  ): Promise<void> {
+    await this.db.webSearchCall.updateMany({
+      where: { id, status: null },
+      data: {
+        status,
+        latencyMs: Math.max(0, Math.round(latencyMs)),
+        finishedAt: new Date(),
+        resultUrlHashes: [...new Set(resultUrlHashes)].slice(0, WEB_SEARCH_RESULT_HASHES_MAX),
+      },
     })
   }
 }
+
+const isRecorded = (refusal: WebSearchRefusal): refusal is RecordedRefusal =>
+  Object.hasOwn(webSearchRefusalStatuses, refusal)
 
 /**
  * The admission of the guard (`PostgresMcpAccess`) once more, inside the reservation: the key, its

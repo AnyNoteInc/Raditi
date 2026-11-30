@@ -24,6 +24,7 @@ import {
   runnerLimits,
   runnerPollRequestSchema,
   runnerPollResponseSchema,
+  runnerRawOutputSchema,
   runnerReportSchema,
   runnerUnavailable,
 } from './protocol.ts'
@@ -532,6 +533,64 @@ describe('runner reports', () => {
       }).success,
     ).toBe(false)
     expect(runnerCandidatePath(ids.assignment, 'outbox')).toMatch(/\/candidate\/outbox$/)
+  })
+
+  it('carries optional raw output with a batch and the exit, within its limit (plan 101, К2)', () => {
+    const exited = {
+      ...base,
+      type: 'exited',
+      execId: 'exec-1',
+      exit: { code: 0, reason: 'exited' },
+    }
+    const raw = { stdout: ['{"type":"step_start"}'], stderr: 'warning\n' }
+    // An older runner sends none: nothing changes for it.
+    expect(runnerReportSchema.parse(output([]))).not.toHaveProperty('raw')
+    expect(runnerReportSchema.parse({ ...output([]), raw })).toMatchObject({ raw })
+    expect(runnerReportSchema.parse({ ...exited, raw: { stderr: 'x' } })).toMatchObject({
+      raw: { stderr: 'x' },
+    })
+    for (const bad of [
+      {},
+      { stdout: [] },
+      { stderr: '' },
+      { stdout: ['a'], extra: true },
+      { stdout: Array.from({ length: runnerLimits.rawLines + 1 }, () => 'a') },
+      { stderr: 'x'.repeat(runnerLimits.rawBatchBytes) },
+      { stdout: Array.from({ length: 5 }, () => 'y'.repeat(runnerLimits.rawBatchBytes / 4)) },
+    ]) {
+      expect(runnerRawOutputSchema.safeParse(bad).success).toBe(false)
+      expect(runnerReportSchema.safeParse({ ...exited, raw: bad }).success).toBe(false)
+    }
+    // A body holds a full batch of events and full raw output.
+    expect(runnerLimits.bodyBytes).toBeGreaterThan(
+      runnerLimits.outputBatchBytes + runnerLimits.rawBatchBytes,
+    )
+  })
+
+  it('carries an optional line cut and counts, and raw output with a failed exec (plan 102, И5)', () => {
+    const cut = { stderrCut: true, skipped: { stderrBytes: 12 } }
+    expect(runnerReportSchema.parse({ ...output([]), raw: cut })).toMatchObject({ raw: cut })
+    expect(runnerRawOutputSchema.parse({ stderr: 'a\n', skipped: { stdoutLines: 3 } })).toEqual({
+      stderr: 'a\n',
+      skipped: { stdoutLines: 3 },
+    })
+    for (const bad of [
+      { stderrCut: false },
+      { skipped: {} },
+      { skipped: { stderrBytes: 0 } },
+      { skipped: { stdoutLines: 1, other: 1 } },
+    ])
+      expect(runnerRawOutputSchema.safeParse(bad).success).toBe(false)
+    const failed = { ...base, type: 'failed', code: 'EXEC_LOST' }
+    expect(runnerReportSchema.parse(failed)).not.toHaveProperty('raw')
+    expect(runnerReportSchema.parse({ ...failed, raw: { stderr: 'tail' } })).toMatchObject({
+      raw: { stderr: 'tail' },
+    })
+    // Only an exec fails with its output: a command's failure carries none.
+    expect(
+      runnerReportSchema.safeParse({ ...failed, commandId: ids.command, raw: { stderr: 'x' } })
+        .success,
+    ).toBe(false)
   })
 
   it('refuses a cursor that moves backwards, an oversized batch and invalid events', () => {

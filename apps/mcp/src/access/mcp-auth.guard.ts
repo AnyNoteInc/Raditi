@@ -10,6 +10,7 @@ import { MCP_ACCESS, type McpAccessStore, type McpTurnAccess } from './mcp-acces
 import {
   MCP_SECURITY,
   MCP_UNATTENDED_REFUSAL,
+  mcpArgumentsRefusal,
   mcpBodyAllowed,
   mcpCallNeedsClient,
   mcpHeadersAllowed,
@@ -18,6 +19,11 @@ import {
 } from './mcp-policy.ts'
 import { MCP_REQUEST_ACCESS, MCP_REQUEST_TOOLS, type McpRequest } from './mcp-request.ts'
 import { MCP_WEB_SEARCH_KEY, type WebSearchKey } from './web-search-key.ts'
+
+const isToolCall = (body: unknown) =>
+  typeof body === 'object' &&
+  body !== null &&
+  (body as { method?: unknown }).method === 'tools/call'
 
 const unsupportedProtocolVersion = `Bad Request: Unsupported protocol version (supported versions: ${SUPPORTED_PROTOCOL_VERSIONS.join(', ')})`
 
@@ -76,14 +82,22 @@ export class McpAuthGuard implements CanActivate {
     // The web search is offered while its key is in Vault (spec §20, «Веб-поиск агента»).
     if (families.includes('search') && !(await this.searchKey.available()))
       families = families.filter((family) => family !== 'search')
+    // The synonyms `doc_*` of the artifacts (docs/plan/88-artifacts.md, Ар3): called, never listed.
+    if (families.includes('artifacts') && isToolCall(req.body))
+      families = [...families, 'artifact_synonyms']
     // A pass of a scheduled run without its client (docs/plan/82-scheduled-tasks.md, Зп28, Зп32):
     // a call that needs the client's word — with `confirmedByClient`, or a change of the tasks or
     // of the pages, which the pass is not offered — is answered as a refusal of its tool before
     // the body is judged by its family.
     if (req.method === 'POST' && authorized.unattended && mcpCallNeedsClient(req.body))
       throw new McpToolRefusal(mcpErrorId(req.body), MCP_UNATTENDED_REFUSAL)
-    if (req.method === 'POST' && !mcpBodyAllowed(req.body, families))
+    if (req.method === 'POST' && !mcpBodyAllowed(req.body, families)) {
+      // A tool of the turn whose arguments alone are wrong: its own refusal with the fields to fix,
+      // in the words of the platform's schema (plan 101, С3, ОН15); anything else — a bare 400.
+      const refusal = mcpArgumentsRefusal(req.body, families)
+      if (refusal) throw new McpToolRefusal(mcpErrorId(req.body), refusal)
       fail(400, 'Invalid MCP request')
+    }
     // The SDK's Node/Web adapter rejects noncanonical IPv6 spellings when constructing a
     // Request URL. Only after exact-host validation, forward the same canonical authority.
     req.headers.host = new URL(`http://${req.headers.host}`).host

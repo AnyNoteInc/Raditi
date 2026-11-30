@@ -1,6 +1,6 @@
 // Reference data for the idempotent seed (prisma/seed.ts). Pure: no I/O, no Prisma runtime.
 // Money and prices are decimal strings, never JS numbers (spec §16).
-import type { AgentCapabilities, AgentDriverId } from '@repo/domain'
+import { platformDriverIds, type AgentCapabilities, type AgentDriverId } from '@repo/domain'
 
 import type { ModelClass, PlanKind } from '../../src/generated/prisma/enums.ts'
 
@@ -199,6 +199,23 @@ export const agentDriverSeeds: readonly AgentDriverSeed[] = [
   },
 ]
 
+/**
+ * Drivers that are not shells: the keys core issues for its own model calls of a quick edit of an
+ * artifact (docs/plan/98-quick-edits.md, БПр1, БПр4). An account of such a driver exists only on
+ * `zai-api`, and the gateway admits its calls only there. Off until the operator turns it on.
+ */
+export interface PlatformDriverSeed {
+  id: (typeof platformDriverIds)[number]
+  image: 'none'
+  enabled: false
+}
+
+export const platformDriverSeeds: readonly PlatformDriverSeed[] = platformDriverIds.map((id) => ({
+  id,
+  image: 'none',
+  enabled: false,
+}))
+
 // ─── Subscription catalogue (spec §9, §17; p3-design §15, B6) ──────────────────
 
 /** Defaults apply only to missing rows; all existing catalogue settings are operator-owned. */
@@ -226,6 +243,10 @@ export interface LlmModelSeed {
   reserveOutputTokens: number
   /** Tokens one request holds (`/context`); the catalogue of the pinned OpenCode CLI. */
   contextTokens: number
+  /** The profile that sees images (plan 88, Ар32): never the main model of its class. */
+  vision: boolean
+  /** The profile of quick edits (plan 98, БПр3): never a turn's. */
+  quick?: true
   enabled: false
 }
 
@@ -234,9 +255,14 @@ export interface LlmModelSeed {
 // share slugs: a profile is named by its provider and its slug. The reserve is the output
 // ceiling of the adapter's request policy, one for both offers. Switched off: the operator
 // enables one provider, its profiles and an approved rate.
+//
+// The fourth profile of each provider is the one that sees images (docs/plan/88-artifacts.md, Ар32,
+// slice 88.15в): GLM-5.3-Flash at the level `low` for the helper `look` of the driver, never the main
+// model of a turn. Switched off too, and no rate: the owner approves its numbers by `billing:rates`
+// (16,306 / 3,261 / 54,352 ₽ for 1M input / cached input / output, П3 — waiting for him).
 export const llmModelSeeds: readonly LlmModelSeed[] = (['zai-coding', 'zai-api'] as const).flatMap(
-  (providerSlug) =>
-    (['light', 'standard', 'heavy'] as const).map((modelClass): LlmModelSeed => ({
+  (providerSlug) => [
+    ...(['light', 'standard', 'heavy'] as const).map((modelClass): LlmModelSeed => ({
       providerSlug,
       slug: `glm-5.3-${modelClass}`,
       name: `GLM-5.3 · ${modelClass}`,
@@ -244,8 +270,39 @@ export const llmModelSeeds: readonly LlmModelSeed[] = (['zai-coding', 'zai-api']
       modelClass,
       reserveOutputTokens: 32_000,
       contextTokens: 1_000_000,
+      vision: false,
       enabled: false,
     })),
+    {
+      providerSlug,
+      slug: 'glm-5.3-flash-low',
+      name: 'GLM-5.3-Flash · зрение',
+      providerModelId: 'glm-5.3-flash',
+      modelClass: 'light',
+      reserveOutputTokens: 32_000,
+      contextTokens: 200_000,
+      vision: true,
+      enabled: false,
+    },
+    // A quick edit of an artifact (docs/plan/98-quick-edits.md, БПр3): one call of core at the level
+    // `low` with a small reserve, only where the terms allow the platform's own calls — the API.
+    ...(providerSlug === 'zai-api'
+      ? [
+          {
+            providerSlug,
+            slug: 'glm-5.3-quick',
+            name: 'GLM-5.3 · быстрая правка',
+            providerModelId: 'glm-5.3',
+            modelClass: 'light',
+            reserveOutputTokens: 2_000,
+            contextTokens: 1_000_000,
+            vision: false,
+            quick: true,
+            enabled: false,
+          } satisfies LlmModelSeed,
+        ]
+      : []),
+  ],
 )
 
 // Accounting rates need owner approval and are never seeded (not even placeholder zeros).
@@ -256,6 +313,7 @@ export interface ReferenceData {
   plans: readonly PlanSeed[]
   pricingRules: readonly PricingRuleSeed[]
   agentDrivers: readonly AgentDriverSeed[]
+  platformDrivers: readonly PlatformDriverSeed[]
   llmProviders: readonly LlmProviderSeed[]
   llmModels: readonly LlmModelSeed[]
 }
@@ -264,6 +322,7 @@ export const referenceData: ReferenceData = {
   plans: planSeeds,
   pricingRules: pricingRuleSeeds,
   agentDrivers: agentDriverSeeds,
+  platformDrivers: platformDriverSeeds,
   llmProviders: llmProviderSeeds,
   llmModels: llmModelSeeds,
 }

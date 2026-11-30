@@ -61,6 +61,27 @@ export const notificationCatalog = {
     payload: mailDataSchemas['chat-waiting'].extend(recipient),
     deliver: ({ to, ...data }, { mailer }) => mailer.sendMail({ kind: 'chat-waiting', to, data }),
   }),
+  // A notice of an artifact (docs/plan/88-artifacts.md, Ар54): no title, no words of anyone.
+  'artifact.notice': defineNotification({
+    channel: 'email',
+    payload: mailDataSchemas['artifact-notice'].extend(recipient),
+    deliver: ({ to, ...data }, { mailer }) =>
+      mailer.sendMail({ kind: 'artifact-notice', to, data }),
+  }),
+  // An invitation to an artifact (docs/plan/88-artifacts.md, Ар35): to the address the owner typed.
+  'artifact.invite': defineNotification({
+    channel: 'email',
+    payload: mailDataSchemas['artifact-invite'].extend(recipient),
+    deliver: ({ to, ...data }, { mailer }) =>
+      mailer.sendMail({ kind: 'artifact-invite', to, data }),
+  }),
+  // A letter the agent composed at the client's request (docs/plan/107-agent-mail.md, Пч3): core
+  // enqueues it only to the verified address of the chat's author, after its checks for secrets.
+  'agent.letter': defineNotification({
+    channel: 'email',
+    payload: mailDataSchemas['agent-letter'].extend(recipient),
+    deliver: ({ to, ...data }, { mailer }) => mailer.sendMail({ kind: 'agent-letter', to, data }),
+  }),
   'billing.subscription_ended': defineNotification({
     channel: 'email',
     payload: mailDataSchemas['subscription-ended'].extend(recipient),

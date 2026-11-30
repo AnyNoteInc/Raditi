@@ -12,6 +12,7 @@ import { AppIcon, type AppIconName } from '@/components/application/app-icon'
 import { formatMoscowDate, formatMoscowDay } from '@/lib/moscow-date'
 import { nbsp } from '@/lib/nbsp'
 import { formatRubles } from '@/lib/rubles'
+import { radius } from '@/lib/look'
 
 import { DetailRow, DetailRows, sectionHeading, sectionPadding } from './billing-surface'
 import type {
@@ -92,7 +93,7 @@ function StatusChip({ status }: { status: Status }) {
       sx={{
         height: 'auto',
         minHeight: 26,
-        fontSize: 12,
+        fontSize: '0.75rem',
         borderColor: 'currentColor',
         ...(status.color === 'default' ? { color: 'text.secondary' } : {}),
         '& .MuiChip-icon': { ml: 1, color: 'inherit' },
@@ -245,7 +246,7 @@ export function CurrentPlan({
         </Box>
         <Typography
           sx={{
-            fontSize: 28,
+            fontSize: '1.75rem',
             fontWeight: 600,
             lineHeight: 1.2,
             letterSpacing: '-0.03em',
@@ -255,7 +256,12 @@ export function CurrentPlan({
           {formatRubles(plan.price)}&nbsp;₽{' '}
           <Box
             component="span"
-            sx={{ color: 'text.secondary', fontSize: 14, fontWeight: 400, letterSpacing: 0 }}
+            sx={{
+              color: 'text.secondary',
+              fontSize: '0.875rem',
+              fontWeight: 400,
+              letterSpacing: 0,
+            }}
           >
             в&nbsp;месяц
           </Box>
@@ -280,9 +286,9 @@ export function CurrentPlan({
             severity="error"
             variant="outlined"
             icon={<AppIcon name="warning" />}
-            sx={{ mt: 3, borderRadius: '12px' }}
+            sx={{ mt: 3, borderRadius: radius(12) }}
           >
-            <Typography sx={{ fontSize: 15, fontWeight: 500, lineHeight: 1.4 }}>
+            <Typography sx={{ fontSize: '0.9375rem', fontWeight: 500, lineHeight: 1.4 }}>
               Не получилось списать {formatRubles(renewalPlan(subscription).price)}&nbsp;₽
             </Typography>
             <Typography variant="body2" sx={{ mt: 0.5 }}>
@@ -377,7 +383,7 @@ export function CurrentPlan({
             severity="error"
             variant="outlined"
             icon={<AppIcon name="warning" />}
-            sx={{ mt: 3, borderRadius: '12px' }}
+            sx={{ mt: 3, borderRadius: radius(12) }}
           >
             <Typography variant="body2" sx={{ lineHeight: 1.5 }}>
               {nbsp(noticeText(blocked, paymentsEnabled))}
@@ -474,7 +480,7 @@ function ScheduledChange({
         p: 2,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '12px',
+        borderRadius: radius(12),
         bgcolor: 'background.default',
       }}
     >
@@ -505,7 +511,12 @@ function ScheduledChange({
           <Box sx={{ minWidth: 0 }}>
             <Typography
               id="plan-change-title"
-              sx={{ fontSize: 15, fontWeight: 500, lineHeight: 1.4, overflowWrap: 'anywhere' }}
+              sx={{
+                fontSize: '0.9375rem',
+                fontWeight: 500,
+                lineHeight: 1.4,
+                overflowWrap: 'anywhere',
+              }}
             >
               {nbsp(title)}
             </Typography>

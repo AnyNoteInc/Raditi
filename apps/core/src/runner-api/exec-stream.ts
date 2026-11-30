@@ -9,7 +9,9 @@ import {
   type ExecCursor,
   type ExecExit,
   type TurnAttachState,
+  type RunnerRawOutput,
   type TurnOutputBatch,
+  type TurnRawOutput,
 } from '@repo/domain'
 
 import { RunnerApiError } from './runner-api-error.ts'
@@ -34,17 +36,32 @@ function lostLease(error: unknown): boolean {
   )
 }
 
+/** One output report of a runner, as ExecStream takes it. */
+export interface ExecStreamBatch {
+  from: ExecCursor
+  to: ExecCursor
+  events: AgentEvent[]
+  raw?: RunnerRawOutput
+}
+
 /**
  * The agent's output as core accepts it from a runner, in the order of the journal. A batch is
  * acknowledged only after the supervisor journaled it, and only when it starts at the journal
  * cursor: an earlier batch is a replay, a later one a gap (CURSOR_MISMATCH). Core checks the
  * event limit and the turn credentials again, whatever the runner already filtered.
+ *
+ * The raw output a batch or the exit carries goes to the sealed log's receiver once, when the batch
+ * is accepted (a replay brings none) and just before it is journaled, as a local executor tells it
+ * before it records; unmasked, like the local one — the receiver masks it (plan 101, К2).
  */
 export class ExecStream {
   readonly execId: string
   #cursor: ExecCursor
   #eventCount: number
   #record: ((batch: TurnOutputBatch) => Promise<void>) | undefined
+  #raw: ((output: TurnRawOutput) => void) | undefined
+  /** An exit's raw tail that came before the output was read (a re-attach): told on consume. */
+  #rawTail: RunnerRawOutput | undefined
   readonly #reading = Promise.withResolvers<void>()
   readonly #ended = Promise.withResolvers<void>()
   readonly #exit = Promise.withResolvers<ExecExit>()
@@ -68,10 +85,17 @@ export class ExecStream {
   }
 
   /** TurnAgentExec.output: resolves once the runner reported the exit after its last batch. */
-  consume(record: (batch: TurnOutputBatch) => Promise<void>): Promise<void> {
+  consume(
+    record: (batch: TurnOutputBatch) => Promise<void>,
+    raw?: (output: TurnRawOutput) => void,
+  ): Promise<void> {
     if (this.#record) throw conflict('The agent output is already being read')
     this.#record = record
+    this.#raw = raw
     this.#reading.resolve()
+    const tail = this.#rawTail
+    this.#rawTail = undefined
+    this.#tell(tail)
     return this.#ended.promise
   }
 
@@ -80,17 +104,19 @@ export class ExecStream {
   }
 
   /** One batch at a time: a retry that overtakes its original finds it journaled (replay). */
-  deliver(batch: { from: ExecCursor; to: ExecCursor; events: AgentEvent[] }): Promise<void> {
+  deliver(batch: ExecStreamBatch): Promise<void> {
     const next = this.#chain.then(() => this.#deliver(batch))
     this.#chain = next.catch(() => {})
     return next
   }
 
-  /** After every batch before it; later output is refused. */
-  exited(exit: ExecExit): Promise<void> {
+  /** After every batch before it; later output is refused. A retried exit tells nothing again. */
+  exited(exit: ExecExit, raw?: RunnerRawOutput): Promise<void> {
     const next = this.#chain.then(() => {
       if (this.#closed) return
       this.#closed = true
+      if (this.#record) this.#tell(raw)
+      else this.#rawTail = raw
       this.#exit.resolve(exit)
       this.#ended.resolve()
     })
@@ -98,15 +124,42 @@ export class ExecStream {
     return next
   }
 
-  /** The output fails with `error`; the agent counts as lost. */
-  fail(error: unknown): void {
+  /**
+   * The output fails with `error`; the agent counts as lost. `raw`: what a runner's `failed`
+   * carried — read after its last accepted batch (plan 102, И5). Then the sealed log drops the
+   * unfinished stderr line it holds (`ended`): the rest of that line never comes, and its start
+   * may be half of a secret no mask matches.
+   */
+  fail(error: unknown, raw?: RunnerRawOutput): void {
     if (this.#closed) return
     this.#closed = true
+    this.#tell(raw)
+    this.#tellRaw({ stderrCut: 'ended' })
     this.#ended.reject(error)
     this.#exit.resolve({ code: null, reason: 'lost' })
   }
 
-  async #deliver(batch: { from: ExecCursor; to: ExecCursor; events: AgentEvent[] }) {
+  /** The sealed log is evidence for the operator, never a reason to refuse output. */
+  #tell(raw: RunnerRawOutput | undefined): void {
+    if (!raw) return
+    this.#tellRaw({
+      ...(raw.stdout && { stdout: raw.stdout }),
+      ...(raw.stderr !== undefined && { stderr: raw.stderr }),
+      ...(raw.stderrCut && { stderrCut: 'batch_limit' as const }),
+      ...(raw.skipped && { skipped: { ...raw.skipped } }),
+    })
+  }
+
+  #tellRaw(output: TurnRawOutput): void {
+    if (!this.#raw) return
+    try {
+      this.#raw(output)
+    } catch {
+      // The receiver must not throw; if it does, the turn goes on without that part.
+    }
+  }
+
+  async #deliver(batch: ExecStreamBatch) {
     const cursor = this.#cursor
     if (batch.to.stdout <= cursor.stdout && batch.to.stderr <= cursor.stderr) return
     if (this.#closed) throw RunnerApiError.of('COMMAND_CLOSED')
@@ -132,6 +185,7 @@ export class ExecStream {
       if (!ready) throw RunnerApiError.of('UNAVAILABLE')
     }
     if (this.#closed) throw RunnerApiError.of('COMMAND_CLOSED')
+    this.#tell(batch.raw)
     try {
       await this.#record!({ from: { ...batch.from }, to: { ...batch.to }, events: batch.events })
     } catch (error) {

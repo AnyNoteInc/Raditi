@@ -17,6 +17,7 @@ import { useCallback, useId, useState } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { ContextAddMenu } from './context-add-menu'
 import {
@@ -28,6 +29,7 @@ import {
   contextShownName,
 } from './context-parts'
 import { ContextTextDialog } from './context-text-dialog'
+import { ProjectArtifacts } from './project-artifacts'
 import { contextText } from './project-texts'
 import { ProjectRepositoryRow, useRepositoryWindows, type SignInWay } from './project-repository'
 import type { ProjectDetails } from './project-types'
@@ -71,7 +73,7 @@ export function ProjectContext({ project }: { project: ProjectDetails }) {
           <Typography
             id={titleId}
             component="h2"
-            sx={{ flex: '1 1 auto', fontSize: 15, fontWeight: 600 }}
+            sx={{ flex: '1 1 auto', fontSize: '0.9375rem', fontWeight: 600 }}
           >
             {contextText.title}
           </Typography>
@@ -104,7 +106,7 @@ export function ProjectContext({ project }: { project: ProjectDetails }) {
             </Button>
           </Box>
         ) : files.count === 0 ? (
-          <Typography sx={{ color: 'text.secondary', fontSize: 14 }}>
+          <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
             {contextText.rowEmpty}
           </Typography>
         ) : (
@@ -120,7 +122,7 @@ export function ProjectContext({ project }: { project: ProjectDetails }) {
               gap: 1,
               mx: -1,
               p: 1,
-              borderRadius: '10px',
+              borderRadius: radius(10),
               '&:hover': { bgcolor: 'action.hover' },
               '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
             }}
@@ -138,7 +140,7 @@ export function ProjectContext({ project }: { project: ProjectDetails }) {
                   sx={{
                     flex: '0 1 auto',
                     minWidth: 0,
-                    fontSize: 14,
+                    fontSize: '0.875rem',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
@@ -148,14 +150,14 @@ export function ProjectContext({ project }: { project: ProjectDetails }) {
                 </Box>
                 <Box
                   component="span"
-                  sx={{ flex: 'none', fontSize: 12.5, color: 'text.secondary' }}
+                  sx={{ flex: 'none', fontSize: '0.78125rem', color: 'text.secondary' }}
                 >
                   {contextMeta(file.name, file.kind, file.sizeBytes)}
                 </Box>
               </Box>
             ))}
             {rest > 0 ? (
-              <Box component="span" sx={{ fontSize: 13, color: 'text.secondary' }}>
+              <Box component="span" sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
                 {contextText.more(rest)}
               </Box>
             ) : null}
@@ -166,6 +168,8 @@ export function ProjectContext({ project }: { project: ProjectDetails }) {
           onRetry={uploads.retry}
           onRemove={uploads.remove}
         />
+        {/* Its artifacts are a group of «Контекст» (docs/plan/88-artifacts.md, Ар42). */}
+        <ProjectArtifacts projectId={project.id} />
         {files.count > 0 ? (
           <ContextUsage
             bytes={files.bytes}
@@ -256,7 +260,7 @@ export function ContextDialog({
             m: { sm: 2 },
             border: { sm: 1 },
             borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: '14px' },
+            borderRadius: { xs: 0, sm: radius(14) },
           },
         },
       }}
@@ -264,10 +268,10 @@ export function ContextDialog({
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, p: { xs: 2.5, sm: 3 } }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
           <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-            <Typography id={titleId} component="h2" sx={{ fontSize: 20, fontWeight: 600 }}>
+            <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
               {contextText.title}
             </Typography>
-            <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: 14 }}>
+            <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: '0.875rem' }}>
               {contextText.lead}
             </Typography>
           </Box>
@@ -296,7 +300,11 @@ export function ContextDialog({
         />
 
         <Box component="section" aria-labelledby={listId}>
-          <Typography id={listId} component="h3" sx={{ fontSize: 15, fontWeight: 600, mb: 1 }}>
+          <Typography
+            id={listId}
+            component="h3"
+            sx={{ fontSize: '0.9375rem', fontWeight: 600, mb: 1 }}
+          >
             {contextText.list}
             {files.length > 0 ? (
               <Box component="span" sx={{ ml: 1, color: 'text.secondary', fontWeight: 400 }}>
@@ -311,7 +319,7 @@ export function ContextDialog({
           ) : list.isError ? (
             <Alert severity="error">{contextText.loadFailed}</Alert>
           ) : files.length === 0 ? (
-            <Typography sx={{ color: 'text.secondary', fontSize: 14 }}>
+            <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
               {contextText.empty}
             </Typography>
           ) : (
@@ -342,7 +350,7 @@ export function ContextDialog({
                       <Typography
                         title={file.name}
                         sx={{
-                          fontSize: 14,
+                          fontSize: '0.875rem',
                           overflow: 'hidden',
                           textOverflow: 'ellipsis',
                           whiteSpace: 'nowrap',
@@ -350,7 +358,7 @@ export function ContextDialog({
                       >
                         {name}
                       </Typography>
-                      <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+                      <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
                         {contextMeta(file.name, file.kind, file.sizeBytes)} ·{' '}
                         {contextText.added(file.createdAt)}
                       </Typography>

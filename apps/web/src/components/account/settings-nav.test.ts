@@ -12,25 +12,31 @@ const active = (pathname: string, entries: readonly SettingsNavEntry[] = everySe
   activeSettingsEntry(pathname, entries)?.href
 
 describe('settings navigation', () => {
-  it('declares the six sections in sidebar order', () => {
+  it('declares the nine sections in sidebar order', () => {
     expect(settingsNav.map(({ href, label, icon }) => [href, label, icon])).toEqual([
       ['/settings', 'Общее', 'settings'],
+      ['/settings/appearance', 'Оформление', 'palette'],
       ['/settings/plans', 'Тарифы', 'plans'],
       ['/settings/billing', 'Оплата', 'payment'],
       ['/settings/usage', 'Использование', 'usage'],
       ['/settings/variables', 'Переменные', 'lock'],
-      ['/settings/skills', 'Навыки агента', 'brain'],
+      ['/settings/skills', 'Навыки', 'bulb'],
+      ['/settings/connections', 'Подключения', 'globe'],
+      ['/settings/builtin-mcp', 'Встроенные MCP', 'layers'],
     ])
   })
 
   it('shows only the sections whose pages exist', () => {
     expect(settingsNav.filter((entry) => entry.enabled).map((entry) => entry.label)).toEqual([
       'Общее',
+      'Оформление',
       'Тарифы',
       'Оплата',
       'Использование',
       'Переменные',
-      'Навыки агента',
+      'Навыки',
+      'Подключения',
+      'Встроенные MCP',
     ])
   })
 })
@@ -43,6 +49,7 @@ describe('activeSettingsEntry', () => {
     ['/settings/billing', '/settings/billing'],
     ['/settings/billing/return', '/settings/billing'],
     ['/settings/usage', '/settings/usage'],
+    ['/settings/appearance', '/settings/appearance'],
   ])('takes %s as a page of %s', (pathname, href) => {
     expect(active(pathname)).toBe(href)
   })

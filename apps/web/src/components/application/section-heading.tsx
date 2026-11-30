@@ -6,6 +6,8 @@ import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import { useId, useState } from 'react'
 
+import { motionMs } from '@/lib/look'
+
 import { AppIcon } from './app-icon'
 
 /**
@@ -13,7 +15,7 @@ import { AppIcon } from './app-icon'
  * one on a phone for both. 22 px there: «Запланированные» is 302 px at 26 px
  * of the heading face, over the line a phone of 375 px leaves beside the rail.
  */
-export const sectionTitleSize = { xs: 22, sm: 26, md: 30 } as const
+export const sectionTitleSize = { xs: '1.375rem', sm: '1.625rem', md: '1.875rem' } as const
 
 /** The name of «i» beside the title. */
 export const sectionAboutLabel = 'Что это за раздел'
@@ -48,7 +50,7 @@ export function SectionHeading({ title, about }: { title: string; about: string 
         onClose={() => setOpen(false)}
         disableTouchListener
         slotProps={{
-          tooltip: { sx: { maxWidth: 360, p: 1.5, fontSize: 13, lineHeight: 1.45 } },
+          tooltip: { sx: { maxWidth: 360, p: 1.5, fontSize: '0.8125rem', lineHeight: 1.45 } },
         }}
       >
         <Typography
@@ -77,7 +79,7 @@ export function SectionHeading({ title, about }: { title: string; about: string 
                 textDecorationThickness: '1.5px',
                 textUnderlineOffset: '6px',
                 textDecorationColor: 'transparent',
-                transition: 'color 150ms ease, text-decoration-color 150ms ease',
+                transition: `color ${motionMs(150)} ease, text-decoration-color ${motionMs(150)} ease`,
                 '&:hover': { color: 'primary.main', textDecorationColor: 'currentColor' },
                 '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
               }}

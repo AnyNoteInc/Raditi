@@ -6,12 +6,14 @@ import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
+import { lockedSlotProps } from '@repo/ui/components'
 import { useMutation, useQueryClient, type UseMutationOptions } from '@tanstack/react-query'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 import { hardNavigate } from '@/lib/hard-navigate'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { billingErrorText, domainCodeOf, type BillingCallError } from './error-text'
 
@@ -182,6 +184,7 @@ export function PaymentDialog({
       aria-describedby={descriptionId}
       maxWidth={false}
       slotProps={{
+        ...lockedSlotProps,
         paper: {
           sx: {
             width: '100%',
@@ -190,7 +193,7 @@ export function PaymentDialog({
             p: 3,
             border: 1,
             borderColor: 'divider',
-            borderRadius: '14px',
+            borderRadius: radius(14),
           },
         },
       }}
@@ -198,7 +201,7 @@ export function PaymentDialog({
       <Typography
         component="h2"
         id={titleId}
-        sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}
+        sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}
       >
         {title}
       </Typography>

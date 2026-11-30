@@ -9,12 +9,14 @@
 import assert from 'node:assert/strict'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 
 import { turnResultSchema } from '@repo/domain'
 
 import { dockerCommand } from '../../../infra/dev/llm-verify/cli.mjs'
 import { SYNTHETIC_MCP_MARKER } from '../../../infra/dev/llm-verify/fake-subscriptions.mjs'
 import {
+  isCompactionRequest,
   SYNTHETIC_ZAI_KEY,
   SYNTHETIC_ZAI_MARKER,
   SYNTHETIC_ZAI_ROTATED_KEY,
@@ -46,6 +48,7 @@ import {
   ZAI_BACKEND as BACKEND,
   ZAI_MODEL as MODEL,
   ZAI_OFFERS,
+  ZAI_STAND_RATES,
   zaiDirectEnvironment,
   zaiLogin,
   zaiOperator,
@@ -209,11 +212,6 @@ export async function verifyZai(ctx) {
   assert.equal(throughProxy.code, 0, `The proxied turn failed with exit ${throughProxy.code}`)
   assert.deepEqual(throughProxy.result, proxiedResult)
   assert.equal(throughProxy.provider.length, 1)
-  // The stand's proxy logs a tunnel when it ends, and a tunnel ends with its exchange: the
-  // probe that wrote the windows and the generation, and no other.
-  await eventually(async () => (await proxyTunnels()) >= 2).catch(() =>
-    assert.fail('The proxy has not ended the tunnels of the probe and of the generation'),
-  )
   await settled(proxied, 1)
   await revoke(proxied)
   passed(
@@ -222,10 +220,19 @@ export async function verifyZai(ctx) {
 
   setStage('driver-prepared OpenCode turns on the direct path')
   await direct()
-  // Both tunnels of the role that had the proxy have ended and are in the log of the proxy:
-  // from here on none opens.
+  // The stand's proxy logs a tunnel when it ends. The role keeps the connection of a complete
+  // answer for the next call of the same account (docs/plan/94), so the tunnels of the role that
+  // had the proxy end with it: the probe that wrote the windows and the generation share one, or
+  // have one each when the probe's expired before the turn — and no other. From here none opens.
+  await eventually(async () => (await proxyTunnels()) >= 1).catch(() =>
+    assert.fail('The proxy has not ended the tunnels of the probe and of the generation'),
+  )
+  await sleep(1_000)
   const tunnels = await proxyTunnels()
-  assert.equal(tunnels, 2, 'The proxied role opened another tunnel than its probe and its turn')
+  assert.ok(
+    tunnels >= 1 && tunnels <= 2,
+    'The proxied role opened another tunnel than its probe and its turn',
+  )
   const first = await issued()
   const firstResult = resultFor('B13 OpenCode exec', ['zai-first.txt', 'zai-second.txt'])
   await zai({
@@ -263,7 +270,7 @@ export async function verifyZai(ctx) {
     // The profile of the turn key, not the CLI: the driver's configuration names no level.
     assert.equal(body.reasoning_effort, 'high')
     assert.deepEqual(body.thinking, { type: 'enabled', clear_thinking: false })
-    assert.ok(body.max_tokens <= 32_000)
+    assert.ok(body.max_tokens <= 65_536)
     assert.equal(body.stream, true)
     assert.equal(body.stream_options?.include_usage, true)
     assert.ok(
@@ -334,8 +341,9 @@ export async function verifyZai(ctx) {
   await settled(first, 4)
   passed('driver-prepared OpenCode resume from the two session files alone')
 
-  // A step that reports the context as nearly full makes the CLI ask for a compaction: a
-  // request of its own shape, without tools, which the body policy must let through.
+  // A step that reports the context as nearly full makes the CLI ask for a compaction: on
+  // OpenCode 2.4.2 a request with its tools and the template of the summary, which the body
+  // policy must let through; the fake answers it in the template (`isCompactionRequest`).
   const compactResult = resultFor('B13 OpenCode compaction')
   await zai({
     scenario: {
@@ -349,9 +357,10 @@ export async function verifyZai(ctx) {
   const compact = await runTurn({ turn: first, prompt: 'Run the synthetic step, then answer.' })
   assert.equal(compact.code, 0, `The turn with a compaction failed with exit ${compact.code}`)
   assert.deepEqual(compact.result, compactResult)
-  const compaction = compact.provider.filter((request) => request.body.tools === undefined)
+  const compaction = compact.provider.filter((request) =>
+    isCompactionRequest(request.body.messages ?? []),
+  )
   assert.equal(compaction.length, 1, 'The CLI sent no compaction request')
-  assert.equal(compaction[0].body.tool_choice, undefined)
   assert.equal(compaction[0].status, 200)
   assert.equal(compaction[0].body.reasoning_effort, 'high')
   assert.equal(compact.provider.length, 3)
@@ -387,7 +396,10 @@ export async function verifyZai(ctx) {
     ['site_info'],
   )
   assert.deepEqual(
-    beside.events.filter((event) => event.type === 'tool_call'),
+    // The operator-only details of plan 101 (С1) — a duration, a host — are not compared.
+    beside.events
+      .filter((event) => event.type === 'tool_call')
+      .map(({ type, tool, ok }) => ({ type, tool, ok })),
     [{ type: 'tool_call', tool: 'site_info', ok: true }],
   )
   // The sentence reached the platform as a message of its own; the result is the last one.
@@ -480,6 +492,75 @@ export async function verifyZai(ctx) {
     'final gateway refusals (budget, revoked key, foreign model, profile level, account): one request, exit 1 within 10 s',
   )
 
+  setStage('the profile that sees images (docs/plan/88-artifacts.md, Ар32)')
+  // The seeds bring it switched off and without a rate (the owner approves its numbers): the
+  // stand gives it the synthetic rate of the stand, on its disposable database alone.
+  const plan = await db.llmProvider.findUniqueOrThrow({ where: { slug: ZAI_OFFERS.plan.backend } })
+  const flash = await db.llmModel.findFirstOrThrow({
+    where: { providerId: plan.id, slug: 'glm-5.3-flash-low' },
+  })
+  assert.partialDeepStrictEqual(flash, { providerModelId: 'glm-5.3-flash', enabled: false })
+  const blind = await issued()
+  assert.equal(blind.values.visionModel, undefined, 'A key saw images with the profile off')
+  await revoke(blind)
+  await db.llmModelPrice.create({
+    data: {
+      modelId: flash.id,
+      effectiveFrom: new Date(Date.now() - 60_000),
+      ...ZAI_STAND_RATES,
+      sourceUrl: 'https://synthetic.invalid/b13-vision-rates',
+    },
+  })
+  await db.llmModel.update({ where: { id: flash.id }, data: { enabled: true } })
+  const seeing = await issued()
+  assert.equal(seeing.values.visionModel, 'glm-5.3-flash')
+  assert.partialDeepStrictEqual(await keyRow(seeing), {
+    visionModelId: flash.id,
+    visionReasoningEffort: 'low',
+  })
+  const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//2Q=='
+  const pictured = (model) => ({
+    ...zaiForms.body(),
+    model,
+    messages: [
+      { role: 'user', content: 'Look at the frame.' },
+      {
+        role: 'user',
+        content: [
+          { type: 'text', text: 'The strip:' },
+          { type: 'image_url', image_url: { url: jpeg } },
+        ],
+      },
+    ],
+  })
+  await zai({ scenario: { scenario: 'text' } })
+  const looked = await roleRequest(seeing, { body: pictured('glm-5.3-flash') })
+  assert.equal(looked.status, 200, await looked.clone().text())
+  await looked.arrayBuffer()
+  const [lookCall] = await settled(seeing, 1)
+  assert.equal(lookCall.modelId, flash.id, 'The call of the helper is not counted as its model')
+  const sentToZai = (await zai()).requests
+    .filter((request) => request.path === ZAI_OFFERS.plan.providerPath)
+    .at(-1)
+  assert.equal(sentToZai.body.model, 'glm-5.3-flash')
+  assert.equal(sentToZai.body.reasoning_effort, 'low')
+  assert.deepEqual(sentToZai.body.messages[1].content[1], {
+    type: 'image_url',
+    image_url: { url: jpeg },
+  })
+  // The main model of the same key never takes a picture.
+  const mainPicture = await roleRequest(seeing, { body: pictured(MODEL) })
+  assert.equal(mainPicture.status, 400)
+  assert.deepEqual(
+    (({ code, field }) => ({ code, field }))(JSON.parse(await mainPicture.text()).error),
+    { code: 'raditi_policy', field: 'messages[].content[].image_url' },
+  )
+  await revoke(seeing)
+  await db.llmModel.update({ where: { id: flash.id }, data: { enabled: false } })
+  passed(
+    'the profile that sees images: off and without a rate no key has it; on, the key carries it, a picture goes to its model at the level low, priced and counted as it, and the main model of the key is refused a picture',
+  )
+
   setStage('refusals of the provider by its codes')
   for (const [code, status, refusal, logged] of [
     [1211, 400, 'profile', 'zai_1211'],
@@ -541,7 +622,8 @@ export async function verifyZai(ctx) {
     await zai({ scenario })
     const outcome = await refused(turn)
     assert.equal(outcome.provider.length, 1, `${scenario.scenario}: asked again`)
-    assert.equal(JSON.parse(refusals.at(-1).stream).code, 'raditi_account')
+    // OpenCode 2.4.2 keeps the gateway's error as it came, inside its envelope.
+    assert.equal(JSON.parse(refusals.at(-1).stream).error.code, 'raditi_account')
     assert.equal((await keyRow(turn)).lastRefusal, 'account')
     await revoke(turn)
   }

@@ -33,6 +33,7 @@ import {
   writeFile,
 } from 'node:fs/promises'
 import http from 'node:http'
+import http2 from 'node:http2'
 import https from 'node:https'
 import { connect, createServer } from 'node:net'
 import { networkInterfaces, tmpdir } from 'node:os'
@@ -308,6 +309,39 @@ function request(url, { method = 'GET', headers = {}, host, port, servername, ca
 }
 
 /** The error code of a TCP connection attempt, or 'connected'. */
+/**
+ * A GET over HTTP/2 (spike 8 of plan 88: the access log must drop the query of an h2 request too),
+ * or one the client abandons right after sending (`abort`): the status, or null for the abandoned.
+ */
+function h2Get({ host, port, servername, ca, path, abort = false }) {
+  return new Promise((resolve, reject) => {
+    const session = http2.connect(`https://${servername}:${port}`, {
+      ca,
+      servername,
+      createConnection: () => tls.connect({ host, port, servername, ca, ALPNProtocols: ['h2'] }),
+    })
+    session.on('error', (error) => (abort ? resolve(null) : reject(error)))
+    const stream = session.request({ ':method': 'GET', ':path': path })
+    if (abort) {
+      stream.on('error', () => {})
+      setTimeout(() => {
+        stream.close(http2.constants.NGHTTP2_CANCEL)
+        session.destroy()
+        resolve(null)
+      }, 50)
+      return
+    }
+    let status = 0
+    stream.on('response', (headers) => (status = Number(headers[':status'])))
+    stream.on('data', () => {})
+    stream.on('end', () => {
+      session.close()
+      resolve(status)
+    })
+    stream.on('error', reject)
+  })
+}
+
 function tcpConnect(host, port) {
   return new Promise((resolve) => {
     const socket = connect({ host, port, timeout: 5000 })
@@ -910,10 +944,18 @@ try {
       await edge(name, '/api/auth/reset-password/TOKENPATH123')
     await edge(DOMAIN, '/api/auth/verify-email?token=TOKENQUERY123')
     await edge(DOMAIN, '/api/health?probe=verify-edge')
+    // The page of a link to an artifact (plan 88, Ар33; spike 8): over HTTP/2 and abandoned by the
+    // client, the query stays out of the log as well.
+    const h2 = { host: edgeHost, port: PORTS.https, servername: DOMAIN, ca }
+    assert.ok((await h2Get({ ...h2, path: '/a?k=TOKENHTWO123' })) > 0, 'no answer over HTTP/2')
+    await h2Get({ ...h2, path: '/a?k=TOKENABORT123', abort: true })
     await sleep(1000)
     const logs = (await compose(['logs', 'traefik'])).stdout
     // assert.ok, not assert.match: a failure must not print the whole log
-    assert.ok(!/TOKENPATH123|TOKENQUERY123|probe=verify-edge/.test(logs), 'a token is logged')
+    assert.ok(
+      !/TOKENPATH123|TOKENQUERY123|probe=verify-edge|TOKENHTWO123|TOKENABORT123/.test(logs),
+      'a token is logged',
+    )
     assert.ok(/"RequestPath":"\/api\/health"/.test(logs), 'the access log is not written')
     assert.ok(/"RequestPath":"\/api\/auth\/verify-email"/.test(logs), 'the path is not logged')
   })
@@ -1295,7 +1337,7 @@ try {
     },
   )
   await check(
-    '25. a body within the edge limit reaches web, and so does a 5 MiB avatar upload',
+    '25. a body within the edge limit reaches web, and so do a 5 MiB avatar and a 10 MiB background upload',
     async () => {
       // No session and no captcha answer: each answer below is web's own.
       const signIn = await post(
@@ -1338,10 +1380,30 @@ try {
         assert.match(JSON.parse(avatar.body).message, /^Войдите в аккаунт/)
         assert.equal(avatar.headers['x-content-type-options'], 'nosniff')
       }
+      // A background picture of the cabinet (docs/plan/109-appearance.md, §E.8): up to 10 MiB.
+      const picture = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="photo.png"\r\nContent-Type: image/png\r\n\r\n`,
+        ),
+        Buffer.alloc(10 * 1024 * 1024, 0x61),
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ])
+      for (const chunked of [false, true]) {
+        const background = await post('/api/appearance/images', picture, {
+          chunked,
+          headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        })
+        assert.equal(
+          background.status,
+          401,
+          `background upload, chunked: ${chunked}: ${background.status} ${background.body.slice(0, 80)}`,
+        )
+        assert.match(JSON.parse(background.body).message, /^Войдите в аккаунт/)
+      }
     },
   )
   await check(
-    '25b. a GET to the API and the avatar upload never take the buffered router',
+    '25b. a GET to the API and the avatar and background uploads never take the buffered router',
     async () => {
       // The buffer holds the whole answer back, and the task's SSE stream is a GET to the API.
       await edge(DOMAIN, '/api/health')
@@ -1362,6 +1424,7 @@ try {
       ]
       assert.deepEqual(routers('GET', '/api/health'), ['web@file'])
       assert.deepEqual(routers('POST', '/api/profile/avatar'), ['web@file'])
+      assert.deepEqual(routers('POST', '/api/appearance/images'), ['web@file'])
       assert.deepEqual(routers('POST', '/api/auth/sign-in/email'), ['web-api-body@file'])
     },
   )

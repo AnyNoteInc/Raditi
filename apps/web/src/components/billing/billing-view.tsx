@@ -7,10 +7,12 @@ import Divider from '@mui/material/Divider'
 import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
+import { LockedSurface } from '@repo/ui/components'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC, useTRPCClient } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { pageHeading, surface } from './billing-surface'
 import { PaymentHistory } from './payment-history'
@@ -48,7 +50,7 @@ export function BillingView() {
   }
 
   return (
-    <Box>
+    <LockedSurface>
       <Typography component="h1" sx={pageHeading}>
         Оплата
       </Typography>
@@ -75,7 +77,7 @@ export function BillingView() {
         </Alert>
       ) : !overview.data || !history.data ? (
         <Box role="status" aria-label="Загрузка оплаты">
-          <Skeleton variant="rounded" height={360} sx={{ mt: 4, borderRadius: '14px' }} />
+          <Skeleton variant="rounded" height={360} sx={{ mt: 4, borderRadius: radius(14) }} />
         </Box>
       ) : (
         <Stack divider={<Divider />} sx={{ ...surface, mt: 4 }}>
@@ -90,6 +92,6 @@ export function BillingView() {
           />
         </Stack>
       )}
-    </Box>
+    </LockedSurface>
   )
 }

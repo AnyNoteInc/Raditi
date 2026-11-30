@@ -1,6 +1,8 @@
 'use client'
 
 import Box from '@mui/material/Box'
+import Checkbox from '@mui/material/Checkbox'
+import FormControlLabel from '@mui/material/FormControlLabel'
 import IconButton from '@mui/material/IconButton'
 import ListItemIcon from '@mui/material/ListItemIcon'
 import Menu from '@mui/material/Menu'
@@ -15,6 +17,7 @@ import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { moveText } from '@/components/projects/project-texts'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { callErrorText, isNotFound } from './call-error'
 import { chatHref, CHATS_HREF } from './chat-address'
@@ -31,6 +34,9 @@ const TITLE_LIMIT = 120
  * change of a chat makes them all read again.
  */
 export const dialogListKey = ['chat', 'dialogs'] as const
+
+/** The chat the list's folders read (`task.get`): the page puts it there as it opens (P33.4). */
+export const dialogChatKey = (taskId: string | null) => [...dialogListKey, 'chat', taskId] as const
 
 /**
  * «Закрепить» and «В архив» of a chat (ВВ21): the press, then every read of the list again. A
@@ -119,7 +125,7 @@ export function DialogMenuButton({
         onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { borderRadius: '12px', minWidth: 200 } } }}
+        slotProps={{ paper: { sx: { borderRadius: radius(12), minWidth: 200 } } }}
       >
         {/* The height of an item is given by breakpoint: MUI lets a menu item shrink to its
             content from `sm` up by a media query of its own, which wins over a plain value — an
@@ -130,7 +136,7 @@ export function DialogMenuButton({
               setAnchor(null)
               pin.onToggle()
             }}
-            sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+            sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="pin" size={18} />
@@ -144,7 +150,7 @@ export function DialogMenuButton({
               setAnchor(null)
               archive.onToggle()
             }}
-            sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+            sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="archive" size={18} />
@@ -158,7 +164,7 @@ export function DialogMenuButton({
               setAnchor(null)
               project.onMove()
             }}
-            sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+            sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="projects" size={18} />
@@ -172,7 +178,7 @@ export function DialogMenuButton({
               setAnchor(null)
               project.onTakeOut()
             }}
-            sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+            sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="close" size={18} />
@@ -185,7 +191,7 @@ export function DialogMenuButton({
             setAnchor(null)
             onRename()
           }}
-          sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+          sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
         >
           <ListItemIcon>
             <AppIcon name="pencil" size={18} />
@@ -197,7 +203,7 @@ export function DialogMenuButton({
             setAnchor(null)
             onRemove()
           }}
-          sx={{ minHeight: { xs: 44 }, fontSize: 14, color: 'error.main' }}
+          sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem', color: 'error.main' }}
         >
           <ListItemIcon sx={{ color: 'inherit' }}>
             <AppIcon name="trash" size={18} />
@@ -291,11 +297,12 @@ export function RenameField({
           px: 1,
           border: 1,
           borderColor: 'divider',
-          borderRadius: '8px',
+          borderRadius: radius(8),
           bgcolor: 'background.paper',
           color: 'text.primary',
           font: 'inherit',
-          fontSize,
+          // In rem, so that «Размер текста» reaches the field (plan 109, §A.10).
+          fontSize: `${fontSize / 16}rem`,
           outline: 'none',
           '&:focus-visible': { borderColor: 'text.primary' },
         }}
@@ -310,9 +317,10 @@ export function RenameField({
 }
 
 /**
- * «Удалить чат?»: what the deletion leads to and two buttons. The deleted dialog leaves the list;
- * the page of it, when it is the one open, goes to the root of «Чаты». A dialog already gone (another
- * tab deleted it) counts as deleted.
+ * «Удалить чат?»: what the deletion leads to, the box «Удалить и артефакты этого чата» (checked
+ * as it opens: the artifacts the chat made go into the trash of artifacts with it) and two buttons.
+ * The deleted dialog leaves the list; the page of it, when it is the one open, goes to the root of
+ * «Чаты». A dialog already gone (another tab deleted it) counts as deleted.
  */
 export function RemoveDialogConfirm({
   taskId,
@@ -329,11 +337,12 @@ export function RemoveDialogConfirm({
   const pathname = usePathname()
   const remove = useMutation(trpc.task.remove.mutationOptions())
   const [error, setError] = useState<string | null>(null)
+  const [withArtifacts, setWithArtifacts] = useState(true)
 
   async function confirm() {
     setError(null)
     try {
-      await remove.mutateAsync({ taskId })
+      await remove.mutateAsync({ taskId, withArtifacts })
     } catch (failure) {
       if (!isNotFound(failure)) {
         setError(callErrorText(failure))
@@ -343,17 +352,22 @@ export function RemoveDialogConfirm({
     void queryClient.invalidateQueries({ queryKey: dialogListKey })
     // Credits the dialog held came back.
     void queryClient.invalidateQueries({ queryKey: trpc.billing.usage.queryKey() })
-    onClose()
+    if (withArtifacts)
+      void queryClient.invalidateQueries({ queryKey: trpc.artifact.list.pathKey() })
+    close()
     if (pathname.toLowerCase() === chatHref(taskId).toLowerCase()) router.replace(CHATS_HREF)
+  }
+
+  function close() {
+    setError(null)
+    setWithArtifacts(true)
+    onClose()
   }
 
   return (
     <ConfirmDialog
       open={open}
-      onClose={() => {
-        setError(null)
-        onClose()
-      }}
+      onClose={close}
       title={dialogMenuText.removeTitle}
       busy={remove.isPending}
       error={error}
@@ -363,6 +377,25 @@ export function RemoveDialogConfirm({
       onConfirm={() => void confirm()}
     >
       <Typography sx={{ mt: 1.5 }}>{nbsp(dialogMenuText.removeBody)}</Typography>
+      <FormControlLabel
+        sx={{ mt: 1, alignItems: 'flex-start' }}
+        disabled={remove.isPending}
+        control={
+          <Checkbox
+            checked={withArtifacts}
+            onChange={(event) => setWithArtifacts(event.target.checked)}
+            sx={{ mt: -1 }}
+          />
+        }
+        label={
+          <Box>
+            <Typography>{dialogMenuText.removeArtifacts}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              {nbsp(dialogMenuText.removeArtifactsHint)}
+            </Typography>
+          </Box>
+        }
+      />
     </ConfirmDialog>
   )
 }

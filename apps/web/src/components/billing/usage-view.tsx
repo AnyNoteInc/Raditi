@@ -7,6 +7,7 @@ import Divider from '@mui/material/Divider'
 import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
+import { LockedSurface } from '@repo/ui/components'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 
@@ -14,6 +15,7 @@ import { AppIcon } from '@/components/application/app-icon'
 import { formatCount } from '@/lib/count'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { pageHeading, sectionHeading, sectionPadding, surface } from './billing-surface'
 import type {
@@ -69,7 +71,7 @@ import {
 
 const PLANS_PATH = '/settings/plans'
 
-const subHeading = { fontSize: 15, fontWeight: 500, lineHeight: 1.4 } as const
+const subHeading = { fontSize: '0.9375rem', fontWeight: 500, lineHeight: 1.4 } as const
 
 const tariffState = ({
   status,
@@ -94,7 +96,7 @@ function Notice({ children }: { children: ReactNode }) {
       severity="error"
       variant="outlined"
       icon={<AppIcon name="warning" />}
-      sx={{ mt: 3, borderRadius: '12px' }}
+      sx={{ mt: 3, borderRadius: radius(12) }}
     >
       <Typography variant="body2" sx={{ lineHeight: 1.5 }}>
         {children}
@@ -168,7 +170,7 @@ function Legend({ entries }: { entries: readonly { tone: MeterTone; text: string
         mt: 1.5,
         p: 0,
         listStyle: 'none',
-        fontSize: 14,
+        fontSize: '0.875rem',
         lineHeight: 1.45,
       }}
     >
@@ -280,7 +282,7 @@ function Credits({
         <Box
           component="span"
           sx={{
-            fontSize: 56,
+            fontSize: '3.5rem',
             fontWeight: 600,
             lineHeight: 1,
             letterSpacing: '-0.03em',
@@ -403,7 +405,7 @@ function Tile({
         <Typography
           sx={{
             mt: 0.75,
-            fontSize: 28,
+            fontSize: '1.75rem',
             fontWeight: 600,
             lineHeight: 1.2,
             letterSpacing: '-0.02em',
@@ -412,7 +414,7 @@ function Tile({
           {nbsp(formatCount(figure.value))}{' '}
           <Box
             component="span"
-            sx={{ color: 'text.secondary', fontSize: 16, fontWeight: 400, letterSpacing: 0 }}
+            sx={{ color: 'text.secondary', fontSize: '1rem', fontWeight: 400, letterSpacing: 0 }}
           >
             {nbsp(figure.unit)}
           </Box>
@@ -614,7 +616,7 @@ export function UsageView() {
   const offer = data && canBuyPack(data) ? data.packOnSale : null
 
   return (
-    <Box>
+    <LockedSurface>
       <Typography component="h1" sx={pageHeading}>
         Использование
       </Typography>
@@ -643,7 +645,7 @@ export function UsageView() {
           </Alert>
         ) : !data ? (
           <Box role="status" aria-label="Загрузка использования">
-            <Skeleton variant="rounded" height={520} sx={{ mt: 4, borderRadius: '14px' }} />
+            <Skeleton variant="rounded" height={520} sx={{ mt: 4, borderRadius: radius(14) }} />
           </Box>
         ) : data.subscription === null || data.tariff === null ? (
           <Stack divider={<Divider />} sx={{ ...surface, mt: 4 }}>
@@ -689,6 +691,6 @@ export function UsageView() {
           }}
         />
       ) : null}
-    </Box>
+    </LockedSurface>
   )
 }

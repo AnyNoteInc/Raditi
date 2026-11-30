@@ -1,3 +1,5 @@
+import { FONT_STACKS } from './font-stacks.ts'
+
 /** Vivid orange and amber share warm neutrals across the landing and both colour schemes. */
 export const brandColors = {
   paper: '#FFF8EC',
@@ -139,11 +141,13 @@ export const brandCssVariables = Object.fromEntries(
 ) as Record<`--raditi-${string}`, string>
 
 /**
- * apps/web defines the variables for its self-hosted fonts. Each `var()` has its own fallback: a
- * `var()` without one makes the whole declaration invalid when the variable is missing.
+ * The fonts of the cabinet follow the account's appearance through `--look-font-*` (plan 109),
+ * which CssBaseline declares from `FONT_STACKS`. Where no theme declares them — the landing, an
+ * error boundary — the fallback is the platform's own stack. apps/web defines the variables for
+ * its self-hosted fonts.
  */
 export const fontFamilies = {
-  body: 'var(--font-golos, "Golos Text"), "Segoe UI", "Helvetica Neue", Arial, sans-serif',
-  heading: 'var(--font-unbounded, "Unbounded"), Verdana, sans-serif',
-  mono: 'var(--font-jetbrains, "JetBrains Mono"), ui-monospace, Menlo, monospace',
+  body: `var(--look-font-body, ${FONT_STACKS.golos})`,
+  heading: `var(--look-font-heading, ${FONT_STACKS.unbounded})`,
+  mono: `var(--look-font-mono, ${FONT_STACKS['jetbrains-mono']})`,
 } as const

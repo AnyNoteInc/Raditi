@@ -11,13 +11,19 @@ export type SettingsNavEntry = {
 /** The sections of `/settings` in sidebar order. */
 export const settingsNav: readonly SettingsNavEntry[] = [
   { href: '/settings', label: 'Общее', icon: 'settings', enabled: true },
+  // The look of the cabinet of the account (docs/plan/109-appearance.md, §E.7).
+  { href: '/settings/appearance', label: 'Оформление', icon: 'palette', enabled: true },
   { href: '/settings/plans', label: 'Тарифы', icon: 'plans', enabled: true },
   { href: '/settings/billing', label: 'Оплата', icon: 'payment', enabled: true },
   { href: '/settings/usage', label: 'Использование', icon: 'usage', enabled: true },
   // The variables every chat of the workspace gets (docs/plan/83-remove-projects.md, БП4).
   { href: '/settings/variables', label: 'Переменные', icon: 'lock', enabled: true },
-  // The MCP servers of the agent of every chat of the workspace (plan 81; plan 83, БП11).
-  { href: '/settings/skills', label: 'Навыки агента', icon: 'brain', enabled: true },
+  // The skills of the account: folders with SKILL.md (docs/plan/97-skills.md, Нв21).
+  { href: '/settings/skills', label: 'Навыки', icon: 'bulb', enabled: true },
+  // The MCP servers of the agent of every chat of the workspace (plan 81; plan 83, БП11; Нв21).
+  { href: '/settings/connections', label: 'Подключения', icon: 'globe', enabled: true },
+  // The built-in servers of Радити with their switches (docs/plan/99-vk-community.md, ВК15).
+  { href: '/settings/builtin-mcp', label: 'Встроенные MCP', icon: 'layers', enabled: true },
 ]
 
 /**

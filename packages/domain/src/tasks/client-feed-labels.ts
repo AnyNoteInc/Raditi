@@ -22,6 +22,7 @@ import type {
   FeedStep,
   TaskWaitingReason,
 } from './client-feed.ts'
+import type { FeedFailureCode } from './client-feed-failures.ts'
 import type { TaskStatus } from './task-status.ts'
 import {
   repoActionText,
@@ -29,6 +30,23 @@ import {
   type RepoActionKind,
   type RepoActionState,
 } from '../repo/feed.ts'
+import { vkRefusalText } from '../vk/errors.ts'
+import type { AppearanceArea } from '../appearance/feed.ts'
+import { backgroundKindNames, motionPresetNames, patternNames } from '../appearance/catalog.ts'
+import { appearancePresets } from '../appearance/presets.ts'
+import type {
+  AppearancePresetId,
+  AppearanceScheme,
+  BackgroundKind,
+  MotionPresetId,
+  PatternId,
+} from '../appearance/schema.ts'
+import type { VkActionKind, VkActionState } from '../vk/feed.ts'
+import type { MailLeftReason } from '../agent-mail/feed.ts'
+
+export type { MailLeftReason, VkActionKind, VkActionState }
+// The line of the platform below an answer (`feed.facts`, plan 101, С2): its words live with it.
+export { feedFactsText } from './feed-facts.ts'
 
 /**
  * What the platform itself says in a dialog — the catalogue the feed design calls
@@ -381,6 +399,50 @@ export function feedRepoActionText(row: { kind: RepoActionKind; state: RepoActio
   return `${repoActionText(row, null)}.`
 }
 
+/** The card of a VK proposal (`feed.vk_proposal`, docs/plan/99-vk-community.md, §3.3). */
+export function feedVkProposalText(row: {
+  kind: VkActionKind
+  community: string
+  publishAt?: string | null
+}): string {
+  if (row.kind === 'reply')
+    return `Агент подготовил ответ на комментарий в группе «${row.community}»`
+  return row.publishAt
+    ? `Агент подготовил отложенную запись для группы «${row.community}»`
+    : `Агент подготовил запись для группы «${row.community}»`
+}
+
+const vkActionDone: Readonly<Record<VkActionKind, string>> = Object.freeze({
+  post: 'Запись опубликована во ВКонтакте',
+  reply: 'Ответ опубликован во ВКонтакте',
+})
+
+/** What the button of a VK card did (`feed.vk_action`). */
+export function feedVkActionText(row: {
+  kind: VkActionKind
+  state: VkActionState
+  publishAt?: string | undefined
+  error?: string | undefined
+}): string {
+  switch (row.state) {
+    case 'queued':
+    case 'running':
+      return 'Публикуем во ВКонтакте…'
+    case 'done':
+      return row.publishAt ? 'Запись запланирована во ВКонтакте.' : `${vkActionDone[row.kind]}.`
+    case 'lost':
+      return row.kind === 'reply'
+        ? 'Не знаем, вышел ли ответ: ВКонтакте не ответил. Проверьте комментарии, прежде чем отвечать снова.'
+        : 'Не знаем, вышла ли запись: ВКонтакте не ответил. Проверьте группу, прежде чем публиковать снова.'
+    case 'failed': {
+      const reason = row.error === undefined ? null : vkRefusalText(row.error)
+      return reason === null
+        ? 'Не получилось опубликовать во ВКонтакте.'
+        : `Не опубликовано: ${reason}.`
+    }
+  }
+}
+
 /**
  * The title of the card of a scheduled task the agent changed at the end of its turn
  * (`feed.schedule_change`, docs/plan/82-scheduled-tasks.md, Зп35).
@@ -420,6 +482,31 @@ export const feedScheduleLeftReasonText: Readonly<Record<ScheduleLeftReason, str
 export const feedScheduleLeftText = (row: { reason: ScheduleLeftReason }): string =>
   `Задачу не удалось сохранить: ${feedScheduleLeftReasonText[row.reason]}`
 
+/**
+ * An email the agent sent to the chat author (`feed.mail_sent`, docs/plan/107-agent-mail.md, Пч5):
+ * never the address — it is always the author's own verified email.
+ */
+export const feedMailSentTitle = 'Письмо уходит на вашу почту'
+
+/** The row in one line, for a note and a channel: «Письмо «Отчёт» уходит на вашу почту.» */
+export const feedMailSentText = (row: { subject: string }): string =>
+  `Письмо «${row.subject}» уходит на вашу почту.`
+
+/** Why a reserved email was not sent (`feed.mail_left`, Пч4): never its words. */
+export const feedMailLeftReasonText: Readonly<Record<MailLeftReason, string>> = Object.freeze({
+  secret: 'в письме нашлись данные, похожие на пароль или ключ',
+  unverified: 'почта не подтверждена — подтвердите её в настройках аккаунта',
+  limit: 'исчерпан суточный лимит писем',
+  off: 'отправка писем выключена в разделе настроек «Встроенные MCP»',
+  failed: 'ответ агента оборвался или произошла ошибка',
+})
+
+export const feedMailLeftTitle = 'Письмо не отправлено'
+
+/** «Письмо не отправлено: <причина>.» */
+export const feedMailLeftText = (row: { reason: MailLeftReason }): string =>
+  `${feedMailLeftTitle}: ${feedMailLeftReasonText[row.reason]}.`
+
 /** A document the agent set up (`feed.doc`, Ст22), until the card of slice 69.9. */
 export const feedDocText = (): string => 'Агент пишет документ'
 
@@ -433,6 +520,47 @@ export function feedDocLeftText(row: { sections: number }): string {
   return one
     ? `${count} документа не прошёл проверку и снова пуст. Попросите агента написать его ещё раз.`
     : `${count} документа не прошли проверку и снова пусты. Попросите агента написать их ещё раз.`
+}
+
+/**
+ * Writes of a turn in an artifact the check sent back (`feed.artifact_left`, docs/plan/88-
+ * artifacts.md, Ар19): the text before them stays. Never why: a refusal may be a secret.
+ */
+export function feedArtifactLeftText(row: { blocks: number }): string {
+  const one = pluralRu(row.blocks, 'one', 'few', 'many') === 'one'
+  const count = `${row.blocks} ${pluralRu(row.blocks, 'правка', 'правки', 'правок')}`
+  return one
+    ? `${count} агента в артефакте не прошла проверку: там остался прежний текст. Попросите агента сделать её ещё раз.`
+    : `${count} агента в артефакте не прошли проверку: там остался прежний текст. Попросите агента сделать их ещё раз.`
+}
+
+/** The names of the kinds in a line of Telegram, by the registry of `@repo/domain/artifacts`. */
+const artifactKindWords: Readonly<
+  Record<string, { word: string; gender: 'masculine' | 'feminine' | 'neuter' }>
+> = Object.freeze({
+  document: { word: 'документ', gender: 'masculine' },
+  canvas: { word: 'холст', gender: 'masculine' },
+  slides: { word: 'презентация', gender: 'feminine' },
+  image: { word: 'изображение', gender: 'neuter' },
+})
+
+/**
+ * An artifact the turn created or changed (`feed.artifact`) as Telegram tells it (docs/plan/88-
+ * artifacts.md, Ар55): by its title only when it is the client's own — `title` null — of another,
+ * or gone: «Артефакт обновлён», no title, no file.
+ */
+export function feedArtifactTelegramText(row: {
+  kind: string
+  created: boolean
+  title: string | null
+}): string {
+  if (row.title === null) return 'Артефакт обновлён'
+  // A kind that left the list (docs/plan/93-artifacts-trim.md) is an «артефакт».
+  const { word, gender } = artifactKindWords[row.kind] ?? { word: 'артефакт', gender: 'masculine' }
+  const done = row.created
+    ? { masculine: 'Создан', feminine: 'Создана', neuter: 'Создано' }[gender]
+    : { masculine: 'Обновлён', feminine: 'Обновлена', neuter: 'Обновлено' }[gender]
+  return `${done} ${word} «${row.title}»`
 }
 
 /** A page the agent published (`feed.page`): its title and version. */
@@ -673,6 +801,13 @@ export const feedFailureKeptText = 'Изменения, готовые до эт
  */
 export const feedFailureOpenText =
   'Чат не закрыт: напишите «продолжи», и агент продолжит с того места, где остановился.'
+
+/**
+ * That sentence for a failure of this code, or null: notes that could no longer be read (88.18в)
+ * stopped a pass that never started, and «продолжи» would not bring them back.
+ */
+export const feedFailureOpenTextOf = (code: FeedFailureCode): string | null =>
+  code === 'notes_unavailable' ? null : feedFailureOpenText
 
 /**
  * The last sentence of a result that left the dialog open (`feed.result` with `next:
@@ -1070,3 +1205,98 @@ export const feedObjectText = Object.freeze({
   open: 'Открыть на сайте',
   edit: 'Открыть в редакторе',
 })
+
+/**
+ * What a change of the cabinet's look touched, in words (`feed.appearance_change`,
+ * docs/plan/109-appearance.md, §C.4): «оформление «Море», тёмная схема и фон «Сияние»». Built from
+ * the enums of the row alone — never from the agent's words. Empty — nothing to name.
+ */
+export function appearanceChangeLabel(row: {
+  areas: readonly AppearanceArea[]
+  preset: AppearancePresetId | null
+  scheme: AppearanceScheme | null
+  background: {
+    kind: BackgroundKind
+    preset?: MotionPresetId | undefined
+    pattern?: PatternId | undefined
+  } | null
+}): string {
+  const parts: string[] = []
+  for (const area of row.areas) {
+    switch (area) {
+      case 'reset':
+        parts.push('оформление Радити')
+        break
+      case 'preset':
+        if (row.preset !== null && !row.areas.includes('reset'))
+          parts.push(`готовое оформление «${appearancePresets[row.preset].name}»`)
+        break
+      case 'scheme':
+        parts.push(
+          row.scheme === 'dark'
+            ? 'тёмная схема'
+            : row.scheme === 'light'
+              ? 'светлая схема'
+              : row.scheme === 'system'
+                ? 'схема как в системе'
+                : 'схема как выбрано на устройстве',
+        )
+        break
+      case 'background': {
+        const bg = row.background
+        if (bg === null) parts.push('фон')
+        else if (bg.kind === 'motion' && bg.preset)
+          parts.push(`фон «${motionPresetNames[bg.preset]}»`)
+        else if (bg.kind === 'pattern' && bg.pattern)
+          parts.push(`фон «${patternNames[bg.pattern]}»`)
+        else parts.push(`фон «${backgroundKindNames[bg.kind]}»`)
+        break
+      }
+      default:
+        parts.push(appearanceAreaWords[area])
+    }
+  }
+  if (parts.length <= 1) return parts[0] ?? ''
+  return `${parts.slice(0, -1).join(', ')} и ${parts[parts.length - 1]}`
+}
+
+const appearanceAreaWords = {
+  colors: 'цвета',
+  text: 'шрифты',
+  shape: 'форма карточек и кнопок',
+  focus: 'рамка фокуса',
+  motion: 'движение интерфейса',
+  chat: 'вид сообщений',
+  frame: 'поля вокруг карточек',
+} as const
+
+/** The line of a change of the look in an export and in Telegram (§C.4, §C.6). */
+export function feedAppearanceChangeText(row: {
+  outcome: 'applied' | 'proposed' | 'left'
+  reason?: 'not_asked' | 'other_person' | 'failed' | 'invalid' | 'image_gone' | 'off' | undefined
+  areas: readonly AppearanceArea[]
+  preset: AppearancePresetId | null
+  scheme: AppearanceScheme | null
+  background: {
+    kind: BackgroundKind
+    preset?: MotionPresetId | undefined
+    pattern?: PatternId | undefined
+  } | null
+}): string {
+  const what = appearanceChangeLabel(row)
+  const tail = what === '' ? '.' : `: ${what}.`
+  if (row.outcome === 'applied') return `Оформление кабинета изменено${tail}`
+  if (row.outcome === 'proposed') return `Агент предлагает новое оформление кабинета${tail}`
+  switch (row.reason) {
+    case 'invalid':
+      return 'Оформление не изменено: настройки не прошли проверку.'
+    case 'image_gone':
+      return 'Оформление не изменено: картинку фона удалили.'
+    case 'off':
+      return 'Оформление не изменено: вы запретили агенту его менять.'
+    case 'other_person':
+      return 'Оформление не изменено: менять его может только автор чата.'
+    default:
+      return 'Оформление не изменено: ответ агента оборвался.'
+  }
+}

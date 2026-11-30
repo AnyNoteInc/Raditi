@@ -6,6 +6,8 @@ import { initTRPC, TRPCError } from '@trpc/server'
 import superjson from 'superjson'
 
 import { CONSENT_REQUIRED, formatError, toTRPCError } from './errors.ts'
+import type { AccountSkillServices } from './services/account-skills.ts'
+import type { BuiltinMcpServices } from './services/builtin-mcp.ts'
 import type { ChatContext } from './services/chat/context.ts'
 import type { GitServices } from './services/git/connections.ts'
 import type { McpServerServices } from './services/mcp-server-auth.ts'
@@ -58,6 +60,24 @@ export interface Context {
    * cannot be connected here; the rest works.
    */
   git?: GitServices | null
+  /**
+   * What the keys of the built-in MCP servers are checked and written through
+   * (docs/plan/99-vk-community.md, ВК15): a Vault store that can only write and the check of a VK
+   * key. Absent or null — the servers are listed and switched, no key is connected.
+   */
+  builtinMcp?: BuiltinMcpServices | null
+  /**
+   * What the skills of an account are installed through (docs/plan/97-skills.md): the readers of
+   * public repositories and the store of their files. Absent or null — skills are listed and
+   * switched, not installed.
+   */
+  skills?: AccountSkillServices | null
+  /**
+   * What one HTTP request has read once for all the procedures of its batch (`requestOnce`):
+   * the consents of the user, the personal workspace. Absent — a context made by hand (a test, a
+   * server component): every procedure reads for itself.
+   */
+  memo?: Map<string, Promise<unknown>>
 }
 
 export interface CreateContextOptions {
@@ -75,6 +95,10 @@ export interface CreateContextOptions {
   mcpServers?: McpServerServices | null
   /** Defaults to null: repositories cannot be connected. */
   git?: GitServices | null
+  /** Defaults to null: skills cannot be installed. */
+  skills?: AccountSkillServices | null
+  /** Defaults to null: no key of a built-in server is connected. */
+  builtinMcp?: BuiltinMcpServices | null
 }
 
 export async function createContext({
@@ -85,6 +109,8 @@ export async function createContext({
   chat = null,
   mcpServers = null,
   git = null,
+  skills = null,
+  builtinMcp = null,
 }: CreateContextOptions): Promise<Context> {
   const current = await getSessionFromHeaders(headers, auth)
   return {
@@ -96,7 +122,40 @@ export async function createContext({
     chat,
     mcpServers,
     git,
+    skills,
+    builtinMcp,
+    memo: new Map(),
   }
+}
+
+/**
+ * A value read once per HTTP request (`Context.memo`): the procedures of a batch share the first
+ * read, and its promise. Only what `keep` says is kept — an answer that may change within the
+ * request (a consent just given, a workspace just made) is read again by the next procedure; a
+ * failed read is not kept either.
+ */
+export function requestOnce<T>(
+  ctx: Pick<Context, 'memo'>,
+  key: string,
+  load: () => Promise<T>,
+  keep: (value: T) => boolean = () => true,
+): Promise<T> {
+  const memo = ctx.memo
+  if (memo === undefined) return load()
+  const known = memo.get(key) as Promise<T> | undefined
+  if (known !== undefined) return known
+  const read = load().then(
+    (value) => {
+      if (!keep(value)) memo.delete(key)
+      return value
+    },
+    (error: unknown) => {
+      memo.delete(key)
+      throw error
+    },
+  )
+  memo.set(key, read)
+  return read
 }
 
 // Stack traces and raw messages reach the browser only in `next dev`.
@@ -154,8 +213,15 @@ export const protectedProcedure = publicProcedure.use(({ ctx, next }) => {
  * CONSENT_REQUIRED, and the web sends the user to accept them (consent.acceptRequired).
  */
 export const consentedProcedure = protectedProcedure.use(async ({ ctx, next }) => {
-  const latest = await loadLatestConsents(ctx.prisma, ctx.user.id)
-  if (missingRequiredConsents(latest).length > 0) {
+  // Once per HTTP request, not once per procedure of a batch; a refusal is not kept.
+  const consented = await requestOnce(
+    ctx,
+    `consented:${ctx.user.id}`,
+    async () =>
+      missingRequiredConsents(await loadLatestConsents(ctx.prisma, ctx.user.id)).length === 0,
+    (accepted) => accepted,
+  )
+  if (!consented) {
     throw toTRPCError(new DomainError(CONSENT_REQUIRED, 'Required documents are not accepted', 428))
   }
   return next()

@@ -6,27 +6,37 @@ import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import ButtonBase from '@mui/material/ButtonBase'
+import IconButton from '@mui/material/IconButton'
 import Skeleton from '@mui/material/Skeleton'
+import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import { useTheme } from '@mui/material/styles'
 import useMediaQuery from '@mui/material/useMediaQuery'
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  type InfiniteData,
+} from '@tanstack/react-query'
 import Link from 'next/link'
 import { useSearchParams, useSelectedLayoutSegment } from 'next/navigation'
 import { useId, useState, type ReactNode } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { MoveToProjectDialog, useMoveToProject } from '@/components/projects/move-to-project'
+import { useMoveToProject } from '@/components/projects/use-move-to-project'
 import { useTRPCClient } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
-import { chatHref, NEW_CHAT_SEGMENT, projectOfSearch } from './chat-address'
+import { chatHref, NEW_CHAT_SEGMENT, newChatHref, projectOfSearch } from './chat-address'
 import { dialogGroups, listTime } from './chat-format'
 import { chatsText, listRepoHint, listText } from './chat-texts'
-import type { DialogListItem } from './chat-types'
+import type { DialogListItem, DialogListPage } from './chat-types'
 import { offScreen } from './composer'
 import { ArchiveDialog, archiveText } from './archive-dialog'
+import { MoveToProjectDialog } from './lazy-tools'
 import {
   DialogMenuButton,
+  dialogChatKey,
   dialogListKey,
   RemoveDialogConfirm,
   RenameField,
@@ -44,34 +54,80 @@ const LIST_REFRESH_MS = 15_000
 const NO_PROJECT = NO_PROJECT_FOLDER
 
 /**
+ * The pages of a list with a first page read anew (docs/plan/96-review-fixes.md, P33.5): it takes
+ * the place of the first one while the same chats stand there — only their statuses, titles and
+ * order changed —; a list of several pages whose first page has other chats now is read again
+ * whole, so that no chat falls between two pages. undefined — read the list again whole.
+ */
+export function withFirstPage(
+  data: InfiniteData<DialogListPage, string | null>,
+  first: DialogListPage,
+): InfiniteData<DialogListPage, string | null> | undefined {
+  const [shown, ...rest] = data.pages
+  if (shown === undefined || rest.length === 0) return { ...data, pages: [first] }
+  const ids = (page: DialogListPage) =>
+    [...page.pinned, ...page.items]
+      .map((item) => item.id)
+      .sort()
+      .join()
+  return ids(shown) === ids(first) ? { ...data, pages: [first, ...rest] } : undefined
+}
+
+/**
  * The pages of one list: every chat of the user, of one project, or of none (`projectId` `none`,
  * a folder of «По проектам»); `archive` — «Архив» (docs/plan/75-chat-input-output.md, ВВ21). The
- * first page of the list carries its pinned chats.
+ * first page of the list carries its pinned chats. Only the first page is read again every 15 s
+ * (P33.5): the pages after it follow the changes the cabinet makes (their invalidations).
  */
-function useChatPages(view: 'active' | 'archive' = 'active', projectId: string | null = null) {
+function useDialogListPages(
+  view: 'active' | 'archive' = 'active',
+  projectId: string | null = null,
+) {
   const client = useTRPCClient()
-  return useInfiniteQuery({
-    queryKey:
-      projectId !== null
-        ? [...dialogListKey, 'project', projectId]
-        : view === 'archive'
-          ? [...dialogListKey, 'archive']
-          : [...dialogListKey, 'all'],
-    queryFn: ({ pageParam }) =>
-      client.task.list.query({
-        ...(pageParam === null ? {} : { cursor: pageParam }),
-        ...(view === 'archive' ? { view } : {}),
-        ...(projectId === null ? {} : { projectId }),
-      }),
+  const queryClient = useQueryClient()
+  const queryKey =
+    projectId !== null
+      ? [...dialogListKey, 'project', projectId]
+      : view === 'archive'
+        ? [...dialogListKey, 'archive']
+        : [...dialogListKey, 'all']
+  const read = (cursor: string | null) =>
+    client.task.list.query({
+      ...(cursor === null ? {} : { cursor }),
+      ...(view === 'archive' ? { view } : {}),
+      ...(projectId === null ? {} : { projectId }),
+    })
+  const list = useInfiniteQuery({
+    queryKey,
+    queryFn: ({ pageParam }) => read(pageParam),
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.nextCursor,
+  })
+  useQuery({
+    // Outside `dialogListKey`: an invalidation of the list reads every page anyway.
+    queryKey: ['chat', 'dialogs-first', ...queryKey.slice(dialogListKey.length)],
+    queryFn: async () => {
+      const first = await read(null)
+      const data = queryClient.getQueryData<InfiniteData<DialogListPage, string | null>>(queryKey)
+      const merged = data === undefined ? undefined : withFirstPage(data, first)
+      if (merged === undefined) void queryClient.invalidateQueries({ queryKey, exact: true })
+      else queryClient.setQueryData(queryKey, merged)
+      return first.nextCursor
+    },
+    enabled: list.isSuccess,
+    // The list has just been read: the first page is read again after 15 s, not at once.
+    initialData: null,
+    // Before the list has come, as it comes: no read of its own then.
+    initialDataUpdatedAt: () => (list.isSuccess ? list.dataUpdatedAt : Date.now()),
+    staleTime: LIST_REFRESH_MS,
     refetchInterval: LIST_REFRESH_MS,
   })
+  return list
 }
 
 /** The user has no chat at all, as the server said: nothing to group yet. */
 export function useChatsKnownEmpty(): boolean {
-  const list = useChatPages()
+  const list = useDialogListPages()
   const first = list.data?.pages[0]
   return first !== undefined && first.items.length === 0 && first.pinned.length === 0
 }
@@ -80,7 +136,7 @@ function ListLoading() {
   return (
     <Box role="status" aria-label={listText.loading} sx={{ display: 'grid', gap: 1, pt: 1 }}>
       {[0, 1, 2].map((index) => (
-        <Skeleton key={index} variant="rounded" height={56} sx={{ borderRadius: '12px' }} />
+        <Skeleton key={index} variant="rounded" height={56} sx={{ borderRadius: radius(12) }} />
       ))}
     </Box>
   )
@@ -90,7 +146,7 @@ function ListFailed({ retrying, onRetry }: { retrying: boolean; onRetry: () => v
   return (
     <Alert
       severity="error"
-      sx={{ borderRadius: '12px' }}
+      sx={{ borderRadius: radius(12) }}
       action={
         <Button
           color="inherit"
@@ -163,7 +219,7 @@ function DialogLink({
         // where a pointer hovers it shows in place of the time.
         '@media (hover: none)': { pr: 6 },
         py: 0.75,
-        borderRadius: '10px',
+        borderRadius: radius(10),
         textDecoration: 'none',
         color: 'text.primary',
         bgcolor: current ? 'action.selected' : 'transparent',
@@ -180,7 +236,7 @@ function DialogLink({
           sx={{
             flex: '1 1 auto',
             minWidth: 0,
-            fontSize: 14,
+            fontSize: '0.875rem',
             fontWeight: current ? 500 : 400,
             lineHeight: 1.45,
             whiteSpace: 'nowrap',
@@ -207,7 +263,7 @@ function DialogLink({
           flexWrap: 'wrap',
           gap: '0 6px',
           minWidth: 0,
-          fontSize: 12,
+          fontSize: '0.75rem',
           color: quiet,
           '& svg': { width: 13, height: 13 },
         }}
@@ -424,7 +480,7 @@ function DialogGroup({
 
 /** «Одним списком»: those that wait for the client first, then today and earlier. */
 function OneList({ currentId }: { currentId: string | null }) {
-  const list = useChatPages()
+  const list = useDialogListPages()
   if (list.isPending) return <ListLoading />
   if (list.isError)
     return <ListFailed retrying={list.isFetching} onRetry={() => void list.refetch()} />
@@ -467,7 +523,7 @@ function FolderChats({
   labelledBy: string
   currentId: string | null
 }) {
-  const list = useChatPages('active', folder)
+  const list = useDialogListPages('active', folder)
   if (list.isPending) return <ListLoading />
   if (list.isError)
     return <ListFailed retrying={list.isFetching} onRetry={() => void list.refetch()} />
@@ -496,11 +552,15 @@ function FolderChats({
 
 interface ChatFolder {
   project: { id: string; name: string } | null
+  archived: boolean
   count: number
   attention: boolean
 }
 
-/** A folder of «По проектам»: its line opens and closes it, and says how many chats it holds. */
+/**
+ * A folder of «По проектам»: its line opens and closes it, and says how many chats it holds. A
+ * live project folder carries «+» beside it to open a new chat with that project chosen.
+ */
 function Folder({
   folder,
   open,
@@ -513,73 +573,103 @@ function Folder({
   children: (labelledBy: string) => ReactNode
 }) {
   const labelId = useId()
+  const activeProject = folder.project !== null && !folder.archived ? folder.project : null
+  const newChatLabel = activeProject !== null ? chatsText.newProjectChat(activeProject.name) : null
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-      <ButtonBase
-        aria-expanded={open}
-        data-chat-folder=""
-        onClick={onToggle}
-        sx={{
-          width: '100%',
-          minHeight: 44,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'flex-start',
-          gap: 1,
-          pl: 0.75,
-          pr: 1.25,
-          borderRadius: '10px',
-          fontSize: 14,
-          fontWeight: 500,
-          textAlign: 'left',
-          color: 'text.primary',
-          '&:hover': { bgcolor: 'action.hover' },
-          '&:focus-visible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
-            outlineOffset: 2,
-          },
-        }}
-      >
-        <AppIcon name={open ? 'down' : 'chevron'} size={16} />
-        <Box component="span" sx={{ display: 'flex', color: 'text.secondary' }}>
-          <AppIcon name={folder.project === null ? 'chat' : 'projects'} size={16} />
-        </Box>
-        <Box
-          id={labelId}
-          component="span"
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.25 }}>
+        <ButtonBase
+          aria-expanded={open}
+          data-chat-folder=""
+          onClick={onToggle}
           sx={{
             flex: '1 1 auto',
             minWidth: 0,
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
+            minHeight: 44,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'flex-start',
+            gap: 1,
+            pl: 0.75,
+            pr: activeProject !== null ? 0.75 : 1.25,
+            borderRadius: radius(10),
+            fontSize: '0.875rem',
+            fontWeight: 500,
+            textAlign: 'left',
+            color: 'text.primary',
+            '&:hover': { bgcolor: 'action.hover' },
+            '&:focus-visible': {
+              outline: '2px solid',
+              outlineColor: 'primary.main',
+              outlineOffset: 2,
+            },
           }}
         >
-          {folder.project?.name ?? chatsText.noProject}
-        </Box>
-        {folder.attention && !open ? (
-          <>
-            <Box
-              component="span"
-              aria-hidden="true"
+          <AppIcon name={open ? 'down' : 'chevron'} size={16} />
+          <Box component="span" sx={{ display: 'flex', color: 'text.secondary' }}>
+            <AppIcon name={folder.project === null ? 'chat' : 'projects'} size={16} />
+          </Box>
+          <Box
+            id={labelId}
+            component="span"
+            sx={{
+              flex: '1 1 auto',
+              minWidth: 0,
+              whiteSpace: 'nowrap',
+              overflow: 'hidden',
+              textOverflow: 'ellipsis',
+            }}
+          >
+            {folder.project?.name ?? chatsText.noProject}
+          </Box>
+          {folder.attention && !open ? (
+            <>
+              <Box
+                component="span"
+                aria-hidden="true"
+                sx={{
+                  flex: 'none',
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  bgcolor: 'var(--mui-palette-brand-accent)',
+                }}
+              />
+              <Box component="span" sx={offScreen}>
+                {`. ${chatsText.attention}. `}
+              </Box>
+            </>
+          ) : null}
+          <Typography component="span" variant="caption" color="text.secondary">
+            {folder.count}
+          </Typography>
+        </ButtonBase>
+        {activeProject !== null && newChatLabel !== null ? (
+          <Tooltip title={newChatLabel}>
+            <IconButton
+              component={Link}
+              href={newChatHref(activeProject.id)}
+              aria-label={newChatLabel}
+              data-folder-new-chat=""
               sx={{
+                width: 44,
+                height: 44,
                 flex: 'none',
-                width: 8,
-                height: 8,
-                borderRadius: '50%',
-                bgcolor: 'var(--raditi-accent)',
+                borderRadius: radius(10),
+                color: 'text.secondary',
+                '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
+                '&:focus-visible': {
+                  outline: '2px solid',
+                  outlineColor: 'primary.main',
+                  outlineOffset: 2,
+                },
               }}
-            />
-            <Box component="span" sx={offScreen}>
-              {`. ${chatsText.attention}. `}
-            </Box>
-          </>
+            >
+              <AppIcon name="plus" size={16} />
+            </IconButton>
+          </Tooltip>
         ) : null}
-        <Typography component="span" variant="caption" color="text.secondary">
-          {folder.count}
-        </Typography>
-      </ButtonBase>
+      </Box>
       {open ? children(labelId) : null}
     </Box>
   )
@@ -604,7 +694,7 @@ function Folders({ currentId }: { currentId: string | null }) {
   // A segment of the section that is no chat names no folder.
   const openChat = currentId === null || currentId === NEW_CHAT_SEGMENT ? null : currentId
   const shown = useQuery({
-    queryKey: [...dialogListKey, 'chat', openChat],
+    queryKey: dialogChatKey(openChat),
     queryFn: () => client.task.get.query({ taskId: openChat ?? '' }),
     enabled: openChat !== null,
     retry: false,
@@ -686,8 +776,8 @@ export function ArchiveButton() {
           justifyContent: 'flex-start',
           gap: 1,
           px: 1.25,
-          borderRadius: '10px',
-          fontSize: 14,
+          borderRadius: radius(10),
+          fontSize: '0.875rem',
           color: 'text.secondary',
           '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
         }}
@@ -714,7 +804,7 @@ export function ProjectChats({
   labelledBy: string
   empty: ReactNode
 }) {
-  const list = useChatPages('active', projectId)
+  const list = useDialogListPages('active', projectId)
   if (list.isPending) return <ListLoading />
   if (list.isError)
     return <ListFailed retrying={list.isFetching} onRetry={() => void list.refetch()} />

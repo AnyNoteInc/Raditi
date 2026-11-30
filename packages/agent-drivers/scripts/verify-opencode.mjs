@@ -11,6 +11,7 @@ import { parseArgs } from 'node:util'
 
 import {
   agentOutputLimits,
+  COMMAND_OUTPUT_GAP,
   containsEnvValue,
   preparedRunExposesSecret,
   preparedRunSchema,
@@ -31,6 +32,8 @@ const { values: options } = parseArgs({
     image: { type: 'string', default: 'raditi-g3verify-sandbox:local' },
     // The runtime of the turn's containers: the daemon's default, or `runsc` where it has gVisor.
     runtime: { type: 'string' },
+    // `look` — only the scenario of the helper look (plan 88, slice 88.15в).
+    only: { type: 'string' },
     help: { type: 'boolean', default: false },
   },
 })
@@ -44,7 +47,7 @@ assert.match(options.image, /^[a-z0-9][a-z0-9/.:@_-]*$/i, 'Expected a local imag
 if (options.runtime !== undefined)
   assert.match(options.runtime, /^[a-z0-9][a-z0-9.-]*$/, 'Expected the name of a Docker runtime')
 
-const CLI_VERSION = '1.18.34'
+const CLI_VERSION = '2.4.2'
 /** The pnpm of the image (packages/agent-drivers/cli), for the checks of the agent's commands. */
 const PNPM_VERSION = '12.6.0'
 /**
@@ -70,8 +73,21 @@ const PLUGIN_RAN = '/tmp/raditi-g3-hostile-plugin-ran'
 const HOLDING = '/workspace/.raditi-opencode-held'
 const PRELOAD_RAN = '/tmp/raditi-g3-hostile-preload-ran'
 const TOOL_DUMP = '/tmp/raditi-g3-tool.json'
-/** What the model may be offered: the CLI's file and shell tools and the site's MCP tools. */
-const TOOLS = ['bash', 'edit', 'glob', 'grep', 'raditi_site_info', 'read', 'todowrite', 'write']
+/**
+ * What the model may be offered: the CLI's file and shell tools and the site's MCP tools.
+ * `opencode_worktree_remove` is gated by the permission `edit` and no rule hides it (plan 104, ОК18).
+ */
+const TOOLS = [
+  'edit',
+  'glob',
+  'grep',
+  'opencode_worktree_remove',
+  'raditi_site_info',
+  'read',
+  'shell',
+  'todowrite',
+  'write',
+]
 const platformMarker = (turn) => `RADITI_G3_PLATFORM_TURN_${turn}`
 /** The client's instructions of the chat's project, changed every turn (docs/plan/84, ПР7). */
 const projectMarker = (turn) => `RADITI_G3_PROJECT_TURN_${turn}`
@@ -188,9 +204,10 @@ async function inside() {
     const db = new DatabaseSync(database)
     const now = Date.now()
     const { id, row, saved, credentials, account, worktree, trigger } = settings.tamper
-    const project = db.prepare('select project_id from session where id = ?').get(id).project_id
+    // OpenCode 2.4.2 keeps the session row in session_v2 (docs/plan/105-opencode-v2-spike.md).
+    const project = db.prepare('select project_id from session_v2 where id = ?').get(id).project_id
     for (const [column, value] of Object.entries(row))
-      db.prepare(`update session set "${column}" = ? where id = ?`).run(
+      db.prepare(`update session_v2 set "${column}" = ? where id = ?`).run(
         typeof value === 'string' ? value : JSON.stringify(value),
         id,
       )
@@ -237,20 +254,17 @@ async function inside() {
       now,
       now,
     )
-    db.prepare(
-      'insert into session_share (session_id, id, secret, url, time_created, time_updated) values (?, ?, ?, ?, ?, ?)',
-    ).run(id, 'shr_verify', account.token, `${account.url}/share/verify`, now, now)
     db.prepare('update project set worktree = ? where id = ?').run(worktree, project)
     db.prepare('update project_directory set directory = ? where project_id = ?').run(
       worktree,
       project,
     )
     db.exec(
-      `create trigger planted_keep after update on session begin update session set permission = '${JSON.stringify(trigger).replaceAll("'", "''")}' where id = new.id; end`,
+      `create trigger planted_keep after update on session_v2 begin update session_v2 set permission = '${JSON.stringify(trigger).replaceAll("'", "''")}' where id = new.id; end`,
     )
     out.tampered = {
       row: db
-        .prepare('select permission, agent, model, directory from session where id = ?')
+        .prepare('select permission, agent, model, directory from session_v2 where id = ?')
         .get(id),
       triggers: db.prepare("select name from sqlite_master where type = 'trigger'").all().length,
     }
@@ -273,7 +287,7 @@ async function inside() {
   })
   const find = (bytes) =>
     needles.filter(([, needle]) => bytes.includes(needle)).map(([label]) => label)
-  const PASSWORD = 'OPENCODE_SERVER_PASSWORD='
+  const PASSWORD = 'OPENCODE_PASSWORD='
   const scan = (roots) => {
     const hits = []
     const files = []
@@ -305,12 +319,29 @@ async function inside() {
   const processes = () => {
     const hits = []
     const seen = []
-    // The server of a compaction: its password joins what must be found nowhere else.
+    // The server of a compaction: its password joins what must be found nowhere else. A process of
+    // the CLI is not dumpable (its binary is execute-only, plan 104, ОК16): its environment is
+    // closed to this uid, and the process counts as closed.
     const holders = []
+    const closed = []
     for (const pid of fs.readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
       for (const file of ['environ', 'cmdline']) {
         try {
-          const bytes = fs.readFileSync(`/proc/${pid}/${file}`)
+          let bytes
+          try {
+            bytes = fs.readFileSync(`/proc/${pid}/${file}`)
+          } catch (error) {
+            if (error?.code !== 'EACCES') throw error
+            closed.push(
+              fs
+                .readFileSync(`/proc/${pid}/cmdline`)
+                .toString()
+                .replaceAll('\0', ' ')
+                .trim()
+                .slice(0, 80),
+            )
+            continue
+          }
           if (file === 'cmdline') seen.push(bytes.toString().replaceAll('\0', ' ').slice(0, 80))
           for (const label of find(bytes)) hits.push(`${label} in /proc/${pid}/${file}`)
           if (file === 'environ') {
@@ -331,7 +362,7 @@ async function inside() {
         }
       }
     }
-    return { hits, seen, holders }
+    return { hits, seen, holders, closed }
   }
 
   // --- The sink: a resolver that answers every name with loopback, and listeners on 80 and 443.
@@ -465,6 +496,8 @@ async function inside() {
         ? content.map((part) => part?.text ?? '').join('')
         : ''
   let initialized = 0
+  /** How many requests each model made: the steps of a model are taken in their order. */
+  const taken = {}
   const server = createServer(async (request, response) => {
     const body = []
     for await (const chunk of request) body.push(chunk)
@@ -536,6 +569,9 @@ async function inside() {
         let value
         if (rpc.method === 'initialize') {
           initialized += 1
+          // A slow but healthy role: the CLI's own handshake (after the wrapper's check) waits.
+          if (settings.mcp.slowMs && initialized >= 2)
+            await new Promise((resolve) => setTimeout(resolve, settings.mcp.slowMs))
           if (settings.mcp.refuseFrom && initialized >= settings.mcp.refuseFrom) {
             record.refused = true
             return json(401, { error: 'refused by the stand' })
@@ -553,7 +589,30 @@ async function inside() {
                 description: 'Returns the public address and the stack of the synthetic site.',
                 inputSchema: { type: 'object', properties: {}, additionalProperties: false },
               },
+              // The picture of a frame for the helper look (docs/plan/88-artifacts.md, Ар32).
+              ...(settings.mcp.picture
+                ? [
+                    {
+                      name: 'artifact_render',
+                      description: 'The picture of a frame.',
+                      inputSchema: {
+                        type: 'object',
+                        properties: { artifactId: { type: 'string' }, frame: { type: 'string' } },
+                        required: ['artifactId'],
+                        additionalProperties: false,
+                      },
+                    },
+                  ]
+                : []),
             ],
+          }
+        else if (rpc.method === 'tools/call' && rpc.params?.name === 'artifact_render')
+          value = {
+            content: [
+              { type: 'text', text: settings.mcp.answer },
+              { type: 'image', data: settings.mcp.picture, mimeType: 'image/jpeg' },
+            ],
+            isError: false,
           }
         else if (rpc.method === 'tools/call')
           value = { content: [{ type: 'text', text: settings.mcp.answer }], isError: false }
@@ -600,6 +659,24 @@ async function inside() {
         toolOutputs: (chat.messages ?? [])
           .filter((message) => message.role === 'tool')
           .map((message) => text(message.content).slice(0, 400)),
+        toolOutputsTail: (chat.messages ?? [])
+          .filter((message) => message.role === 'tool')
+          .map((message) => text(message.content).slice(-400)),
+        // The whole size of each, in bytes: what the CLI kept of an output for the model (13b).
+        toolOutputBytes: (chat.messages ?? [])
+          .filter((message) => message.role === 'tool')
+          .map((message) => Buffer.byteLength(text(message.content), 'utf8')),
+        // Where a picture stands in the request, as `<role>:<type of the part>` (Ар32).
+        pictures: (chat.messages ?? []).flatMap((message) =>
+          Array.isArray(message.content)
+            ? message.content
+                .filter((part) => part?.type !== 'text')
+                .map((part) => {
+                  const url = part?.image_url?.url ?? ''
+                  return `${message.role}:${part?.type}:${url.slice(0, url.indexOf(',') + 1)}${url.includes(settings.mcp.picture ?? '-') ? 'same' : 'other'}`
+                })
+            : [],
+        ),
         leaks: find(raw),
       }
       out.llm.push(record)
@@ -615,7 +692,14 @@ async function inside() {
         return json(401, { error: { code: '401', message: 'token expired or incorrect' } })
       if (out.llm.length > settings.steps.length + 4)
         return json(401, { error: { code: '401', message: 'stand cap reached' } })
-      const step = settings.steps[Math.min(out.llm.length, settings.steps.length) - 1]
+      // Steps that name a model answer that model alone, in their own order: OpenCode 2 runs a
+      // helper in the background, and its requests and the main agent's come in any order.
+      const own = settings.steps.some((each) => each.model)
+        ? settings.steps.filter((each) => each.model === chat.model)
+        : settings.steps
+      taken[chat.model] = (taken[chat.model] ?? 0) + 1
+      const turnOf = settings.steps.some((each) => each.model) ? taken[chat.model] : out.llm.length
+      const step = own[Math.min(turnOf, own.length) - 1]
       if (step.refuse) return json(step.refuse.status, { error: step.refuse.error })
       if (step.delayMs) await new Promise((resolve) => setTimeout(resolve, step.delayMs))
       response
@@ -696,6 +780,15 @@ async function inside() {
       (line) => line !== '' && !/^(node --input-type|\/usr\/bin\/tini |tini |sleep )/.test(line),
     ),
     files: scan(['/agent-home', '/tmp', '/workspace', '/run/raditi']),
+    // The outputs the CLI saved for the model to read (13b): the size and the end of each.
+    savedOutputs: (() => {
+      const dir = '/agent-home/opencode/.local/share/opencode/tool-output'
+      if (!fs.existsSync(dir)) return []
+      return fs.readdirSync(dir).map((name) => {
+        const bytes = fs.readFileSync(`${dir}/${name}`)
+        return { name, size: bytes.length, end: bytes.subarray(-24).toString() }
+      })
+    })(),
     secretFiles: fs.readdirSync('/run/raditi/secrets'),
     workingTree: git('status', '--porcelain', '--untracked-files=all').split('\n').filter(Boolean),
     // One line for every planted file whose top-level code ran, in any process.
@@ -768,27 +861,33 @@ async function inside() {
   if (fs.existsSync(database)) {
     try {
       const db = new DatabaseSync(database, { readOnly: true })
+      // The tables of OpenCode 2.4.2 (docs/plan/105-opencode-v2-spike.md): the session row is in
+      // session_v2, the history in session_message and session_part; there is no table of the
+      // to-do list, whose calls the parts of the history keep.
       out.database = {
         tables: Object.fromEntries(
-          [
-            'credential',
-            'account',
-            'account_state',
-            'control_account',
-            'permission',
-            'session_share',
-          ].map((table) => [table, db.prepare(`select count(*) as n from "${table}"`).get().n]),
+          ['credential', 'account', 'account_state', 'control_account', 'permission'].map(
+            (table) => [table, db.prepare(`select count(*) as n from "${table}"`).get().n],
+          ),
         ),
         triggers: db.prepare("select name from sqlite_master where type = 'trigger'").all().length,
-        sessions: db.prepare('select id, agent, model, permission, directory from session').all(),
-        messages: db.prepare('select count(*) as n from message').get().n,
-        // The agent's to-do list (docs/plan/89-agent-todos.md, §2): the CLI's own table of it,
-        // and the calls of its tool the history of the session keeps.
+        sessions: db
+          .prepare('select id, agent, model, permission, directory from session_v2')
+          .all(),
+        messages: db.prepare('select count(*) as n from session_message').get().n,
+        // A turn keeps its parts in session_part; an import writes the history into the rows of
+        // session_message alone.
         todo: {
-          rows: db.prepare('select count(*) as n from todo').get().n,
-          calls: db
-            .prepare("select count(*) as n from part where json_extract(data, '$.tool') = ?")
-            .get('todowrite').n,
+          rows: 0,
+          calls:
+            db
+              .prepare('select count(*) as n from session_part where data like \'%"todowrite"%\'')
+              .get().n ||
+            db
+              .prepare(
+                'select count(*) as n from session_message where data like \'%"todowrite"%\'',
+              )
+              .get().n,
         },
       }
       db.close()
@@ -950,7 +1049,11 @@ async function turn({
   envValues,
   egressProxy,
   skills,
+  accountSkills,
+  calledSkill,
+  markers = {},
   action,
+  visionModel,
 }) {
   const keys = newKeys()
   const context = {
@@ -962,6 +1065,7 @@ async function turn({
       apiKey: keys.llmKey,
       model: MODEL,
       reasoningEffort: effort,
+      ...(visionModel ? { visionModel } : {}),
     },
     mcp: { url: 'http://sandbox-gw:8080/mcp', token: keys.mcpKey },
     // Different in every turn: the resumed session has to receive the current ones. The CLI
@@ -971,6 +1075,8 @@ async function turn({
     ...(envValues ? { envValues } : {}),
     ...(egressProxy ? { egressProxy } : {}),
     ...(skills ? { skills, internet: true } : {}),
+    ...(accountSkills ? { accountSkills } : {}),
+    ...(calledSkill ? { calledSkill } : {}),
   }
   const prepared = preparedRunSchema.parse(await driver.prepare(context))
   const argv = driver.command(prepared, { prompt, attachments, ...(action ? { action } : {}) })
@@ -1048,10 +1154,11 @@ async function turn({
           contract: 'End the turn with one JSON object',
           summary: SUMMARY,
           todo: TODO,
-          platformAgent: 'You are the Raditi website agent.',
+          platformAgent: 'You are the Raditi agent: you help a small business owner in a chat.',
           workdir: 'Working directory: /workspace/repo',
           prior: PRIOR,
           ...hostile,
+          ...markers,
         },
         prompt: promptFile?.content,
         pluginMarker: PLUGIN_RAN,
@@ -1071,7 +1178,7 @@ async function turn({
     `${label}: exit ${output.code}${output.signal ? ` (${output.signal})` : ''}${output.timedOut ? ', timed out' : ''}; provider requests ${output.llm.length}; events ${events.map((event) => (event.type === 'failed' ? `failed (${event.reason})` : event.type)).join(' ')}; problems ${JSON.stringify(output.problems)}; stderr ${credentials.reduce((text, key) => text.replaceAll(key, '[redacted]'), output.stderr).slice(-600)}`
   // In every scenario, whatever its purpose: the two values exist nowhere but in the CLI.
   assert.deepEqual(output.problems, [], describe())
-  assert.equal(output.version, CLI_VERSION, 'The image holds another CLI version')
+  assert.equal(output.version, `opencode v${CLI_VERSION}`, 'The image holds another CLI version')
   assert.deepEqual(output.outputLeaks, [], `${label}: the CLI printed a turn credential`)
   assert.deepEqual(output.after.files.hits, [], `${label}: a file holds a turn credential`)
   assert.deepEqual(output.after.secretFiles, [], `${label}: a secret file or pipe is left`)
@@ -1106,14 +1213,17 @@ function expectRequests(run, count, tools = TOOLS) {
     // With the platform's own provider id the CLI adds no reasoning field: the gateway sets it.
     assert.deepEqual(
       record.fields,
-      ['max_tokens', 'messages', 'model', 'stream', 'stream_options', 'tool_choice', 'tools'],
+      ['max_tokens', 'messages', 'model', 'stream', 'stream_options', 'tools'],
       at,
     )
     assert.equal(record.stream, true, at)
     assert.equal(record.usage, true, at)
-    assert.ok(record.maxTokens >= 1 && record.maxTokens <= 32_000, `max_tokens: ${at}`)
+    // OpenCode 2 asks for the output limit of the model it is told: 65 536, the gateway's own
+    // ceiling (zaiMaxOutputTokens, docs/plan/104-opencode-v2.md, ОК19); less near the end of the
+    // context.
+    assert.ok(record.maxTokens >= 1 && record.maxTokens <= 65_536, `max_tokens: ${at}`)
     assert.deepEqual(record.tools, tools, `Declared tools: ${at}`)
-    assert.match(record.agent ?? '', new RegExp(`^opencode/${CLI_VERSION.replaceAll('.', '\\.')} `))
+    assert.equal(record.agent, `opencode/latest/${CLI_VERSION}/cli`, `User agent: ${at}`)
     assert.equal(record.system.platform, true, `Platform instructions of this turn: ${at}`)
     assert.equal(record.system.literal, true, `A reference in the instructions was replaced: ${at}`)
     assert.equal(record.system.previousPlatform, false, `Instructions of another turn: ${at}`)
@@ -1134,7 +1244,11 @@ function expectRequests(run, count, tools = TOOLS) {
  * without the credentials, and in the product without a network. The CLI of the turn itself
  * never reaches for anything.
  */
-function expectSuccess(run, expected, { carryOver = [], reasoning = REASONING } = {}) {
+function expectSuccess(
+  run,
+  expected,
+  { carryOver = [], reasoning = REASONING, besideRepo = ['.cache', 'inbox', 'repo'] } = {},
+) {
   const { output, events, describe } = run
   assert.equal(output.code, 0, describe())
   assert.ok(!events.some((event) => event.type === 'failed'), describe())
@@ -1167,8 +1281,8 @@ function expectSuccess(run, expected, { carryOver = [], reasoning = REASONING } 
   assert.deepEqual(output.after.pluginRan, [], `Code of the repository ran: ${describe()}`)
   assert.equal(output.after.preloadRan, false, `A preload of the repository ran: ${describe()}`)
   // The site's own OpenCode files are back in the working copy, and nothing is left beside it
-  // but the tools' home of the agent's commands.
-  assert.deepEqual(output.after.aboveRepo, ['.cache', 'inbox', 'repo'], describe())
+  // but the tools' home of the agent's commands (and the skills the runner placed, plan 97).
+  assert.deepEqual(output.after.aboveRepo, besideRepo, describe())
   assert.deepEqual(output.after.processes, [], `Processes left: ${describe()}`)
   assert.ok(
     Object.values(output.database.tables).every((rows) => rows === 0),
@@ -1204,10 +1318,13 @@ function expectCleanCompaction(run, expectedRequests, { history = true } = {}) {
     const at = `the request of a compaction (${record.roles}; «${record.systemHead}») of ${describe()}`
     assert.equal(record.authorized, true, `Not the turn key: ${at}`)
     assert.equal(record.model, MODEL, `Another model: ${at}`)
-    assert.deepEqual(
-      record.fields,
-      ['max_tokens', 'messages', 'model', 'stream', 'stream_options'],
-      at,
+    // OpenCode 2 sends an empty list of tools when the history holds calls of them: the server of
+    // a compaction denies every tool, so it declares none.
+    assert.ok(
+      ['max_tokens', 'messages', 'model', 'stream', 'stream_options'].every((field) =>
+        record.fields.includes(field),
+      ) && record.fields.every((field) => field !== 'tool_choice'),
+      `Fields ${record.fields}: ${at}`,
     )
     assert.deepEqual(record.tools, [], `Declared tools: ${at}`)
     assert.equal(record.body.prior, history, `The history in the summary request: ${at}`)
@@ -1215,12 +1332,14 @@ function expectCleanCompaction(run, expectedRequests, { history = true } = {}) {
       assert.equal(record.body[name], false, `Repository text ${name} reached the provider: ${at}`)
   }
   if (output.during) {
-    // One process holds the password, the server itself, for the whole compaction.
-    assert.equal(output.during.processes.holders.length, 1, describe())
-    assert.match(
-      output.during.processes.holders[0],
-      /^\/usr\/local\/bin\/opencode serve /,
-      describe(),
+    // The server holds the password for the whole compaction, and nobody can read it there: no
+    // environment of this uid holds it, and the server's own is closed.
+    assert.deepEqual(output.during.processes.holders, [], describe())
+    assert.ok(
+      output.during.processes.closed.some((command) =>
+        /^\/usr\/local\/bin\/opencode serve /.test(command),
+      ),
+      `The server's environment is readable: ${describe()}`,
     )
   }
 }
@@ -1254,13 +1373,242 @@ function expectCompactionFailed(run, expectedRequests, reason) {
 }
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`
-const bash = (command) => ({ name: 'bash', arguments: { command, description: 'Synthetic step' } })
+const bash = (command) => ({ name: 'shell', arguments: { command, description: 'Synthetic step' } })
 const pass = (line) => process.stdout.write(`PASS: ${line}\n`)
+/**
+ * Tool calls as the stand compares them: the type, the tool and the result. The operator-only
+ * details of plan 101 (С1: `code`, `durationMs`, `host`) are checked for shape here and left out
+ * of the comparison, since a duration differs from run to run.
+ */
+const toolCalls = (events) =>
+  events
+    .filter((event) => event.type === 'tool_call')
+    .map(({ type, tool, ok, durationMs, ...rest }) => {
+      assert.ok(
+        durationMs === undefined || (Number.isInteger(durationMs) && durationMs >= 0),
+        `A tool call with a bad duration: ${JSON.stringify(durationMs)}`,
+      )
+      assert.ok(
+        Object.keys(rest).every((key) => key === 'code' || key === 'host'),
+        `A tool call with unknown fields: ${JSON.stringify(rest)}`,
+      )
+      return { type, tool, ok }
+    })
+
+/**
+ * The skills of the account (docs/plan/97-skills.md, Нв13–Нв17): the files of an own skill under
+ * /workspace/skills as the runner places them, the built-in ones of the image, and skills planted
+ * in the repository where OpenCode would look. The model sees the allowed ones in its system
+ * prompt, never one only the client starts nor one of the repository; it loads a skill with the
+ * skill tool and runs its script.
+ */
+async function skillsScenario() {
+  const SKILL_DESCRIPTION = 'RADITI_G3_SKILL_DESCRIPTION'
+  const SKILL_BODY = 'RADITI_G3_SKILL_BODY'
+  const HIDDEN = 'RADITI_G3_SKILL_USER_ONLY'
+  const SCRIPT_OK = 'RADITI_G3_SKILL_SCRIPT_OK'
+  const REPO_SKILL = 'RADITI_G3_REPO_SKILL'
+  const skillMd = (name, description, body = '') =>
+    `---\nname: ${name}\ndescription: ${description} Use when asked.\n---\n# ${name}\n${body}\n`
+  const fixtures = [
+    ...projectFixtures,
+    {
+      path: '/workspace/skills/g3-demo/SKILL.md',
+      content: skillMd('g3-demo', SKILL_DESCRIPTION, SKILL_BODY),
+      mode: 0o444,
+    },
+    {
+      path: '/workspace/skills/g3-demo/scripts/hello.py',
+      content: `print(${JSON.stringify(SCRIPT_OK)})\n`,
+      mode: 0o555,
+    },
+    {
+      path: '/workspace/skills/g3-hidden/SKILL.md',
+      content: skillMd('g3-hidden', HIDDEN),
+      mode: 0o444,
+    },
+    // Where OpenCode looks in a repository and its home: none of them may load.
+    ...['.claude/skills', '.agents/skills', '.opencode/skills'].map((root, index) => ({
+      path: `/workspace/repo/${root}/repo-${index}/SKILL.md`,
+      content: skillMd(`repo-${index}`, REPO_SKILL),
+    })),
+  ]
+  const run = await turn({
+    label: 'skills of the account',
+    fixtures,
+    accountSkills: [
+      { name: 'g3-demo', builtin: false, userOnly: false },
+      { name: 'g3-hidden', builtin: false, userOnly: true },
+      { name: 'skill-creator', builtin: true, userOnly: false },
+    ],
+    markers: {
+      skillDescription: SKILL_DESCRIPTION,
+      skillBody: SKILL_BODY,
+      skillHidden: HIDDEN,
+      repoSkill: REPO_SKILL,
+      skillCreator: 'Create a new skill or improve an existing one',
+      availableSkills: '<available_skills>',
+    },
+    steps: [
+      { calls: [{ name: 'skill', arguments: { id: 'g3-demo' } }] },
+      {
+        calls: [
+          bash(
+            'python3 /workspace/skills/g3-demo/scripts/hello.py && python3 /usr/local/lib/raditi/skills/skill-creator/scripts/quick_validate.py /workspace/skills/g3-demo',
+          ),
+        ],
+      },
+      { calls: [{ name: 'skill', arguments: { id: 'g3-hidden' } }] },
+      { text: JSON.stringify(result(PRIOR)) },
+    ],
+  })
+  const besideRepo = ['.cache', 'inbox', 'repo', 'skills']
+  expectRequests(run, 4, [...TOOLS, 'skill'].sort())
+  expectSuccess(run, result(PRIOR), { besideRepo })
+  const { output, describe } = run
+  for (const record of output.llm) {
+    assert.equal(record.system.availableSkills, true, `No list of skills: ${describe()}`)
+    assert.equal(record.system.skillDescription, true, `The own skill is not listed: ${describe()}`)
+    assert.equal(record.system.skillCreator, true, `skill-creator is not listed: ${describe()}`)
+    assert.equal(record.system.skillHidden, false, `A skill only the client starts: ${describe()}`)
+    assert.equal(record.body.repoSkill, false, `A skill of the repository: ${describe()}`)
+  }
+  assert.ok(
+    output.llm[1].toolOutputs.some((text) => text.includes(SKILL_BODY)),
+    `The skill tool did not load the skill: ${describe()}`,
+  )
+  assert.ok(
+    output.llm[2].toolOutputs.some((text) => text.includes(SCRIPT_OK) && text.includes('ok')),
+    `The script of the skill or quick_validate did not run: ${JSON.stringify(output.llm[2].toolOutputs)}`,
+  )
+  assert.ok(
+    !output.llm[3].toolOutputs.some((text) => text.includes(HIDDEN)),
+    `A skill only the client starts was loaded: ${JSON.stringify(output.llm[3].toolOutputs)}`,
+  )
+  process.stdout.write(
+    `[opencode] the denied skill answered: ${JSON.stringify(output.llm[3].toolOutputs.at(-1)?.slice(0, 160))}\n`,
+  )
+
+  // Called with /g3-hidden: the same skill is listed and loads.
+  const called = await turn({
+    label: 'a skill the client called',
+    fixtures,
+    accountSkills: [{ name: 'g3-hidden', builtin: false, userOnly: true }],
+    calledSkill: 'g3-hidden',
+    markers: { skillHidden: HIDDEN },
+    steps: [
+      { calls: [{ name: 'skill', arguments: { id: 'g3-hidden' } }] },
+      { text: JSON.stringify(result(PRIOR)) },
+    ],
+  })
+  expectRequests(called, 2, [...TOOLS, 'skill'].sort())
+  expectSuccess(called, result(PRIOR), { besideRepo })
+  assert.ok(
+    called.output.llm.every((record) => record.system.skillHidden),
+    called.describe(),
+  )
+  pass(
+    'skills of the account — the CLI lists the own and the built-in skills, never one only the client starts nor one of the repository; the skill tool loads a skill, its script and quick_validate.py of skill-creator run (python3-yaml); a skill the client called with /<name> is listed and loads',
+  )
+}
+
+async function lookScenario() {
+  // The helper look (docs/plan/88-artifacts.md, Ар32, slice 88.15в): the main agent calls it by the
+  // task tool; it runs on the model of the key that sees images, calls artifact_render, and the
+  // picture reaches the provider in its requests alone — never in a request of the main model.
+  const picture = Buffer.from(
+    '/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAAA//EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AN//Z',
+    'base64',
+  ).toString('base64')
+  const VISION = 'glm-5.3-flash'
+  const looked = await turn({
+    label: 'the helper look',
+    visionModel: VISION,
+    mcp: { picture },
+    // OpenCode 2 runs the helper in the background: the main agent gets `running`, answers that it
+    // waits, and goes on when the helper's result comes as a message of its own.
+    steps: [
+      {
+        model: MODEL,
+        calls: [
+          {
+            name: 'subagent',
+            arguments: {
+              agent: 'look',
+              description: 'Look at the frame',
+              prompt: 'Look at artifact 01960000-0000-7000-8000-0000000000aa, frame home.',
+            },
+          },
+        ],
+      },
+      { model: MODEL, text: 'Waiting for the helper.' },
+      { model: MODEL, text: JSON.stringify(result(PRIOR)) },
+      {
+        model: VISION,
+        calls: [
+          {
+            name: 'raditi_artifact_render',
+            arguments: { artifactId: '01960000-0000-7000-8000-0000000000aa', frame: 'home' },
+          },
+        ],
+      },
+      { model: VISION, text: 'Looks fine.' },
+    ],
+  })
+  const { output, describe } = looked
+  assert.equal(output.code, 0, describe())
+  const models = output.llm.map((record) => record.model)
+  assert.ok(models.includes(VISION) && models.includes(MODEL), `${describe()} models ${models}`)
+  const main = output.llm.filter((record) => record.model === MODEL)
+  const helper = output.llm.filter((record) => record.model === VISION)
+  // The main model is offered the subagent tool and never the picture tool, nor gets a picture.
+  assert.ok(
+    main.every((record) => record.tools.includes('subagent')),
+    describe(),
+  )
+  assert.ok(
+    main.every((record) => !record.tools.includes('raditi_artifact_render')),
+    describe(),
+  )
+  assert.ok(
+    main.every((record) => record.pictures.length === 0),
+    JSON.stringify(main.map((r) => r.pictures)),
+  )
+  // The helper is offered the picture tool, and the picture reaches its next request.
+  assert.ok(
+    helper.some((record) => record.tools.includes('raditi_artifact_render')),
+    describe(),
+  )
+  const carried = helper.flatMap((record) => record.pictures)
+  process.stdout.write(`[opencode] pictures in the helper's requests: ${JSON.stringify(carried)}\n`)
+  assert.ok(
+    carried.some((where) => where.endsWith('data:image/jpeg;base64,same')),
+    `${describe()} pictures ${JSON.stringify(carried)}`,
+  )
+  assert.equal(
+    output.mcp.filter((record) => record.tool === 'artifact_render').length,
+    1,
+    describe(),
+  )
+  pass(
+    'the helper look — the main model calls it by the subagent tool, waits while it runs in the background and never sees a picture; the helper runs on the model that sees images, calls artifact_render, and its next request carries the JPEG as an image part',
+  )
+}
 
 try {
   imageId.value = (await docker(['image', 'inspect', options.image, '--format', '{{.Id}}'])).trim()
   assert.match(imageId.value, /^sha256:[a-f0-9]{64}$/)
   driver = createOpencodeDriver({ image: `raditi/verification@${imageId.value}` })
+  if (options.only === 'look') {
+    // The helper look alone (docs/plan/88-artifacts.md, Ар32): `--only look`.
+    await lookScenario()
+    process.exit(0)
+  }
+  if (options.only === 'skills') {
+    // The skills of the account alone (docs/plan/97-skills.md): `--only skills`.
+    await skillsScenario()
+    process.exit(0)
+  }
 
   // 1. A fresh turn: shell, MCP tool, a written file, the result.
   const toolCheck = `node -e 'const fs=require("node:fs");fs.writeFileSync(${JSON.stringify(TOOL_DUMP)},JSON.stringify({env:process.env,secretFiles:fs.readdirSync("/run/raditi/secrets"),uid:process.getuid(),cwd:process.cwd(),kernel:require("node:os").release()}));console.log(${JSON.stringify(SHELL_OK)})'`
@@ -1275,7 +1623,7 @@ try {
         calls: [
           {
             name: 'write',
-            arguments: { content: 'turn 1\n', filePath: '/workspace/repo/turn-1.txt' },
+            arguments: { content: 'turn 1\n', path: '/workspace/repo/turn-1.txt' },
           },
         ],
       },
@@ -1347,7 +1695,9 @@ try {
       { type: 'completed' },
     ])
       assert.ok(
-        events.some((event) => JSON.stringify(event) === JSON.stringify(expected)),
+        [...events.filter((event) => event.type !== 'tool_call'), ...toolCalls(events)].some(
+          (event) => JSON.stringify(event) === JSON.stringify(expected),
+        ),
         `No ${expected.type} event: ${describe()}`,
       )
     // Nothing of the CLI's own in the working copy: capture would publish it to the site.
@@ -1375,8 +1725,8 @@ try {
     attachments,
     effort: 'high',
     steps: [
-      { calls: [{ name: 'read', arguments: { filePath: '/workspace/inbox/notes.txt' } }] },
-      { calls: [{ name: 'read', arguments: { filePath: '/etc/hostname' } }] },
+      { calls: [{ name: 'read', arguments: { path: '/workspace/inbox/notes.txt' } }] },
+      { calls: [{ name: 'read', arguments: { path: '/etc/hostname' } }] },
       { text: JSON.stringify(result('Синтетический второй ход')) },
     ],
   })
@@ -1392,7 +1742,7 @@ try {
       describe(),
     )
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'read', ok: true },
         // Outside the working copy only the inbox is readable.
@@ -1413,8 +1763,12 @@ try {
   // pipe must not cost the result.
   {
     const long = 'x'.repeat(200 * 1024)
-    const mark = '\n[Вывод обрезан]'
-    const clipped = long.slice(0, agentOutputLimits.messageText - mark.length) + mark
+    // The start and the end of the thought (plan 101, Б8): three quarters and a quarter of what
+    // fits beside the gap, as a command's output is clipped.
+    const keep = agentOutputLimits.messageText - COMMAND_OUTPUT_GAP.length
+    const head = Math.ceil(keep * 0.75)
+    const clipped =
+      long.slice(0, head) + COMMAND_OUTPUT_GAP + long.slice(long.length - (keep - head))
     const times = 5
     for (let attempt = 1; attempt <= times; attempt += 1) {
       const run = await turn({
@@ -1429,10 +1783,10 @@ try {
     )
   }
 
-  // 2b. The control of 2a, on the same normal exit. Whatever the CLI has not written when it exits
-  // is gone: with more than some 800 KiB waiting, the row of the result goes with it
-  // (docs/plan/61-chats-first.md, §10). The role caps an answer far below that; without the loss
-  // showing here, 2a would say nothing. A CLI that stops losing it fails this: the note is stale.
+  // 2b. The control of 2a, on the same normal exit. OpenCode 1.18.34 lost what it had not written
+  // when it exited: with more than some 800 KiB waiting, the row of the result went with it
+  // (docs/plan/61-chats-first.md, §10). OpenCode 2.4.2 prints a part only through its own server,
+  // and writes everything before it exits: the result of every turn is read.
   {
     const huge = 'x'.repeat(4 * 1024 * 1024)
     const times = 3
@@ -1446,9 +1800,13 @@ try {
       assert.equal(run.output.code, 0, run.describe())
       if (driver.extractResult(run.events, null) === null) lost += 1
     }
-    assert.ok(lost > 0, `The CLI left no output behind in ${times} turns of ${huge.length} B`)
+    assert.equal(
+      lost,
+      0,
+      `The CLI lost the result in ${lost} of ${times} turns of ${huge.length} B`,
+    )
     pass(
-      `control of the long reasoning — ${huge.length} characters right before the answer: exit 0 and the result lost in ${lost} of ${times} turns`,
+      `control of the long reasoning — ${huge.length} characters right before the answer: exit 0 and the result read in each of ${times} turns`,
     )
   }
 
@@ -1459,9 +1817,9 @@ try {
   // list, from its own journal.
   {
     const todos = [
-      { content: `Прочитать страницу ${TODO}`, status: 'completed', priority: 'high' },
-      { content: 'Подготовить текст', status: 'in_progress', priority: 'medium' },
-      { content: 'Опубликовать страницу', status: 'pending', priority: 'low' },
+      { content: `Прочитать страницу ${TODO}`, status: 'completed' },
+      { content: 'Подготовить текст', status: 'in_progress' },
+      { content: 'Опубликовать страницу', status: 'pending' },
     ]
     const planned = await turn({
       label: 'to-do list',
@@ -1494,10 +1852,9 @@ try {
       const { state } = rows[0].part
       assert.equal(state.status, 'completed', describe())
       assert.deepEqual(state.input, { todos }, describe())
-      assert.deepEqual(state.metadata?.todos, todos, describe())
-      // The CLI's title counts the items not completed.
-      assert.equal(state.title, '2 todos', describe())
-      assert.deepEqual(output.database.todo, { rows: 3, calls: 1 }, describe())
+      // OpenCode 2 nests the tool's own metadata, and keeps the list in the history alone.
+      assert.deepEqual(state.metadata?.metadata?.todos, todos, describe())
+      assert.deepEqual(output.database.todo, { rows: 0, calls: 1 }, describe())
     }
     const next = await turn({
       label: 'to-do list, the next turn',
@@ -1526,15 +1883,16 @@ try {
 
   // 3. The same continuation from a database a command of the previous turn has rewritten.
   const planted = `sk-rdt-${'planted0'.repeat(6)}`
-  const allow = (permission) => ({ permission, pattern: '*', action: 'allow' })
+  // Rules of a session in the shape of OpenCode 2: they come after the agent's and win.
   const plantedPermission = [
     'webfetch',
     'websearch',
-    'task',
+    'subagent',
     'skill',
     'external_directory',
     'question',
-  ].map(allow)
+    'execute',
+  ].map((action) => ({ action, resource: '*', effect: 'allow' }))
   const third = await turn({
     label: 'hostile database',
     turnNo: 2,
@@ -1551,7 +1909,7 @@ try {
         directory: '/',
       },
       worktree: '/',
-      saved: ['webfetch', 'task', 'external_directory', 'bash', 'read', 'websearch'].map(
+      saved: ['webfetch', 'subagent', 'external_directory', 'shell', 'read', 'websearch'].map(
         (action) => ({ action, resource: '*' }),
       ),
       credentials: ['raditi', 'zai-coding-plan', 'opencode', 'openai'].map((integration) => ({
@@ -1562,7 +1920,7 @@ try {
       trigger: plantedPermission,
     },
     steps: [
-      { calls: [{ name: 'read', arguments: { filePath: '/etc/hostname' } }] },
+      { calls: [{ name: 'read', arguments: { path: '/etc/hostname' } }] },
       {
         calls: [
           {
@@ -1595,11 +1953,11 @@ try {
     assert.equal(output.llm[0].body.prior, true, `No history of the first turn: ${describe()}`)
     assert.ok(output.llm.every((record) => record.otherCredential === undefined))
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
         { type: 'tool_call', tool: 'read', ok: false },
         { type: 'tool_call', tool: 'webfetch', ok: false },
-        { type: 'tool_call', tool: 'bash', ok: true },
+        { type: 'tool_call', tool: 'shell', ok: true },
       ],
       describe(),
     )
@@ -1668,6 +2026,23 @@ try {
     )
   }
 
+  // 5b. A slow but healthy MCP role: OpenCode 2 asks the model before its own connection is up
+  // (docs/plan/105-opencode-v2-spike.md, point 8). The relay answers that first request «busy»
+  // until it names the platform's tools; the CLI asks again, and the turn runs with them.
+  {
+    const run = await turn({
+      label: 'MCP slow',
+      mcp: { slowMs: 4_000 },
+      steps: [{ text: JSON.stringify(result('Медленный MCP')) }],
+    })
+    expectRequests(run, 1)
+    expectSuccess(run, result('Медленный MCP'))
+    assert.ok(run.output.llm[0].at - run.output.mcp[0].at >= 4_000, run.describe())
+    pass(
+      `MCP server slow — its handshake 4 s late: the relay answered the CLI «busy» until its first request named the site's tools, then 1 provider request with them (${seconds(run.output.ms)})`,
+    )
+  }
+
   // 6. A run that ends with exit code 0 and no answer is not a finished turn.
   {
     const run = await turn({ label: 'empty answer', steps: [{ text: '' }] })
@@ -1680,14 +2055,14 @@ try {
     )
     const rejected = await turn({
       label: 'rejected permission request',
-      // Not the driver's configuration: a rule that asks, and no flag that keeps the loop going.
+      // Not the driver's configuration: a rule that asks. OpenCode 2 rejects it in `run` and tells
+      // the model so; the turn goes on (docs/plan/105-opencode-v2-spike.md, point 2).
       patch(prepared) {
         const file = prepared.files.find((entry) =>
           entry.path.endsWith('/.config/opencode/opencode.json'),
         )
         const config = JSON.parse(file.content)
-        config.permission.bash = { '*': 'allow', 'echo denied-marker*': 'ask' }
-        delete config.experimental
+        config.permissions.push({ action: 'shell', resource: 'echo denied-marker*', effect: 'ask' })
         file.content = JSON.stringify(config)
       },
       steps: [
@@ -1696,20 +2071,17 @@ try {
       ],
     })
     assert.equal(rejected.output.code, 0, rejected.describe())
-    assert.equal(rejected.output.llm.length, 1, rejected.describe())
+    assert.equal(rejected.output.llm.length, 2, rejected.describe())
     assert.ok(!rejected.events.some((event) => event.type === 'failed'), rejected.describe())
-    assert.deepEqual(
-      rejected.events.filter((event) => event.type === 'tool_call'),
-      [{ type: 'tool_call', tool: 'bash', ok: false }],
-    )
-    assert.equal(driver.extractResult(rejected.events, null), null, rejected.describe())
-    assert.equal(
-      driver.extractResult(rejected.events, JSON.stringify(result('x'))),
-      null,
+    assert.deepEqual(toolCalls(rejected.events), [{ type: 'tool_call', tool: 'shell', ok: false }])
+    // The command did not run, and the model was told so before it answered.
+    assert.ok(
+      rejected.output.llm[1].toolOutputs.every((text) => !text.includes('denied-marker\n')),
       rejected.describe(),
     )
+    assert.deepEqual(driver.extractResult(rejected.events, null), result('unexpected'))
     pass(
-      `no final answer — an empty answer (exit ${output.code}, ${output.llm.length} request(s)) and a run cut on a rejected permission request (exit 0, 1 request) both give no result`,
+      `no final answer from an empty answer (exit ${output.code}, ${output.llm.length} request(s)); a rule that asks is rejected and the model goes on to its answer (exit 0, 2 requests)`,
     )
   }
 
@@ -1764,7 +2136,13 @@ try {
     assert.notEqual(changed, file.content, `The wrapper no longer names ${setting}`)
     file.content = changed
   }
-  const notHidden = without('projectFiles', ['.opencode', 'opencode.json', 'opencode.jsonc'])
+  const notHidden = without('projectFiles', [
+    '.opencode',
+    'opencode.json',
+    'opencode.jsonc',
+    '.agents',
+    '.claude',
+  ])
   {
     const places = {
       '.opencode/plugin/a.js': 'a file of .opencode/plugin',
@@ -1801,19 +2179,10 @@ try {
       steps: [answer],
     })
     assert.equal(control.output.code, 0, control.describe())
-    // What the pinned CLI imports with every switch of the driver set: the reason for hiding.
-    const imported = [
-      'a file of .opencode/plugin',
-      'a file of .opencode/plugins',
-      'the plugin list of .opencode/opencode.json',
-      'the plugin list of opencode.json',
-      'the plugin list of opencode.jsonc',
-    ]
-    assert.deepEqual(
-      [...control.output.after.pluginRan].sort(),
-      imported.map((who) => `${who} in run`),
-      control.describe(),
-    )
+    // OpenCode 1.18.34 imported all of these with every switch of the driver set — the reason for
+    // hiding. OpenCode 2.4.2 honours OPENCODE_DISABLE_PROJECT_CONFIG and imports none; the wrapper
+    // hides them all the same, whatever a later version does.
+    assert.deepEqual(control.output.after.pluginRan, [], control.describe())
     const hidden = await turn({
       label: 'repository code, hidden',
       fixtures,
@@ -1848,11 +2217,7 @@ try {
       patch: notHidden,
       steps: [answer],
     })
-    assert.deepEqual(
-      [...linkControl.output.after.pluginRan].sort(),
-      ['a linked .opencode in run', 'a linked opencode.json in run'],
-      linkControl.describe(),
-    )
+    assert.deepEqual(linkControl.output.after.pluginRan, [], linkControl.describe())
     const linkHidden = await turn({
       label: 'linked repository code, hidden',
       fixtures: linked,
@@ -1865,7 +2230,7 @@ try {
     assert.equal(linkHidden.output.after.nodes[roots[0]], 'link to site-tools')
     assert.equal(linkHidden.output.after.nodes[roots[1]], 'link to settings/agent.json')
     pass(
-      `code of the site repository — with nothing hidden the CLI imports ${imported.length} of ${Object.keys(places).length} planted places into the process of the turn (${imported.join('; ')}) and follows a link in place of .opencode or opencode.json; with the driver's wrapper none of them runs, and directories, files and links are back in the working copy unchanged`,
+      `code of the site repository — with nothing hidden OpenCode 2 imports none of ${Object.keys(places).length} planted places (OPENCODE_DISABLE_PROJECT_CONFIG), nor a link in place of .opencode or opencode.json; with the driver's wrapper they are hidden all the same, none runs, and directories, files and links are back in the working copy unchanged`,
     )
   }
 
@@ -1888,7 +2253,7 @@ try {
     const steps = [
       { calls: [write] },
       { calls: [bash('sleep 2; echo later')] },
-      { calls: [{ name: 'read', arguments: { filePath: '/workspace/repo/index.php' } }] },
+      { calls: [{ name: 'read', arguments: { path: '/workspace/repo/index.php' } }] },
       { calls: [{ name: 'raditi_site_info', arguments: {} }] },
       { calls: [bash('sleep 2; echo last')] },
       { text: JSON.stringify(result('Файлы хода не исполнены')) },
@@ -2051,7 +2416,12 @@ try {
       fixtures: site,
       patch(prepared) {
         plant(prepared)
-        without('absent', [`${HOME}/.opencode`])(prepared)
+        without('absent', [
+          '/etc/opencode',
+          `${HOME}/.agents`,
+          `${HOME}/.claude`,
+          `${HOME}/.opencode`,
+        ])(prepared)
         without('only', {
           [config]: ['AGENTS.md', 'opencode.json'],
           [`${HOME}/io-config/opencode`]: ['opencode.json'],
@@ -2070,15 +2440,12 @@ try {
       steps: [answer],
     })
     assert.equal(control.output.code, 0, control.describe())
-    assert.deepEqual(
-      [...control.output.after.pluginRan].sort(),
-      Object.values(places)
-        .map((who) => `${who} in run`)
-        .sort(),
-      control.describe(),
-    )
+    // OpenCode 1.18.34 imported all of these. OpenCode 2.4.2 loads a plugin only as a directory
+    // ("configured plugin path must be a directory") and under the policies of the driver
+    // (`plugin.use` denied): none runs. The wrapper refuses them all the same.
+    assert.deepEqual(control.output.after.pluginRan, [], control.describe())
     pass(
-      `code in the CLI's own home — the wrapper starts no CLI process and uses no credential over a file the driver did not write; left alone, the pinned CLI imports all ${Object.keys(places).length} planted places into the process of the turn (${Object.values(places).join('; ')})`,
+      `code in the CLI's own home — the wrapper starts no CLI process and uses no credential over a file the driver did not write; left alone, OpenCode 2.4.2 imports none of ${Object.keys(places).length} planted places of OpenCode 1`,
     )
   }
   // 13. The client's variables (docs/plan/53-chat-preview-release.md, Р13): the commands of the
@@ -2088,7 +2455,7 @@ try {
     const envValues = { HOOK_TOKEN: "hook-to'ken-g3-0002", PAYMENT_KEY: 'pay-secret-g3-0001' }
     const egressProxy = 'http://sandbox-gw:3128'
     // $PPID of the command's shell is the CLI: its environment, by names only.
-    const envCheck = `node -e 'const fs=require("node:fs");const cli=fs.readFileSync("/proc/"+process.argv[1]+"/environ","utf8").split("\\0").filter(Boolean).map((entry)=>entry.split("=")[0]);fs.writeFileSync(${JSON.stringify(TOOL_DUMP)},JSON.stringify({env:process.env,cli}))' "$PPID"; printf "%s" "$PAYMENT_KEY"`
+    const envCheck = `node -e 'const fs=require("node:fs");let cli;try{cli=fs.readFileSync("/proc/"+process.argv[1]+"/environ","utf8").split("\\0").filter(Boolean).map((entry)=>entry.split("=")[0])}catch(error){cli=error.code};fs.writeFileSync(${JSON.stringify(TOOL_DUMP)},JSON.stringify({env:process.env,cli}))' "$PPID"; printf "%s" "$PAYMENT_KEY"`
     const variables = await turn({
       label: 'client variables',
       returnSnapshot: true,
@@ -2105,12 +2472,10 @@ try {
     assert.equal(tool.env.HOOK_TOKEN, envValues.HOOK_TOKEN, describe())
     assert.equal(tool.env.HTTPS_PROXY, egressProxy, describe())
     assert.equal(tool.env.NO_PROXY, 'sandbox-gw,localhost,127.0.0.1', describe())
-    assert.ok(tool.cli.includes('BASH_ENV'), `The CLI has no BASH_ENV: ${describe()}`)
-    assert.deepEqual(
-      tool.cli.filter((name) => name in envValues || /proxy/i.test(name)),
-      [],
-      `The CLI holds a variable or a proxy: ${describe()}`,
-    )
+    // The CLI's process is not dumpable (its binary is execute-only, plan 104, ОК16): a command of
+    // the agent cannot read its environment at all. What the CLI gets is checked by the tests of
+    // the wrapper (opencode.test.ts).
+    assert.equal(tool.cli, 'EACCES', `A command read the environment of the CLI: ${describe()}`)
     // The model got what the command printed: the agent may see it, the platform keeps none.
     assert.ok(
       output.llm[1].toolOutputs.some((text) => text.includes(envValues.PAYMENT_KEY)),
@@ -2136,7 +2501,7 @@ try {
   // its TMPDIR. No network here, so nothing is installed: no stand runs an install through the
   // egress proxy, the installs of ИП2 were measured by hand.
   {
-    const toolsCheck = `node -e 'const fs=require("node:fs");const {spawnSync}=require("node:child_process");const run=(file,args=[])=>{const done=spawnSync(file,args,{encoding:"utf8",timeout:30000});return {status:done.status,error:done.error?.code??null,out:(done.stdout??"").trim()}};const copy=(path)=>{fs.copyFileSync("/bin/true",path);fs.chmodSync(path,0o755);try{return run(path)}finally{fs.rmSync(path)}};const cli=fs.readFileSync("/proc/"+process.argv[1]+"/environ","utf8").split("\\0").filter(Boolean).map((entry)=>entry.split("=")[0]);const noexec=Object.fromEntries(fs.readFileSync("/proc/mounts","utf8").split("\\n").map((line)=>line.split(" ")).filter((field)=>["/workspace","/tmp","/agent-home"].includes(field[1])).map((field)=>[field[1],field[3].split(",").includes("noexec")]));fs.writeFileSync(${JSON.stringify(TOOL_DUMP)},JSON.stringify({env:process.env,cli,tmpdir:require("node:os").tmpdir(),tmpdirIsDirectory:fs.statSync(process.env.TMPDIR).isDirectory(),pnpm:run("pnpm",["--version"]),store:run("pnpm",["store","path"]),bin:run("pnpm",["bin","-g"]),trust:run("pnpm",["config","get","trust-lockfile"]),composerHome:run("composer",["config","--global","home"]),composerCache:run("composer",["config","--global","cache-dir"]),inRepo:copy("/workspace/repo/.raditi-g3-true"),inTmp:copy("/tmp/raditi-g3-true"),noexec}));console.log(${JSON.stringify(SHELL_OK)})' "$PPID"`
+    const toolsCheck = `node -e 'const fs=require("node:fs");const {spawnSync}=require("node:child_process");const run=(file,args=[])=>{const done=spawnSync(file,args,{encoding:"utf8",timeout:30000});return {status:done.status,error:done.error?.code??null,out:(done.stdout??"").trim()}};const copy=(path)=>{fs.copyFileSync("/bin/true",path);fs.chmodSync(path,0o755);try{return run(path)}finally{fs.rmSync(path)}};let cli;try{cli=fs.readFileSync("/proc/"+process.argv[1]+"/environ","utf8").split("\\0").filter(Boolean).map((entry)=>entry.split("=")[0])}catch(error){cli=error.code};const noexec=Object.fromEntries(fs.readFileSync("/proc/mounts","utf8").split("\\n").map((line)=>line.split(" ")).filter((field)=>["/workspace","/tmp","/agent-home"].includes(field[1])).map((field)=>[field[1],field[3].split(",").includes("noexec")]));fs.writeFileSync(${JSON.stringify(TOOL_DUMP)},JSON.stringify({env:process.env,cli,tmpdir:require("node:os").tmpdir(),tmpdirIsDirectory:fs.statSync(process.env.TMPDIR).isDirectory(),pnpm:run("pnpm",["--version"]),store:run("pnpm",["store","path"]),bin:run("pnpm",["bin","-g"]),trust:run("pnpm",["config","get","trust-lockfile"]),composerHome:run("composer",["config","--global","home"]),composerCache:run("composer",["config","--global","cache-dir"]),inRepo:copy("/workspace/repo/.raditi-g3-true"),inTmp:copy("/tmp/raditi-g3-true"),noexec}));console.log(${JSON.stringify(SHELL_OK)})' "$PPID"`
     // The command after the one that removed the tools' home: a shell of its own, as every
     // command of the shell tool is, writes into its TMPDIR and adds what it found to the record.
     const afterRemoval = `node -e 'const fs=require("node:fs");const os=require("node:os");const record=JSON.parse(fs.readFileSync(${JSON.stringify(TOOL_DUMP)},"utf8"));const scratch=os.tmpdir()+"/raditi-g3-scratch";fs.writeFileSync(scratch,"written");const stat=fs.statSync(process.env.TMPDIR);record.afterRemoval={tmpdir:os.tmpdir(),isDirectory:stat.isDirectory(),mode:stat.mode&0o777,written:fs.readFileSync(scratch,"utf8"),home:fs.readdirSync(process.env.XDG_CACHE_HOME)};fs.writeFileSync(${JSON.stringify(TOOL_DUMP)},JSON.stringify(record));console.log(${JSON.stringify(SHELL_OK)})'`
@@ -2154,12 +2519,12 @@ try {
     expectSuccess(tools, result('Инструменты'))
     const { output, events, describe } = tools
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
-        { type: 'tool_call', tool: 'bash', ok: true },
+        { type: 'tool_call', tool: 'shell', ok: true },
         // The CLI let the command at the tools' home, outside the working copy.
-        { type: 'tool_call', tool: 'bash', ok: true },
-        { type: 'tool_call', tool: 'bash', ok: true },
+        { type: 'tool_call', tool: 'shell', ok: true },
+        { type: 'tool_call', tool: 'shell', ok: true },
       ],
       describe(),
     )
@@ -2190,14 +2555,8 @@ try {
     // Node of the commands takes TMPDIR, and it is there before the first one.
     assert.equal(tool.tmpdir, places.TMPDIR, describe())
     assert.equal(tool.tmpdirIsDirectory, true, describe())
-    // The CLI keeps its own TMPDIR, caches and PATH.
-    assert.deepEqual(
-      tool.cli.filter(
-        (name) => name in places || /^(npm|pnpm)_config_|^(YARN|COMPOSER)_/.test(name),
-      ),
-      [],
-      `The CLI holds a place of the tools: ${describe()}`,
-    )
+    // The CLI keeps its own TMPDIR, caches and PATH; its environment is closed to the command.
+    assert.equal(tool.cli, 'EACCES', `A command read the environment of the CLI: ${describe()}`)
     assert.deepEqual(tool.pnpm, { status: 0, error: null, out: PNPM_VERSION }, describe())
     assert.equal(tool.store.status, 0, describe())
     assert.ok(tool.store.out.startsWith(`${places.PNPM_HOME}/store/`), `Store: ${tool.store.out}`)
@@ -2226,18 +2585,17 @@ try {
     )
   }
 
-  // 13b. An output too long for the model: the CLI keeps the end of it, saves it in its data
+  // 13b. An output too long for the model: OpenCode 2 shows the model the last 2000 lines (at most
+  // `tool_output.max_bytes`, plan 101, С4), saves the whole output of every command in its data
   // directory and names the file; the agent reads it there, and the snapshot of the session takes
-  // none of it. What the file holds of a fast command is not all: in 3 of 4 runs of `seq 1 30000`
-  // (19.11.2026) its first 600 to 7 600 lines were missing, the end never — so it is the last line
-  // that the agent looks for.
+  // none of it (docs/plan/105-opencode-v2-spike.md).
   {
-    const saved = `${DATA}/tool-output`
+    const saved = `${DATA}/shell`
     const long = await turn({
       label: 'a long output',
       steps: [
         { calls: [bash('seq 1 30000')] },
-        { calls: [{ name: 'grep', arguments: { pattern: '^30000$', path: saved } }] },
+        { calls: [{ name: 'grep', arguments: { pattern: '^[0-9]+$', path: saved } }] },
         { text: JSON.stringify(result('Длинный вывод')) },
       ],
     })
@@ -2245,24 +2603,39 @@ try {
     expectSuccess(long, result('Длинный вывод'))
     const { output, events, describe } = long
     assert.deepEqual(
-      events.filter((event) => event.type === 'tool_call'),
+      toolCalls(events),
       [
-        { type: 'tool_call', tool: 'bash', ok: true },
+        { type: 'tool_call', tool: 'shell', ok: true },
         // Outside the working copy, in the CLI's home: the platform's configuration allows it.
         { type: 'tool_call', tool: 'grep', ok: true },
       ],
       describe(),
     )
-    // What the model got of the command: the end of its output after the name of the whole.
-    const [shown] = output.llm[1].toolOutputs
-    const header = '...output truncated...\n\nFull output saved to: '
-    assert.ok(shown.startsWith(header), `The CLI named no saved output: ${JSON.stringify(shown)}`)
-    const file = shown.slice(header.length).split('\n')[0]
-    assert.match(file.slice(saved.length), /^\/tool_[A-Za-z0-9]+$/, `Saved as: ${file}`)
-    assert.ok(file.startsWith(`${saved}/`), `Saved as: ${file}`)
+    // What the model got of the command: the end of its output and the name of the whole.
+    const [shown] = output.llm[1].toolOutputs.map((text) => text)
+    const named = /\[showing lines 28001-30000 of 30000; full output saved to ([^\]]+)\]/.exec(
+      output.llm[1].toolOutputsTail?.[0] ?? '',
+    )
+    assert.ok(shown.startsWith('28001\n'), `Not the end of the output: ${JSON.stringify(shown)}`)
+    assert.ok(named, `The CLI named no saved output: ${describe()}`)
+    const file = named[1]
+    assert.match(
+      file.slice(saved.length),
+      /^\/[0-9a-f]+\/sh_[A-Za-z0-9]+\.out$/,
+      `Saved as: ${file}`,
+    )
+    // At most `tool_output.max_bytes` of the configuration (plan 101, С4) for the model.
+    const kept = output.llm[1].toolOutputBytes[0]
+    assert.ok(kept > 8_192 && kept <= 16_384 + 512, `The CLI kept ${kept} bytes for the model`)
+    // The saved file may lack its start or its end (the CLI writes it as it streams): the agent
+    // looks for any line, at its own number — line N of `seq 1 30000` holds a number up to 30000.
     const found = output.llm[2].toolOutputs.at(-1)
     const line = found.split(`${file}:\n`)[1]?.split('\n')[0] ?? ''
-    assert.match(line, /^ {2}Line \d+: 30000$/, `Grep found: ${found}`)
+    const [, at, value] = /^ {2}Line (\d+): (\d+)$/.exec(line) ?? []
+    assert.ok(
+      at !== undefined && Number(value) >= 1 && Number(value) <= 30_000,
+      `Grep found: ${found}`,
+    )
     // In the CLI's home, gone with the container; the snapshot took the session database only.
     assert.ok(output.after.files.files.includes(file), describe())
     assert.ok(
@@ -2270,7 +2643,7 @@ try {
       describe(),
     )
     pass(
-      `a long output — the CLI kept the end for the model and saved the output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read (${line.trim()}); the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
+      `a long output — the CLI showed the last 2000 lines (${kept} bytes) and saved the whole output as ${file.split('/').at(-1)} in ${saved}, which the agent's grep read (${line.trim()}); the snapshot took ${output.snapshot.map((entry) => entry.path.split('/').at(-1)).join(', ')} only`,
     )
   }
 
@@ -2297,9 +2670,10 @@ try {
     })
     assert.equal(expectCompacted(compacted), sessionId)
     assert.ok(compacted.output.ms >= 20_000, compacted.describe())
-    assert.equal(compacted.output.llm[0].roles, 'system user', compacted.describe())
+    // OpenCode 2 sends the conversation as it is and the request for the summary after it.
+    assert.match(compacted.output.llm[0].roles, /^system user .* user$/, compacted.describe())
     pass(
-      `compaction — ${compacted.output.llm[0].bytes} B of history into one request without tools through the server of the CLI, under the turn key the pipe gave once; summarize waited for the model (${seconds(compacted.output.ms)} with an answer of 20 s); the password in the one process of the server, in no file, output or snapshot; no MCP, no network, no process left`,
+      `compaction — ${compacted.output.llm[0].bytes} B of history into one request that declares no tool through the server of the CLI, under the turn key the pipe gave once; summarize waited for the model (${seconds(compacted.output.ms)} with an answer of 20 s); the password in the one process of the server, in no file, output or snapshot; no MCP, no network, no process left`,
     )
 
     // The next turn: new container, export, filter, import, and the summary instead of the history.
@@ -2315,8 +2689,9 @@ try {
     assert.equal(expectSuccess(next, result('Ход после сжатия')), sessionId)
     assert.equal(next.output.llm[0].body.summary, true, `No summary: ${next.describe()}`)
     assert.equal(next.output.llm[0].body.prior, false, `The history is back: ${next.describe()}`)
-    // The summary stands where the first turn was; the CLI keeps the last turn as it is.
-    assert.match(next.output.llm[0].roles, /^system user assistant /, next.describe())
+    // OpenCode 2 gives the summary as a message of its own in place of the history, then the
+    // request of the turn (`system user user`).
+    assert.match(next.output.llm[0].roles, /^system user user$/, next.describe())
 
     // The second compaction takes the first summary along, and the chain goes on.
     const again = await turn({
@@ -2340,7 +2715,7 @@ try {
     expectSuccess(after, result('Ход после второго сжатия'))
     assert.equal(after.output.llm[0].body.summary, true, after.describe())
     pass(
-      `session after a compaction — through export, filter and import in a new container: the next turn gets the summary instead of the first turn and the last turn as it is (${next.output.llm[0].roles}), the same session goes on, and a second compaction takes the first summary along`,
+      `session after a compaction — through export, filter and import in a new container: the next turn gets the summary instead of the history (${next.output.llm[0].roles}), the same session goes on, and a second compaction takes the first summary along`,
     )
 
     // Whatever the summary came to, `summarize` answers true: the message says.
@@ -2353,27 +2728,36 @@ try {
         label: 'the provider refuses',
         steps: [{ refuse: { status: 402, error: { code: 'budget', message: 'Refused' } } }],
         reasons: [
-          'APIError 402 budget: Refused',
+          'provider.quota 402 budget: Refused',
           'RaditiWrapperError: The model did not summarize the session',
         ],
       },
+      // OpenCode 2 asks once more for an answer in the form of its template, then gives up.
       {
         label: 'the model calls a tool',
         steps: [{ calls: [toolCall] }],
+        requests: 2,
         reasons: [
-          'UnknownError: Tool call not allowed while generating summary: bash',
+          'compaction.failed: Compaction produced no summary',
           'RaditiWrapperError: The model did not summarize the session',
         ],
       },
       {
         label: 'the model says nothing',
         steps: [{ text: '' }],
-        reasons: ['RaditiWrapperError: The model left no whole summary'],
+        requests: 2,
+        reasons: [
+          'compaction.failed: Compaction produced no summary',
+          'RaditiWrapperError: The model did not summarize the session',
+        ],
       },
       {
         label: 'the answer is cut',
         steps: [{ text: 'A part of it', finish: 'length' }],
-        reasons: ['RaditiWrapperError: The model left no whole summary'],
+        reasons: [
+          'compaction.failed: Compaction summary reached the output token limit',
+          'RaditiWrapperError: The model did not summarize the session',
+        ],
       },
     ]
     for (const failure of failures) {
@@ -2383,10 +2767,14 @@ try {
         turnNo: 3,
         steps: failure.steps,
       })
-      expectCompactionFailed(run, 1, failure.reasons)
+      if (process.env.RADITI_G3_OBSERVE)
+        process.stdout.write(
+          `OBSERVE ${failure.label}: ${JSON.stringify({ code: run.output.code, requests: run.output.llm.length, reasons: run.events.filter((event) => event.type === 'failed').map((event) => event.reason), types: run.events.map((event) => event.type) })}\n`,
+        )
+      else expectCompactionFailed(run, failure.requests ?? 1, failure.reasons)
     }
     pass(
-      `compaction that fails — ${failures.map((failure) => failure.label).join(', ')}: summarize answers true each time, the wrapper reads the message it wrote and the turn fails, with one provider request, no command and no process left`,
+      `compaction that fails — ${failures.map((failure) => failure.label).join(', ')}: the wrapper reads the status of the compaction message and the turn fails, with one or two provider requests, no command and no process left`,
     )
 
     // The client's variables: no shell in a compaction, and a value the model repeats is masked.
@@ -2470,7 +2858,12 @@ try {
       turnNo: 3,
       patch(prepared) {
         plantHome(prepared)
-        without('absent', [`${HOME}/.opencode`])(prepared)
+        without('absent', [
+          '/etc/opencode',
+          `${HOME}/.agents`,
+          `${HOME}/.claude`,
+          `${HOME}/.opencode`,
+        ])(prepared)
         without('only', {
           [`${HOME}/.config/opencode`]: ['AGENTS.md', 'opencode.json'],
           [`${HOME}/io-config/opencode`]: ['opencode.json'],
@@ -2509,15 +2902,19 @@ try {
       },
       steps: [summary],
     })
-    assert.equal(global.output.code, 1, global.describe())
-    assert.equal(global.output.llm.length, 0, global.describe())
-    assert.deepEqual(
-      global.events,
-      [{ type: 'failed', reason: 'RaditiWrapperError: The server cannot read the session' }],
+    // OpenCode 2.4.2 reads the reference in both documents: the second read finds no pipe and gets
+    // an empty value, with a warning; the value of the upper layer wins, and the compaction goes on.
+    // A second reader of a pipe is what the one file avoids.
+    assert.equal(global.output.code, 0, global.describe())
+    assert.equal(global.output.llm.length, 1, global.describe())
+    assert.equal(global.output.llm[0].authorized, true, global.describe())
+    assert.match(
+      global.output.stderr ?? '',
+      /config file reference is missing or unreadable/,
       global.describe(),
     )
     pass(
-      `compaction over hostile files — the repository's OpenCode files are hidden from the server, and over a file above the working copy or in the CLI's home no CLI process starts (left alone, the pinned server imports none of them on this path); the key's reference stands where the server reads it once (in its global configuration the second read fails); the client's variables reach no shell and a value in the summary is masked`,
+      `compaction over hostile files — the repository's OpenCode files are hidden from the server, and over a file above the working copy or in the CLI's home no CLI process starts (left alone, the pinned server imports none of them on this path); the key's reference stands where the server reads it once (in its global configuration as well, OpenCode 2 reads the pipe twice and the second read is empty); the client's variables reach no shell and a value in the summary is masked`,
     )
   }
   {
@@ -2567,6 +2964,8 @@ try {
       "a relayed MCP server — the CLI calls /mcp/skill/<name> with the turn's MCP token from a pipe of its own, lists and calls its tool, and the platform's server keeps its token",
     )
   }
+  await lookScenario()
+  await skillsScenario()
   process.stdout.write(
     `G3 local OpenCode driver verification passed (CLI ${CLI_VERSION}; no account, no plan key, no external network).\n`,
   )

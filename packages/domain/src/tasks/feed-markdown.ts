@@ -18,17 +18,24 @@ import {
   feedDoneSiteText,
   feedEndedSiteText,
   feedFailureKeptText,
-  feedFailureOpenText,
+  feedFailureOpenTextOf,
   feedFileLeftText,
+  feedArtifactLeftText,
+  feedFactsText,
   feedDocLeftText,
   feedDocText,
   feedPageChangeText,
   feedMemoryChangeText,
+  feedAppearanceChangeText,
   feedMemoryLeftText,
   feedRepoChangesText,
   feedRepoLeftText,
   feedRepoActionText,
   feedRepoProposalText,
+  feedVkActionText,
+  feedMailLeftText,
+  feedMailSentText,
+  feedVkProposalText,
   feedPageLeftText,
   feedPageText,
   feedFilesChangedText,
@@ -198,7 +205,7 @@ function rowBlock(row: FeedItem, withSite: boolean, h: Heading = heading): strin
           feedEndedSiteText[row.site],
           feedCreditsSentence(row.credits),
           row.next === 'awaiting_approval' ? feedFailureKeptText : null,
-          row.next === 'awaiting_user' ? feedFailureOpenText : null,
+          row.next === 'awaiting_user' ? feedFailureOpenTextOf(row.code) : null,
         ]),
         objectList(row.objects, feedObjectText.ended),
       ])
@@ -273,6 +280,16 @@ function rowBlock(row: FeedItem, withSite: boolean, h: Heading = heading): strin
       return null
     case 'feed.doc_left':
       return block([h(feedExportText.agent, row.at), feedDocLeftText(row)])
+    // An artifact is read by its own tab, not by the export of the chat (Ар46).
+    case 'feed.artifact':
+      return null
+    case 'feed.artifact_left':
+      return block([h(feedExportText.agent, row.at), feedArtifactLeftText(row)])
+    // What the platform found unchecked in the turn (plan 101, С2): its line as the screen shows it.
+    case 'feed.facts': {
+      const text = feedFactsText(row)
+      return text === '' ? null : block([h(feedExportText.agent, row.at), text])
+    }
     case 'feed.page_left':
       return block([h(feedExportText.agent, row.at), feedPageLeftText(row)])
     case 'feed.page_change':
@@ -311,6 +328,20 @@ function rowBlock(row: FeedItem, withSite: boolean, h: Heading = heading): strin
     }
     case 'feed.schedule_left':
       return block([h(feedExportText.agent, row.at), feedScheduleLeftText(row)])
+    // A post or a reply the agent proposed for VK, and what the button did (plan 99, §3.3).
+    case 'feed.vk_proposal':
+      return block([h(feedExportText.agent, row.at), feedVkProposalText(row), row.text])
+    case 'feed.vk_action':
+      return block([h(feedExportText.agent, row.at), feedVkActionText(row), row.url ?? null])
+    // An email the agent sent to the chat author, or why it was not sent (plan 107, Пч5): never
+    // the address, and never the words of a letter that was not sent.
+    case 'feed.mail_sent':
+      return block([h(feedExportText.agent, row.at), `✉️ ${feedMailSentText(row)}`])
+    case 'feed.mail_left':
+      return block([h(feedExportText.agent, row.at), feedMailLeftText(row)])
+    // A change of the cabinet's look (plan 109, §C.4): words of the platform only.
+    case 'feed.appearance_change':
+      return block([h(feedExportText.agent, row.at), feedAppearanceChangeText(row)])
     case 'feed.rewind':
       return feedRewindText(row)
     case 'feed.redo':

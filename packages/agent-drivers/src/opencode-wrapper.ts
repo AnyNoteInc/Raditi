@@ -122,7 +122,14 @@ export interface OpencodeWrapperSettings {
    * `port`, the wrapper passes every byte to `upstream` and back, and prints what the model has
    * written so far as `raditi_draft` rows. null — the CLI talks to the gateway itself.
    */
-  llmRelay: { port: number; upstream: string; draftChars: number } | null
+  llmRelay: {
+    port: number
+    upstream: string
+    draftChars: number
+    mcpToolPrefix: string
+    /** How long a first request without the platform's tools is answered «busy» (ОК15). */
+    mcpWaitMs: number
+  } | null
 }
 
 /**
@@ -131,10 +138,14 @@ export interface OpencodeWrapperSettings {
  * then. The stream the CLI reads from the gateway has every piece, so the wrapper stands between
  * the two on loopback: it passes the bytes as they are — the turn key in the request included,
  * which this process holds anyway — and reads the deltas of a stream of chat completions. What a
- * part holds so far is printed whole, as a `raditi_draft` row, at most every DRAFT_EVERY_MS and
- * before the bytes that end the part reach the CLI: a draft never comes after its finished row.
- * The tail of a draft that could be the start of a value of the client's variables waits until
- * the value is whole or ruled out: core masks values only whole. The CLI's own rows pass through
+ * part has gained since its last draft is printed as a `raditi_draft` row with `from`, where the
+ * piece begins in the part's text (plan 101, Б8: the text from the start each time made 98% of a
+ * turn's journal), at most every DRAFT_EVERY_MS and before the bytes that end the part reach the
+ * CLI: a draft never comes after its finished row. The tail of a draft that could be the start of
+ * any spelling of a value of the client's variables (valueForms) waits until the value is whole
+ * or ruled out: core masks values only whole, so a value never spans two pieces. A part whose
+ * text holds a whole value is printed whole from then on, without `from`: the mask changes the
+ * length of the text, and the offsets of later pieces would no longer fit. The CLI's own rows pass through
  * the wrapper line by line, so that a draft never splits one of them. A command of the turn that
  * reaches the relay gets what it would get from the gateway, which it reaches anyway.
  */
@@ -160,35 +171,54 @@ const endCli = () => {
   cliRest = Buffer.alloc(0);
   for (const line of queuedRows.splice(0)) process.stdout.write(line);
 };
-/** How many characters at the end of a text could begin a value that is masked. */
-const heldTail = (text) => {
+/**
+ * Where the text may be cut for a draft: before any end that could begin a spelling of a value
+ * that is masked, never inside a whole spelling (the tail held for one value may begin inside
+ * another, or inside the same value when it repeats itself), and never after half of a pair of
+ * UTF-16 units: a lone one is no text the journal can keep. Each piece is masked alone, so a
+ * value cut between two pieces would reach a reader whole.
+ */
+const draftCut = (text, forms) => {
   let keep = 0;
-  for (const [, value] of variables) {
-    if (Buffer.byteLength(value, 'utf8') < MASK_MIN_BYTES) continue;
-    for (let length = Math.min(value.length - 1, text.length); length > keep; length -= 1)
-      if (text.endsWith(value.slice(0, length))) { keep = length; break; }
+  for (const form of forms)
+    for (let length = Math.min(form.length - 1, text.length); length > keep; length -= 1)
+      if (text.endsWith(form.slice(0, length))) { keep = length; break; }
+  let cut = text.length - keep;
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const form of forms) {
+      const at = text.indexOf(form, Math.max(0, cut - form.length + 1));
+      if (at !== -1 && at < cut) { cut = at; moved = true; }
+    }
   }
-  return keep;
+  const last = text.charCodeAt(cut - 1);
+  return last >= 0xd800 && last <= 0xdbff ? cut - 1 : cut;
 };
 const draftSink = (limit) => {
   let kind = null;
   let text = '';
   let shown = '';
+  /** The part holds a whole value: it is printed whole from then on. */
+  let whole = false;
   let timer;
   const flush = () => {
     clearTimeout(timer);
     timer = undefined;
     if (kind === null || text.length > limit) return;
-    const visible = text.slice(0, text.length - heldTail(text));
-    if (visible === shown || visible.trim() === '') return;
+    const forms = valueForms();
+    const visible = text.slice(0, draftCut(text, forms));
+    if (visible.length <= shown.length || visible.trim() === '') return;
+    const piece = visible.slice(shown.length);
+    whole ||= forms.some((form) => piece.includes(form));
     shown = visible;
-    emitRow({ type: 'raditi_draft', kind, text: visible });
+    emitRow(whole ? { type: 'raditi_draft', kind, text: visible } : { type: 'raditi_draft', kind, from: visible.length - piece.length, text: piece });
   };
   const close = () => {
     flush();
     kind = null;
     text = '';
     shown = '';
+    whole = false;
   };
   const add = (next, piece) => {
     if (kind !== next) {
@@ -222,9 +252,67 @@ const streamReader = (sink) => {
     }
   };
 };
+/**
+ * OpenCode 2 sends its first request to the model without waiting for its MCP connection, and a
+ * hung server leaves no line in its log (docs/plan/105-opencode-v2-spike.md, points 4 and 8).
+ * While the first request names none of the platform's tools, the relay answers it as the gateway
+ * answers when it is busy — 503 with retry-after — and the CLI asks again with the request built
+ * anew, the tools of a server that connected meanwhile in it. Past \`mcpWaitMs\` it is refused for
+ * good: the CLI ends the turn on it, and the wrapper fails the turn.
+ */
+let relayFailure;
+const MCP_BUSY = JSON.stringify({ error: { type: 'api_error', code: 'raditi_busy', message: 'The platform tools of this turn are connecting.' } });
+const MCP_REFUSAL = JSON.stringify({ error: { type: 'invalid_request_error', code: 'raditi_mcp_unavailable', message: 'The platform tools of this turn are not connected.' } });
+const namesPlatformTool = (body, prefix) => {
+  try {
+    const tools = JSON.parse(body.toString()).tools;
+    return Array.isArray(tools) && tools.some((tool) => typeof tool?.function?.name === 'string' && tool.function.name.startsWith(prefix));
+  } catch {
+    return false;
+  }
+};
+/**
+ * The most the relay holds of one request: the limit of the body \`sandbox-gw\` takes. The relay
+ * reads a request whole before it passes it on — the first one is checked — and a command of the
+ * turn reaches it as well: what is larger is refused as the gateway refuses it, word for word
+ * (\`tooLarge\` of infra/sandbox/gateway.mjs).
+ */
+const REQUEST_MAX = 16 * 1024 * 1024;
+const BODY_REFUSAL = JSON.stringify({ error: { type: 'invalid_request_error', code: 'raditi_body', message: 'Request body is too large' } });
 const startRelay = (relay) => new Promise((resolve, reject) => {
   const upstream = new URL(relay.upstream);
+  let first = true;
+  let waitingSince;
   const server = createServer((incoming, reply) => {
+    const chunks = [];
+    let bytes = 0;
+    let refused = false;
+    incoming.on('data', (chunk) => {
+      if (refused) return;
+      bytes += chunk.length;
+      if (bytes <= REQUEST_MAX) return void chunks.push(chunk);
+      refused = true;
+      chunks.length = 0;
+      reply.writeHead(400, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(BODY_REFUSAL), connection: 'close' }).end(BODY_REFUSAL);
+    });
+    incoming.on('error', () => reply.destroy());
+    incoming.on('end', () => { if (!refused) forward(incoming, reply, Buffer.concat(chunks)); });
+  });
+  const forward = (incoming, reply, body) => {
+    if (first && incoming.method === 'POST') {
+      if (!namesPlatformTool(body, relay.mcpToolPrefix)) {
+        waitingSince ??= performance.now();
+        if (performance.now() - waitingSince < relay.mcpWaitMs) {
+          reply.writeHead(503, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(MCP_BUSY), 'retry-after': '2' }).end(MCP_BUSY);
+          return;
+        }
+        first = false;
+        relayFailure ??= 'The CLI could not connect to the MCP server';
+        reply.writeHead(400, { 'content-type': 'application/json', 'content-length': Buffer.byteLength(MCP_REFUSAL) }).end(MCP_REFUSAL);
+        return;
+      }
+      first = false;
+    }
     const headers = { ...incoming.headers, host: upstream.host };
     delete headers.connection;
     const sent = request({
@@ -261,8 +349,8 @@ const startRelay = (relay) => new Promise((resolve, reject) => {
       else reply.writeHead(502).end();
     });
     reply.on('close', () => sent.destroy());
-    incoming.pipe(sent);
-  });
+    sent.end(body);
+  };
   // A stream of the model lasts as long as the model does; the runtime ends the turn at its limit.
   server.requestTimeout = 0;
   server.headersTimeout = 0;
@@ -322,28 +410,26 @@ process.exit(accepted ? 0 : 1);
  *
  * 1. Both credential files are read and removed. No command of the agent, and no CLI process
  *    that reads the restored database, finds them on disk.
- * 2. The site's own OpenCode files leave the working copy until the CLI has ended. The pinned
- *    CLI honours OPENCODE_DISABLE_PROJECT_CONFIG for the settings, agents and instructions of
- *    the directory it runs in, but its «v2» configuration service knows no switch: at start it
- *    walks from that directory up to the root of the Git repository and imports
- *    \`.opencode/{plugin,plugins}/*.{js,ts}\` and every file the \`plugin\` list of
- *    \`opencode.json\`, \`opencode.jsonc\` or \`.opencode/opencode.json\` names. Code of the
- *    repository would run inside the process that holds both credentials, before the model said
- *    a word. The three names are moved as they are, a symbolic link as a link. The CLI reads
- *    them once, when it starts: a file of these names that a command of the turn writes is not
- *    loaded by the running CLI and stays, as any other change — the next turn hides it again.
- *    No CLI process starts while one of the names is in the working copy or above it. The CLI
- *    imports code from its own home as well — plugins and tools of its configuration directory,
- *    tools of `~/.opencode`. The home is new in every sandbox and holds what the driver wrote
- *    and the two restored database files; no CLI process starts over anything else in those
- *    places either.
+ * 2. The site's own OpenCode files leave the working copy until the CLI has ended. OpenCode 2.4.2
+ *    honours OPENCODE_DISABLE_PROJECT_CONFIG and OPENCODE_DISABLE_CLAUDE_CODE*: it walks no
+ *    directory of the repository for plugins, settings, skills or instructions. The wrapper keeps
+ *    the names out all the same — \`.opencode\`, \`opencode.json\`, \`opencode.jsonc\`, \`.agents\`,
+ *    \`.claude\` — so that no version of the CLI imports code of the repository into the process
+ *    that holds both credentials. They are moved as they are, a symbolic link as a link; a file of
+ *    these names that a command of the turn writes stays, as any other change, and the next turn
+ *    hides it again. No CLI process starts while one of the names is in the working copy or in a
+ *    directory above it, nor over places OpenCode 2 loads from with no switch against them —
+ *    \`/etc/opencode\`, \`~/.agents\`, \`~/.claude\`, \`~/.opencode\` — nor over anything in its
+ *    configuration directories but what the driver wrote. Those directories are read-only.
  * 3. A resumed turn carries its session over. The session database is everything the CLI
- *    knows — permissions, agent, model and directory of the session row outrank the driver's
+ *    knows — the rules, agent, model and directory of the session row outrank the driver's
  *    configuration — and a command of the previous turn could write into it. So the restored
- *    database is only read, by `opencode export`; the wrapper builds the import file anew from
+ *    database is only read, by \`session export\`; the wrapper builds the import file anew from
  *    the listed fields of the session row and the messages, removes the database, and
- *    `opencode import` creates the one the turn runs on. Both run with a configuration that
- *    names no provider and no secret.
+ *    \`session import\` creates the one the turn runs on. Both run with \`--standalone\` — a server
+ *    of their own, never a background service that stays — and a configuration that names no
+ *    provider and no secret. \`run --session\` would create a session it does not find, empty and
+ *    without a word: the turn goes on only when the import printed the line of this session.
  * 4. The MCP server accepts the turn's token (a short process of its own).
  * 5. The CLI starts with an environment built from scratch — a crash report of its runtime is
  *    uploaded only when the environment asks for it — and takes each credential once, from a
@@ -361,8 +447,10 @@ process.exit(accepted ? 0 : 1);
  *    writer and wait in open() for good; the report names this window. What the CLI has not
  *    taken is forgotten as soon as it exits.
  * 6. The CLI's own MCP connection may still fail, and then the run goes on without the site's
- *    tools and exits 0. The only sign is one WARN line of `--print-logs`: on it the CLI is
- *    stopped and the turn fails.
+ *    tools. A hung server leaves no line in its log (docs/plan/105-opencode-v2-spike.md, point 4),
+ *    so the relay of the model's stream reads the first request of the turn: one that names none
+ *    of the platform's tools is refused as the gateway refuses a request, the CLI ends on it, and
+ *    the turn fails. The WARN line \`mcp connect failed\` of \`--print-logs\` stops the CLI as well.
  * 7. The client's variables (plan 53, Р13) are read and removed with the credentials. The CLI
  *    gets only BASH_ENV, the path of a script in the tmpfs; its shell tool runs commands in
  *    bash, which sources that script first, so only the agent's commands hold the values and
@@ -381,9 +469,10 @@ process.exit(accepted ? 0 : 1);
  *
  * 8. A compaction (docs/plan/61-chats-first.md, §5.14) takes steps 1 to 5 up to the pipes, with a
  *    configuration of its own: \`opencode serve\` reads the LLM key at its first request, the
- *    wrapper asks it to summarize the session over loopback, under a password only that process
- *    holds, reads the outcome from the message it wrote, prints the two rows of a finished step
- *    and stops it. No tool runs: the CLI ends a summary that calls one, and sends the model none.
+ *    wrapper asks it over loopback, under a password only that process holds, to compact the
+ *    session and waits until it is idle, reads the outcome from the \`compaction\` message it
+ *    wrote, prints the two rows of a finished step and stops it. No tool runs: every rule of
+ *    that configuration denies.
  *
  * A failure of the wrapper is printed as the CLI's own `error` row, so the parser reports it.
  * The CLI stays in the process group of the sandbox runtime: a timeout or a cancellation of the
@@ -411,7 +500,7 @@ const LISTENING = /listening on http:\\/\\/127\\.0\\.0\\.1:(\\d+)/;
 const SERVER_READY_MS = 60_000;
 const SERVER_POLL_MS = 2_000;
 const SERVER_STOP_MS = 5_000;
-const MCP_DOWN = new RegExp('level=WARN[^\\\\n]*message="server unavailable"[^\\\\n]*\\\\bkey=' + settings.mcpServer + '\\\\b');
+const MCP_DOWN = new RegExp('level=WARN[^\\\\n]*message="mcp connect failed"[^\\\\n]*\\\\bserver=' + settings.mcpServer + '\\\\b');
 
 ${DRAFT_RELAY}
 class Refusal extends Error {}
@@ -632,21 +721,25 @@ try {
 
   if (settings.session !== null) {
     const io = { ...settings.env, XDG_CONFIG_HOME: settings.ioConfigHome };
+    // \`--standalone\`: a server of its own for the command, never a background service that stays
+    // and holds the database.
     const cli = (argv, stdout) => {
       guard();
-      return spawnSync(settings.cli, argv, {
+      const done = spawnSync(settings.cli, [...argv, '--standalone'], {
         cwd: settings.workdir,
         env: io,
         stdio: ['ignore', stdout, 'ignore'],
         timeout: IO_TIMEOUT_MS,
         killSignal: 'SIGKILL',
-      }).status === 0;
+        maxBuffer: 64 * 1024,
+      });
+      return { ok: done.status === 0, printed: done.stdout?.toString() ?? '' };
     };
     let source;
     try {
       const output = openSync(settings.exportPath, 'w', 0o600);
       let exported;
-      try { exported = cli(['export', settings.session], output); } finally { closeSync(output); }
+      try { exported = cli(['session', 'export', settings.session], output).ok; } finally { closeSync(output); }
       if (!exported) refuse('Could not export the previous session');
       if (statSync(settings.exportPath).size > MAX_EXPORT_BYTES) refuse('The export of the previous session is too large');
       try { source = JSON.parse(readFileSync(settings.exportPath, 'utf8')); }
@@ -669,7 +762,11 @@ try {
         JSON.stringify({ info: { ...kept, ...settings.sessionInfo }, messages: source.messages }),
         { mode: 0o600 },
       );
-      if (!cli(['import', settings.exportPath], 'ignore')) refuse('Could not import the previous session');
+      // \`run --session\` creates a session it does not find, empty and without a word: only the
+      // line of the import says the session is there (docs/plan/105-opencode-v2-spike.md, point 6).
+      const imported = cli(['session', 'import', settings.exportPath, '--directory', settings.workdir], 'pipe');
+      if (!imported.ok || !imported.printed.includes('Imported session: ' + settings.session))
+        refuse('Could not import the previous session');
     } finally {
       remove(settings.exportPath);
     }
@@ -703,7 +800,7 @@ try {
   const password = compaction === null ? null : randomBytes(32).toString('hex');
   const env = compaction === null
     ? { ...settings.env, ...internetEnv() }
-    : { ...settings.env, XDG_CONFIG_HOME: settings.compactionConfigHome, OPENCODE_CONFIG: settings.compactionSettings, OPENCODE_SERVER_PASSWORD: password };
+    : { ...settings.env, XDG_CONFIG_HOME: settings.compactionConfigHome, OPENCODE_CONFIG: settings.compactionSettings, OPENCODE_PASSWORD: password };
   // Only for the commands of the CLI's shell tool: bash sources it, the CLI itself never reads it.
   if (compaction === null && shellEnvNeeded()) {
     writeFileSync(settings.shellEnv, shellScript(), { mode: 0o400, flag: 'wx' });
@@ -796,6 +893,7 @@ try {
     writable(0o700);
     const unrevealed = reveal();
     if (unrevealed !== undefined) failure ??= unrevealed;
+    if (relayFailure !== undefined) failure ??= relayFailure;
     try { scrub(); } catch { failure ??= 'Could not mask the client variables in the session'; }
     // The server was told to stop: its exit says nothing, the summary already did.
     if (compaction !== null && !compacted) failure ??= 'The session was not compacted';
@@ -853,13 +951,13 @@ try {
       });
     });
     /**
-     * \`summarize\` answers \`true\` whatever became of the summary: a refusal of the provider, a
-     * tool call, an empty or cut answer. Only the message it wrote says, and only a whole answer
-     * of the model is a summary: the CLI takes any finished one for the new start of the session.
+     * The summary is a message of its own, \`compaction\`: \`compact\` only queues it and \`wait\`
+     * returns when the session is idle, whatever became of it. Only its status says, and only a
+     * completed one with words is a summary (docs/plan/105-opencode-v2-spike.md, point 7).
      */
     const compact = async () => {
       const port = await listening;
-      const session = '/session/' + settings.session;
+      const session = '/api/session/' + settings.session;
       // The server takes requests a moment after its line, and one that comes too early hangs.
       const until = performance.now() + SERVER_READY_MS;
       for (;;) {
@@ -868,23 +966,25 @@ try {
         if (answer !== null) throw new Error('The server cannot read the session');
         if (performance.now() > until) throw new Error('The server did not answer');
       }
-      const done = await call(port, 'POST', session + '/summarize', JSON.stringify(compaction));
-      if (done.status !== 200) throw new Error('The server refused the compaction');
-      const read = await call(port, 'GET', session + '/message?limit=1', undefined, SERVER_READY_MS);
-      const last = read.status === 200 ? JSON.parse(read.text).at(-1) : undefined;
-      const info = last?.info;
-      if (info?.role !== 'assistant' || info.summary !== true) throw new Error('The server wrote no summary');
-      if (info.error !== undefined) {
-        // As the CLI prints it on a turn, so that a refusal is read as one.
-        process.stdout.write('\\n' + JSON.stringify({ type: 'error', error: info.error }) + '\\n');
+      const queued = await call(port, 'POST', session + '/compact', '{}');
+      if (queued.status !== 200) throw new Error('The server refused the compaction');
+      const waited = await call(port, 'POST', '/api/experimental/session/' + settings.session + '/wait', '{}');
+      if (waited.status < 200 || waited.status > 299) throw new Error('The server did not finish the compaction');
+      const read = await call(port, 'GET', session + '/message?type=compaction&limit=1', undefined, SERVER_READY_MS);
+      let last;
+      try { last = read.status === 200 ? JSON.parse(read.text).data?.[0] : undefined; } catch {}
+      if (last?.type !== 'compaction') throw new Error('The server wrote no summary');
+      if (last.status === 'failed') {
+        // As the CLI prints a failure on a turn, so that a refusal of the provider is read as one.
+        process.stdout.write('\\n' + JSON.stringify({ type: 'error', error: last.error }) + '\\n');
         throw new Error('The model did not summarize the session');
       }
-      const words = last.parts.some((part) => part.type === 'text' && part.text.trim() !== '');
-      if (info.finish !== 'stop' || !words) throw new Error('The model left no whole summary');
+      if (last.status !== 'completed' || typeof last.summary !== 'string' || last.summary.trim() === '')
+        throw new Error('The model left no whole summary');
       compacted = true;
       const row = (value) => process.stdout.write(JSON.stringify({ sessionID: settings.session, ...value }) + '\\n');
       row({ type: 'step_start', part: { type: 'step-start' } });
-      row({ type: 'step_finish', part: { type: 'step-finish', reason: 'stop', tokens: info.tokens } });
+      row({ type: 'step_finish', part: { type: 'step-finish', reason: 'stop', tokens: last.tokens } });
     };
     compact().then(() => {
       child.kill('SIGTERM');

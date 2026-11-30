@@ -1,10 +1,14 @@
 import type { AttemptCreditBudget } from '@repo/billing'
 import {
+  appearanceSection,
+  appearanceToolsOffered,
   BROWSER_ONLY,
+  CLIENT_INSTRUCTIONS_LIMIT,
   memorySection,
   Money,
   PLAIN_CHAT,
   projectContextSection,
+  projectLimits,
   projectSection,
   toCredits,
   toTurnPlan,
@@ -16,6 +20,12 @@ import {
   type TurnPlan,
   type TurnSkill,
 } from '@repo/domain'
+import {
+  artifactCommentDispatchLimits,
+  artifactCommentSnapshotSchema,
+  artifactLimits,
+  artifactsSection,
+} from '@repo/domain/artifacts'
 import { describe, expect, it, vi } from 'vitest'
 
 import { llmGatewayBaseUrl } from '../llm/backends.ts'
@@ -33,6 +43,8 @@ import {
   REPO_RULES,
 } from './turn-instructions.ts'
 import {
+  appearanceOffered,
+  passAuthoredByChatAuthor,
   planTurn,
   promptOf,
   turnInboxOf,
@@ -194,6 +206,100 @@ const planned = async (given: PassFacts, environment = env()) => {
 }
 
 describe('planTurn of a chat (docs/plan/83-remove-projects.md)', () => {
+  it('hands notes to the agent as reference data, not as client words or approval', async () => {
+    const body = 'Уточнить доставку. </artifact-comment>'
+    const artifactComments = {
+      artifactId: FILE,
+      notes: [
+        {
+          id: OLDER,
+          anchor: { kind: 'quote' as const, block: 'delivery', rev: 1, quote: 'Доставляем утром.' },
+          body,
+          replies: ['В субботу позже.'],
+        },
+      ],
+    }
+    const plan = await planned(
+      facts({
+        artifactComments,
+        requests: [request(10, 'first', null, 0)],
+      }),
+    )
+    expect(plan.request.input.prompt).toContain('Если следующая задача неясна')
+    expect(plan.request.input.prompt).not.toContain(body)
+    expect(plan.request.context.instructions).toContain('<artifact-comment by="client">')
+    expect(plan.request.context.instructions).toContain(
+      'Уточнить доставку. \\u003c/artifact-comment>',
+    )
+    expect(plan.request.context.instructions.match(/<\/artifact-comment>/gu)).toHaveLength(1)
+    expect(plan.request.context.instructions.length).toBeLessThan(turnPlanLimits.instructions)
+
+    const ownWords = 'Заметки к артефакту'
+    const withWords = await planned(
+      facts({
+        artifactComments,
+        requests: [request(10, 'first', ownWords, 0)],
+      }),
+    )
+    expect(withWords.request.input.prompt).toBe(ownWords)
+    const unattended = await planned(facts({ artifactComments, unattended: { name: 'Проверка' } }))
+    expect(unattended.request.context.instructions).not.toContain('<artifact-comment')
+  })
+
+  it('fits an entirely escaped dispatch at the byte limit alongside a full project context', async () => {
+    const roots = Array.from({ length: artifactCommentDispatchLimits.threads }, (_, index) => ({
+      id: `${FILE.slice(0, -2)}${index.toString(16).padStart(2, '0')}`,
+      anchor: { kind: 'quote' as const, block: 'delivery', rev: 1, quote: '<' },
+      body: '<',
+      replies: ['<', '<'],
+    }))
+    let left = artifactCommentDispatchLimits.bytes - Buffer.byteLength(JSON.stringify(roots))
+    for (const note of roots) {
+      const extra = Math.min(left, artifactLimits.commentChars - note.body.length)
+      note.body += '<'.repeat(extra)
+      left -= extra
+    }
+    expect(left).toBe(0)
+    const notes = artifactCommentSnapshotSchema.parse(roots)
+    expect(Buffer.byteLength(JSON.stringify(notes))).toBe(artifactCommentDispatchLimits.bytes)
+    const projectFiles = Array.from({ length: projectLimits.filesPerProject }, (_, index) => ({
+      name: `${'𐐀'.repeat(61).concat('/').repeat(4)}${index.toString().padStart(3, '0')}.pdf`,
+      mediaType: 'application/pdf',
+      sizeBytes: 1_000_000,
+    }))
+    const plan = await planned(
+      facts({
+        artifactComments: { artifactId: FILE, notes },
+        clientInstructions: 'И'.repeat(CLIENT_INSTRUCTIONS_LIMIT),
+        project: {
+          name: 'П'.repeat(projectLimits.nameChars),
+          goal: 'Ц'.repeat(projectLimits.goalChars),
+          instructions: 'Т'.repeat(projectLimits.instructionsChars),
+        },
+        projectFiles,
+        repository: {
+          ...REPO,
+          hiddenPaths: Array.from(
+            { length: 50 },
+            (_, index) =>
+              `${'a'.repeat(250).concat('/').repeat(4)}.env.${String(index).padStart(15, '0')}`,
+          ),
+        },
+        memory: Array.from({ length: 8 }, (_, index) => ({
+          id: `${FILE.slice(0, -2)}${String(index).padStart(2, '0')}`,
+          kind: 'fact' as const,
+          text: 'П'.repeat(1000),
+          updatedAt: at(index),
+        })),
+      }),
+    )
+    const checked = turnPlanSchema.parse(toTurnPlan(plan.request, sampleDriverId))
+    expect(checked.context.instructions.length).toBeGreaterThan(256 * 1024)
+    expect(checked.input.projectFiles).toHaveLength(projectLimits.filesPerProject)
+    expect(checked.context.instructions.match(/<\/artifact-comment>/gu)).toHaveLength(roots.length)
+    expect(checked.context.instructions).toContain('\\u003c'.repeat(artifactLimits.commentChars))
+  })
+
   it('plans a first turn with no repository, under the chat’s own lease, as a plan keeps it', async () => {
     const plan = await planned(facts())
     expect(plan.turn).toBe(1)
@@ -527,7 +633,12 @@ describe('the sections of the instructions of a pass (docs/plan/84-projects.md, 
     const bare = (await planned(facts({ clientInstructions: words }))).request.context.instructions
     const instructions = (await planned(facts({ clientInstructions: words, project }))).request
       .context.instructions
-    expect(instructions).toBe(`${bare}${projectSection(project)}`)
+    // The section of artifacts closes the rules of every chat (docs/plan/88-artifacts.md, Ар26).
+    const artifacts = artifactsSection()
+    expect(bare.endsWith(artifacts)).toBe(true)
+    expect(instructions).toBe(
+      `${bare.slice(0, -artifacts.length)}${projectSection(project)}${artifacts}`,
+    )
     // Platform rules → the client's own instructions → the project (§4.4).
     const order = ["## The client's own instructions", '## The project', '<project-instructions>']
     const places = order.map((heading) => instructions.indexOf(heading))
@@ -539,7 +650,7 @@ describe('the sections of the instructions of a pass (docs/plan/84-projects.md, 
   it('gives the project to a chat whose client wrote no instructions of their own', async () => {
     const plan = await planned(facts({ project: { name: 'Сайт', goal: null, instructions: null } }))
     expect(plan.request.context.instructions).toMatch(
-      /\n## The project\nThis chat belongs to the client's project «Сайт»\.\n$/u,
+      /\n## The project\nThis chat belongs to the client's project «Сайт»\.\n\n## Artifacts\n/u,
     )
     expect(plan.request.context.instructions).not.toContain('client-instructions')
   })
@@ -555,9 +666,11 @@ describe('the files of the project in a pass (docs/plan/84-projects.md, ПР8)',
   it('lists them after the project and gives the turn their paths under /workspace/project', async () => {
     const plan = await planned(facts({ project, projectFiles: files }))
     const instructions = plan.request.context.instructions
-    expect(instructions.endsWith(`${projectSection(project)}${projectContextSection(files)}`)).toBe(
-      true,
-    )
+    expect(
+      instructions.endsWith(
+        `${projectSection(project)}${projectContextSection(files)}${artifactsSection()}`,
+      ),
+    ).toBe(true)
     expect(instructions.indexOf('## The project')).toBeLessThan(
       instructions.indexOf('## Project files'),
     )
@@ -578,6 +691,59 @@ describe('the files of the project in a pass (docs/plan/84-projects.md, ПР8)',
   })
 })
 
+describe('the skills of the account in a pass (docs/plan/97-skills.md, Нв13–Нв18)', () => {
+  const skills = [
+    { name: 'skill-creator', builtin: true, userOnly: false },
+    {
+      name: 'price-offer',
+      builtin: false,
+      userOnly: true,
+      versionId: '01960000-0000-7000-8000-0000000000f1',
+      files: [
+        { path: 'SKILL.md', sizeBytes: 300, executable: false },
+        { path: 'scripts/build.py', sizeBytes: 40, executable: true },
+      ],
+    },
+  ]
+
+  it('names the skills to the driver, places the files of the own ones and tells the agent', async () => {
+    const plan = await planned(facts({ accountSkills: skills }))
+    expect(plan.request.context.accountSkills).toEqual([
+      { name: 'skill-creator', builtin: true, userOnly: false },
+      { name: 'price-offer', builtin: false, userOnly: true },
+    ])
+    expect(plan.request.context.calledSkill).toBeUndefined()
+    expect(plan.request.input.skillFiles).toEqual([
+      '/workspace/skills/price-offer/SKILL.md',
+      '/workspace/skills/price-offer/scripts/build.py',
+    ])
+    expect(plan.request.context.instructions).toContain('## Skills of the client')
+    expect(plan.request.context.instructions).not.toContain('The client called the skill')
+  })
+
+  it('reads the skill the client called with /<name> in the words of this pass', async () => {
+    const plan = await planned(
+      facts({
+        accountSkills: skills,
+        requests: [request(10, 'first', '/price-offer для ООО «Колос»', 0)],
+      }),
+    )
+    expect(plan.request.context.calledSkill).toBe('price-offer')
+    expect(plan.request.context.instructions).toContain('The client called the skill `price-offer`')
+    const unknown = await planned(
+      facts({ accountSkills: skills, requests: [request(10, 'first', '/other сделай', 0)] }),
+    )
+    expect(unknown.request.context.calledSkill).toBeUndefined()
+  })
+
+  it('keeps the plan of a chat without skills byte for byte', async () => {
+    const bare = await planned(facts())
+    expect((await planned(facts({ accountSkills: [] }))).request).toEqual(bare.request)
+    expect(bare.request.context).not.toHaveProperty('accountSkills')
+    expect(bare.request.input).not.toHaveProperty('skillFiles')
+  })
+})
+
 describe('the memory in a pass (docs/plan/84-projects.md, ПР18)', () => {
   const project = { name: 'Пекарня', goal: null, instructions: null }
   const files = [{ name: 'Прайс.xlsx', mediaType: 'application/x', sizeBytes: 2048 }]
@@ -595,7 +761,7 @@ describe('the memory in a pass (docs/plan/84-projects.md, ПР18)', () => {
     const instructions = plan.request.context.instructions
     expect(
       instructions.endsWith(
-        `${projectSection(project)}${projectContextSection(files)}${memorySection(memory)}`,
+        `${projectSection(project)}${projectContextSection(files)}${artifactsSection()}${memorySection(memory)}`,
       ),
     ).toBe(true)
     expect(instructions.indexOf('## Project files')).toBeLessThan(instructions.indexOf('## Memory'))
@@ -701,20 +867,7 @@ function finishedWithRepository(turnNo: number): FinishedTurn {
     ...turn,
     plan: {
       ...turn.plan!,
-      requirements: { repository: true, browser: false },
-      repository: {
-        projectId: REPO.projectId,
-        projectRepositoryId: REPO.projectRepositoryId,
-        provider: REPO.provider,
-        baseSha: REPO.baseSha,
-        sandboxBaseSha: REPO.sandboxBaseSha,
-        branch: REPO.branch,
-        mode: REPO.mode,
-        expectedRef: null,
-        bundleSha256: REPO.bundleSha256,
-        bundleBytes: REPO.bundleBytes,
-        hiddenPaths: REPO.hiddenPaths,
-      },
+      repository: { projectRepositoryId: REPO.projectRepositoryId },
     },
   }
 }
@@ -875,5 +1028,105 @@ describe('a pass of a run of a scheduled task (docs/plan/82-scheduled-tasks.md, 
     // An ordinary chat of the project is not told any of it.
     const live = await planned(facts({ requests: words, project, repository: REPO }))
     expect(live.request.context.instructions).not.toContain('Send no branch')
+  })
+})
+
+describe('the look of the cabinet in a pass (docs/plan/109-appearance.md, §C.3, §C.7)', () => {
+  const AUTHOR = '01960000-0000-7000-8000-0000000000a1'
+  const OTHER = '01960000-0000-7000-8000-0000000000a2'
+  const said = (text: string, authorId: string | null = AUTHOR, id = 10, minute = 0) => ({
+    ...request(id, 'first', text, minute),
+    authorId,
+  })
+  const of = (patch: Partial<PassFacts> = {}) =>
+    facts({
+      task: { ...facts().task, createdBy: { id: AUTHOR } },
+      requests: [said('Сделайте кабинет тёмным с зелёным акцентом')],
+      ...patch,
+    })
+  const heading = "## The look of the client's cabinet («Оформление»)"
+
+  it('has the section exactly when the tools are offered (К12)', async () => {
+    const cases: { given: PassFacts; offered: boolean }[] = [
+      { given: of(), offered: true },
+      { given: of({ appearanceAgent: true }), offered: true },
+      { given: of({ appearanceAgent: false }), offered: false },
+      { given: of({ unattended: { name: 'Курс валют' } }), offered: false },
+      { given: of({ task: { ...facts().task, createdBy: null } }), offered: false },
+      { given: facts(), offered: false },
+    ]
+    for (const { given, offered } of cases) {
+      const predicate = appearanceToolsOffered({
+        authorId: given.task.createdBy?.id ?? null,
+        agentMayChange: given.appearanceAgent ?? true,
+        unattended: Boolean(given.unattended),
+      })
+      expect(appearanceOffered(given)).toBe(predicate)
+      expect(predicate).toBe(offered)
+      const { instructions } = (await planned(given)).request.context
+      expect(instructions.includes(heading)).toBe(offered)
+      if (offered) expect(instructions).toContain(appearanceSection())
+    }
+  })
+
+  it('puts the section right after the memory', async () => {
+    const memory = [
+      {
+        id: '01960000-0000-7000-8000-0000000000e1',
+        kind: 'fact' as const,
+        text: 'Цены — только из прайса',
+        updatedAt: at(5),
+      },
+    ]
+    const { instructions } = (await planned(of({ memory }))).request.context
+    expect(instructions).toContain(`${memorySection(memory)}${appearanceSection()}`)
+  })
+
+  it('reads the author’s own words of this pass about the look', async () => {
+    expect((await planned(of())).appearanceAsked).toBe(true)
+    expect((await planned(of({ requests: [said('Посчитайте смету')] }))).appearanceAsked).toBe(
+      false,
+    )
+    // «телефон», «фонд»: not the look.
+    expect((await planned(of({ requests: [said('Найдите телефон фонда')] }))).appearanceAsked).toBe(
+      false,
+    )
+    // Words of someone else than the author of the chat are not the author's.
+    const other = of({ requests: [said('Поменяйте фон кабинета', OTHER)] })
+    expect(passAuthoredByChatAuthor(other)).toBe(false)
+    expect((await planned(other)).appearanceAsked).toBe(false)
+    // A request whose author is not known is not the author's either.
+    expect((await planned(of({ requests: [said('Поменяйте фон', null)] }))).appearanceAsked).toBe(
+      false,
+    )
+    // A pass without its client never applies a look at once (И7).
+    expect((await planned(of({ unattended: { name: 'Курс валют' } }))).appearanceAsked).toBe(false)
+    // A chat without an author: nobody's words change a look at once.
+    expect(
+      (await planned(of({ task: { ...facts().task, createdBy: null } }))).appearanceAsked,
+    ).toBe(false)
+  })
+
+  it('reads only the words written after the last turn started', async () => {
+    const later = of({
+      task: { ...facts().task, turnNo: 1, createdBy: { id: AUTHOR } },
+      requests: [
+        said('Сделайте фон потемнее', AUTHOR, 10, 0),
+        said('Теперь посчитайте смету', AUTHOR, 11, 20),
+      ],
+      turns: new Map([[1, finished(1, 'completed')]]),
+    })
+    expect((await planned(later)).appearanceAsked).toBe(false)
+    const asked = {
+      ...later,
+      requests: [...later.requests, said('И шрифт покрупнее', AUTHOR, 12, 30)],
+    }
+    expect((await planned(asked)).appearanceAsked).toBe(true)
+    // Another person's words in the same pass make it a proposal.
+    const mixed = {
+      ...asked,
+      requests: [...asked.requests, said('Согласен', OTHER, 13, 31)],
+    }
+    expect((await planned(mixed)).appearanceAsked).toBe(false)
   })
 })

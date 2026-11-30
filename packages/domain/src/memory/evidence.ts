@@ -15,6 +15,12 @@ const inside = new Set([
   'memory_save',
   'memory_update',
   'memory_forget',
+  'mail_send',
+  // The look of the cabinet (docs/plan/109-appearance.md, §C.3): typed values, nothing of outside.
+  'appearance_get',
+  'appearance_check',
+  'appearance_set',
+  'appearance_reset',
   'site_info',
   'read',
   'write',
@@ -28,12 +34,13 @@ const inside = new Set([
   'todoread',
   'todowrite',
 ])
-const insideFamilies = /^(?:page|doc)_[a-z_]+$/
+const insideFamilies = /^(?:page|doc|artifact)_[a-z_]+$/
 /**
- * What a page or a document holds may have come from the web in another chat (ревью,
- * безопасность 3): reading one counts as outside.
+ * What a page, a document or an artifact holds may have come from the web in another chat, or from
+ * another person (ревью, безопасность 3; docs/plan/88-artifacts.md, Ар22, Ар25): reading one counts
+ * as outside — and so does the report of a frame's layout and its picture, which quote it (Ар32).
  */
-const readsContent = /^(?:page|doc)_read$/
+const readsContent = /^(?:(?:page|doc|artifact)_read|artifact_layout|artifact_render)$/
 
 const isInside = (tool: string) =>
   inside.has(tool) || (insideFamilies.test(tool) && !readsContent.test(tool))

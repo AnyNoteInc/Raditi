@@ -509,6 +509,7 @@ async function verifyContentAccess({ address, rootToken, scopedTokens, turn, exp
     [`kv/destroy/${connection}`, post({ versions: [1] })],
     ['kv/data/platform/gitlab-oauth', {}],
     ['kv/data/platform/github-app', {}],
+    ['kv/data/platform/yookassa', {}],
     [`kv/data/${variable}`, { method: 'DELETE' }],
     [`kv/metadata/${variable}`, { method: 'DELETE' }],
     [`kv/destroy/${variable}`, post({ versions: [1] })],
@@ -571,7 +572,7 @@ async function verifyContentAccess({ address, rootToken, scopedTokens, turn, exp
     mcp: { name: 'raditi-verify-mcp', policies: ['mcp-content'] },
     core: {
       name: 'raditi-verify-core',
-      policies: ['core-turns', 'core-transit', 'core-workspace-env', 'core-git'],
+      policies: ['core-turns', 'core-transit', 'core-workspace-env', 'core-git', 'core-vk'],
     },
   }
   await expect(rootToken, 'sys/auth/approle', 204, post({ type: 'approle' }))
@@ -739,6 +740,7 @@ async function verifyContentAccess({ address, rootToken, scopedTokens, turn, exp
     ['kv/data/platform/gitea-org-owner', {}],
     ['kv/data/platform/gitlab-oauth', {}],
     ['kv/data/platform/github-app', {}],
+    ['kv/data/platform/yookassa', {}],
     [`kv/data/previews/${randomUUID()}/db`, write({ v: '1' }, 0)],
     [`kv/data/${mask}`, {}],
     [`kv/data/${mask}`, write({ entries: '[]' }, 0)],

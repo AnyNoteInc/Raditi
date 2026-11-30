@@ -23,7 +23,7 @@ export const CLI_IMAGE = `raditi-p3verify-cli:${imageTag()}`
 export const RUNTIME_IMAGE = `raditi-p3verify-runtime:${imageTag()}`
 // The network guard of the sandbox VM (target network-guard of the same Dockerfile).
 export const GUARD_IMAGE = `raditi-p3verify-guard:${imageTag()}`
-export const CLI_VERSIONS = Object.freeze({ opencode: '1.18.34' })
+export const CLI_VERSIONS = Object.freeze({ opencode: '2.4.2' })
 const GATEWAY = 'http://sandbox-gw:8080'
 const INSIDE = '/usr/local/lib/raditi/cli.mjs'
 const SECRETS = '/run/raditi/secrets'

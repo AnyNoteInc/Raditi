@@ -22,7 +22,7 @@ const tools = [
   {
     type: 'function',
     function: {
-      name: 'bash',
+      name: 'shell',
       parameters: {
         type: 'object',
         properties: { command: { type: 'string' }, description: { type: 'string' } },
@@ -33,7 +33,7 @@ const tools = [
 /** What the pinned CLI sends: no reasoning field of any kind, the prompt as the last user text. */
 const bodyFor = (number, history = []) => ({
   model: 'glm-5.3',
-  max_tokens: 32_000,
+  max_tokens: 65_536,
   stream: true,
   stream_options: { include_usage: true },
   tool_choice: 'auto',
@@ -97,7 +97,7 @@ async function mcp(fixture, number, method, params = {}) {
 /** Runs the fixture's shell command the way the sandbox would, over a stand-in for its world. */
 function runShell(message, files, number, overrides = {}) {
   const call = message.tool_calls[0]
-  assert.equal(call.function.name, 'bash')
+  assert.equal(call.function.name, 'shell')
   const command = JSON.parse(call.function.arguments).command
   assert.ok(command.startsWith("node -e '") && command.endsWith("'"))
   // Only digests of the turn's credentials travel inside the command.
@@ -121,7 +121,7 @@ function runShell(message, files, number, overrides = {}) {
             assert.equal(binary, 'opencode')
             // A home of its own: the version check must not touch the session of the turn.
             assert.notEqual(options.env.HOME, environment.HOME)
-            return overrides.version ?? '1.18.34\n'
+            return overrides.version ?? 'opencode v2.4.2\n'
           },
         }
       assert.equal(name, 'node:fs')
@@ -275,7 +275,7 @@ test('refuses what the driver must never send', async (t) => {
     ['Turn usage reporting missing', (body) => ({ body: { ...body, stream_options: {} } })],
     [
       'Turn output limit exceeds the gateway policy',
-      (body) => ({ body: { ...body, max_tokens: 32_001 } }),
+      (body) => ({ body: { ...body, max_tokens: 65_537 } }),
     ],
     ['Unexpected output schema flag', (body) => ({ body: { ...body, response_format: {} } })],
     [
@@ -294,7 +294,7 @@ test('refuses what the driver must never send', async (t) => {
     [
       'Shell tool was not advertised',
       (body) => ({
-        body: { ...body, tools: body.tools.filter((tool) => tool.function.name !== 'bash') },
+        body: { ...body, tools: body.tools.filter((tool) => tool.function.name !== 'shell') },
       }),
     ],
     [
@@ -560,6 +560,27 @@ test('refuses tools in a compaction', async (t) => {
   assert.deepEqual(fixture.observations().problems, ['A compaction was offered tools'])
 })
 
+test('wants the template of the summary in the request of a compaction', async (t) => {
+  const fixture = await open(t)
+  const compaction = {
+    ...rewind(3),
+    turn: 4,
+    llmKey: 'synthetic-llm-compaction',
+    mcpKey: 'synthetic-mcp-compaction',
+    effort: 'high',
+    summary: 'the-summary',
+    remembered: [],
+  }
+  fixture.addCompactionTurn(compaction)
+  const body = { ...bodyFor(2), tools: [] }
+  delete body.tool_choice
+  const untemplated = await send(fixture, PATH, compaction.llmKey, body)
+  assert.equal(untemplated.status, 400)
+  assert.deepEqual(fixture.observations().problems, [
+    'The compaction asked for no summary template',
+  ])
+})
+
 test('a chat without a repository is no turn of the two the stand requires', async (t) => {
   const fixture = await open(t)
   fixture.addRewindTurn(rewind(1))
@@ -570,9 +591,9 @@ test('a chat without a repository is no turn of the two the stand requires', asy
 
 /** The to-do list the first turn of the stand's chat writes (docs/plan/89-agent-todos.md, 89.6). */
 const TODOS = [
-  { content: 'Прочитать запрос raditi-todo', status: 'completed', priority: 'high' },
-  { content: 'Подготовить ответ', status: 'in_progress', priority: 'medium' },
-  { content: 'Проверить ответ', status: 'pending', priority: 'low' },
+  { content: 'Прочитать запрос raditi-todo', status: 'completed' },
+  { content: 'Подготовить ответ', status: 'in_progress' },
+  { content: 'Проверить ответ', status: 'pending' },
 ]
 /** The one call of a stream, as the CLI reads it. */
 const streamCall = (text) =>
@@ -593,7 +614,13 @@ test('a turn with a to-do list writes it with todowrite first and answers once i
   assert.throws(() => fixture.assertRewindComplete(1), /did not answer/)
   const history = [
     { role: 'assistant', content: '', tool_calls: [{ id: call.id, ...call }] },
-    { role: 'tool', tool_call_id: call.id, content: JSON.stringify(TODOS, null, 2) },
+    // What OpenCode 2.4.2 answers a list with.
+    {
+      role: 'tool',
+      tool_call_id: call.id,
+      content:
+        'Todos updated: 1/3 completed, 1 in progress, 1 pending. In progress: "Подготовить ответ"',
+    },
   ]
   const answered = await send(fixture, PATH, rewind(1).llmKey, rewindBody(1, history))
   assert.equal(answered.status, 200, answered.text)

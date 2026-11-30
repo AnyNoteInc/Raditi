@@ -5,6 +5,7 @@ import { loadMcpConfig } from '../config/config.ts'
 import { testMcpConfig } from '../testing/fakes.ts'
 import type { McpTurnAccess } from './mcp-access.ts'
 import {
+  mcpArgumentsRefusal,
   mcpBodyAllowed,
   mcpCallNeedsClient,
   mcpHeadersAllowed,
@@ -195,7 +196,7 @@ describe('MCP request policy', () => {
     ]
     for (const body of allowed) {
       expect(mcpBodyAllowed(body, ['web'])).toBe(true)
-      expect(mcpBodyAllowed(body, ['search', 'docs', 'pages'])).toBe(false)
+      expect(mcpBodyAllowed(body, ['search', 'artifacts', 'pages'])).toBe(false)
       expect(mcpBodyAllowed(body)).toBe(false)
     }
     const refused = [
@@ -256,9 +257,9 @@ describe('MCP request policy', () => {
     })
     expect(mcpBodyAllowed(call({ query: 'wordpress register_post_type' }), ['search'])).toBe(true)
     // Not without the family, whatever else the request may call.
-    expect(mcpBodyAllowed(call({ query: 'wordpress register_post_type' }), ['web', 'docs'])).toBe(
-      false,
-    )
+    expect(
+      mcpBodyAllowed(call({ query: 'wordpress register_post_type' }), ['web', 'artifacts']),
+    ).toBe(false)
     for (const args of [
       {},
       { query: 'x' },
@@ -294,17 +295,39 @@ describe('MCP request policy', () => {
       ]),
     ).toBe(false)
 
-    // The documents (Ст21): every turn; each call by its own strict schema.
-    expect(mcpToolFamiliesOf(chat, { ...base, docsTools: true })).toEqual(['docs'])
+    // The artifacts (plan 88, Ар22): every turn; each call by its own strict schema. The synonyms
+    // doc_* of plan 69 only with their own family, which the guard gives to tools/call alone (Ар3).
+    expect(mcpToolFamiliesOf(chat, { ...base, artifactsTools: true })).toEqual([
+      'artifacts',
+      'artifact_changes',
+    ])
     const docId = access.taskId
-    expect(mcpBodyAllowed(page('doc_read', { docId }), ['docs'])).toBe(true)
-    expect(mcpBodyAllowed(page('doc_read', { docId }), ['pages'])).toBe(false)
-    expect(mcpBodyAllowed(page('doc_read', { docId, extra: 1 }), ['docs'])).toBe(false)
+    const synonyms = ['artifacts', 'artifact_synonyms'] as const
+    expect(mcpBodyAllowed(page('artifact_read', { artifactId: docId }), ['artifacts'])).toBe(true)
+    expect(mcpBodyAllowed(page('artifact_list', {}), ['artifacts'])).toBe(true)
     expect(
-      mcpBodyAllowed(page('doc_section_move', { docId, id: 'a', after: null }), ['docs']),
+      mcpBodyAllowed(page('artifact_read', { artifactId: docId, extra: 1 }), ['artifacts']),
+    ).toBe(false)
+    expect(
+      mcpBodyAllowed(
+        page('artifact_edit', {
+          artifactId: docId,
+          opId: 'a1',
+          ops: [{ op: 'edit', block: 'intro', find: 'а', replace: 'б' }],
+        }),
+        ['artifacts'],
+      ),
     ).toBe(true)
-    expect(mcpBodyAllowed(page('doc_section_move', { docId, id: 'a' }), ['docs'])).toBe(false)
-    expect(mcpBodyAllowed(page('doc_delete', { docId }), ['docs'])).toBe(false)
+    expect(mcpBodyAllowed(page('artifact_trash', { artifactId: docId }), ['artifacts'])).toBe(false)
+    expect(mcpBodyAllowed(page('doc_read', { docId }), ['artifacts'])).toBe(false)
+    expect(mcpBodyAllowed(page('doc_read', { docId }), [...synonyms])).toBe(true)
+    expect(mcpBodyAllowed(page('doc_read', { docId }), ['pages'])).toBe(false)
+    expect(mcpBodyAllowed(page('doc_read', { docId, extra: 1 }), [...synonyms])).toBe(false)
+    expect(
+      mcpBodyAllowed(page('doc_section_move', { docId, id: 'a', after: null }), [...synonyms]),
+    ).toBe(true)
+    expect(mcpBodyAllowed(page('doc_section_move', { docId, id: 'a' }), [...synonyms])).toBe(false)
+    expect(mcpBodyAllowed(page('doc_delete', { docId }), [...synonyms])).toBe(false)
 
     // The memory of the chat (plan 84, ПР18): only while it is on; each call by its own schema.
     const remembering = { ...chat, memory: { userId: access.taskId, projectId: null } }
@@ -312,7 +335,9 @@ describe('MCP request policy', () => {
     expect(mcpToolFamiliesOf(remembering, { ...base, memoryTools: true })).toEqual(['memory'])
     const id = access.taskId
     expect(mcpBodyAllowed(page('memory_save', { kind: 'fact', text: 'а' }), ['memory'])).toBe(true)
-    expect(mcpBodyAllowed(page('memory_save', { kind: 'fact', text: 'а' }), ['docs'])).toBe(false)
+    expect(mcpBodyAllowed(page('memory_save', { kind: 'fact', text: 'а' }), ['artifacts'])).toBe(
+      false,
+    )
     expect(mcpBodyAllowed(page('memory_list', {}), ['memory'])).toBe(true)
     expect(
       mcpBodyAllowed(page('memory_update', { id, text: 'б', expectedVersion: 1 }), ['memory']),
@@ -352,7 +377,14 @@ describe('MCP request policy', () => {
     for (const name of ['repo_push', 'repo_merge', 'repo_deploy', 'repo_accept', 'repo_play'])
       for (const args of [{}, { number: 7 }, { number: 7, mode: 'now' }, { jobId: '1' }])
         expect(
-          mcpBodyAllowed(page(name, args), ['repo', 'memory', 'web', 'pages', 'docs', 'search']),
+          mcpBodyAllowed(page(name, args), [
+            'repo',
+            'memory',
+            'web',
+            'pages',
+            'artifacts',
+            'search',
+          ]),
         ).toBe(false)
     // The builds (84.21): reads only, strict arguments; no rerun, no cancel.
     expect(mcpBodyAllowed(page('repo_runs', { branch: 'chat', limit: 3 }), ['repo'])).toBe(true)
@@ -410,11 +442,25 @@ describe('the scheduled tasks of the chat’s author (plan 82, Зп31, Зп32)',
   })
 
   it('leaves a pass without its client the pages to read and nothing to change (Зп28)', () => {
-    const security: McpSecurity = { ...base, pagesTools: true, docsTools: true }
-    expect(mcpToolFamiliesOf(access, security)).toEqual(['docs', 'pages', 'pages_changes'])
+    const security: McpSecurity = { ...base, pagesTools: true, artifactsTools: true }
+    expect(mcpToolFamiliesOf(access, security)).toEqual([
+      'artifacts',
+      'artifact_changes',
+      'pages',
+      'pages_changes',
+    ])
     const unattended = mcpToolFamiliesOf({ ...access, unattended: true }, security)
-    // Its documents are the chat's own; a page is live for every visitor once the turn ends.
-    expect(unattended).toEqual(['docs', 'pages'])
+    // Its artifacts it reads, and changes only the client's own (Ар24, the tool's own refusal);
+    // a page is live for every visitor once the turn ends.
+    expect(unattended).toEqual(['artifacts', 'pages'])
+    // Nor does it reply in a note (Ар24, 88.18г): the tool is withheld, not just refused.
+    const reply = call('artifact_reply', {
+      threadId: access.taskId,
+      opId: access.taskId,
+      body: 'Готово',
+    })
+    expect(mcpBodyAllowed(reply, unattended)).toBe(false)
+    expect(mcpCallNeedsClient(reply)).toBe(true)
     for (const body of [
       call('page_publish', { file: 'p.html', title: 'Акции' }),
       call('page_publish', {
@@ -570,5 +616,404 @@ describe('the scheduled tasks of the chat’s author (plan 82, Зп31, Зп32)',
       'tools/call',
     ])
       expect(mcpCallNeedsClient(body), JSON.stringify(body)).toBe(false)
+  })
+})
+
+describe('the built-in server «ВКонтакте» (plan 99, ВК6, ВК15)', () => {
+  const access: McpTurnAccess = {
+    keyId: '01960000-0000-7000-8000-000000000001',
+    taskId: '01960000-0000-7000-8000-000000000002',
+    workspaceId: '01960000-0000-7000-8000-000000000003',
+    sessionId: 'synthetic',
+    turn: 1,
+    firstEpoch: 1,
+    epoch: 1,
+    requirements: { repository: false, browser: false },
+  }
+  const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
+  const security: McpSecurity = { ...base, vkTools: true }
+  const communityId = '01960000-0000-7000-8000-0000000000aa'
+  const call = (name: string, args?: unknown) => ({
+    jsonrpc: '2.0',
+    id: 9,
+    method: 'tools/call',
+    params: { name, ...(args === undefined ? {} : { arguments: args }) },
+  })
+
+  it('is offered only while the workspace has it on, a pass without its client too', () => {
+    expect(mcpSecurityOf(testMcpConfig()).vkTools).toBe(true)
+    expect(mcpToolFamiliesOf(access, security)).toEqual([])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: [] }, security)).toEqual([])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk'] }, security)).toEqual(['vk'])
+    // A proposal publishes nothing: the card waits for the client (ВК6).
+    expect(
+      mcpToolFamiliesOf({ ...access, builtinMcp: ['vk'], unattended: true }, security),
+    ).toEqual(['vk'])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk'] }, base)).toEqual([])
+  })
+
+  it('calls its tools only in the family, by the arguments of the domain', () => {
+    const calls = [
+      call('vk_communities'),
+      call('vk_communities', {}),
+      call('vk_posts', { communityId, count: 5 }),
+      call('vk_comments', { communityId, postId: 10 }),
+      call('vk_stats', { communityId, days: 30 }),
+      call('vk_post_propose', { communityId, text: 'Новость' }),
+      call('vk_reply_propose', { communityId, postId: 10, commentId: 3, text: 'Спасибо!' }),
+    ]
+    for (const body of calls) {
+      expect(mcpBodyAllowed(body, ['vk'])).toBe(true)
+      // Off: not even called.
+      expect(mcpBodyAllowed(body, [])).toBe(false)
+    }
+    for (const body of [
+      call('vk_posts', { communityId: '-123' }),
+      call('vk_post_propose', { communityId, text: 'x', groupId: 123 }),
+      call('vk_post_propose', { communityId, text: '' }),
+      call('vk_reply_propose', { communityId, postId: 10, text: 'x' }),
+      call('vk_stats', { communityId, days: 365 }),
+      call('vk_publish', { communityId, text: 'x' }),
+    ])
+      expect(mcpBodyAllowed(body, ['vk'])).toBe(false)
+  })
+})
+
+describe('the built-in server «Почта» (plan 107, Пч1, Пч2, Пч6)', () => {
+  const access: McpTurnAccess = {
+    keyId: '01960000-0000-7000-8000-000000000001',
+    taskId: '01960000-0000-7000-8000-000000000002',
+    workspaceId: '01960000-0000-7000-8000-000000000003',
+    sessionId: 'synthetic',
+    turn: 1,
+    firstEpoch: 1,
+    epoch: 1,
+    requirements: { repository: false, browser: false },
+  }
+  const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
+  const security: McpSecurity = { ...base, vkTools: true, mailTools: true }
+  const call = (args?: unknown, name = 'mail_send') => ({
+    jsonrpc: '2.0',
+    id: 9,
+    method: 'tools/call',
+    params: { name, ...(args === undefined ? {} : { arguments: args }) },
+  })
+  const letter = { subject: 'Сводка за неделю', body: '# Итоги\n\n- заказов: 12' }
+
+  it('is offered only while the workspace has it on, a pass without its client too', () => {
+    expect(mcpSecurityOf(testMcpConfig()).mailTools).toBe(true)
+    expect(mcpToolFamiliesOf(access, security)).toEqual([])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk'] }, security)).toEqual(['vk'])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['mail'] }, security)).toEqual(['mail'])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk', 'mail'] }, security)).toEqual([
+      'vk',
+      'mail',
+    ])
+    // A scheduled run may mail the chat's author (Пч6).
+    expect(
+      mcpToolFamiliesOf({ ...access, builtinMcp: ['mail'], unattended: true }, security),
+    ).toEqual(['mail'])
+    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['mail'] }, base)).toEqual([])
+    // Never a call that needs the client's word.
+    expect(mcpCallNeedsClient(call(letter))).toBe(false)
+  })
+
+  it('calls mail_send only in the family, with a subject and a body alone', () => {
+    expect(mcpBodyAllowed(call(letter), ['mail'])).toBe(true)
+    // Off: not even called.
+    expect(mcpBodyAllowed(call(letter), [])).toBe(false)
+    expect(mcpBodyAllowed(call(letter), ['vk'])).toBe(false)
+    for (const body of [
+      call(),
+      call({ ...letter, to: 'someone@example.com' }),
+      call({ ...letter, bcc: 'someone@example.com' }),
+      call({ ...letter, html: '<b>x</b>' }),
+      call({ ...letter, subject: 'Тема\r\nBcc: someone@example.com' }),
+      call({ ...letter, subject: 'Тема\u0000' }),
+      call({ ...letter, subject: '' }),
+      call({ ...letter, subject: 'x'.repeat(201) }),
+      call({ ...letter, body: 'x'.repeat(20_001) }),
+      call({ ...letter, body: 'Текст\u0007' }),
+      call({ subject: letter.subject }),
+      call(letter, 'mail_send_to'),
+    ])
+      expect(mcpBodyAllowed(body, ['mail']), JSON.stringify(body)).toBe(false)
+  })
+})
+
+describe('the precise refusal of the arguments of artifact_* (plan 101, С3, ОН15)', () => {
+  const artifactId = '7b8f2a4e-1c3d-4e5f-8a9b-0c1d2e3f4a5b'
+  const body = (name: string, args?: unknown, extra: Record<string, unknown> = {}) => ({
+    jsonrpc: '2.0',
+    id: 4,
+    method: 'tools/call',
+    params: { name, ...(args === undefined ? {} : { arguments: args }), ...extra },
+  })
+  const refusal = (name: string, args: unknown) => {
+    const request = body(name, args)
+    // The call is refused either way: the policy never lets it reach the tool.
+    expect(mcpBodyAllowed(request, ['artifacts', 'artifact_changes', 'artifact_layout'])).toBe(
+      false,
+    )
+    return mcpArgumentsRefusal(request, ['artifacts', 'artifact_changes', 'artifact_layout'])
+  }
+
+  it('names each field by its path and what it takes, in the words of the schema', () => {
+    expect(
+      refusal('artifact_edit', {
+        artifactId,
+        opId: 'a1',
+        ops: [
+          { op: 'edit', block: 'intro', find: 'а', replace: 'б' },
+          { op: 'edit', block: 'intro', find: 'а', replace: 'б' },
+          { op: 'edit', block: 'intro', find: 'а', replace: 'б' },
+          { op: 'insert', after: null, kind: 'html', content: 5 },
+        ],
+      }),
+    ).toEqual({
+      code: 'ARTIFACT_OP_INVALID',
+      message:
+        'The arguments of artifact_edit do not fit its schema, nothing was done: ops[3].content: a string, or leave the key out. Fix these fields and call again.',
+    })
+    expect(
+      refusal('artifact_edit', {
+        artifactId,
+        opId: 'a1',
+        ops: [{ op: 'replace', block: 'a', content: 'x' }],
+      })?.message,
+    ).toContain('ops[0].ifRev: required — an integer')
+    expect(
+      refusal('artifact_edit', { artifactId, opId: 'a1', ops: [{ op: 'rewrite' }] })?.message,
+    ).toContain('ops[0].op: one of "insert", "replace", "edit", "move", "delete", "props", "title"')
+    expect(refusal('artifact_layout', { artifactId, frame: 'Слайд 1' })?.message).toContain(
+      'frame: a section id is 1–40 lower-case letters, digits and hyphens, or leave the key out',
+    )
+    // `frames` of plan 101, С7: a list or "all"; into the list by its index, never echoing the key.
+    expect(refusal('artifact_layout', { artifactId, frames: 'every' })?.message).toContain(
+      'frames: a list, or exactly "all", or leave the key out',
+    )
+    expect(refusal('artifact_layout', { artifactId, frames: [] })?.message).toContain(
+      'frames: at least 1 item',
+    )
+    const frameKey = refusal('artifact_layout', { artifactId, frames: ['s1', 'BAD KEY 7'] })!
+    expect(frameKey.message).toContain(
+      'frames[1]: a section id is 1–40 lower-case letters, digits and hyphens',
+    )
+    expect(frameKey.message).not.toContain('BAD KEY')
+    // frame with frames fits the schema: the tool refuses it in its own words (С7).
+    expect(
+      mcpBodyAllowed(body('artifact_layout', { artifactId, frame: 's1', frames: 'all' }), [
+        'artifact_layout',
+      ]),
+    ).toBe(true)
+    expect(refusal('artifact_create', { kind: 'deck', title: 'План' })?.message).toContain(
+      'kind: one of "document", "canvas", "slides", "image"',
+    )
+    expect(refusal('artifact_read', {})?.message).toContain('artifactId: required — a UUID')
+    expect(refusal('artifact_edit', { artifactId, opId: 'a1', ops: [] })?.message).toContain(
+      'ops: at least 1 item',
+    )
+    expect(refusal('artifact_trash', { artifactId, confirmedByClient: false })?.message).toContain(
+      'confirmedByClient: exactly true',
+    )
+  })
+
+  it('echoes nothing of the call: no value, no name of a key the schema does not know', () => {
+    const unknown = refusal('artifact_read', { artifactId, sekretToken: 'tok-123' })!
+    expect(unknown.message).toContain(
+      'arguments: an unknown key — leave it out; the keys are artifactId, part, from, blocks, sinceSeq',
+    )
+    const props = refusal('artifact_edit', {
+      artifactId,
+      opId: 'a1',
+      ops: [
+        {
+          op: 'insert',
+          after: null,
+          kind: 'frame',
+          props: { PasswordKey: 1, apiKey: { value: 'sk-live-999' } },
+          extraField: 'leak-me',
+        },
+      ],
+    })!
+    expect(props.message).toContain('ops[0].props: a key of the form')
+    expect(props.message).toContain('ops[0].props: each value is a number, or a string')
+    expect(props.message).toContain('ops[0]: an unknown key — leave it out')
+    const values = refusal('artifact_layout', { artifactId: 'not-an-id-777', frame: 'BAD KEY 42' })!
+    expect(values.message).toContain('artifactId: a UUID')
+    for (const message of [unknown.message, props.message, values.message])
+      for (const foreign of [
+        'sekret',
+        'tok-123',
+        'Password',
+        'apiKey',
+        'sk-live',
+        'extraField',
+        'leak',
+        'not-an-id',
+        'BAD KEY',
+      ])
+        expect(message).not.toContain(foreign)
+    expect(props.message.length).toBeLessThanOrEqual(900)
+  })
+
+  it('leaves every other refused request a bare refusal', () => {
+    const wrong = { artifactId: 'x' }
+    // A tool the request is not offered, or not of the artifacts.
+    expect(mcpArgumentsRefusal(body('artifact_read', wrong), ['pages'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_trash', { artifactId }), ['artifacts'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_render', wrong), ['artifact_layout'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_render', wrong), ['artifact_vision'])).not.toBeNull()
+    expect(mcpArgumentsRefusal(body('memory_save', { kind: 'x' }), ['memory'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_unknown', wrong), ['artifacts'])).toBeNull()
+    expect(
+      mcpArgumentsRefusal(body('doc_read', { docId: 'x' }), ['artifacts', 'artifact_synonyms']),
+    ).toBeNull()
+    // More than the arguments is wrong: the envelope, the params, the id, the bounds.
+    expect(
+      mcpArgumentsRefusal(body('artifact_read', wrong, { extra: 1 }), ['artifacts']),
+    ).toBeNull()
+    expect(
+      mcpArgumentsRefusal({ ...body('artifact_read', wrong), id: undefined }, ['artifacts']),
+    ).toBeNull()
+    expect(
+      mcpArgumentsRefusal({ ...body('artifact_read', wrong), extra: 1 }, ['artifacts']),
+    ).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_read', 'text'), ['artifacts'])).toBeNull()
+    expect(
+      mcpArgumentsRefusal(body('artifact_read', JSON.parse('{"__proto__":{"a":1}}')), [
+        'artifacts',
+      ]),
+    ).toBeNull()
+    // Arguments that fit are not refused here at all.
+    expect(mcpArgumentsRefusal(body('artifact_read', { artifactId }), ['artifacts'])).toBeNull()
+    expect(mcpArgumentsRefusal(body('artifact_list'), ['artifacts'])).toBeNull()
+  })
+})
+
+describe('the look of the cabinet of the chat’s author (plan 109, §C.1)', () => {
+  const userId = '01960000-0000-7000-8000-0000000000e1'
+  const access: McpTurnAccess = {
+    keyId: '01960000-0000-7000-8000-000000000001',
+    taskId: '01960000-0000-7000-8000-000000000002',
+    workspaceId: '01960000-0000-7000-8000-000000000003',
+    sessionId: 'synthetic',
+    turn: 1,
+    firstEpoch: 1,
+    epoch: 1,
+    requirements: { repository: false, browser: false },
+    appearance: { userId, agentMayChange: true },
+  }
+  const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
+  const security: McpSecurity = { ...base, appearanceTools: true }
+  const both = ['appearance', 'appearance_changes'] as const
+  const call = (name: string, args?: unknown) => ({
+    jsonrpc: '2.0',
+    id: 5,
+    method: 'tools/call',
+    params: { name, ...(args === undefined ? {} : { arguments: args }) },
+  })
+
+  it('is offered with an author who allows it and a client who watches, and not otherwise', () => {
+    expect(mcpSecurityOf(testMcpConfig()).appearanceTools).toBe(true)
+    expect(mcpToolFamiliesOf(access, security)).toEqual([...both])
+    expect(mcpToolFamiliesOf({ ...access, unattended: false }, security)).toEqual([...both])
+    // No author, the author turned it off, a pass without its client: neither family (К12).
+    expect(mcpToolFamiliesOf({ ...access, appearance: null }, security)).toEqual([])
+    expect(mcpToolFamiliesOf({ ...access, appearance: undefined }, security)).toEqual([])
+    expect(
+      mcpToolFamiliesOf({ ...access, appearance: { userId, agentMayChange: false } }, security),
+    ).toEqual([])
+    expect(mcpToolFamiliesOf({ ...access, unattended: true }, security)).toEqual([])
+    expect(mcpToolFamiliesOf(access, base)).toEqual([])
+    // The memory has nothing to do with it.
+    expect(mcpToolFamiliesOf({ ...access, memory: null }, security)).toEqual([...both])
+  })
+
+  it('admits the reads to appearance and the changes to appearance_changes alone', () => {
+    const reads = [
+      call('appearance_get'),
+      call('appearance_get', {}),
+      call('appearance_get', { include: ['presets', 'catalog', 'images'] }),
+      call('appearance_check', { changes: { scheme: 'dark' } }),
+    ]
+    const changes = [
+      call('appearance_set', { changes: { colors: { accent: '#2F6FEB' } } }),
+      call('appearance_set', {
+        changes: { colorsFrom: { colours: [{ hex: '#112233', weight: 0.6 }] } },
+      }),
+      call('appearance_set', { changes: { background: { kind: 'motion', preset: 'aurora' } } }),
+      call('appearance_reset'),
+      call('appearance_reset', {}),
+      call('appearance_reset', { parts: ['colors', 'background'] }),
+    ]
+    for (const body of reads) {
+      expect(mcpBodyAllowed(body, ['appearance']), JSON.stringify(body)).toBe(true)
+      expect(mcpBodyAllowed(body, ['appearance_changes']), JSON.stringify(body)).toBe(false)
+    }
+    for (const body of changes) {
+      expect(mcpBodyAllowed(body, ['appearance_changes']), JSON.stringify(body)).toBe(true)
+      expect(mcpBodyAllowed(body, ['appearance']), JSON.stringify(body)).toBe(false)
+    }
+    for (const body of [
+      call('appearance_set', { changes: {} }),
+      call('appearance_set', { changes: { roles: { light: { accent: '#000000' } } } }),
+      call('appearance_set', { changes: { colors: { accent: 'red' } } }),
+      call('appearance_set', { changes: { scheme: 'dark' }, userId }),
+      call('appearance_reset', { parts: ['everything'] }),
+      call('appearance_get', { include: ['secrets'] }),
+    ])
+      expect(mcpBodyAllowed(body, [...both]), JSON.stringify(body)).toBe(false)
+  })
+
+  it('answers a stale change of a pass without its client as SCHEDULE_FORBIDDEN, not a bare 400', () => {
+    for (const body of [
+      call('appearance_set', { changes: { scheme: 'dark' } }),
+      call('appearance_set', {}),
+      call('appearance_reset'),
+    ])
+      expect(mcpCallNeedsClient(body), JSON.stringify(body)).toBe(true)
+    // The reads need nobody's word.
+    expect(mcpCallNeedsClient(call('appearance_get', {}))).toBe(false)
+    expect(mcpCallNeedsClient(call('appearance_check', { changes: { scheme: 'dark' } }))).toBe(
+      false,
+    )
+  })
+
+  it('refuses wrong arguments as APPEARANCE_INVALID: the path and what it takes, never the value', () => {
+    const secret = 'expression(alert(1))'
+    const refusalOf = (name: string, args: unknown) => {
+      const body = call(name, args)
+      expect(mcpBodyAllowed(body, [...both])).toBe(false)
+      return mcpArgumentsRefusal(body, [...both])
+    }
+    const accent = refusalOf('appearance_set', { changes: { colors: { accent: secret } } })
+    expect(accent?.code).toBe('APPEARANCE_INVALID')
+    expect(accent?.message).toContain('changes.colors.accent')
+    expect(accent?.message).not.toContain(secret)
+    const scheme = refusalOf('appearance_check', { changes: { scheme: secret } })
+    expect(scheme).toMatchObject({ code: 'APPEARANCE_INVALID' })
+    expect(scheme?.message).toContain('changes.scheme')
+    expect(scheme?.message).toContain('"dark"')
+    expect(scheme?.message).not.toContain(secret)
+    const unknown = refusalOf('appearance_set', { changes: { scheme: 'dark', [secret]: 1 } })
+    expect(unknown?.code).toBe('APPEARANCE_INVALID')
+    expect(unknown?.message).not.toContain(secret)
+    const parts = refusalOf('appearance_reset', { parts: [secret] })
+    expect(parts?.code).toBe('APPEARANCE_INVALID')
+    expect(parts?.message).toContain('parts[0]')
+    expect(parts?.message).not.toContain(secret)
+    expect(refusalOf('appearance_set', { changes: {} })?.message).toContain('nothing to change')
+    // Not offered, or arguments that fit: no refusal of the tool here.
+    expect(
+      mcpArgumentsRefusal(call('appearance_set', { changes: { scheme: secret } }), []),
+    ).toBeNull()
+    expect(
+      mcpArgumentsRefusal(call('appearance_set', { changes: { scheme: 'dark' } }), [...both]),
+    ).toBeNull()
+    // The artifacts keep their own code.
+    expect(
+      mcpArgumentsRefusal(call('artifact_read', { artifactId: 'x' }), ['artifacts'])?.code,
+    ).toBe('ARTIFACT_OP_INVALID')
   })
 })

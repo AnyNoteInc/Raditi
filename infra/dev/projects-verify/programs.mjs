@@ -22,8 +22,8 @@ export function final({ summary, message, changeType = 'none', files = [] }) {
 
 const textOf = (answer) => (typeof answer?.text === 'string' ? answer.text : JSON.stringify(answer))
 
-/** `bash` with a description, as OpenCode's tool takes it. */
-const bash = (command, description) => call('bash', { command, description })
+/** The shell tool with a description, as OpenCode 2.4.2 names and takes it (`shell`). */
+const bash = (command, description) => call('shell', { command, description })
 
 /**
  * Scenarios A and B: the files of the project in /workspace/project — the text the client wrote

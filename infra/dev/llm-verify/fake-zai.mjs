@@ -92,7 +92,8 @@ const SCENARIOS = new Set([
   // The answer calls the given tools (two calls in one answer when two are given): `calls` is
   // one round, `rounds` a list of them. The round is the number of tool steps the request holds
   // since the last message of the user; past the last round, and for a request that declares
-  // no tool (the CLI's context compaction), the answer is the text. With `beside` an answer
+  // no tool, the answer is the text; a context compaction of the CLI gets a summary in its
+  // template (`isCompactionRequest`). With `beside` an answer
   // that calls says that sentence first, in the same answer: the form the real model showed
   // (sample 81-g6-live-content/02). With `filler` an answer that calls thinks that many bytes
   // first: the CLI sends the reasoning of a step back with the next request of the turn, which
@@ -150,6 +151,11 @@ const isRecord = (value) => value !== null && typeof value === 'object' && !Arra
 const whole = (value, max) => Number.isSafeInteger(value) && value >= 0 && value <= max
 
 const SCENARIO_OPTIONS = new Set([
+  // The scenario of the requests of one model (the helper look of docs/plan/88-artifacts.md, Ар32).
+  'models',
+  // The rounds count every tool step of the conversation, not only those since the last message of
+  // the user: OpenCode hands a picture of a tool to the helper look as a message of the user.
+  'roundsOverall',
   'scenario',
   'text',
   'reasoning',
@@ -196,6 +202,17 @@ function scenarioOptions(value = {}) {
   // How long a stream is held after its first frame: a call the role keeps open meanwhile.
   if (value.delayMs !== undefined && !whole(value.delayMs, 120_000)) throw invalid('delay')
   usageOption(value)
+  if (value.roundsOverall !== undefined && value.roundsOverall !== true)
+    throw invalid('roundsOverall')
+  // `models`: a scenario of its own for the requests that name a model (a helper on another model).
+  if (value.models !== undefined) {
+    if (!isRecord(value.models) || Object.keys(value.models).length > 4) throw invalid('models')
+    for (const [model, each] of Object.entries(value.models)) {
+      if (!ZAI_MODELS.includes(model) || (isRecord(each) && each.models !== undefined))
+        throw invalid('models')
+      value.models[model] = scenarioOptions(each)
+    }
+  }
   return { ...value, scenario }
 }
 
@@ -523,6 +540,22 @@ const usageOf = (config) => {
   }
 }
 
+// OpenCode 2.4.2 asks for a context compaction in the middle of a turn with its tools and its
+// usual system prompt (`/compact`, on a server that denies every tool, declares none); the last
+// message of the user holds the template the summary must follow, and the CLI rejects a summary
+// that does not (`compaction.failed`, docs/plan/104-opencode-v2.md, ОК20).
+export const COMPACTION_SUMMARY = '## Objective\n- Synthetic compaction summary.'
+const textOf = (content) =>
+  typeof content === 'string'
+    ? content
+    : Array.isArray(content)
+      ? content.map((part) => (typeof part?.text === 'string' ? part.text : '')).join('')
+      : ''
+export const isCompactionRequest = (messages) => {
+  const last = messages.findLast((message) => message?.role === 'user')
+  return /<template>\s*## Objective/u.test(textOf(last?.content))
+}
+
 /**
  * The frames of one answer in the recorded order: reasoning, text or tool calls (each call
  * whole in one chunk; with `beside`, that sentence before them), the last chunk with
@@ -542,7 +575,9 @@ export function zaiFrames(body, config, sequence) {
   })
   const messages = Array.isArray(body.messages) ? body.messages : []
   // The tool steps of this turn: what the request holds after the last message of the user.
-  const turn = messages.slice(messages.findLastIndex((message) => message?.role === 'user') + 1)
+  const turn = config.roundsOverall
+    ? messages
+    : messages.slice(messages.findLastIndex((message) => message?.role === 'user') + 1)
   const round = turn.filter(
     (message) => message?.role === 'assistant' && Array.isArray(message.tool_calls),
   ).length
@@ -550,10 +585,13 @@ export function zaiFrames(body, config, sequence) {
     config.calls ?? [{ name: 'bash', arguments: { command: 'echo synthetic' } }],
   ]
   const declared = Array.isArray(body.tools) && body.tools.length > 0
+  const compaction = isCompactionRequest(messages)
   // A content scenario's own call of this round, by the name the request declares.
   const content = declared ? contentCall(body, config, round) : null
   const calling =
-    declared && (content !== null || (config.scenario === 'tools' && round < rounds.length))
+    declared &&
+    !compaction &&
+    (content !== null || (config.scenario === 'tools' && round < rounds.length))
   const calls = content
     ? [{ name: declaredMcpTool(body, 'wp_rest'), arguments: content }]
     : rounds[Math.min(round, rounds.length - 1)]
@@ -592,7 +630,7 @@ export function zaiFrames(body, config, sequence) {
         ),
       ),
     )
-  } else say(config.text ?? 'Synthetic Z.ai answer.')
+  } else say(compaction ? COMPACTION_SUMMARY : (config.text ?? 'Synthetic Z.ai answer.'))
   const finish = config.scenario === 'finish' ? config.finish : calling ? 'tool_calls' : 'stop'
   return {
     body: frames,
@@ -646,8 +684,10 @@ export async function handleZai(req, res, state) {
   record.body = body
   const sequence = ++state.counters.chat
   if (refusedChat(res, sequence, { state, record, body, apiPath })) return
-  const config = state.config
-  const scenario = attemptScenario(state)
+  // A model with a scenario of its own answers by it, and counts no attempt of the others.
+  const own = state.config.models?.[body.model]
+  const config = own ?? state.config
+  const scenario = own ? own.scenario : attemptScenario(state)
   if (scenario === 'error')
     return chatError(
       res,

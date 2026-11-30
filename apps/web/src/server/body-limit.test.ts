@@ -159,10 +159,16 @@ describe('API routes', () => {
   const limited: Record<string, RegExp> = {
     'auth/[...all]': /withBodyLimit\(MAX_AUTH_BODY_BYTES,/,
     'trpc/[trpc]': /withBodyLimit\(MAX_TRPC_BODY_BYTES,/,
+    // The token of a link to an artifact: 1 KiB (docs/plan/88-artifacts.md, Ар33).
+    'artifact-share/hold': /withBodyLimit\(MAX_SHARE_BODY_BYTES,/,
+    'artifact-share/open': /withBodyLimit\(MAX_SHARE_BODY_BYTES,/,
     // A lead of the landing: a few hundred bytes (docs/plan/65-landing-platforms-leads.md).
     leads: /withBodyLimit\(MAX_LEAD_BODY_BYTES,/,
     // avatar.ts reads the file after the session, the origin and the upload limit: 5 MiB.
     'profile/avatar': /uploadAvatar\(request, avatarDependencies\)/,
+    // appearance-images.ts reads a background picture after the session, the origin, the
+    // consents and the rate: 10 MiB at most (docs/plan/109-appearance.md, §E.8).
+    'appearance/images': /uploadAppearanceImage\(request, appearanceImageDependencies\)/,
     'webhooks/yookassa': /handleYookassaWebhook\(request,/,
     // An update of the bot of the chat, posted by core: telegram-intake.ts reads at most 256 KiB
     // after the secret (docs/plan/80-telegram.md).
@@ -174,6 +180,9 @@ describe('API routes', () => {
     // MAX_WEBHOOK_BODY_BYTES (256 KiB) before the signature (docs/plan/84-projects.md, ПР17).
     'webhooks/github': /handleGithubWebhook\(request,/,
     'webhooks/gitlab': /handleGitlabWebhook\(request,/,
+    // The Callback API of a VK community: vk-callback.ts reads at most 64 KiB before the secret
+    // (docs/plan/99-vk-community.md, slice 99.6).
+    'webhooks/vk/[communityId]': /handleVkCallback\(request,/,
     // A new Web Push subscription of this browser from its service worker: 4 KiB after the origin
     // (docs/plan/82-scheduled-tasks.md, Зп41).
     'notifications/resubscribe': /handleResubscribe\(request,/,
@@ -183,9 +192,15 @@ describe('API routes', () => {
     // project-file.ts does the same for a file of a project (docs/plan/84-projects.md, ПР8),
     // reading a text whole only within its announced size: 20 MiB at most.
     'project-files/[id]': /uploadProjectFile\(request, await params, projectFileDependencies\)/,
+    // artifact-file.ts reads at most the announced size of a file of an artifact, 5 MiB
+    // (docs/plan/88-artifacts.md, Ар12).
+    'artifact-files/[id]': /uploadArtifactFile\(request, await params, artifactFileDependencies\)/,
     // speech.ts reads the sound after the session, the origin, the consents and a declared length
     // of at most 30 seconds of PCM (docs/plan/75-chat-input-output.md, ВВ17).
     speech: /recognizeSpeech\(request, speechDependencies\)/,
+    // skill-upload.ts reads an archive of a skill after the session, the origin, the consents and
+    // the rate, 10 MiB at most whatever its Content-Length says (docs/plan/97-skills.md, Нв9).
+    'skills/upload': /uploadSkill\(request, skillUploadDependencies\)/,
     // A site, a name and an address of an MCP server (docs/plan/81-mcp-server-credentials.md).
     'mcp-oauth/start': /withBodyLimit\(MAX_MCP_SIGN_IN_BODY_BYTES,/,
     // The id of a project for a sign-in on gitlab.com (docs/plan/84-projects.md, 84.17).

@@ -12,12 +12,15 @@ import {
   type AgentEvent,
   type ExecCursor,
   type ExecHandle,
+  type TurnRawOutput,
 } from '@repo/domain'
 
 const MAX_BYTES = 32 * 1024 * 1024
 /** What the drivers' parsers read of one line: a longer one yields no events there either. */
 const MAX_LINE_BYTES = 256 * 1024
 const MAX_CHUNKS = 100_000
+/** Left in the raw log in place of a stdout line longer than MAX_LINE_BYTES (plan 101, К2). */
+export const RAW_SKIPPED_LINE = JSON.stringify({ type: 'raditi_raw_log', skipped: true })
 /**
  * Left in place of a stdout line longer than MAX_LINE_BYTES, as the agent's message: a result is
  * read only from the last message, so a skipped final line never revives an older one. Not JSON.
@@ -29,6 +32,34 @@ export interface TurnOutputStart {
   cursor: ExecCursor
   /** Events journaled before: the per-turn limits span the reconnect. */
   eventCount: number
+}
+
+/** The finished event of a draft's kind: a draft is never superseded across it. */
+const FINISHED_KIND = { text: 'message', reasoning: 'reasoning' } as const
+
+/**
+ * A batch without the drafts the next draft of the same part has superseded (plan 101, Б8): a
+ * whole draft (no `from`) carries the text of its part from the start, so the last one of a part in a batch
+ * stands for those before it. A draft is superseded only by the next draft of its kind, before
+ * that kind's finished event, and only when that draft continues its text — the next part may
+ * begin another text. The last draft of each part stays: a viewer of a running turn sees it, and
+ * a failed turn keeps it as its only trace. Drafts in different batches are not compared: each
+ * batch is journaled before the next chunk is read.
+ */
+export function withLatestDrafts(batch: readonly AgentEvent[]): AgentEvent[] {
+  return batch.filter((event, index) => {
+    // A piece with `from` holds only the text added since the previous draft: it is never
+    // superseded, and a whole draft is not superseded by a piece either.
+    if (event.type !== 'draft' || event.from !== undefined) return true
+    for (let at = index + 1; at < batch.length; at++) {
+      const next = batch[at]!
+      if (next.type === FINISHED_KIND[event.kind]) return true
+      if (next.type === 'draft' && next.kind === event.kind) {
+        return next.from !== undefined || !next.text.startsWith(event.text)
+      }
+    }
+    return true
+  })
 }
 
 /**
@@ -55,6 +86,10 @@ export function maskOutputLine(text: string, values: readonly string[]): string 
  * line cannot revive an older result. Everything a turn prints stays bounded by MAX_BYTES.
  * The values of the client's variables of the turn (`envValues`) are masked in each line before
  * it is parsed (maskOutputLine). Returns only the events read here.
+ *
+ * `raw`, when given, receives the complete stdout lines as they were decoded (before masking) and
+ * the stderr text, for the operator's sealed log (docs/plan/101-harness-reliability.md, К2): core
+ * masks them before it stores them. An over-long line goes as a marker; `raw` never stops reading.
  */
 export async function readTurnOutput(
   handle: Pick<ExecHandle, 'output'>,
@@ -64,7 +99,18 @@ export async function readTurnOutput(
   knownSecrets: readonly string[] = [],
   start: TurnOutputStart = { cursor: { stdout: 0, stderr: 0 }, eventCount: 0 },
   envValues: readonly string[] = [],
+  raw?: (output: TurnRawOutput) => void,
 ): Promise<{ events: AgentEvent[]; cursor: ExecCursor }> {
+  const tell = (output: TurnRawOutput) => {
+    if (!raw) return
+    try {
+      raw(output)
+    } catch {
+      // The sealed log is evidence for the operator, never a reason to stop the turn.
+    }
+  }
+  const stderrText = new TextDecoder('utf-8')
+  let rawLines: string[] = []
   const cursor = { stdout: start.cursor.stdout, stderr: start.cursor.stderr }
   const events: AgentEvent[] = []
   let pending = Buffer.alloc(0)
@@ -72,11 +118,13 @@ export async function readTurnOutput(
   let lineBytes = 0
   let skipping = false
   let chunks = 0
+  /** Counted as journaled: superseded drafts are gone before the per-turn limit is checked. */
   const accept = (parsed: AgentEvent[]): AgentEvent[] => {
-    if (start.eventCount + events.length + parsed.length > agentOutputLimits.turnEvents)
+    const kept = withLatestDrafts(parsed)
+    if (start.eventCount + events.length + kept.length > agentOutputLimits.turnEvents)
       throw turnOutputTooLarge('Agent event limit exceeded')
-    events.push(...parsed)
-    return parsed
+    events.push(...kept)
+    return kept
   }
   const decode = (line: Uint8Array): AgentEvent[] => {
     let text: string
@@ -85,6 +133,7 @@ export async function readTurnOutput(
     } catch {
       throw turnOutputRejected('Agent output is not valid UTF-8')
     }
+    if (raw) rawLines.push(text)
     const containsSecret = (value: unknown): boolean => {
       if (typeof value === 'string')
         return knownSecrets.some((secret) => secret.length > 0 && value.includes(secret))
@@ -100,9 +149,12 @@ export async function readTurnOutput(
       return checked.data
     })
     if (containsSecret(parsed)) throw turnOutputRejected('Agent output contains a turn credential')
-    return accept(parsed)
+    return parsed
   }
-  const skipped = (): AgentEvent[] => accept([{ type: 'message', text: SKIPPED_LINE_MESSAGE }])
+  const skipped = (): AgentEvent[] => {
+    if (raw) rawLines.push(RAW_SKIPPED_LINE)
+    return [{ type: 'message', text: SKIPPED_LINE_MESSAGE }]
+  }
   for await (const chunk of handle.output()) {
     assertActive()
     if (++chunks > MAX_CHUNKS) throw turnOutputTooLarge('Agent output chunk limit exceeded')
@@ -117,6 +169,10 @@ export async function readTurnOutput(
     if (cursor.stdout + cursor.stderr > MAX_BYTES)
       throw turnOutputTooLarge('Agent output limit exceeded')
     const batch: AgentEvent[] = []
+    if (chunk.stream === 'stderr' && raw) {
+      const text = stderrText.decode(chunk.data, { stream: true })
+      if (text) tell({ stderr: text })
+    }
     if (chunk.stream === 'stdout') {
       let offset = 0
       const bytes = Buffer.from(chunk.data)
@@ -140,9 +196,15 @@ export async function readTurnOutput(
     // A durable stdout cursor only acknowledges complete lines. On reconnect the
     // trailing partial line is replayed in full instead of losing its prefix; replaying stderr
     // and lines without events is idempotent, so only chunks that yield events are journaled.
-    if (batch.length > 0) await record({ ...cursor, stdout: cursor.stdout - lineBytes }, batch)
+    if (rawLines.length > 0) {
+      tell({ stdout: rawLines })
+      rawLines = []
+    }
+    const kept = accept(batch)
+    if (kept.length > 0) await record({ ...cursor, stdout: cursor.stdout - lineBytes }, kept)
   }
-  if (skipping) await record({ ...cursor }, skipped())
-  else if (pending.length > 0) await record({ ...cursor }, decode(pending))
+  if (skipping) await record({ ...cursor }, accept(skipped()))
+  else if (pending.length > 0) await record({ ...cursor }, accept(decode(pending)))
+  if (rawLines.length > 0) tell({ stdout: rawLines })
   return { events, cursor }
 }

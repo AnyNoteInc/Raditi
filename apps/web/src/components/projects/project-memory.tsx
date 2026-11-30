@@ -24,6 +24,7 @@ import { AppIcon } from '@/components/application/app-icon'
 import { chatHref } from '@/components/chat/chat-address'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { memoryText } from './project-texts'
 import type { ProjectDetails } from './project-types'
@@ -67,7 +68,7 @@ export function ProjectMemoryRow({ project }: { project: Pick<ProjectDetails, 'i
         <Typography
           id={titleId}
           component="h2"
-          sx={{ flex: '1 1 auto', fontSize: 15, fontWeight: 600 }}
+          sx={{ flex: '1 1 auto', fontSize: '0.9375rem', fontWeight: 600 }}
         >
           {memoryText.title}
         </Typography>
@@ -81,7 +82,7 @@ export function ProjectMemoryRow({ project }: { project: Pick<ProjectDetails, 'i
           {memoryText.open}
         </Button>
       </Box>
-      <Typography sx={{ color: 'text.secondary', fontSize: 14 }}>
+      <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
         {active + proposed === 0 ? (
           memoryText.rowEmpty
         ) : (
@@ -130,7 +131,7 @@ export function MemoryDialog({
             m: { sm: 2 },
             border: { sm: 1 },
             borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: '14px' },
+            borderRadius: { xs: 0, sm: radius(14) },
           },
         },
       }}
@@ -140,7 +141,7 @@ export function MemoryDialog({
           <Typography
             id={titleId}
             component="h2"
-            sx={{ flex: '1 1 auto', fontSize: 20, fontWeight: 600 }}
+            sx={{ flex: '1 1 auto', fontSize: '1.25rem', fontWeight: 600 }}
           >
             {memoryText.title}
           </Typography>
@@ -216,7 +217,7 @@ export function MemoryPanel({
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5 }} data-memory-panel="">
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2, flexWrap: 'wrap' }}>
-        <Typography sx={{ flex: '1 1 260px', color: 'text.secondary', fontSize: 14 }}>
+        <Typography sx={{ flex: '1 1 260px', color: 'text.secondary', fontSize: '0.875rem' }}>
           {projectId === null ? memoryText.accountLead : memoryText.lead}
         </Typography>
         <Button
@@ -259,27 +260,35 @@ export function MemoryPanel({
             border: 1,
             borderStyle: 'dashed',
             borderColor: 'divider',
-            borderRadius: '14px',
+            borderRadius: radius(14),
             p: 2.5,
             display: 'flex',
             flexDirection: 'column',
             gap: 0.5,
           }}
         >
-          <Typography sx={{ fontSize: 15, fontWeight: 600 }}>{memoryText.emptyTitle}</Typography>
-          <Typography sx={{ color: 'text.secondary', fontSize: 14 }}>{memoryText.empty}</Typography>
+          <Typography sx={{ fontSize: '0.9375rem', fontWeight: 600 }}>
+            {memoryText.emptyTitle}
+          </Typography>
+          <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
+            {memoryText.empty}
+          </Typography>
         </Box>
       ) : null}
 
       {proposed.length > 0 ? (
         <Box component="section" aria-labelledby={proposedId} data-memory-group="proposed">
-          <Typography id={proposedId} component="h3" sx={{ fontSize: 15, fontWeight: 600 }}>
+          <Typography
+            id={proposedId}
+            component="h3"
+            sx={{ fontSize: '0.9375rem', fontWeight: 600 }}
+          >
             {memoryText.proposed}
             <Box component="span" sx={{ ml: 1, color: 'text.secondary', fontWeight: 400 }}>
               · {proposed.length}
             </Box>
           </Typography>
-          <Typography sx={{ color: 'text.secondary', fontSize: 13, mb: 1 }}>
+          <Typography sx={{ color: 'text.secondary', fontSize: '0.8125rem', mb: 1 }}>
             {memoryText.proposedHint}
           </Typography>
           <EntryList entries={proposed} now={now} projectId={projectId} labelledBy={proposedId} />
@@ -288,7 +297,11 @@ export function MemoryPanel({
 
       {saved.length > 0 ? (
         <Box component="section" aria-labelledby={savedId} data-memory-group="saved">
-          <Typography id={savedId} component="h3" sx={{ fontSize: 15, fontWeight: 600, mb: 1 }}>
+          <Typography
+            id={savedId}
+            component="h3"
+            sx={{ fontSize: '0.9375rem', fontWeight: 600, mb: 1 }}
+          >
             {memoryText.saved}
             <Box component="span" sx={{ ml: 1, color: 'text.secondary', fontWeight: 400 }}>
               · {saved.length}
@@ -313,17 +326,17 @@ export function MemoryPanel({
             <Typography
               component="label"
               htmlFor={switchId}
-              sx={{ display: 'block', fontSize: 15, fontWeight: 500 }}
+              sx={{ display: 'block', fontSize: '0.9375rem', fontWeight: 500 }}
             >
               {memoryText.useAccount}
             </Typography>
-            <Typography sx={{ color: 'text.secondary', fontSize: 13, mt: 0.25 }}>
+            <Typography sx={{ color: 'text.secondary', fontSize: '0.8125rem', mt: 0.25 }}>
               {memoryText.useAccountHint}
             </Typography>
             <Link
               component={NextLink}
               href={memoryText.settingsHref}
-              sx={{ display: 'inline-block', mt: 0.75, fontSize: 14 }}
+              sx={{ display: 'inline-block', mt: 0.75, fontSize: '0.875rem' }}
             >
               {memoryText.seeAccount}
             </Link>
@@ -418,7 +431,7 @@ function EntryMeta({ entry, now }: { entry: MemoryEntry; now: Date }) {
         : memoryText.fromChat(entry.source?.title ?? null)
   const when = memoryText.when(entry.status === 'proposed' ? entry.createdAt : entry.updatedAt, now)
   return (
-    <Typography sx={{ fontSize: 12.5, color: 'text.secondary', mt: 0.25 }}>
+    <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary', mt: 0.25 }}>
       {entry.source && entry.author === 'agent' ? (
         <Link component={NextLink} href={chatHref(entry.source.taskId)} color="inherit">
           {where}
@@ -491,29 +504,33 @@ function EntryItem({
       }}
     >
       <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-        <Typography sx={{ fontSize: 12, color: 'text.secondary', fontWeight: 500 }}>
+        <Typography sx={{ fontSize: '0.75rem', color: 'text.secondary', fontWeight: 500 }}>
           {memoryText.kinds[entry.kind]}
         </Typography>
         {entry.pendingAction === 'update' ? (
           <>
-            <Typography sx={{ fontSize: 13, color: 'primary.main' }}>
+            <Typography sx={{ fontSize: '0.8125rem', color: 'primary.main' }}>
               {memoryText.updateProposed}
             </Typography>
-            <Typography sx={{ fontSize: 14, overflowWrap: 'anywhere' }}>
+            <Typography sx={{ fontSize: '0.875rem', overflowWrap: 'anywhere' }}>
               {entry.pendingText}
             </Typography>
-            <Typography sx={{ fontSize: 13, color: 'text.secondary', overflowWrap: 'anywhere' }}>
+            <Typography
+              sx={{ fontSize: '0.8125rem', color: 'text.secondary', overflowWrap: 'anywhere' }}
+            >
               {memoryText.updateNow(entry.text)}
             </Typography>
           </>
         ) : (
           <>
             {entry.pendingAction === 'forget' ? (
-              <Typography sx={{ fontSize: 13, color: 'primary.main' }}>
+              <Typography sx={{ fontSize: '0.8125rem', color: 'primary.main' }}>
                 {memoryText.forgetProposed}
               </Typography>
             ) : null}
-            <Typography sx={{ fontSize: 14, overflowWrap: 'anywhere' }}>{entry.text}</Typography>
+            <Typography sx={{ fontSize: '0.875rem', overflowWrap: 'anywhere' }}>
+              {entry.text}
+            </Typography>
           </>
         )}
         <EntryMeta entry={entry} now={now} />
@@ -540,7 +557,7 @@ function EntryItem({
           </Box>
         ) : null}
         {error ? (
-          <Typography role="alert" sx={{ mt: 0.5, fontSize: 13, color: 'error.main' }}>
+          <Typography role="alert" sx={{ mt: 0.5, fontSize: '0.8125rem', color: 'error.main' }}>
             {error}
           </Typography>
         ) : null}
@@ -624,7 +641,7 @@ function EntryEditor({
         p: 2,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '14px',
+        borderRadius: radius(14),
         bgcolor: 'action.hover',
       }}
     >

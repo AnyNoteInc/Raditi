@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { llmBackends } from '../index.ts'
 import { encodeJson } from '../shared.ts'
+import { createStreamMeter } from '../stream-meter.ts'
 import {
   createZaiBackend,
   opencodeUserAgent,
@@ -122,14 +123,14 @@ describe('the zai-coding backend as the platform sees it', () => {
   })
 
   it('admits only the pinned CLI', () => {
-    expect(opencodeUserAgent).toBe(
-      'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
-    )
+    expect(opencodeUserAgent).toBe('opencode/latest/2.4.2/cli')
     expect(() => backend.validateClientHeaders(cliHeaders())).not.toThrow()
     for (const agent of [
       '',
-      'opencode/1.18.35 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
-      'opencode/1.18.34',
+      'opencode/latest/2.4.3/cli',
+      'opencode/2.4.2/cli',
+      // The CLI before plan 104.
+      'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
       `${opencodeUserAgent} extra`,
       `x ${opencodeUserAgent}`,
       opencodeUserAgent.toUpperCase(),
@@ -491,6 +492,7 @@ describe('a Z.ai offer is data', () => {
       answers: { codes: {}, codeless429: 'unconfirmed_block' },
       overrideEnv: 'LLM_BACKEND_URL_ZAI_CODING',
       direct: true,
+      imageModels: ['glm-5.3-flash'],
     })
     expect(Object.isFrozen(zaiCodingPlan)).toBe(true)
   })
@@ -555,6 +557,8 @@ describe('the pay-per-token API of Z.ai', () => {
       // One origin with the plan, so one stand variable for both (llm-config refuses two).
       overrideEnv: 'LLM_BACKEND_URL_ZAI_CODING',
       direct: true,
+      imageModels: ['glm-5.3-flash'],
+      platformUserAgent: 'raditi-platform/1',
     })
     expect(Object.isFrozen(zaiApiOffer)).toBe(true)
   })
@@ -594,6 +598,34 @@ describe('the pay-per-token API of Z.ai', () => {
     expect(() => api.normalizeBody(route, request, profile)).toThrow(DomainError)
   })
 
+  it("admits core's own call to the API only, with its honest identity (plan 98, БПр1)", () => {
+    const platform = new Headers({ 'user-agent': 'raditi-platform/1' })
+    expect(() => api.validateClientHeaders(platform, 'platform')).not.toThrow()
+    expect(() => api.validateClientHeaders(cliHeaders(), 'platform')).toThrow(DomainError)
+    expect(() => api.validateClientHeaders(platform)).toThrow(DomainError)
+    // The personal plan forbids calls of the platform's own: no identity admits one.
+    expect(() => backend.validateClientHeaders(platform, 'platform')).toThrow(DomainError)
+    expect(() => backend.validateClientHeaders(cliHeaders(), 'platform')).toThrow(DomainError)
+    const target = api.upstream(apiRoute, body, platform, credential, 'platform')
+    expect(target.headers.get('user-agent')).toBe('raditi-platform/1')
+    expect(api.upstream(apiRoute, body, cliHeaders(), credential).headers.get('user-agent')).toBe(
+      cliHeaders().get('user-agent'),
+    )
+  })
+
+  it('caps the output at the reserve a quick edit names, and only then (БПр6)', () => {
+    const request = encodeJson({
+      model: 'glm-5.3',
+      max_tokens: 30_000,
+      messages: [{ role: 'user', content: 'x' }],
+    })
+    const sent = (ctx: Parameters<typeof api.normalizeBody>[2]) =>
+      JSON.parse(new TextDecoder().decode(api.normalizeBody(apiRoute, request, ctx).body))
+        .max_tokens
+    expect(sent({ model: 'glm-5.3', reasoningEffort: 'low' })).toBe(30_000)
+    expect(sent({ model: 'glm-5.3', reasoningEffort: 'low', maxOutputTokens: 2000 })).toBe(2000)
+  })
+
   it('reads the recorded 1113 of the API path as an empty balance, the plan as a missing plan', () => {
     const record = sample(errorSamples.noResourcePackage)
     expect(record.request.url).toBe(apiChatUrl)
@@ -624,7 +656,7 @@ describe('the pay-per-token API of Z.ai', () => {
         .streamInspector()
         .inspect({ event: 'message', data: JSON.stringify({ error: { code: '1113' } }) }),
     ).toMatchObject({ kind: 'failure', signal: { kind: 'account_risk', reason: 'zai_1113' } })
-    const meter = api.usageMeter()
+    const meter = createStreamMeter(api)
     meter.push(new TextEncoder().encode(`data: ${JSON.stringify({ error: { code: '1113' } })}\n\n`))
     const result = meter.end()
     expect(result).toMatchObject({ outcome: 'failed', signal: { kind: 'balance_exhausted' } })
@@ -634,7 +666,7 @@ describe('the pay-per-token API of Z.ai', () => {
   it('meters a stream the way the plan does', () => {
     const recorded = sample(chatSamples.plainText).response.sse!
     const read = (target: LlmBackend) => {
-      const meter = target.usageMeter()
+      const meter = createStreamMeter(target)
       meter.push(new TextEncoder().encode(recorded))
       return meter.end()
     }

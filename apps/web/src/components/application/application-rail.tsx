@@ -1,11 +1,14 @@
 'use client'
 
 import Box from '@mui/material/Box'
+import { MOTION_MIN_WIDTH } from '@repo/ui/backdrop'
 import { BrandMark } from '@repo/ui/components'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
+import { BackdropPauseButton } from '@/components/appearance/backdrop/backdrop-pause-button'
 import { CreditRing } from '@/components/billing/credit-ring'
+import { radius } from '@/lib/look'
 
 import { AppIcon, type AppIconName } from './app-icon'
 import type { ApplicationUser } from './user-avatar'
@@ -26,6 +29,8 @@ const sections: readonly RailSection[] = [
   // After «Чаты» and before «Страницы» (owner's request of 15.11.2026, docs/plan/82, Зп1). The
   // label is «Задачи»: «Расписание» is 65 px at 11 px of Golos Text, over the 60 px of an item.
   { href: '/scheduled', label: 'Задачи', name: 'Запланированные задачи', icon: 'timer' },
+  // Between «Задачи» and «Страницы» (docs/plan/88-artifacts.md, Ар43).
+  { href: '/artifacts', label: 'Артефакты', icon: 'artifacts' },
   // After «Чаты» (owner's answer of 13.11.2026, docs/plan/69-pages.md, Ст30), before «Проекты».
   { href: '/pages', label: 'Страницы', icon: 'pages' },
   // The last section (docs/plan/84-projects.md).
@@ -38,11 +43,14 @@ const sections: readonly RailSection[] = [
  */
 const LOW = '@media (max-height: 480px)'
 
+/** The shell is layered over a background of the look from `md` (plan 109, §B.4). */
+const LAYERED = '[data-backdrop="layered"] &'
+
 const within = (pathname: string, href: string) =>
   pathname === href || pathname.startsWith(`${href}/`)
 
 /**
- * The rail of the cabinet: the mark, «Чаты», «Задачи» (the scheduled tasks), «Страницы» and «Проекты», the
+ * The rail of the cabinet: the mark, «Чаты», «Задачи» (the scheduled tasks), «Артефакты», «Страницы» and «Проекты», the
  * credits over the account menu. Its width is `--app-rail-width` of the shell, which
  * stands it in. The current section follows the address.
  */
@@ -59,6 +67,7 @@ export function ApplicationRail({
     <Box
       component="aside"
       aria-label="Боковая панель"
+      data-application-rail=""
       sx={{
         position: 'fixed',
         inset: '0 auto 0 0',
@@ -71,6 +80,14 @@ export function ApplicationRail({
         bgcolor: { xs: 'background.default', md: 'transparent' },
         // A whole value: a responsive `borderRight: 1` takes the colour of the text, not the rule's.
         borderRight: { xs: '1px solid var(--mui-palette-divider)', md: 'none' },
+        // Over a background of the look (plan 109, §B.4, И3) the rail is an opaque plate from `md`
+        // with its rule: its labels never lie on the background.
+        [LAYERED]: {
+          [`@media (min-width: ${MOTION_MIN_WIDTH}px)`]: {
+            backgroundColor: 'var(--mui-palette-brand-plate)',
+            borderRight: '1px solid var(--mui-palette-divider)',
+          },
+        },
         zIndex: 1100,
         pt: 1.5,
         pl: 'env(safe-area-inset-left)',
@@ -130,10 +147,12 @@ export function ApplicationRail({
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 0.5,
-                borderRadius: '14px',
+                borderRadius: radius(14),
                 color: 'text.secondary',
-                fontSize: 11,
+                fontSize: '0.6875rem',
                 lineHeight: '14px',
+                // «Артефакты» is half a pixel wider than an item: every label is a little tighter (Ар43).
+                letterSpacing: '-0.01em',
                 fontWeight: 500,
                 textDecoration: 'none',
                 '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
@@ -173,6 +192,8 @@ export function ApplicationRail({
           gap: 0.75,
         }}
       >
+        {/* The pause of a moving background, over the credits (plan 109, §B.5). */}
+        <BackdropPauseButton />
         <CreditRing placement="sidebar" />
         <UserMenu user={user} placement="sidebar" />
       </Box>

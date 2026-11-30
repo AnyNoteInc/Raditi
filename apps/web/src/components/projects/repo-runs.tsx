@@ -27,6 +27,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import type { ProjectDetails } from './project-types'
 import { DeployButton } from './repo-deploy'
@@ -126,7 +127,7 @@ export function CiStatusChip({
         display: 'inline-flex',
         alignItems: 'center',
         gap: 0.75,
-        fontSize: 13,
+        fontSize: '0.8125rem',
         fontWeight: 500,
         color: tone(status, refusal),
       }}
@@ -189,8 +190,8 @@ function BackLink({ href, children }: { href: string; children: ReactNode }) {
         minHeight: 44,
         color: 'text.secondary',
         textDecoration: 'none',
-        fontSize: 14,
-        borderRadius: '8px',
+        fontSize: '0.875rem',
+        borderRadius: radius(8),
         '&:hover': { color: 'text.primary' },
         '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
       }}
@@ -204,7 +205,7 @@ function BackLink({ href, children }: { href: string; children: ReactNode }) {
 const card = {
   border: 1,
   borderColor: 'divider',
-  borderRadius: '14px',
+  borderRadius: radius(14),
   bgcolor: 'background.paper',
   p: { xs: 2, sm: 2.5 },
 } as const
@@ -229,16 +230,18 @@ function RepositoryCard({
         <AppIcon name={brand.icon} size={20} />
       </Box>
       <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
-        <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{project.name}</Typography>
+        <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
+          {project.name}
+        </Typography>
         <Typography
           component="h1"
-          sx={{ fontSize: 22, fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.3 }}
+          sx={{ fontSize: '1.375rem', fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.3 }}
         >
           {repo.path}
         </Typography>
-        <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+        <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
           {repo.host} · {runText.mainBranch}{' '}
-          <Box component="span" sx={{ fontFamily: 'var(--font-mono, monospace)' }}>
+          <Box component="span" sx={{ fontFamily: 'var(--look-font-mono, monospace)' }}>
             {repo.defaultBranch}
           </Box>{' '}
           · {repo.connection ? repoText.connectedAs(repo.connection.login) : repoText.byLink}
@@ -289,8 +292,8 @@ function Tabs<T extends string>({
           sx={{
             minHeight: 44,
             px: 1.75,
-            borderRadius: '10px',
-            fontSize: 14,
+            borderRadius: radius(10),
+            fontSize: '0.875rem',
             fontWeight: value === item.id ? 600 : 400,
             color: value === item.id ? 'text.primary' : 'text.secondary',
             bgcolor: value === item.id ? 'action.selected' : 'transparent',
@@ -373,7 +376,7 @@ export function RepositoryView({
                     <Link href={mr.url} target="_blank" rel="noreferrer">
                       {mr.title}
                     </Link>
-                    <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+                    <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
                       {pullRequestStateWords[mr.state]} · {checksStateWords[mr.checks]}
                       {mr.chat ? ` · ${runText.fromChat(mr.chat.title)}` : ''}
                     </Typography>
@@ -400,10 +403,12 @@ export function RepositoryView({
                     key={branch.branch}
                     sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}
                   >
-                    <Typography sx={{ fontFamily: 'var(--font-mono, monospace)', fontSize: 14 }}>
+                    <Typography
+                      sx={{ fontFamily: 'var(--look-font-mono, monospace)', fontSize: '0.875rem' }}
+                    >
                       {branch.branch}
                     </Typography>
-                    <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+                    <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
                       {repoBranchStateWords[branch.state]} ·{' '}
                       <Link href={`/chats/${branch.chat.id}`}>
                         {runText.fromChat(branch.chat.title)}
@@ -453,7 +458,9 @@ function RunsList({ projectId }: { projectId: string }) {
           { id: 'going', label: `${runText.going} ${going}` },
         ]}
       />
-      <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>{runText.stagesNote}</Typography>
+      <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
+        {runText.stagesNote}
+      </Typography>
       {first.error ? <Alert severity="error">{callErrorText(first.error)}</Alert> : null}
       {first.data && runs.length === 0 ? (
         <Typography sx={{ color: 'text.secondary' }}>
@@ -545,25 +552,32 @@ function RunRow({ projectId, run }: { projectId: string; run: RunRowData }) {
         <Box
           component={Link}
           href={runHref(projectId, run.id)}
-          sx={{ color: 'text.primary', fontSize: 14, fontWeight: 500, overflowWrap: 'anywhere' }}
+          sx={{
+            color: 'text.primary',
+            fontSize: '0.875rem',
+            fontWeight: 500,
+            overflowWrap: 'anywhere',
+          }}
         >
           {run.name}
         </Box>
-        <Typography sx={{ fontSize: 12.5, color: 'text.secondary', overflowWrap: 'anywhere' }}>
+        <Typography
+          sx={{ fontSize: '0.78125rem', color: 'text.secondary', overflowWrap: 'anywhere' }}
+        >
           #{run.id} ·{' '}
-          <Box component="span" sx={{ fontFamily: 'var(--font-mono, monospace)' }}>
+          <Box component="span" sx={{ fontFamily: 'var(--look-font-mono, monospace)' }}>
             {run.ref}
           </Box>
           {run.chat ? ` · ${runText.fromChat(run.chat.title)}` : ''}
         </Typography>
       </Box>
-      <Typography sx={{ fontSize: 13, color: 'text.secondary', overflowWrap: 'anywhere' }}>
+      <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary', overflowWrap: 'anywhere' }}>
         {run.stages.join(' · ')}
       </Typography>
-      <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+      <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
         {durationOf(run.startedAt, run.finishedAt) ?? '—'}
       </Typography>
-      <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+      <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
         {whenOf(run.createdAt)}
       </Typography>
     </Box>
@@ -604,7 +618,7 @@ export function RunView({
         <>
           <Box sx={{ ...card, display: 'flex', flexDirection: 'column', gap: 1 }}>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
-              <Typography component="h1" sx={{ fontSize: 22, fontWeight: 600 }}>
+              <Typography component="h1" sx={{ fontSize: '1.375rem', fontWeight: 600 }}>
                 {runText.run(data.run.id)}
               </Typography>
               <CiStatusChip status={data.run.status} refusal={data.run.refusal} />
@@ -629,12 +643,14 @@ export function RunView({
                 {runText.openAt(label)}
               </Button>
             </Box>
-            <Typography sx={{ fontSize: 13, color: 'text.secondary', overflowWrap: 'anywhere' }}>
-              <Box component="span" sx={{ fontFamily: 'var(--font-mono, monospace)' }}>
+            <Typography
+              sx={{ fontSize: '0.8125rem', color: 'text.secondary', overflowWrap: 'anywhere' }}
+            >
+              <Box component="span" sx={{ fontFamily: 'var(--look-font-mono, monospace)' }}>
                 {data.run.ref}
               </Box>
               {' · '}
-              <Box component="span" sx={{ fontFamily: 'var(--font-mono, monospace)' }}>
+              <Box component="span" sx={{ fontFamily: 'var(--look-font-mono, monospace)' }}>
                 {data.run.sha.slice(0, 7)}
               </Box>
               {' · '}
@@ -707,7 +723,7 @@ function Stages({
           sx={{ ...card, minWidth: 0, display: 'flex', flexDirection: 'column', gap: 1 }}
         >
           <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1 }}>
-            <Typography sx={{ fontWeight: 600, fontSize: 14, overflowWrap: 'anywhere' }}>
+            <Typography sx={{ fontWeight: 600, fontSize: '0.875rem', overflowWrap: 'anywhere' }}>
               {stage.name ?? runText.jobs}
             </Typography>
             <CiStatusChip status={stage.status} />
@@ -722,7 +738,7 @@ function Stages({
                 minHeight: 44,
                 px: 1,
                 py: 0.75,
-                borderRadius: '8px',
+                borderRadius: radius(8),
                 justifyContent: 'space-between',
                 gap: 1,
                 textAlign: 'left',
@@ -737,14 +753,14 @@ function Stages({
                 sx={{
                   flex: '1 1 auto',
                   minWidth: 0,
-                  fontSize: 13.5,
-                  fontFamily: 'var(--font-mono, monospace)',
+                  fontSize: '0.84375rem',
+                  fontFamily: 'var(--look-font-mono, monospace)',
                   overflowWrap: 'break-word',
                 }}
               >
                 {job.name}
               </Typography>
-              <Typography sx={{ fontSize: 12.5, color: 'text.secondary', flex: 'none' }}>
+              <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary', flex: 'none' }}>
                 {ciWord(job.status, job.refusal)}
                 {durationOf(job.startedAt, job.finishedAt)
                   ? ` · ${durationOf(job.startedAt, job.finishedAt)}`
@@ -813,17 +829,17 @@ export function JobLog({
       sx={{ ...card, scrollMarginTop: 16, display: 'flex', flexDirection: 'column', gap: 1 }}
     >
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-        <Typography component="h2" sx={{ fontWeight: 600, fontSize: 15 }}>
+        <Typography component="h2" sx={{ fontWeight: 600, fontSize: '0.9375rem' }}>
           {runText.log(job.name)}
         </Typography>
         {job.stage ? (
-          <Typography sx={{ fontSize: 13, color: 'text.secondary' }}>
+          <Typography sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
             {runText.stage(job.stage)}
           </Typography>
         ) : null}
         <Box sx={{ flex: '1 1 auto' }} />
         {data?.state === 'ready' && data.truncated ? (
-          <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+          <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
             {runText.logTail}
           </Typography>
         ) : null}
@@ -851,7 +867,7 @@ export function JobLog({
         log.error ? (
           <Alert severity="error">{callErrorText(log.error)}</Alert>
         ) : !data || data.state === 'loading' ? (
-          <Typography role="status" sx={{ color: 'text.secondary', fontSize: 14 }}>
+          <Typography role="status" sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
             {runText.logLoading}
           </Typography>
         ) : data.state === 'failed' ? (
@@ -875,17 +891,17 @@ export function JobLog({
                 p: 1.5,
                 maxHeight: '70vh',
                 overflow: 'auto',
-                borderRadius: '10px',
+                borderRadius: radius(10),
                 bgcolor: 'action.hover',
-                fontSize: 12.5,
+                fontSize: '0.78125rem',
                 lineHeight: '19px',
-                fontFamily: 'var(--font-mono, monospace)',
+                fontFamily: 'var(--look-font-mono, monospace)',
                 whiteSpace: 'pre',
               }}
             >
               {data.text || runText.logEmpty}
             </Box>
-            <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+            <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
               {runText.logAsIs}
             </Typography>
           </>
@@ -918,7 +934,7 @@ export function RepositoryRunsLine({ projectId }: { projectId: string }) {
     >
       {last ? (
         <>
-          <Typography component="span" sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+          <Typography component="span" sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
             {runText.lastRun}:
           </Typography>
           <CiStatusChip status={last.status} refusal={last.refusal} />
@@ -928,7 +944,7 @@ export function RepositoryRunsLine({ projectId }: { projectId: string }) {
         component={Link}
         href={repositoryHref(projectId)}
         sx={{
-          fontSize: 13,
+          fontSize: '0.8125rem',
           color: 'primary.main',
           minHeight: 44,
           display: 'inline-flex',

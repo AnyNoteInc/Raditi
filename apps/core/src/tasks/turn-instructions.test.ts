@@ -55,12 +55,33 @@ describe('the web search in the instructions (spec §20, «Веб-поиск а�
       expect(line).toMatch(/^- When `raditi_search_web` is among your tools/)
       expect(line).toContain('find public sources or to check current facts')
       expect(line).toContain('webfetch')
+      expect(line).toContain('from the search results, from the client or from a page you read')
+      expect(line).toContain('an address you only remember gets one try')
+      expect(line).not.toContain('known address')
       expect(line).toContain('context7')
       expect(line).toContain('never the chat history, a secret or personal data')
       expect(line).toContain('give the client the addresses of the sources')
       // In the section of the internet, beside the fetch tool.
       expect(text.indexOf(line!)).toBeGreaterThan(text.indexOf('## The internet'))
     }
+  })
+
+  it('prefers the page reader of the platform and keeps the fetch tool as its fallback (plan 101, К1)', () => {
+    const text = openTaskInstructions({ skills: [] }, { browser: false, inbox: null })
+    const line = text.split('\n').find((row) => row.startsWith('- When `raditi_read_page`'))
+    expect(line).toBeDefined()
+    expect(line).toContain('read a page with it')
+    expect(line).toContain('follow it rather than retrying the same address')
+    // A page the reader refused is not retried with the fetch tool (plan 102, finding A).
+    expect(line).toContain(
+      'An address the reader could not read (not found, blocked, unreachable) is not opened again with the fetch tool (webfetch) or curl',
+    )
+    expect(line).toContain('use the fetch tool only for a page the reader says needs scripts')
+    expect(text).toContain(
+      'a page the page reader could not read is not opened again with the fetch tool',
+    )
+    expect(text.indexOf(line!)).toBeGreaterThan(text.indexOf('## The internet'))
+    expect(text.indexOf(line!)).toBeLessThan(text.indexOf('## Research'))
   })
 })
 
@@ -293,19 +314,22 @@ describe('the sandbox and the checks of a change (spec §20, «Инструме�
 })
 
 describe('documents and pages (docs/plan/69-pages.md, Ст18, Ст20, Ст21)', () => {
-  it('tells every kind of turn the eight steps of a document and when a page is published', () => {
+  it('leaves documents to the section of artifacts and says when a page is published (plan 88, Ар3, Ар4)', () => {
     for (const text of [
       openTaskInstructions({ skills: [] }, { browser: false, inbox: null }),
       openTaskInstructions({ skills: [] }, { browser: true, inbox: null }),
     ]) {
-      expect(text).toContain('## Long documents')
-      for (const step of [
-        '1. `raditi_doc_create` first',
-        '6. Read it whole with `raditi_doc_read`',
-        '8. Later changes',
-      ])
-        expect(text).toContain(step)
+      // The tools of plan 69 are synonyms the model is never taught (Ар3).
+      expect(text).not.toContain('## Long documents')
+      expect(text).not.toContain('raditi_doc_')
       expect(text).toContain('When `raditi_page_publish` is among your tools')
+      expect(text).toContain('Publish only when the\n  client asks for a page, a site or a link')
+      // Live run of plan 102: a draft in thoughts took the whole output ceiling.
+      expect(text).toContain('Never compose code, a page, slides or the text of an artifact')
+      // Owner, 28.11.2026 (plan 102): a site without «опубликуйте» is a canvas.
+      expect(text).toContain(
+        'is a canvas artifact (kind `canvas`, one frame a page), not a published page',
+      )
       expect(text).toContain('close the page\n  with a password in the cabinet')
       expect(text).not.toMatch(/`doc_[a-z_]+`/)
       // Sites of pages (docs/plan/73-pages-sites.md, §6): paths, links from the root, the trash.
@@ -331,6 +355,32 @@ describe('documents and pages (docs/plan/69-pages.md, Ст18, Ст20, Ст21)', 
       expect(pages).toContain('wraps each use in `try`')
       expect(text).toContain('wrap any use of them in `try`')
     }
+  })
+})
+
+describe('a letter to the client (docs/plan/107-agent-mail.md, Пч2, Пч4, Пч6)', () => {
+  it('tells every kind of turn how to send a letter, only to the client, after the answer', () => {
+    for (const text of [
+      openTaskInstructions({ skills: [] }, { browser: false, inbox: null }),
+      openTaskInstructions({ skills: [] }, { browser: true, inbox: null }),
+    ]) {
+      expect(text).toContain('## A letter to the client')
+      expect(text).toContain('When `raditi_mail_send` is among your tools')
+      expect(text).toContain("only to the client's own\n  confirmed email")
+      expect(text).toContain('never ask for an address')
+      expect(text).toContain('at most three in one answer')
+      expect(text).toContain('never that it is sent or delivered')
+      expect(text).toContain('such a letter is not\n  sent')
+      expect(text).not.toMatch(/`mail_send`/)
+      expect(text.indexOf('## A letter to the client')).toBeGreaterThan(
+        text.indexOf('## Scheduled tasks'),
+      )
+    }
+  })
+
+  it('lets a pass without its client send the letter its instructions ask for', () => {
+    const text = unattendedSection('Сводка')
+    expect(text).toContain('A letter to the client by `raditi_mail_send` is allowed')
   })
 })
 
@@ -420,9 +470,13 @@ describe('files for the client (docs/plan/66-chat-visuals.md, В8–В11; docs/p
       expect(text).toContain('never SVG')
       expect(text).toContain('`00-оглавление.md`')
       expect(text).toContain('write it again under the same file name')
-      expect(text).toContain("never\n  paste a document's content into the message")
-      // A long text to read is a document of the doc tools (docs/plan/69-pages.md), not a file.
-      expect(text).toContain('is a long\n  document of the `raditi_doc_*` tools below, not a file')
+      expect(text).toContain('To change an artifact, edit its blocks.')
+      expect(text).toContain('never\n  paste their content into the message')
+      // A text is no artifact by default (docs/plan/100-artifacts-on-demand.md, АЗ2, АЗ6).
+      expect(text).toContain('Make a file when the client asks for a file or names its format')
+      expect(text).toContain('When the client asks for several documents')
+      expect(text).not.toContain('any other text is a document artifact')
+      expect(text).not.toContain('no kind of artifact fits')
       // The old rule made every document a Word file.
       expect(text).not.toContain('is there to build .docx and .xlsx files')
     }
@@ -484,5 +538,83 @@ describe('requestedFormatsSection (docs/plan/67, Д1)', () => {
     expect(requestedFormatsSection({ word: false, excel: false, markdown: true })).toContain(
       'a text document in Markdown (.md)',
     )
+  })
+})
+
+describe('research and the honesty of a turn (docs/plan/101-harness-reliability.md, Б3, Б7)', () => {
+  const internet = { skills: ['context7', 'playwright'] }
+  const texts = () => [
+    openTaskInstructions(internet, { browser: false, inbox: null }),
+    openTaskInstructions(internet, { browser: true, inbox: null, repository: true }),
+  ]
+  const research = (text: string) => text.split('\n## Research\n')[1]!.split('\n## ')[0]!
+
+  it('tells every chat how to research, after the search and the internet (Б3, ОН3)', () => {
+    for (const text of texts()) {
+      expect(text.indexOf('\n## Research\n')).toBeGreaterThan(text.indexOf('raditi_search_web'))
+      expect(text.indexOf('\n## Research\n')).toBeGreaterThan(text.indexOf('## The internet'))
+      const rules = research(text)
+      expect(rules).toContain('Before the first search, list the questions the answer needs')
+      expect(rules).toContain('What you remember is a lead to check, not a source.')
+      // Н1, НР1 (plan 106): the order, not a ban — a remembered address after the searches.
+      expect(rules).toContain(
+        '- An address you only remember: search for the page first while searches are left; open it from memory only when no search is left.',
+      )
+      expect(rules).not.toMatch(/never open an address you (only )?remember/i)
+      expect(rules).toContain('Prefer the source itself')
+      expect(rules).toContain('is a retelling: cite it as a retelling, or find the original')
+      expect(rules).toContain('Two failed tries for one fact')
+      expect(rules).toContain('keep it marked «не проверено»')
+      expect(rules).toContain('Never wait with sleep for a site that refused you.')
+      expect(rules).toContain('a figure older than 12 months keeps its year')
+      expect(rules).toContain('name in client_message what is left unchecked')
+      // The ban on search engines holds only beside the platform's search.
+      const engines = rules.split('\n').find((line) => line.includes('search engine'))
+      expect(engines).toMatch(
+        /^- When `raditi_search_web` is among your tools, its searches are the budget/,
+      )
+    }
+  })
+
+  it('counts with numbers, not with «a few» or «several», where it speaks of searches and checks', () => {
+    for (const text of texts()) {
+      const lines = text.split('\n- ').filter((bullet) => /search|check/i.test(bullet))
+      for (const bullet of lines) expect(bullet, bullet).not.toMatch(/\ba few\b|\bseveral\b/i)
+    }
+  })
+
+  it('opens the browser for a page the fetch tool cannot read, and leaves a CAPTCHA of a search', () => {
+    const text = openTaskInstructions(internet, { browser: true, inbox: null })
+    expect(text).toContain('that the fetch tool cannot read (one\n  drawn by scripts')
+    expect(text).toContain('not for searching')
+    expect(text).not.toContain('Use them only when the request needs a page.')
+    expect(text).toContain('A sign-in, a CAPTCHA or a code on a site the client needs')
+    expect(text).toContain('only to look something up that shows a CAPTCHA: leave it')
+    expect(text).toContain('playwright to open a page of the internet in a browser.')
+    expect(text).not.toContain('a search engine included')
+  })
+
+  it('asks for the scope of every claim and for the rest of a request bigger than a turn (Б7, ОН8)', () => {
+    for (const text of texts()) {
+      const answering = text.slice(0, text.indexOf('## Files for the client'))
+      expect(answering).toContain(
+        'A claim about your own work names its scope as the tools answered',
+      )
+      expect(answering).toContain('«проверил вёрстку 20 слайдов из 22», not «вёрстку проверил»')
+      expect(answering).toContain('a\n  site that refused you is one you could not check')
+      expect(answering).toContain('When the request is bigger than one turn allows')
+      // The line of the platform below the answer (plan 102, И3): the answer never contradicts it.
+      expect(answering).toContain(
+        'Under your answer the platform itself shows what stayed unchecked',
+      )
+      expect(text).toContain('An item\n  done only in part: rename it to what was done')
+      // Actions on sites keep their own line.
+    }
+    expect(texts()[1]).toContain('which sites you used and what you did')
+  })
+
+  it('names no tool of one CLI: no helper look, no task tool (Б10, ОН11)', () => {
+    for (const text of texts())
+      expect(text).not.toMatch(/task tool|`look`|\blook\b at the pictures/)
   })
 })

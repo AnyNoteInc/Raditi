@@ -19,11 +19,13 @@ import {
   chatRequestSummary,
   createBudget,
   createStreamSearch,
+  fiveHourReport,
   guardImport,
   LIVE_LIMITS,
   liveServices,
   liveStartRefusal,
   longestReasoningRow,
+  parseVisionRequestBody,
   PROVIDER,
   readLedger,
   requestMessagesText,
@@ -49,6 +51,18 @@ before(async () => {
 })
 after(async () => rm(directory, { recursive: true, force: true }))
 
+test('vision requires valid observer JSON without quoting the body or parser error', () => {
+  const body = { model: 'glm-5.3-flash', messages: [] }
+  const message = 'Vision acceptance: the observer request body is not valid JSON'
+  assert.deepEqual(parseVisionRequestBody(JSON.stringify(body)), body)
+  for (const malformed of ['', 'synthetic-private-body']) {
+    assert.throws(
+      () => parseVisionRequestBody(malformed),
+      (error) => error.constructor === Error && error.message === message && !('cause' in error),
+    )
+  }
+})
+
 test('the limits of a live run are the numbers of the plan', () => {
   assert.deepEqual(LIVE_LIMITS, {
     gateway: { requests: 20, minutes: 10 },
@@ -57,6 +71,8 @@ test('the limits of a live run are the numbers of the plan', () => {
     // The default of the owner's question П30: a live check of the result within 20 requests.
     results: { requests: 20, minutes: 10 },
     compaction: { requests: 10, minutes: 5 },
+    // The helper look of plan 88 (Ар32).
+    vision: { requests: 12, minutes: 6 },
   })
   assert.deepEqual(PROVIDER, { host: 'api.z.ai', port: 443 })
 })
@@ -67,6 +83,7 @@ test('a stand takes --live, --measure, --results, --compact, --rehearsal, --no-b
     measure: false,
     results: false,
     compact: false,
+    vision: false,
     api: false,
     rehearsal: false,
     noBuild: false,
@@ -117,6 +134,17 @@ test('a stand takes --live, --measure, --results, --compact, --rehearsal, --no-b
     compact: true,
     noBuild: true,
   })
+  // The helper look, live and rehearsed (docs/plan/88-artifacts.md, Ар32).
+  assert.deepEqual(standMode(['--live', '--vision'], { stand: 'gateway' }), {
+    ...plain,
+    live: true,
+    vision: true,
+  })
+  assert.throws(() => standMode(['--vision'], { stand: 'gateway' }), /--vision without --live/)
+  assert.throws(
+    () => standMode(['--live', '--vision', '--compact'], { stand: 'gateway' }),
+    /--vision with another run/,
+  )
   // The acceptance on the pay-per-token API, live and rehearsed (П15).
   assert.deepEqual(standMode(['--live', '--api', '--keep=/private/x'], { stand: 'gateway' }), {
     ...plain,
@@ -296,6 +324,31 @@ test('the growth of the five-hour window is read across a reset as well', () => 
   assert.equal(windowGrowth(at(40, reset), at(3, '2026-10-10T17:00:05.000Z')), 3)
   assert.throws(() => windowGrowth(at(1, reset), null), /not known/)
   assert.throws(() => windowGrowth(at(1, reset), at(Number.NaN, reset)), /not known/)
+})
+
+test('a run that only reports the five-hour window names an unknown one instead of failing', () => {
+  const reset = '2026-10-10T12:00:00.000Z'
+  const windows = (usedPct) => [
+    { name: '5h', usedPct, resetsAt: reset },
+    { name: 'week', usedPct: 5, resetsAt: null },
+  ]
+  assert.deepEqual(fiveHourReport(windows(10), windows(12.5)), {
+    startPct: 10,
+    endPct: 12.5,
+    grownPct: 2.5,
+  })
+  // The quota probe stored nothing at the end (or at all): known halves are kept, nothing throws.
+  assert.deepEqual(fiveHourReport(windows(10), null), {
+    startPct: 10,
+    endPct: null,
+    grownPct: null,
+  })
+  assert.deepEqual(fiveHourReport(null, []), { startPct: null, endPct: null, grownPct: null })
+  assert.deepEqual(fiveHourReport(windows(10), [{ name: 'week', usedPct: 6 }]), {
+    startPct: 10,
+    endPct: null,
+    grownPct: null,
+  })
 })
 
 // Both offers of Z.ai declare the one origin: the role reaches it, and a stand points it, once.
@@ -608,6 +661,38 @@ test('the guard of a live run lets a process open only so many provider connecti
   assert.partialDeepStrictEqual(readLedger(ledger), { requests: 3, refused: 4 })
 })
 
+test('under the guard a kept-alive agent still opens a connection a request: the ledger counts requests', async (t) => {
+  const served = []
+  const server = createHttpServer((req, res) => {
+    served.push(req.socket.remotePort)
+    res.end('ok')
+  })
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => server.close())
+  const { port } = server.address()
+  const ledger = join(directory, 'ledger-keep-alive')
+  const url = guardImport({ ledger, cap: 5, provider: { host: 'localhost', port } })
+  const requests = `
+const http = require('node:http')
+const agent = new http.Agent({ keepAlive: true })
+;(async () => {
+  for (let i = 0; i < 3; i++)
+    await new Promise((resolve, reject) => {
+      http.get({ host: 'localhost', port: Number(process.argv[1]), agent }, (res) => {
+        res.resume()
+        res.on('end', resolve)
+      }).on('error', reject)
+    })
+  agent.destroy()
+})()`
+  const child = await guardedChild(url, requests, [String(port)])
+  assert.equal(child.code, 0, child.stderr)
+  assert.equal(served.length, 3)
+  // Three requests, three connections: none was kept for the next one (docs/plan/94).
+  assert.equal(new Set(served).size, 3)
+  assert.partialDeepStrictEqual(readLedger(ledger), { requests: 3, refused: 0 })
+})
+
 test('two processes racing for the last provider connections never pass the cap together', async (t) => {
   let accepted = 0
   const server = createServer((socket) => {
@@ -903,8 +988,26 @@ test('the observer in front of the role llm passes the stream on as it comes and
     messages: 0,
     declared: [],
     toolOutputs: [],
-    compaction: true,
+    compaction: false,
   })
+  // OpenCode 2.4.2: the template of the summary in the last message of the user, tools or not.
+  const asked = 'Summarize.\n<template>\n## Objective\n- [one or two brief sentences]\n</template>'
+  assert.deepEqual(
+    chatRequestSummary(
+      JSON.stringify({
+        model: 'glm-5.3',
+        messages: [{ role: 'user', content: [{ type: 'text', text: asked }] }],
+        tools: [{ type: 'function', function: { name: 'shell' } }],
+      }),
+    ),
+    {
+      model: 'glm-5.3',
+      messages: 1,
+      declared: ['shell'],
+      toolOutputs: [],
+      compaction: true,
+    },
+  )
   assert.equal(chatRequestSummary('not json'), null)
   assert.equal(
     requestMessagesText(

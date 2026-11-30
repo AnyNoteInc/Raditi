@@ -12,6 +12,8 @@ import type {
 import { llmBackends } from '@repo/llm-backends'
 import { PRISMA } from '@repo/service-runtime'
 
+import { ArtifactChecks } from '../artifacts/artifact-checks.ts'
+import { ArtifactOutbox } from '../artifacts/artifact-outbox.ts'
 import { BrowserSessions } from '../browser/browser-sessions.ts'
 import type { CoreConfig } from '../config/config.ts'
 import { BACKGROUND_JOBS, CORE_CONFIG } from '../config/config.tokens.ts'
@@ -26,9 +28,11 @@ import { turnRuntimeOf } from '../turns/turn-runtime.ts'
 import { TurnSupervisor } from '../turns/turn-supervisor.ts'
 import { TURN_EXECUTOR } from '../turns/turns.tokens.ts'
 import { ChatFiles } from './chat-files.ts'
-import { DocSections } from './doc-sections.ts'
+import { AppearanceChanges } from './appearance-changes.ts'
 import { MemoryChanges } from './memory-changes.ts'
 import { RepoChanges, RepoTurnPreparer } from './repo-turns.ts'
+import { VkChanges } from './vk-turns.ts'
+import { AgentMailChanges } from './agent-mail-changes.ts'
 import type { GitJobs } from '../git/git-jobs.ts'
 import { GIT_JOBS } from '../git/git.tokens.ts'
 import type { GitWorkspaceService } from '../git-workspace/git-workspace.service.ts'
@@ -41,6 +45,7 @@ import { LivePasses } from './live-passes.ts'
 import { PassRunner } from './pass-runner.ts'
 import { PassSettlement } from './pass-settlement.ts'
 import { QueueDrain } from './queue-drain.ts'
+import { ArtifactNotify } from './artifact-notify.ts'
 import { ChatNotify } from './chat-notify.ts'
 import { NotificationDelivery, notificationDeliveryOf } from './notification-delivery.ts'
 import { ScheduleChanges } from './schedule-changes.ts'
@@ -48,7 +53,30 @@ import { ScheduleNotify } from '../schedules/schedule-notify.ts'
 import { TaskSweep, TaskSweepRuntime } from './task-sweep.ts'
 import { TurnCapacity } from './turn-capacity.ts'
 import { TurnsProcessor } from './turns.processor.ts'
+import { TurnFacts } from './turn-facts.ts'
+import { createClaimsAudit, type ClaimsAudit } from '../claims-audit/claims-audit.ts'
+import { CLAIMS_AUDIT } from '../claims-audit/claims-audit.tokens.ts'
 import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
+
+/** The letters of the built-in MCP «Почта» (plan 107): links under the cabinet's APP_URL. */
+function agentMailChangesOf(prisma: PrismaClient, config: CoreConfig): AgentMailChanges {
+  return new AgentMailChanges({
+    db: prisma,
+    appUrl: config.billing.appUrl,
+    logger: new Logger('AgentMailChanges'),
+  })
+}
+
+/** The facts of a turn below its answer (plan 101, С2): the cabinet's host and its pages are ours. */
+function turnFactsOf(prisma: PrismaClient, config: CoreConfig): TurnFacts {
+  let ownHosts: string[] = []
+  try {
+    ownHosts = [new URL(config.billing.appUrl).hostname.toLowerCase().replace(/^www\./, '')]
+  } catch {
+    // No cabinet address: every link is compared.
+  }
+  return new TurnFacts({ db: prisma, ownHosts, logger: new Logger('TurnFacts') })
+}
 
 /**
  * The passes of chats, the worker of `agent-turns` and the sweep of chats, over the turn engine
@@ -56,6 +84,21 @@ import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
  */
 export const taskProviders: Provider[] = [
   LivePasses,
+  {
+    // The audit of the claims of a completed turn, paid by the platform (plan 101, К3, ОН20); a
+    // provider of its own so that core's shutdown drains the audits under way (onModuleDestroy).
+    provide: CLAIMS_AUDIT,
+    useFactory: (prisma: PrismaClient, config: CoreConfig, registry: Registry) =>
+      createClaimsAudit({
+        db: prisma,
+        enabled: config.claimsAudit,
+        gatewayOrigin: config.llmControlUrl,
+        backends: llmBackends,
+        logger: new Logger('ClaimsAudit'),
+        registry,
+      }),
+    inject: [PRISMA, CORE_CONFIG, METRICS_REGISTRY],
+  },
   {
     provide: PassSettlement,
     useFactory: (prisma: PrismaClient, browser: BrowserSessions | null, registry: Registry) => {
@@ -92,6 +135,7 @@ export const taskProviders: Provider[] = [
       gitJobs: GitJobs | null,
       workspace: GitWorkspaceService | null,
       poolProbe: PoolProbeClient | null,
+      claimsAudit: ClaimsAudit,
     ) => {
       // What the pool told a pass (plan 71, §4.4): the limits of the agent out.
       const limitsOut = new Counter({
@@ -118,15 +162,33 @@ export const taskProviders: Provider[] = [
           logger: new Logger('ChatFiles'),
           pages: new PagePublications({ db: prisma, logger: new Logger('Pages') }),
         }),
-        docs: new DocSections({
+        // The files and imports a turn put from its outbox into artifacts (88-artifacts, §7.5).
+        artifactOutbox: new ArtifactOutbox({
           db: prisma,
-          logger: new Logger('DocSections'),
+          storage,
+          logger: new Logger('ArtifactOutbox'),
+        }),
+        // The agent's writes in artifacts (docs/plan/88-artifacts.md, Ар16, Ар19), the versions of
+        // the turn and the publications of documents after them (Ар3).
+        artifacts: new ArtifactChecks({
+          db: prisma,
+          logger: new Logger('ArtifactChecks'),
           pages: new PagePublications({ db: prisma, logger: new Logger('Pages') }),
         }),
+        // What the platform found unchecked in a completed turn (docs/plan/101, С2, ОН13).
+        turnFacts: turnFactsOf(prisma, config),
+        // The audit of the claims of a completed turn, paid by the platform (plan 101, К3, ОН20);
+        // not on the sweep's recovery path.
+        claimsAudit,
         // What a turn asked of its pages besides versions (docs/plan/73-pages-sites.md, Дер23).
         pageChanges: new PageChanges({ db: prisma, logger: new Logger('PageChanges') }),
         // What a turn asked of the memory of its chat (docs/plan/84-projects.md, ПР18).
         memoryChanges: new MemoryChanges({ db: prisma, logger: new Logger('MemoryChanges') }),
+        // What a turn asked of the look of its author's cabinet (docs/plan/109-appearance.md, §C.3).
+        appearanceChanges: new AppearanceChanges({
+          db: prisma,
+          logger: new Logger('AppearanceChanges'),
+        }),
         // The repository of the chat's project (docs/plan/84-projects.md, ПР12, ПР26).
         ...(gitJobs && workspace
           ? {
@@ -140,6 +202,10 @@ export const taskProviders: Provider[] = [
           : {}),
         // What a turn asked of the scheduled tasks (docs/plan/82-scheduled-tasks.md, Зп33).
         scheduleChanges: new ScheduleChanges({ db: prisma, logger: new Logger('ScheduleChanges') }),
+        // The posts and replies a turn proposed for VK (docs/plan/99-vk-community.md, §3.3).
+        vkChanges: new VkChanges({ db: prisma, logger: new Logger('VkChanges') }),
+        // The letters a turn reserved by `mail_send` (docs/plan/107-agent-mail.md, Пч3).
+        agentMailChanges: agentMailChangesOf(prisma, config),
         // Docs/plan/70-turn-without-time-limit.md, ВР13 and ВР17.
         workspaceTurnLimit: config.workspaceTurnLimit,
         capacity: new TurnCapacity(executor),
@@ -161,6 +227,7 @@ export const taskProviders: Provider[] = [
       { token: GIT_JOBS, optional: true },
       { token: GIT_WORKSPACE, optional: true },
       { token: POOL_PROBE, optional: true },
+      CLAIMS_AUDIT,
     ],
   },
   {
@@ -180,6 +247,13 @@ export const taskProviders: Provider[] = [
         delivery,
         schedules: new ScheduleNotify({ db: prisma, delivery }),
       }),
+    inject: [PRISMA, NotificationDelivery],
+  },
+  {
+    // A notice of an artifact (docs/plan/88-artifacts.md, Ар54).
+    provide: ArtifactNotify,
+    useFactory: (prisma: PrismaClient, delivery: NotificationDelivery) =>
+      new ArtifactNotify({ db: prisma, delivery }),
     inject: [PRISMA, NotificationDelivery],
   },
   {
@@ -203,6 +277,7 @@ export const taskProviders: Provider[] = [
       registry: Registry,
       workspace: GitWorkspaceService | null,
       credentials: TurnCredentialSource,
+      config: CoreConfig,
     ) => {
       const pageMetrics = new PageMetrics(prisma)
       pageMetrics.register(registry)
@@ -219,10 +294,24 @@ export const taskProviders: Provider[] = [
         pageMetrics,
         projects: new ProjectTrash({ db: prisma, storage: inbox }),
         memory: new MemoryChanges({ db: prisma, logger: new Logger('MemoryChanges') }),
+        appearance: new AppearanceChanges({ db: prisma, logger: new Logger('AppearanceChanges') }),
         schedules: new ScheduleChanges({ db: prisma, logger: new Logger('ScheduleChanges') }),
         // The changes of a turn whose end recovery reached (docs/plan/84-projects.md, §10).
         pageChanges: new PageChanges({ db: prisma, logger: new Logger('PageChanges') }),
+        // The writes in artifacts of turns the sweep ends, and their collector (Ар16, Ар50) with
+        // the objects of the files and exports it removes.
+        artifacts: new ArtifactChecks({
+          db: prisma,
+          storage: inbox,
+          logger: new Logger('ArtifactChecks'),
+          pages: new PagePublications({ db: prisma, logger: new Logger('Pages') }),
+        }),
         values: credentials,
+        turnFacts: turnFactsOf(prisma, config),
+        // The cards of what a recovered turn proposed for VK (docs/plan/99-vk-community.md).
+        vk: new VkChanges({ db: prisma, logger: new Logger('VkChanges') }),
+        // The letters of a turn the sweep ends (docs/plan/107-agent-mail.md, Пч8).
+        mail: agentMailChangesOf(prisma, config),
         // The card of a commit recovery published (docs/plan/84-projects.md, ПР12).
         repositories: workspace
           ? {
@@ -249,6 +338,7 @@ export const taskProviders: Provider[] = [
       METRICS_REGISTRY,
       { token: GIT_WORKSPACE, optional: true },
       TURN_CREDENTIALS,
+      CORE_CONFIG,
     ],
   },
   {

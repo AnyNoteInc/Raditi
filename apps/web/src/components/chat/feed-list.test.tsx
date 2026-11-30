@@ -26,6 +26,8 @@ import {
   SCHEDULE_ID,
   scheduleChangeRow,
   scheduleLeftRow,
+  mailLeftRow,
+  mailSentRow,
   stepRow,
   verdicts,
 } from './testing'
@@ -582,6 +584,54 @@ describe('the rows of a dialog', () => {
     expect(text(feed)).toContain('Попросите агента сделать файл ещё раз')
   })
 
+  // docs/plan/101-harness-reliability.md, С2, ОН13: the platform's own line below the answer.
+  it('tells what the platform found unchecked in the turn, and nothing of a quiet row', () => {
+    const facts = (
+      id: string,
+      layout: { changed: number; checked: number; flagged: number } | null,
+      sources: { unopened: number; snippet: number } | null,
+    ): FeedRow => ({
+      id,
+      at: '2026-10-17T09:50:00.000Z',
+      type: 'feed.facts',
+      layout: layout === null ? null : { unit: 'slide', ...layout },
+      sources,
+    })
+    const { feed } = showFeed(
+      [
+        facts('14', { changed: 22, checked: 20, flagged: 0 }, { unopened: 2, snippet: 0 }),
+        facts('15', { changed: 4, checked: 4, flagged: 0 }, { unopened: 0, snippet: 0 }),
+      ],
+      headOf({ status: 'awaiting_user' }),
+    )
+    expect(within(feed).getAllByRole('listitem').map(text)).toEqual([
+      'Проверено оформление 20 из 22 слайдов. Ссылки, которые агент не открывал: 2.',
+    ])
+  })
+
+  // Plan 101, К3, ОН20: the audit of the answer adds its own row of quotes and closed reasons.
+  it('tells what the audit of the answer found worth checking again', () => {
+    const { feed } = showFeed(
+      [
+        {
+          id: '16',
+          at: '2026-10-17T09:50:00.000Z',
+          type: 'feed.facts',
+          layout: null,
+          sources: null,
+          claims: [
+            { kind: 'arithmetic', quote: 'выручка выросла вдвое' },
+            { kind: 'unsourced', quote: '29,6 ГВт' },
+          ],
+        },
+      ],
+      headOf({ status: 'awaiting_user' }),
+    )
+    expect(within(feed).getAllByRole('listitem').map(text)).toEqual([
+      'Что стоит перепроверить: «выручка выросла вдвое» — не сходится расчёт; «29,6 ГВт» — не указан источник.',
+    ])
+  })
+
   it('says what `/undo` took back, and what stayed by what the chat left', () => {
     const rewind = (id: string, site: 'none' | 'check' | 'elsewhere'): FeedRow => ({
       id,
@@ -909,6 +959,26 @@ describe('scheduled tasks in the feed (docs/plan/82-scheduled-tasks.md, Зп35, 
     expect(onEditSchedule).toHaveBeenCalledWith({ id: SCHEDULE_ID })
     fireEvent.click(within(feed).getByRole('button', { name: 'Настроить вручную' }))
     expect(onNewSchedule).toHaveBeenCalledOnce()
+  })
+})
+
+describe('emails of the agent in the feed (docs/plan/107-agent-mail.md, Пч5)', () => {
+  it('draws the sent email under the answer and the one left unsent as a note', () => {
+    const { feed } = showFeed(
+      [
+        requestRow('1'),
+        resultRow('2', 1, 'Отчёт готов, отправил его вам на почту.'),
+        mailSentRow('3'),
+        mailLeftRow('4', { reason: 'secret' }),
+      ],
+      headOf({ status: 'awaiting_user' }),
+    )
+    const sent = feed.querySelector('[data-feed-mail="sent"]')
+    expect(sent).not.toBeNull()
+    expect(within(sent as HTMLElement).getByText('Письмо уходит на вашу почту')).toBeTruthy()
+    expect(
+      feed.querySelector('[data-feed-mail="left"]')?.textContent?.replace(/\u00a0/g, ' '),
+    ).toContain('в письме нашлись данные, похожие на пароль или ключ')
   })
 })
 

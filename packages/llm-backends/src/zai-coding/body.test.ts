@@ -164,11 +164,12 @@ describe('the turn profile in a Z.ai request', () => {
       })
   })
 
-  it('bounds the output: 32 000 when the request names none, never more', () => {
-    expect(zaiMaxOutputTokens).toBe(32_000)
-    expect(sent(cli({ max_tokens: undefined })).max_tokens).toBe(32_000)
-    expect(sent(cli({ max_tokens: 131_072 })).max_tokens).toBe(32_000)
-    expect(sent(cli({ max_tokens: 32_001 })).max_tokens).toBe(32_000)
+  it('bounds the output: 65 536 when the request names none, never more', () => {
+    expect(zaiMaxOutputTokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: undefined })).max_tokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: 131_072 })).max_tokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: 65_537 })).max_tokens).toBe(65_536)
+    expect(sent(cli({ max_tokens: 32_001 })).max_tokens).toBe(32_001)
     expect(sent(cli({ max_tokens: 64 })).max_tokens).toBe(64)
     expect(sent(cli({ max_tokens: 1 })).max_tokens).toBe(1)
     for (const max_tokens of [0, -1, 1.5, '64', null, 1e21])
@@ -212,9 +213,12 @@ describe('the closed shape of a Z.ai request', () => {
 
   it('refuses images and every content part that is not text', () => {
     const image = { type: 'image_url', image_url: { url: 'data:image/png;base64,AAAA' } }
+    // A picture to a model that sees none, or under a profile that does not: refused as a picture.
+    for (const content of [[image], [{ type: 'text', text: 'a' }, image]])
+      expect(refusedField(cli({ messages: [{ role: 'user', content }] }))).toBe(
+        'messages[].content[].image_url',
+      )
     for (const content of [
-      [image],
-      [{ type: 'text', text: 'a' }, image],
       [{ type: 'input_audio', input_audio: { data: 'AAAA', format: 'wav' } }],
       [{ type: 'video_url', video_url: { url: 'https://example.invalid/v.mp4' } }],
       [{ type: 'file_url', file_url: { url: 'https://example.invalid/f.pdf' } }],
@@ -232,6 +236,42 @@ describe('the closed shape of a Z.ai request', () => {
     expect(sent(cli({ messages: [{ role: 'user', content: parts }] })).messages).toEqual([
       { role: 'user', content: parts },
     ])
+  })
+
+  it('takes pictures of data: only from the profile that sees images, to its model (plan 88, Ар32)', () => {
+    const vision = createZaiBodyPolicy(route, ['glm-5.3-flash'])
+    const look = { model: 'glm-5.3-flash', reasoningEffort: 'low', images: true }
+    const picture = { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,/9j/AAAA' } }
+    const body = (url = picture) => ({
+      ...cli({ model: 'glm-5.3-flash' }),
+      messages: [
+        { role: 'user', content: 'Look.' },
+        { role: 'tool', tool_call_id: 'c1', content: [{ type: 'text', text: 'strip 1' }, url] },
+        { role: 'user', content: [{ type: 'text', text: 'the strip' }, url] },
+      ],
+    })
+    const taken = decode(vision(route, encodeJson(body()), look).body)
+    expect(taken.model).toBe('glm-5.3-flash')
+    expect(taken.reasoning_effort).toBe('low')
+    const refuse = (asked: unknown, profile: Record<string, unknown>) => {
+      try {
+        vision(route, encodeJson(asked), profile as typeof look)
+      } catch (error) {
+        return ((error as DomainError).details as { path?: string }).path
+      }
+      return 'accepted'
+    }
+    // Without the flag of the profile, or to another model, or a link the provider would fetch.
+    expect(refuse(body(), { ...look, images: false })).toBe('messages[].content[].image_url')
+    expect(refuse({ ...body(), model: 'glm-5.3' }, { ...look, model: 'glm-5.3' })).toBe(
+      'messages[].content[].image_url',
+    )
+    expect(
+      refuse(
+        body({ type: 'image_url', image_url: { url: 'https://example.invalid/a.jpg' } }),
+        look,
+      ),
+    ).not.toBe('accepted')
   })
 
   it.each([
@@ -267,8 +307,12 @@ describe('the closed shape of a Z.ai request', () => {
     ],
     [{ tools: [{ type: 'function', function: { name: '' } }] }, 'tools[].function.name'],
     [
-      { tools: [{ type: 'function', function: { name: 'x', strict: true } }] },
+      { tools: [{ type: 'function', function: { name: 'x', examples: [] } }] },
       'tools[].function.unknown',
+    ],
+    [
+      { tools: [{ type: 'function', function: { name: 'x', strict: 'no' } }] },
+      'tools[].function.strict',
     ],
     [{ tools: {} }, 'tools'],
     [{ stream: 'yes' }, 'stream'],
@@ -336,6 +380,61 @@ describe('the closed shape of a Z.ai request', () => {
     const body = sent(cli({ tools, messages }))
     expect(body.tools).toEqual(tools)
     expect(body.messages).toEqual(messages)
+  })
+
+  // The shape OpenCode 2.4.2 sends with `compatibility.maxTokensField: "max_tokens"`
+  // (docs/plan/105-opencode-v2-spike.md, point 2): `strict: false` on every tool, which the CLI
+  // cannot be told to leave out, and `content: null` beside the tool calls of an answer.
+  it('takes the tools of OpenCode 2 with `strict` and never passes it on', () => {
+    const tools = [
+      {
+        type: 'function',
+        function: {
+          name: 'shell',
+          description: 'Runs a command.',
+          parameters: { type: 'object', properties: { command: { type: 'string' } } },
+          strict: false,
+        },
+      },
+    ]
+    const messages = [
+      { role: 'system', content: 'S' },
+      { role: 'user', content: 'U' },
+      {
+        role: 'assistant',
+        content: null,
+        reasoning_content: 'R',
+        tool_calls: [
+          {
+            id: 'call_000000000000000000000001',
+            type: 'function',
+            function: { name: 'shell', arguments: '{"command":"true"}' },
+          },
+        ],
+      },
+      { role: 'tool', tool_call_id: 'call_000000000000000000000001', content: '' },
+    ]
+    const first = normalize(cli({ tools, messages, tool_choice: undefined, max_tokens: 131_072 }))
+    const body = decode(first.body)
+    expect(body.tools).toEqual([
+      {
+        type: 'function',
+        function: {
+          name: 'shell',
+          description: 'Runs a command.',
+          parameters: { type: 'object', properties: { command: { type: 'string' } } },
+        },
+      },
+    ])
+    expect(body.messages).toEqual(messages)
+    expect(body.max_tokens).toBe(zaiMaxOutputTokens)
+    expect(Buffer.from(normalizeBody(route, first.body, ctx).body)).toEqual(Buffer.from(first.body))
+    // A value other than a boolean is still refused, and so is a field the CLI does not send.
+    const odd = [{ ...tools[0], function: { ...tools[0]!.function, strict: 'no' } }]
+    expect(refusedField(cli({ tools: odd }))).toBe('tools[].function.strict')
+    // Without `maxTokensField` OpenCode 2 names the limit `max_completion_tokens`: refused.
+    const { max_tokens: _limit, ...rest } = cli()
+    expect(refusedField({ ...rest, max_completion_tokens: 131_072 })).toBe('unknown')
   })
 
   it('rejects other routes, malformed JSON and bodies that are no object without quoting them', () => {

@@ -75,8 +75,32 @@ for (const app of ['core', 'llm', 'mcp', 'preview', 'runner', 'browser']) {
   test(`${app}: its own image prunes and builds its own app`, () => {
     const code = instructions(dockerfiles[app]).join('\n')
     assert.match(code, new RegExp(`turbo prune ${app} --docker`))
-    assert.match(code, new RegExp(`pnpm --filter ${app} build`))
+    // `<app>...` also builds the packages it needs first (@repo/service-runtime)
+    assert.match(code, new RegExp(`pnpm --filter ${app}(\\.\\.\\.)? build`))
     assert.match(code, new RegExp(`WORKDIR /app/apps/${app}$`, 'm'))
+  })
+}
+
+for (const app of ['core', 'llm', 'mcp', 'preview', 'runner', 'browser']) {
+  // docs/plan/92-docker-layers.md: a release that changes no dependency downloads only the code.
+  test(`${app}: the runtime ships the dependencies and the code as two layers`, () => {
+    const deps = stage(dockerfiles[app], 'deps')
+    assert.equal(deps[0], 'FROM toolchain AS deps')
+    assert.deepEqual(
+      deps.filter((line) => line.startsWith('COPY ')),
+      ['COPY --from=pruned /repo/out/json/ ./'],
+    )
+    assert.match(deps.join('\n'), /pnpm install --frozen-lockfile --prod /)
+    const code = stage(dockerfiles[app], 'code')
+    assert.equal(code[0], 'FROM build AS code')
+    assert.match(
+      code.join('\n'),
+      /rm -rf node_modules apps\/\*\/node_modules packages\/\*\/node_modules/,
+    )
+    const copies = stage(dockerfiles[app], 'runtime').filter((line) =>
+      /^COPY --from=(deps|code|prod) /.test(line),
+    )
+    assert.deepEqual(copies, ['COPY --from=deps /repo /app', 'COPY --from=code /repo /app'])
   })
 }
 
@@ -87,6 +111,14 @@ for (const app of ['llm', 'mcp', 'preview', 'runner', 'browser']) {
     assert.doesNotMatch(code, /gitleaks|apt-get install[^\n]*\bgit\b/)
   })
 }
+
+test('web: the runtime serves public/ beside the standalone server', () => {
+  // The standalone output leaves public/ out: without it sw.js, the icons of the manifest and the
+  // grain tile of a background answer 404 (docs/plan/109-appearance.md, release v1.92.0).
+  const copies = stage(dockerfiles.web, 'runtime').filter((line) => line.startsWith('COPY '))
+  assert.ok(copies.includes('COPY --from=build /repo/apps/web/public ./apps/web/public'))
+  assert.ok(copies.includes('COPY --from=build /repo/apps/web/.next/standalone ./'))
+})
 
 test('core: git and gitleaks at pinned versions, for its git worker', () => {
   const runtime = stage(dockerfiles.core, 'runtime').join('\n')
@@ -104,6 +136,25 @@ test('core: migrate runs the Prisma CLI of @repo/db as its own uid', () => {
   const migrate = stage(dockerfiles.core, 'migrate')
   assert.ok(migrate.includes('WORKDIR /repo/packages/db'))
   assert.ok(migrate.includes('USER 10004:10004'))
+})
+
+test('core: migrate comes from the prune of @repo/db, not from the build of core', () => {
+  const code = instructions(dockerfiles.core).join('\n')
+  assert.match(code, /turbo prune @repo\/db --docker --out-dir out\/db/)
+  assert.doesNotMatch(code, /FROM build AS migrate/)
+  const migrate = stage(dockerfiles.core, 'migrate')
+  assert.equal(migrate[0], 'FROM ${NODE_IMAGE} AS migrate')
+  assert.deepEqual(
+    migrate.filter((line) => line.startsWith('COPY ')),
+    ['COPY --from=migrate-deps /repo /repo', 'COPY --from=migrate-code /repo /repo'],
+  )
+  const deps = stage(dockerfiles.core, 'migrate-deps').join(' ')
+  assert.match(deps, /COPY --from=pruned \/repo\/out\/db\/json\/ \.\//)
+  // The lockfile only shrinks: the build fails on a version it does not hold.
+  assert.match(
+    deps,
+    /migrate-image\.mjs +&& cp pnpm-lock\.yaml pnpm-lock\.locked\.yaml +&& pnpm install --prod .*\/migrate-image\.mjs --check$/,
+  )
 })
 
 test('verify:edge runs the Traefik, PostgreSQL and Redis digests that the app VM deploys', () => {

@@ -108,6 +108,13 @@ interface KeyRow {
   limitsSeenAt: Date | null
   policyFlagged: boolean
   serverNow: Date
+  /** The key's profile that sees images (docs/plan/88-artifacts.md, Ар32); null — none. */
+  visionModelId: string | null
+  visionModel: string | null
+  visionModelSlug: string | null
+  visionReasoningEffort: string | null
+  visionModelEnabled: boolean | null
+  visionReserveOutputTokens: number | null
 }
 
 const keyColumns = Prisma.sql`
@@ -130,6 +137,9 @@ const keyColumns = Prisma.sql`
   a.max_concurrent_requests AS "maxConcurrentRequests", ref.vault_path AS "credentialRef",
   EXISTS (SELECT 1 FROM task_events e WHERE e.task_id = k.task_id
     AND e.type = ${policyFlaggedLiteral}) AS "policyFlagged",
+  k.vision_model_id AS "visionModelId", vm.provider_model_id AS "visionModel",
+  vm.slug AS "visionModelSlug", k.vision_reasoning_effort AS "visionReasoningEffort",
+  vm.enabled AS "visionModelEnabled", vm.reserve_output_tokens AS "visionReserveOutputTokens",
   clock_timestamp() AS "serverNow"`
 
 /**
@@ -193,7 +203,9 @@ export class PostgresGatewayStore implements GatewayStore {
   async lookup(keyHash: string, source: string): Promise<GatewayKey | null> {
     hashSchema.parse(keyHash)
     sourceSchema.parse(source)
-    const row = await gatewayTransaction(this.db, (tx) => this.#readKey(tx, keyHash, source))
+    // One statement, outside a transaction: the read takes no row lock, and the request's own
+    // deadline bounds its wait. Every write and every lock stays in a bounded transaction.
+    const row = await this.#readKey(this.db, keyHash, source)
     return row === null ? null : toKey(row)
   }
 
@@ -205,12 +217,18 @@ export class PostgresGatewayStore implements GatewayStore {
       // The workspace of a key never changes, so it is read before any lock.
       // `onTariff`: an active reserve of the task stands on tariff credits. The windows bound those
       // only (owner's answer of 14.11.2026): a pass reserved on the gift or a pack goes on.
+      // `otherCredits`: the gift and packs of the workspace have free credits above its debt (КР7,
+      // on the pack account) — a spent window then lets the pass go on, its charge takes the rest
+      // from them (owner's answer of 22.11.2026).
       const [owner] = await tx.$queryRaw<
-        { workspaceId: string; billable: boolean; onTariff: boolean }[]
+        { workspaceId: string; billable: boolean; onTariff: boolean; otherCredits: boolean }[]
       >`
         SELECT t.workspace_id AS "workspaceId", t.billable,
           EXISTS (SELECT 1 FROM credit_holds h WHERE h.task_id = t.id AND h.status = 'active'
-            AND h.unit = 'credit_tariff') AS "onTariff"
+            AND h.unit = 'credit_tariff') AS "onTariff",
+          COALESCE((SELECT SUM(b.balance - b.held - b.debt) FROM billing_accounts b
+            WHERE b.workspace_id = t.workspace_id
+              AND b.unit IN ('credit_gift', 'credit_pack')), 0) > 0 AS "otherCredits"
         FROM llm_keys k JOIN tasks t ON t.id = k.task_id WHERE k.key_hash = ${value.keyHash}`
       if (!owner) return { kind: 'refused', reason: 'unauthorized' }
       await lockUsageWindows(tx, owner.workspaceId)
@@ -233,6 +251,26 @@ export class PostgresGatewayStore implements GatewayStore {
       if ((fallback ? row.accountBackendId : current.backendId) !== value.backendId) {
         await this.#refused(tx, row.keyId, 'profile')
         return { kind: 'refused', keyId: row.keyId, reason: 'backend' }
+      }
+      // A call of the key's profile that sees images is admitted, priced and counted as that model
+      // (Ар32): its rate, its reserve of output, its row of llm_calls.
+      const vision = visionOf(row)
+      if (vision !== null && vision.modelId === value.profile.modelId) {
+        Object.assign(row, {
+          modelId: vision.modelId,
+          model: vision.model,
+          modelSlug: vision.modelSlug,
+          reasoningEffort: vision.reasoningEffort,
+          modelEnabled: row.visionModelEnabled === true,
+          reserveOutputTokens: row.visionReserveOutputTokens ?? row.reserveOutputTokens,
+        })
+        Object.assign(current, {
+          modelId: vision.modelId,
+          model: vision.model,
+          modelSlug: vision.modelSlug,
+          reasoningEffort: vision.reasoningEffort,
+          reserveOutputTokens: row.reserveOutputTokens,
+        })
       }
       if (!sameProfile(current, value.profile)) return this.#refused(tx, row.keyId, 'profile')
       if (!row.providerEnabled || row.providerKind !== 'subscription')
@@ -314,9 +352,11 @@ export class PostgresGatewayStore implements GatewayStore {
       // Only a call of a plan with windows: a call of the API paid by the token is bounded by the
       // credits of the customer alone (owner's answer of 13.11.2026). Only a pass whose reserve
       // stands on tariff credits: the windows do not bound the gift and the packs (owner's answer
-      // of 14.11.2026).
+      // of 14.11.2026). A spent window stops the pass only when nothing else can pay for it: with
+      // free gift or pack credits it goes on, and the charge pays the tariff no more than the
+      // window's room (owner's answer of 22.11.2026). Its calls still open the windows.
       const windowed = owner.billable && owner.onTariff && value.capacity === 'windows' && !fallback
-      if (windowed) {
+      if (windowed && !owner.otherCredits) {
         const spent = await this.#windowRefusal(tx, row.keyId, owner.workspaceId, row.serverNow)
         if (spent) return spent
       }
@@ -324,8 +364,15 @@ export class PostgresGatewayStore implements GatewayStore {
         where: { subscriptionAccountId: row.accountId, state: 'open' },
       })
       if (accountOpen >= row.maxConcurrentRequests) {
-        const refused = await this.#refused(tx, row.keyId, 'transient', 1_000)
-        return { ...refused, waitForSlot: true }
+        // Not journaled: the gateway tries again in a moment, and journals the refusal it
+        // answers with only once the call stops waiting for a slot.
+        return {
+          kind: 'refused',
+          keyId: row.keyId,
+          reason: 'transient',
+          retryAfterMs: 1_000,
+          waitForSlot: true,
+        }
       }
       const [finalClock] = await tx.$queryRaw<
         { instant: Date }[]
@@ -419,6 +466,7 @@ export class PostgresGatewayStore implements GatewayStore {
     // All locks have already returned. clock_timestamp() and flags belong to this fresh statement.
     const rows = await db.$queryRaw<KeyRow[]>(Prisma.sql`SELECT ${keyColumns} FROM llm_keys k
       JOIN llm_models m ON m.id = k.model_id JOIN llm_providers p ON p.id = m.provider_id
+      LEFT JOIN llm_models vm ON vm.id = k.vision_model_id AND vm.provider_id = m.provider_id
       JOIN subscription_accounts a ON a.id = ${fallback ? Prisma.sql`k.fallback_account_id` : Prisma.sql`k.subscription_account_id`}
       JOIN llm_providers ap ON ap.id = a.provider_id
       JOIN credential_refs ref ON ref.id = a.credential_ref_id
@@ -505,6 +553,7 @@ function toKey(row: KeyRow): GatewayKey | null {
     credentialVersion: row.credentialVersion,
     maxConcurrentRequests: row.maxConcurrentRequests,
     fallback: fallbackOf(row),
+    vision: visionOf(row),
     // Windows nobody has dated are unknown ones: admission asks for their probe itself. A key
     // that admission is going to refuse for a stop flag asks for nothing: a provider, a model
     // or an account that is switched off gets no request on its behalf, a quota request neither.
@@ -517,6 +566,18 @@ function toKey(row: KeyRow): GatewayKey | null {
       row.modelEnabled &&
       !accountOff(row),
   }
+}
+
+/** The key's profile that sees images: of its provider, with a model id the provider knows. */
+function visionOf(row: KeyRow): GatewayKey['vision'] {
+  return row.visionModelId !== null && row.visionModel !== null && row.visionModelSlug !== null
+    ? {
+        modelId: row.visionModelId,
+        model: row.visionModel,
+        modelSlug: row.visionModelSlug,
+        reasoningEffort: row.visionReasoningEffort,
+      }
+    : null
 }
 
 function fallbackOf(row: KeyRow): GatewayKey['fallback'] {

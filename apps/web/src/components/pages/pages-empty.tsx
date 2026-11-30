@@ -8,6 +8,7 @@ import { useRouter } from 'next/navigation'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { keepChatDraft } from '@/components/chat/chat-draft'
+import { motionMs, radius } from '@/lib/look'
 
 import { pageEmptyTexts } from './page-labels'
 
@@ -25,7 +26,7 @@ function SiteMark() {
       sx={{
         position: 'relative',
         width: 188,
-        borderRadius: '14px',
+        borderRadius: radius(14),
         border: 1,
         borderColor: 'divider',
         bgcolor: 'background.paper',
@@ -37,9 +38,9 @@ function SiteMark() {
         },
         '& .bar': { transformOrigin: 'left center' },
         '@media (prefers-reduced-motion: no-preference)': {
-          '& .bar': { animation: 'pagesMarkBar 600ms ease-out both' },
-          '& .bar:nth-of-type(2)': { animationDelay: '120ms' },
-          '& .bar:nth-of-type(3)': { animationDelay: '240ms' },
+          '& .bar': { animation: `pagesMarkBar ${motionMs(600)} ease-out both` },
+          '& .bar:nth-of-type(2)': { animationDelay: motionMs(120) },
+          '& .bar:nth-of-type(3)': { animationDelay: motionMs(240) },
         },
       }}
     >
@@ -64,7 +65,7 @@ function SiteMark() {
           component="span"
           sx={{
             ml: 0.75,
-            fontSize: 9.5,
+            fontSize: 9.5, // appearance: fixed — the address bar of a drawn page
             lineHeight: 1.2,
             whiteSpace: 'nowrap',
             fontFamily: 'var(--font-jetbrains), monospace',
@@ -100,7 +101,7 @@ function SiteMark() {
               sx={{
                 width: 14,
                 height: 10,
-                borderRadius: '2px',
+                borderRadius: radius(2),
                 border: 1,
                 borderColor: 'divider',
                 flexShrink: 0,
@@ -144,11 +145,18 @@ export function PagesEmpty({ userId }: { userId: string }) {
       <Typography
         id="pages-empty-title"
         component="h2"
-        sx={{ mt: 3, fontSize: { xs: 22, md: 26 }, fontWeight: 600, lineHeight: 1.3 }}
+        sx={{
+          mt: 3,
+          fontSize: { xs: '1.375rem', md: '1.625rem' },
+          fontWeight: 600,
+          lineHeight: 1.3,
+        }}
       >
         {pageEmptyTexts.title}
       </Typography>
-      <Typography sx={{ mt: 1.25, color: 'text.secondary', fontSize: { xs: 15, md: 16 } }}>
+      <Typography
+        sx={{ mt: 1.25, color: 'text.secondary', fontSize: { xs: '0.9375rem', md: '1rem' } }}
+      >
         {pageEmptyTexts.lead}
       </Typography>
       <Button variant="contained" href={NEW_CHAT} sx={{ mt: 3, minHeight: 44, px: 3 }}>
@@ -166,7 +174,7 @@ export function PagesEmpty({ userId }: { userId: string }) {
           width: '100%',
           border: 1,
           borderColor: 'divider',
-          borderRadius: '12px',
+          borderRadius: radius(12),
           overflow: 'hidden',
           bgcolor: 'background.paper',
         }}
@@ -198,7 +206,7 @@ export function PagesEmpty({ userId }: { userId: string }) {
               <Box sx={{ display: 'flex', color: 'text.secondary', pt: '2px' }} aria-hidden>
                 <AppIcon name={example.icon} size={18} />
               </Box>
-              <Typography component="span" sx={{ fontSize: 15, lineHeight: 1.45 }}>
+              <Typography component="span" sx={{ fontSize: '0.9375rem', lineHeight: 1.45 }}>
                 {example.text}
               </Typography>
             </ButtonBase>

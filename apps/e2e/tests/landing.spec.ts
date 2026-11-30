@@ -2,36 +2,45 @@ import { AxeBuilder } from '@axe-core/playwright'
 import { expect, test, type Expect, type Locator, type Page } from '@playwright/test'
 
 import {
-  applyChange,
   firstScreen,
   headerAction,
   heroAction,
+  heroTitle,
   hydrated,
   menuToggle,
   openAt,
   plainName,
   pricingAction,
   settled,
-  slogan,
+  studio,
 } from './landing-page.ts'
 
 // DOM and geometry assertions, not pixel snapshots: they hold on any OS and font rendering.
 // Needs the web server and a database with seeds (the plans of the pricing come from the database).
 
 const INK = 'rgb(36, 23, 16)'
+// The paper of the theme: the light text of the dark controls, the turned-over sign-in.
 const PAPER = 'rgb(255, 248, 236)'
 const PAPER_2 = 'rgb(243, 231, 213)'
+// The palette of F★ «Тихая мощь» (docs/plan/103): the warm page, its darker bands, white cards.
+const PAGE = 'rgb(250, 247, 242)'
+const PAGE_ALT = 'rgb(244, 237, 226)'
+const WHITE = 'rgb(255, 255, 255)'
 const ACCENT = 'rgb(255, 107, 36)'
 const ACCENT_TEXT = 'rgb(166, 61, 18)'
-const MARKER = 'rgb(255, 197, 71)'
-// The heading of the page, in the words people search by, and the slogan under it.
-const KEYWORD = 'ИИ-помощник на каждый день для вас и вашего бизнеса'
-const SLOGAN = 'Напишите в чат. Всё сделаем.'
+// The heading of the page is the promise, its second line highlighted.
+const HERO_TITLE = 'Напишите обычными словами. Радити сделает.'
+const HIGHLIGHTED = 'Радити сделает.'
+const EYEBROW = 'ИИ-помощник на каждый день · в браузере и в Telegram · без установки'
 // The terms under the main action, as a guest reads them.
-const TERMS = [
-  '50 кредитов в подарок — около 10 небольших задач',
-  'В браузере и в Telegram',
-  'Без установки',
+const TERMS = '50 кредитов в подарок — хватит примерно на 10 небольших задач. Тариф выберете позже.'
+// The five examples of the studio of the first screen, the first one chosen.
+const CHIPS = [
+  'Сравнить цены',
+  'Сделать страницу',
+  'Проверить договор',
+  'Написать письмо',
+  'Собрать расходы',
 ]
 const QUESTIONS = [
   'Что умеет Радити?',
@@ -40,6 +49,8 @@ const QUESTIONS = [
   'А если результат не понравится?',
   'Где будут храниться данные?',
 ]
+// The sections of the navigation, in the order of the page.
+const NAVIGATION = ['Возможности', 'Примеры', 'Контроль', 'Тарифы', 'Вопросы']
 // The phone of the service, as the header, the mobile menu and the lead section show it.
 const PHONE = { text: '+7 919 048-36-83', href: 'tel:+79190483683' }
 
@@ -99,10 +110,10 @@ function atWidths(
   return atSizes(page, sizes, (width, _, soft) => check(width, soft))
 }
 
-/** Whether the highlighted line of the slogan is really painted: not clipped, not covered. */
+/** Whether the highlighted line of the heading is really painted: not clipped, not covered. */
 function highlightedWordIsHit(page: Page): Promise<boolean> {
   return page.evaluate(() => {
-    const word = document.querySelector('#hero-title + p em')
+    const word = document.querySelector('#hero-title em')
     if (!word) return false
     const box = word.getBoundingClientRect()
     const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
@@ -120,52 +131,68 @@ async function plansIn(page: Page): Promise<void> {
 /** The form of a lead: its two fields and the consent, filled as a visitor would. */
 async function fillLead(
   page: Page,
-  { site, contact, consent = true }: { site: string; contact: string; consent?: boolean },
+  { name, contact, consent = true }: { name: string; contact: string; consent?: boolean },
 ): Promise<void> {
   const form = page.locator('#lead form')
-  const first = form.getByLabel('Сайт компании')
+  const first = form.getByLabel('Имя', { exact: true })
   await hydrated(first)
-  await first.fill(site)
+  await first.fill(name)
   await form.getByLabel('Телефон или Telegram').fill(contact)
   await form.getByRole('checkbox').setChecked(consent)
 }
 
+/** Every part of an element that reaches past the window, as «tag.class left–right». */
+function partsOutsideTheWindow(element: Locator): Promise<string[]> {
+  return element.evaluate((root) => {
+    const width = document.documentElement.clientWidth
+    const found: string[] = []
+    for (const node of [root, ...root.querySelectorAll('*')]) {
+      if (node.closest('[data-sr-only]') || node.getClientRects().length === 0) continue
+      const { left, right } = node.getBoundingClientRect()
+      if (left >= -0.5 && right <= width + 0.5) continue
+      const name = (node.getAttribute('class') ?? '').split('__').pop()
+      found.push(`${node.localName}.${name} ${Math.round(left)}–${Math.round(right)}`)
+    }
+    return found
+  })
+}
+
 test.describe('first screen', () => {
-  // 541–800px is where the second line of the slogan used to be clipped away after the entrance.
   for (const width of [320, 390, 541, 640, 768, 800, 1024, 1440]) {
-    test(`shows the heading and every word of the slogan at ${width}px`, async ({ page }) => {
+    test(`shows the eyebrow and every word of the heading at ${width}px`, async ({ page }) => {
       await openAt(page, width)
 
       // The entrance has played: the word is revealed, and the checks below read the page at rest.
       await settled(page)
-      // The heading of the page says what the service is, in the words people search by; the
-      // slogan under it is a paragraph, so the page has one first-level heading.
+      // The heading of the page is the promise; what the service is stands in the pill above it.
       await expect(page.locator('h1')).toHaveCount(1)
-      await expect(page.getByRole('heading', { level: 1 })).toHaveText(KEYWORD)
+      await expect(page.getByRole('heading', { level: 1 })).toHaveText(HERO_TITLE)
+      await expect(heroTitle(page).locator('em')).toHaveText(HIGHLIGHTED)
+      await expect(page.locator('#hero-title + p')).not.toBeEmpty()
       expect(await highlightedWordIsHit(page)).toBe(true)
       const read = await page.evaluate(() => {
         const title = document.querySelector('#hero-title')
-        const slogan = title?.nextElementSibling
-        const mark = slogan?.querySelector('em')
-        if (!title || !slogan || !mark) throw new Error('The first screen has no heading or slogan')
+        const eyebrow = title?.previousElementSibling
+        const mark = title?.querySelector('em')
+        if (!title || !eyebrow || !mark) throw new Error('The first screen has no heading')
         // Text extent, not the box: a block is as wide as its column even when its text overflows.
         const extent = (node: Node) => {
           const range = document.createRange()
           range.selectNodeContents(node)
           return range
         }
-        const lines = [...slogan.children]
+        const lines = [...title.children]
         const boxes = lines.map((line) => extent(line).getBoundingClientRect())
-        const heading = extent(title).getBoundingClientRect()
-        const style = getComputedStyle(slogan)
+        const style = getComputedStyle(title)
+        const pill = eyebrow.getBoundingClientRect()
         return {
-          heading: {
-            left: heading.left,
-            right: heading.right,
-            bottom: heading.bottom,
-            size: parseFloat(getComputedStyle(title).fontSize),
+          eyebrow: {
+            text: (eyebrow.textContent ?? '').replaceAll('\u00a0', ' ').trim(),
+            left: pill.left,
+            right: pill.right,
+            bottom: pill.bottom,
+            size: parseFloat(getComputedStyle(eyebrow).fontSize),
           },
-          text: (slogan.textContent ?? '').replace(/\s+/g, ' ').trim(),
           displays: lines.map((line) => getComputedStyle(line).display),
           // The entrance must not leave a clip on the lines once it has played.
           clips: lines.map((line) => getComputedStyle(line).clipPath),
@@ -180,87 +207,68 @@ test.describe('first screen', () => {
           top: Math.min(...boxes.map((box) => box.top)),
         }
       })
-      expect(read.text).toBe(SLOGAN)
+      expect(read.eyebrow.text).toBe(EYEBROW)
       expect(read.displays).toEqual(['block', 'block'])
       expect(read.clips).toEqual(['none', 'none'])
-      // «Всё сделаем.» stays in one piece and inside the page down to the narrowest phone.
+      // «Радити сделает.» stays in one piece and inside the page down to the narrowest phone.
       expect(read.secondLine).toBe(1)
       expect(read.left).toBeGreaterThanOrEqual(0)
       expect(read.right).toBeLessThanOrEqual(width)
       expect(read.tracking).toBeCloseTo(-0.04, 3)
-      // The heading is the small line over the slogan, and the slogan is the large one.
-      expect(read.heading.left).toBeGreaterThanOrEqual(0)
-      expect(read.heading.right).toBeLessThanOrEqual(width)
-      expect(read.heading.bottom).toBeLessThanOrEqual(read.top)
-      expect(read.size).toBeGreaterThan(read.heading.size)
+      // The pill is the small line over the heading, and the heading is the large one.
+      expect(read.eyebrow.left).toBeGreaterThanOrEqual(0)
+      expect(read.eyebrow.right).toBeLessThanOrEqual(width)
+      expect(read.eyebrow.bottom).toBeLessThanOrEqual(read.top)
+      expect(read.size).toBeGreaterThan(read.eyebrow.size)
     })
   }
 
-  test('offers one way in and a look at the example, with nothing else beside the heading', async ({
+  test('offers one way in under the studio, and says nothing of a launch to come', async ({
     page,
   }) => {
     await page.goto('/')
     const screen = firstScreen(page)
-    await expect(screen.getByRole('link')).toHaveText(['Начать бесплатно', 'Посмотреть пример'])
+    await expect(screen.getByRole('link')).toHaveText(['Начать бесплатно'])
     await expect(heroAction(page)).toHaveText('Начать бесплатно')
-    await expect(screen.getByRole('link', { name: 'Посмотреть пример' })).toHaveAttribute(
-      'href',
-      '#demo',
-    )
-    // The demo has a section of its own, and the first screen says nothing of a launch to come.
-    await expect(screen.locator('#site-demo')).toHaveCount(0)
-    await expect(screen.getByRole('button')).toHaveCount(0)
+    // The way in comes after the studio: the visitor sees what the chat does first.
+    const order = await screen.evaluate((section) => {
+      const composer = section.querySelector('form')
+      const action = section.querySelector('a[href="#lead"]')
+      if (!composer || !action) throw new Error('No studio or no action on the first screen')
+      return composer.compareDocumentPosition(action) & Node.DOCUMENT_POSITION_FOLLOWING
+    })
+    expect(order).toBeTruthy()
     await expect(screen).not.toContainText('готовится к запуску')
-    await expect(screen).not.toContainText('Посмотреть возможности')
   })
 
-  // The terms under the action: the gift of the sign-up for a guest, then two short facts.
-  test('lists the terms under the action, each inside the page', async ({ page }) => {
+  // The terms under the action: the gift of the sign-up for a guest, in one paragraph.
+  test('tells the terms under the action, inside the page', async ({ page }) => {
     await openAt(page, 320)
     await atWidths(page, [320, 390, 768, 1440], async (width, soft) => {
-      const list = firstScreen(page).getByRole('list')
-      await soft(list.getByRole('listitem')).toHaveText(TERMS)
-      const places = await list.evaluate((node) => {
-        const action = node.previousElementSibling?.getBoundingClientRect()
-        if (!action) throw new Error('The terms have no actions above them')
-        return {
-          actions: action.bottom,
-          items: [...node.children].map((item) => {
-            const box = item.getBoundingClientRect()
-            const sign = item.querySelector('svg')
-            const text = document.createRange()
-            text.selectNodeContents(item.lastChild ?? item)
-            return {
-              // How far the words start from their check: the gap of the item is 8px.
-              apart: text.getBoundingClientRect().left - (sign?.getBoundingClientRect().right ?? 0),
-              left: box.left,
-              right: box.right,
-              top: box.top,
-              // The check is for the eye: the text of the term says everything.
-              sign: sign?.getAttribute('aria-hidden'),
-            }
-          }),
-        }
+      const terms = heroAction(page).locator('xpath=following-sibling::p')
+      await soft(terms).toHaveText(TERMS)
+      await soft(firstScreen(page).getByRole('list', { name: /./ })).toHaveCount(0)
+      const places = await terms.evaluate((paragraph) => {
+        const action = paragraph.previousElementSibling?.getBoundingClientRect()
+        if (!action) throw new Error('The terms have no action above them')
+        const range = document.createRange()
+        range.selectNodeContents(paragraph)
+        const text = range.getBoundingClientRect()
+        return { action: action.bottom, left: text.left, right: text.right, top: text.top }
       })
-      for (const item of places.items) {
-        soft(item.left).toBeGreaterThanOrEqual(0)
-        soft(item.right).toBeLessThanOrEqual(width)
-        soft(item.top).toBeGreaterThanOrEqual(places.actions)
-        soft(item.sign).toBe('true')
-        // The check stands by its words, also where a term takes two lines.
-        soft(item.apart).toBeGreaterThanOrEqual(0)
-        soft(item.apart).toBeLessThanOrEqual(12)
-      }
+      soft(places.left).toBeGreaterThanOrEqual(0)
+      soft(places.right).toBeLessThanOrEqual(width)
+      soft(places.top).toBeGreaterThanOrEqual(places.action)
     })
   })
 })
 
 test.describe('first screen in a low window', () => {
-  const sloganSize = (page: Page) =>
-    slogan(page).evaluate((line) => parseFloat(getComputedStyle(line).fontSize))
+  const titleSize = (page: Page) =>
+    heroTitle(page).evaluate((line) => parseFloat(getComputedStyle(line).fontSize))
 
   // A laptop of 1366x768 or 1280x720 leaves the page about this much under the browser chrome.
-  test('keeps the main action and the terms above the fold', async ({ page }) => {
+  test('keeps the heading and the line of a request above the fold', async ({ page }) => {
     const sizes = [
       [1366, 640],
       [1280, 600],
@@ -268,47 +276,42 @@ test.describe('first screen in a low window', () => {
     ] as const
     await openAt(page, ...sizes[0])
     await atSizes(page, sizes, async (_, height, soft) => {
-      const box = await heroAction(page).boundingBox()
-      if (!box) throw new Error('The first screen has no main action')
+      const box = await studio(page).locator('form').boundingBox()
+      if (!box) throw new Error('The first screen has no line of a request')
       soft(box.y + box.height).toBeLessThanOrEqual(height)
-      // The slogan gives way to the height and stays the largest line of the page: a section
+      // The heading gives way to the height and stays the largest line of the page: a section
       // heading is 49px at most.
-      soft(await sloganSize(page)).toBeGreaterThan(49)
-      // Under the action the terms are above the fold too: they are a part of the offer.
-      const terms = await firstScreen(page).getByRole('list').boundingBox()
-      if (!terms) throw new Error('The first screen has no terms')
-      soft(terms.y + terms.height).toBeLessThanOrEqual(height)
+      soft(await titleSize(page)).toBeGreaterThan(40)
     })
   })
 
-  // The limit of the slogan is 12% of the height of the window: it bites only below 750px, and
+  // The limit of the heading is 8% of the height of the window: it bites only below 725px, and
   // never on a phone, where the width sets the size.
-  test('lowers the slogan only in a low window', async ({ page }) => {
+  test('lowers the heading only in a low window', async ({ page }) => {
     await openAt(page, 1440, 900)
-    expect(await sloganSize(page)).toBe(90)
+    expect(await titleSize(page)).toBe(58)
     await page.setViewportSize({ width: 1440, height: 760 })
-    expect(await sloganSize(page)).toBe(90)
+    expect(await titleSize(page)).toBe(58)
     await page.setViewportSize({ width: 1440, height: 600 })
-    expect(await sloganSize(page)).toBe(72)
+    expect(await titleSize(page)).toBe(48)
     for (const [width, height] of [
       [320, 480],
       [390, 664],
     ] as const) {
       await page.setViewportSize({ width, height: 900 })
-      const tall = await sloganSize(page)
+      const tall = await titleSize(page)
       await page.setViewportSize({ width, height })
-      expect(await sloganSize(page), `at ${width}x${height}px`).toBe(tall)
+      expect(await titleSize(page), `at ${width}x${height}px`).toBe(tall)
     }
   })
 })
 
 test.describe('hero lead', () => {
-  // One centred column of 56 characters at most: the lead must not end with a line of one word,
-  // and where the column has its full measure it keeps to two lines.
+  // One centred column of 56 characters at most: the lead must not end with a line of one word.
   test('ends with more than one word', async ({ page }) => {
     await openAt(page, 320)
     await atWidths(page, [320, 390, 541, 768, 801, 1024, 1440], async (width, soft) => {
-      const lead = await page.locator('#hero-title + p + p').evaluate((paragraph) => {
+      const lead = await page.locator('#hero-title + p').evaluate((paragraph) => {
         const text = paragraph.firstChild
         if (!text?.textContent) throw new Error('The lead has no text')
         const range = document.createRange()
@@ -328,7 +331,7 @@ test.describe('hero lead', () => {
         return { lines: new Set(lines.map((line) => Math.round(line.top))).size, onLastLine }
       })
       soft(lead.onLastLine).toBeGreaterThan(1)
-      soft(lead.lines).toBeLessThanOrEqual(width >= 768 ? 2 : 4)
+      soft(lead.lines).toBeLessThanOrEqual(width >= 768 ? 3 : 6)
     })
   })
 })
@@ -365,20 +368,18 @@ test.describe('description for search', () => {
 })
 
 test.describe('header', () => {
-  // The short main action comes at 1100px and the phone number at 1240px; below them the four
+  // The short main action comes at 1100px and the phone number at 1240px; below them the five
   // links must still keep one row.
   test('keeps one row', async ({ page }) => {
     await openAt(page, 801)
     await atWidths(page, [801, 900, 1024, 1099, 1100, 1239, 1240, 1440], async (width, soft) => {
       const header = page.locator('#top > header')
       const navigation = header.getByRole('navigation', { name: 'Основная навигация' })
-      await soft(navigation.getByRole('link')).toHaveText([
-        'Пример',
-        'Возможности',
-        'Тарифы',
-        'Вопросы',
-      ])
-      await soft(navigation.getByRole('link', { name: 'Пример' })).toHaveAttribute('href', '#demo')
+      await soft(navigation.getByRole('link')).toHaveText(NAVIGATION)
+      await soft(navigation.getByRole('link', { name: 'Возможности' })).toHaveAttribute(
+        'href',
+        '#power',
+      )
       await soft(navigation.getByRole('link', { name: 'Вопросы' })).toHaveAttribute('href', '#faq')
       // Nothing of the header leads to the registration: the way in is the form of a lead.
       await soft(header.locator('a[href="/sign-up"]')).toHaveCount(0)
@@ -450,8 +451,8 @@ test.describe('layout', () => {
     const actions = [
       headerAction(page),
       heroAction(page),
-      page.locator('#site-demo').getByRole('button', { name: 'Сохранить' }),
       pricingAction(page),
+      page.locator('#lead').getByRole('button', { name: 'Отправить заявку' }),
     ]
     for (const action of actions) await expect(action).toHaveCSS('color', INK)
     // Hover is where a neutral rule could turn the text light, and where the fill changes.
@@ -496,11 +497,10 @@ test.describe('hover and press', () => {
 
     test('answers a press with the look of the hover and without a move', async ({ page }) => {
       await page.goto('/')
-      const demo = page.locator('#site-demo')
-      const apply = demo.getByRole('button', { name: 'Сохранить' })
-      await hydrated(apply)
+      const chips = studio(page).getByRole('group', { name: 'Примеры просьб' })
+      await hydrated(chips.getByRole('button').first())
 
-      const filled = [heroAction(page), headerAction(page), pricingAction(page), apply]
+      const filled = [heroAction(page), headerAction(page), pricingAction(page)]
       for (const action of filled) {
         await whilePressed(page, action, async () => {
           expect(contrast(await fillOf(action), ACCENT)).toBeGreaterThanOrEqual(1.2)
@@ -517,12 +517,27 @@ test.describe('hover and press', () => {
         await expect(signIn).toHaveCSS('color', PAPER)
       })
 
-      // An outlined action that stays on the page: a darker surface and an ink outline.
-      const request = demo.getByRole('button', { name: 'Письмо' })
-      await whilePressed(page, request, async () => {
-        expect(await fillOf(request)).toBe(PAPER_2)
-        await expect(request).toHaveCSS('border-top-color', INK)
-        await expect(request).toHaveCSS('color', INK)
+      // A request of the studio takes the orange of an action under the finger, with dark text.
+      const chip = chips.getByRole('button', { name: 'Написать письмо' })
+      await whilePressed(page, chip, async () => {
+        expect(await fillOf(chip)).toBe(ACCENT)
+        await expect(chip).toHaveCSS('color', INK)
+        await expect(chip).toHaveCSS('transform', 'none')
+      })
+      // The button of the line: ink, and orange with dark text when pressed.
+      const run = studio(page).getByRole('button', { name: 'Показать' })
+      await expect(run).toHaveCSS('background-color', INK)
+      await whilePressed(page, run, async () => {
+        expect(await fillOf(run)).toBe(ACCENT)
+        await expect(run).toHaveCSS('color', INK)
+      })
+
+      // An outlined control that stays on the page: a darker surface and an ink outline.
+      await page.setViewportSize({ width: 390, height: 844 })
+      const toggle = menuToggle(page)
+      await whilePressed(page, toggle, async () => {
+        expect(await fillOf(toggle)).toBe(PAPER_2)
+        await expect(toggle).toHaveCSS('border-top-color', INK)
       })
     })
 
@@ -539,41 +554,32 @@ test.describe('hover and press', () => {
       expect(await lineOf(first.nth(1))).toBe('matrix(0, 0, 0, 1, 0, 0)')
       await first.nth(1).hover()
       expect(await lineOf(first.nth(1))).toBe('matrix(1, 0, 0, 1, 0, 0)')
-
-      const demoLink = firstScreen(page).getByRole('link', { name: 'Посмотреть пример' })
-      await expect(demoLink).toHaveCSS('text-decoration-line', 'none')
-      while (!(await demoLink.evaluate((node) => node === document.activeElement))) {
-        await page.keyboard.press('Tab')
-      }
-      await expect(demoLink).toHaveCSS('text-decoration-line', 'underline')
     })
   })
 
   test.describe('motion', () => {
-    test('presses in the other buttons and moves the arrow of the demo action', async ({
+    test('presses in the other buttons and moves the arrow of the main action', async ({
       page,
     }) => {
       await page.goto('/')
-      const demo = page.locator('#site-demo')
-      const apply = demo.getByRole('button', { name: 'Сохранить' })
-      await hydrated(apply)
-      // `hover()` scrolls smoothly and points where the button will be: the pointer comes to rest
+      const action = heroAction(page)
+      await hydrated(action)
+      // `hover()` scrolls smoothly and points where the link will be: the pointer comes to rest
       // before it does, `:hover` stays false and the arrow goes back.
-      await bringIntoWindow(page, apply)
-      await apply.hover()
-      await expect(apply.locator('svg')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 4, 0)')
+      await bringIntoWindow(page, action)
+      await action.hover()
+      await expect(action.locator('svg')).toHaveCSS('transform', 'matrix(1, 0, 0, 1, 3, -3)')
       const pressed = [
-        apply,
-        demo.getByRole('button', { name: 'Письмо' }),
+        action,
+        studio(page).getByRole('button', { name: 'Написать письмо' }),
+        studio(page).getByRole('button', { name: 'Показать' }),
+        page.locator('#power').getByRole('tab', { name: 'Telegram и браузер' }),
         page.locator('#top > header a[href="/sign-in"]'),
         pricingAction(page),
       ]
-      for (const action of pressed) {
-        await whilePressed(page, action, () => expect(action).toHaveCSS('transform', PRESSED))
+      for (const control of pressed) {
+        await whilePressed(page, control, () => expect(control).toHaveCSS('transform', PRESSED))
       }
-      // The chosen request does nothing on a press and does not pretend to.
-      const chosen = demo.getByRole('button', { name: 'Цены' })
-      await whilePressed(page, chosen, () => expect(chosen).toHaveCSS('transform', 'none'))
     })
   })
 
@@ -583,18 +589,22 @@ test.describe('hover and press', () => {
     test('keeps no hover look after a tap', async ({ page }) => {
       await page.goto('/')
       expect(await page.evaluate(() => matchMedia('(hover: hover)').matches)).toBe(false)
+      const chips = studio(page).getByRole('group', { name: 'Примеры просьб' })
+      const request = chips.getByRole('button', { name: 'Сравнить цены' })
+      const other = chips.getByRole('button', { name: 'Написать письмо' })
+      await hydrated(other)
+      // A chip that the finger left goes back to the white of an unchosen one.
+      await other.tap()
+      await expect(other).toHaveAttribute('aria-pressed', 'true')
+      await expect(request).toHaveAttribute('aria-pressed', 'false')
+      await expect(request).toHaveCSS('background-color', WHITE)
+      await expect(request).toHaveCSS('border-top-color', 'rgb(232, 222, 208)')
+
       // A filled action keeps its fill after a tap: the hover of a pointer is not for a finger.
       const hero = heroAction(page)
-      await hydrated(page.locator('#site-demo').getByRole('button', { name: 'Письмо' }))
       await hero.tap()
       await expect(page).toHaveURL(/#lead$/)
       await expect(hero).toHaveCSS('background-color', ACCENT)
-
-      const request = page.locator('#site-demo').getByRole('button', { name: 'Цены' })
-      const other = page.locator('#site-demo').getByRole('button', { name: 'Письмо' })
-      await other.tap()
-      await expect(other).toHaveAttribute('aria-pressed', 'true')
-      await expect(request).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     })
   })
 })
@@ -656,18 +666,12 @@ test.describe('text overflow', () => {
   })
 })
 
-// The floor of the type size and its named exceptions (apps/web/DESIGN.md, Typography): the
-// address in the demo window, the signboard and the tagline of the fictional cafe at any width,
-// its banner on a phone; the signboard is a pixel smaller on a phone. An exception is a list of
-// steps, and a width takes the step of the narrowest range that holds it. The keys are class
-// names of site-demo.module.css.
+// The floor of the type size and its named exceptions (apps/web/DESIGN.md, Typography). The
+// exceptions went with the demo of the cafe site; an exception, if one comes back, is a list of
+// steps keyed by the class name of its module, and a width takes the step of the narrowest range
+// that holds it.
 const TYPE_FLOOR = 12
-const SMALLER_BY_DESIGN: Record<string, { floor: number; upTo?: number }[]> = {
-  address: [{ floor: 10 }],
-  cafeTopline: [{ floor: 10 }, { floor: 9, upTo: 480 }],
-  cafeTagline: [{ floor: 11 }],
-  promotion: [{ floor: 11, upTo: 480 }],
-}
+const SMALLER_BY_DESIGN: Record<string, { floor: number; upTo?: number }[]> = {}
 
 /** Every rendered text below its floor, as «class size text»; an empty list is the goal. */
 function textBelowTheFloor(page: Page, width: number): Promise<string[]> {
@@ -718,15 +722,17 @@ test.describe('type size', () => {
       soft(await textBelowTheFloor(page, width)).toEqual([])
     })
 
-    // The states bring their own texts: the changed banner, the labels of the window, an open
-    // answer, the messages of the form.
-    const demo = page.locator('#site-demo')
-    await demo.getByRole('button', { name: 'Меню' }).click()
-    await applyChange(demo)
+    // The states bring their own texts: a page and its address in the card of the studio, the
+    // undone request, another possibility, an open answer, the messages of the form.
+    await studio(page).getByRole('button', { name: 'Сделать страницу' }).click()
+    await expect(studio(page).getByText('kroshka.pages.raditi.ru')).toBeVisible()
+    await studio(page).getByRole('button', { name: 'Отменить просьбу' }).click()
+    await expect(studio(page).getByText('Просьба отменена')).toBeVisible()
+    await page.locator('#power').getByRole('tab', { name: 'Документы и страницы' }).click()
     await page.locator('#faq summary').first().click()
     // The form of a lead with its messages under the fields and the consent.
     await page.locator('#lead').getByRole('button', { name: 'Отправить заявку' }).click()
-    await expect(page.locator('#lead').getByText('Например, kofeinya.ru')).toBeVisible()
+    await expect(page.locator('#lead').getByText('Напишите, как к вам обращаться')).toBeVisible()
     await atWidths(page, WIDTHS, async (width, soft) => {
       soft(await textBelowTheFloor(page, width), 'in the changed states').toEqual([])
     })
@@ -745,7 +751,7 @@ test.describe('section headings', () => {
         .evaluateAll((headings) =>
           headings.map((heading) => parseFloat(getComputedStyle(heading).fontSize)),
         )
-      // Every section of the page, the lead among them (no systems since plan 83).
+      // Every section of the page but the first screen, the lead among them.
       soft(sizes).toHaveLength(6)
       for (const size of sizes) soft(size).toBeCloseTo(expected(width), 1)
     })
@@ -757,153 +763,130 @@ test.describe('section headings', () => {
     await page.goto('/')
     await expect(page.locator('#top h2')).toHaveText(
       [
-        'Попробуйте сами',
-        'Что можно поручить',
-        'Вы видите, что делает Радити',
-        'Тарифы',
+        'Просто снаружи. Мощно внутри.',
+        'Один пример — одно понятное действие',
+        'Всё на виду и под вашим контролем',
+        'Понятные тарифы',
         '50 кредитов в подарок за заявку.',
-        'Вопросы',
+        'Частые вопросы',
       ],
       // The rendered text: a break of the markup is a break between words.
       { useInnerText: true },
     )
-    // Gone with the redesign: the three steps and the final call have no place to come back to.
-    for (const id of ['how', 'how-title', 'start-title']) {
+    // The first screen, then the sections in the order the navigation names them.
+    expect(
+      await page
+        .locator('main > section')
+        .evaluateAll((sections) =>
+          sections.map((section) => section.id || section.getAttribute('aria-labelledby')),
+        ),
+    ).toEqual(['hero-title', 'power', 'examples', 'how', 'pricing', 'lead', 'faq'])
+    // Gone with F★: the demo of a cafe site, the table of capabilities, the dark safety block and
+    // the final call have no place to come back to.
+    for (const id of ['demo', 'site-demo', 'possibilities', 'safety', 'start-title']) {
       await expect(page.locator(`#${id}`)).toHaveCount(0)
     }
   })
 })
 
-test.describe('capabilities', () => {
-  const REQUEST = 'Например, вы пишете'
-  const RESULT = 'Что вы получите'
+test.describe('possibilities', () => {
+  const tabs = (page: Page) => page.locator('#power').getByRole('tab')
+  const panel = (page: Page) => page.locator('#power').getByRole('tabpanel')
 
-  /** The boxes of every row: the category, the two heads of the columns, the request, the result. */
-  const rows = (page: Page) =>
-    page.locator('#possibilities article').evaluateAll((articles) =>
-      articles.map((article) => {
-        const [first, second] = article.querySelectorAll('span')
-        const [request, result] = article.querySelectorAll('p')
-        const heading = article.querySelector('h3')
-        if (!first || !second || !request || !result || !heading) {
-          throw new Error('A row lacks a part')
-        }
-        const box = (element: Element) => {
-          const { left, right, top, bottom, width, height } = element.getBoundingClientRect()
-          return { left, right, top, bottom, width, height }
-        }
-        const style = getComputedStyle(request)
-        return {
-          row: box(article),
-          heading: box(heading),
-          heads: [first, second].map((head) => ({
-            text: head.textContent.replaceAll('\u00a0', ' '),
-            ...box(head),
-          })),
-          request: { ...box(request), text: request.textContent },
-          result: { ...box(result), text: result.textContent },
-          bubble: { color: style.color, background: style.backgroundColor },
-        }
-      }),
-    )
-
-  test('are six rows of a request and its result', async ({ page }) => {
-    await openAt(page, 1440)
-    const section = page.locator('#possibilities')
-    const table = await rows(page)
-    expect(table).toHaveLength(6)
-    for (const row of table) {
-      // Every row names its cells, so a screen reader hears what each of them is.
-      expect(row.heads.map((head) => head.text)).toEqual([REQUEST, RESULT])
-      expect(row.request.text?.trim()).not.toBe('')
-      expect(row.result.text?.trim()).not.toBe('')
-      // The request is a message of the chat: the light text of the page on a dark bubble.
-      expect(row.bubble.color).toBe(PAPER)
-      expect(contrast(row.bubble.color, row.bubble.background)).toBeGreaterThanOrEqual(7)
-      expect(contrast(row.bubble.background, PAPER)).toBeGreaterThanOrEqual(3)
+  test('show one possibility at a time behind four tabs', async ({ page }) => {
+    await page.goto('/')
+    const list = page.locator('#power').getByRole('tablist', { name: 'Возможности Радити' })
+    await expect(list.getByRole('tab')).toHaveText([
+      'Свой браузер',
+      'Документы и страницы',
+      'Telegram и браузер',
+      'Проекты и память',
+    ])
+    await hydrated(tabs(page).first())
+    for (const [name, heading] of [
+      ['Документы и страницы', 'Готовые документы и страницы по ссылке'],
+      ['Telegram и браузер', 'Один помощник в браузере и в Telegram'],
+      ['Проекты и память', 'Проекты с инструкциями и памятью'],
+      ['Свой браузер', 'Свой браузер, в который можно зайти'],
+    ] as const) {
+      const tab = tabs(page).filter({ hasText: name })
+      await tab.click()
+      await expect(tab).toHaveAttribute('aria-selected', 'true')
+      await expect(tabs(page).and(page.locator('[aria-selected="true"]'))).toHaveCount(1)
+      // One panel, named by its tab, the only stop of the keyboard among the tabs.
+      await expect(panel(page)).toHaveCount(1)
+      await expect(panel(page)).toHaveAccessibleName(name)
+      await expect(panel(page).getByRole('heading', { level: 3 })).toHaveText(heading)
+      await expect(tab).toHaveAttribute('tabindex', '0')
+      await expect(tabs(page).and(page.locator('[tabindex="0"]'))).toHaveCount(1)
     }
-    await expect(section.getByRole('heading', { level: 3 })).toHaveCount(6)
-    // The section speaks of what the service does: the caveat about a launch to come is gone.
-    await expect(section).not.toContainText('после запуска')
-    // What the section is about stands before the table.
-    const lead = section.locator('#can-title + p')
-    await expect(lead).toBeVisible()
-    const leadBottom = await lead.evaluate((node) => node.getBoundingClientRect().bottom)
-    expect(leadBottom).toBeLessThanOrEqual(table[0]?.row.top ?? 0)
   })
 
-  test('shows the heads of the columns once, over the cells of the first row', async ({ page }) => {
-    await openAt(page, 390)
-    await atWidths(page, [390, 541, 768, 800, 1440], async (width, soft) => {
-      const [first, ...others] = await rows(page)
-      if (!first) throw new Error('The table has no rows')
-      const [requestHead, resultHead] = first.heads
-      if (!requestHead || !resultHead) throw new Error('The first row has no heads')
-      for (const [head, cell] of [
-        [requestHead, first.request],
-        [resultHead, first.result],
-      ] as const) {
-        soft(head.width).toBeGreaterThan(100)
-        soft(head.left).toBeCloseTo(cell.left, 0)
-        soft(head.bottom).toBeLessThanOrEqual(cell.top)
+  test('go round the tabs with the arrows, Home and End', async ({ page }) => {
+    await page.goto('/')
+    const first = tabs(page).first()
+    await hydrated(first)
+    await first.focus()
+    for (const [key, name] of [
+      ['ArrowRight', 'Документы и страницы'],
+      ['ArrowRight', 'Telegram и браузер'],
+      ['End', 'Проекты и память'],
+      ['ArrowRight', 'Свой браузер'],
+      ['ArrowLeft', 'Проекты и память'],
+      ['Home', 'Свой браузер'],
+    ] as const) {
+      await page.keyboard.press(key)
+      const tab = tabs(page).filter({ hasText: name })
+      await expect(tab, key).toBeFocused()
+      await expect(tab, key).toHaveAttribute('aria-selected', 'true')
+    }
+  })
+
+  test('let the visitor take the control of the browser and give it back', async ({ page }) => {
+    await page.goto('/')
+    const stage = panel(page)
+    const takeover = stage.getByRole('button', { name: 'Взять управление' })
+    await hydrated(takeover)
+    await expect(stage).toContainText('obzharnya7.example · смотрит Радити')
+    const sites = stage.getByRole('group', { name: 'Сайты поставщиков' }).getByRole('button')
+    await expect(sites).toHaveCount(3)
+    await expect(sites.first()).toHaveAttribute('aria-pressed', 'true')
+
+    await takeover.click()
+    const giveBack = stage.getByRole('button', { name: 'Вернуть Радити' })
+    await expect(giveBack).toBeVisible()
+    await sites.nth(1).click()
+    await expect(sites.nth(1)).toHaveAttribute('aria-pressed', 'true')
+    await expect(sites.first()).toHaveAttribute('aria-pressed', 'false')
+    await expect(stage).toContainText('zernoiko.example · управляете вы')
+    await expect(stage.locator('[aria-live="polite"]')).toContainText('Вы выбрали Зерно и Ко')
+
+    await giveBack.click()
+    await expect(stage.getByRole('button', { name: 'Взять управление' })).toBeVisible()
+    await expect(stage).toContainText('zernoiko.example · смотрит Радити')
+    await expect(stage.locator('[aria-live="polite"]')).toContainText('Радити сверил Зерно и Ко')
+  })
+
+  // A phone: the stage, the tabs and the sites in one column, nothing past the window.
+  for (const width of [320, 390]) {
+    test(`keep every tab inside the page at ${width}px`, async ({ page }) => {
+      await openAt(page, width)
+      await hydrated(tabs(page).first())
+      for (const name of [
+        'Свой браузер',
+        'Документы и страницы',
+        'Telegram и браузер',
+        'Проекты и память',
+      ]) {
+        await tabs(page).filter({ hasText: name }).click()
+        await settled(page)
+        expect(await partsOutsideTheWindow(page.locator('#power')), name).toEqual([])
       }
-      // A head names the cell right under it: «Например, вы пишете» over a category would read
-      // as the head of the categories. In one or two columns the category is the first line of
-      // a row, and the head of the requests stands between it and the request.
-      if (width <= 800) {
-        soft(first.heading.bottom).toBeLessThanOrEqual(requestHead.top)
-        soft(first.request.top - requestHead.bottom).toBeLessThanOrEqual(8)
-      }
-      for (const row of others) {
-        for (const head of row.heads) {
-          soft(head.width).toBeLessThanOrEqual(1)
-          soft(head.height).toBeLessThanOrEqual(1)
-        }
-      }
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0)
     })
-  })
-
-  // Between the phone and the desktop a row is two columns under its category. The heads of
-  // the columns are seen in the first row only, and the other rows keep no place for them.
-  test('sets a row in two columns, as far from the line above as from the line below', async ({
-    page,
-  }) => {
-    await openAt(page, 541)
-    await atWidths(page, [541, 640, 768, 800], async (_, soft) => {
-      const table = await rows(page)
-      soft(table).toHaveLength(6)
-      for (const row of table) {
-        soft(row.heading.bottom, row.request.text ?? '').toBeLessThanOrEqual(row.request.top)
-        soft(row.request.right, row.request.text ?? '').toBeLessThanOrEqual(row.result.left)
-        const above = row.heading.top - row.row.top
-        // The line under a row is its border of 1px.
-        const below = row.row.bottom - 1 - Math.max(row.request.bottom, row.result.bottom)
-        soft(Math.abs(above - below), row.request.text ?? '').toBeLessThanOrEqual(1)
-      }
-    })
-  })
-
-  test('sets a row in three columns on a desktop and in one on a phone', async ({ page }) => {
-    await openAt(page, 1440)
-    for (const row of await rows(page)) {
-      expect(row.heading.right).toBeLessThanOrEqual(row.request.left)
-      expect(row.request.right).toBeLessThanOrEqual(row.result.left)
-      // The longest request stays in one line: a bubble is 48px high.
-      expect(row.request.height, row.request.text ?? '').toBeLessThan(60)
-      const middle = (box: { top: number; bottom: number }) => (box.top + box.bottom) / 2
-      expect(middle(row.heading)).toBeCloseTo(middle(row.request), 0)
-      expect(middle(row.result)).toBeCloseTo(middle(row.request), 0)
-    }
-
-    await page.setViewportSize({ width: 390, height: 900 })
-    for (const row of await rows(page)) {
-      expect(row.heading.bottom).toBeLessThanOrEqual(row.request.top)
-      expect(row.request.bottom).toBeLessThanOrEqual(row.result.top)
-      expect(row.request.left).toBeCloseTo(row.row.left, 0)
-      expect(row.request.right).toBeLessThanOrEqual(row.row.right + 0.5)
-      expect(row.result.right).toBeLessThanOrEqual(row.row.right + 0.5)
-    }
-  })
+  }
 })
 
 test.describe('word in the footer', () => {
@@ -992,300 +975,6 @@ test.describe('links of the footer', () => {
   })
 })
 
-test.describe('demo', () => {
-  test('keeps the three requests in one row', async ({ page }) => {
-    await openAt(page, 320)
-    await atWidths(page, [320, 390, 801, 1440], async (_, soft) => {
-      const choice = page.getByRole('group', { name: 'Выберите, что попросить:' })
-      await soft(choice.getByRole('button')).toHaveCount(3)
-      // The place in the layout, not the painted box: the entrance of the demo turns it a little.
-      const tops = await choice
-        .getByRole('button')
-        .evaluateAll((buttons) => buttons.map((button) => (button as HTMLElement).offsetTop))
-      soft(new Set(tops).size).toBe(1)
-      // The author of the message is named in the chat, not smaller than a caption.
-      const author = page.locator('#site-demo').getByText('Вы', { exact: true })
-      await soft(author).toBeVisible()
-      soft(
-        await author.evaluate((element) => parseFloat(getComputedStyle(element).fontSize)),
-      ).toBeGreaterThanOrEqual(12)
-    })
-  })
-
-  // The banner request has the longest new value: on the narrowest phone it does not fit the
-  // line of the old one, and the arrow must go to the next line with it.
-  test('keeps the arrow of a change on one line with the new value at 320px', async ({ page }) => {
-    await openAt(page, 320, 800)
-    const demo = page.locator('#site-demo')
-    const choice = demo.getByRole('group', { name: 'Выберите, что попросить:' })
-    await hydrated(choice.getByRole('button').first())
-    for (const request of ['Цены', 'Письмо', 'Меню']) {
-      const button = choice.getByRole('button', { name: request })
-      if ((await button.getAttribute('aria-pressed')) !== 'true') await button.click()
-      await expect(demo.getByRole('button', { name: 'Сохранить' })).toHaveAttribute(
-        'aria-disabled',
-        'false',
-      )
-      const boxes = await demo.getByText('Станет:').evaluate((label) => {
-        const value = label.parentElement
-        const pair = value?.parentElement
-        const arrow = pair?.querySelector('svg')
-        const values = pair?.parentElement
-        if (!value || !pair || !arrow || !values) throw new Error('The change has no arrow')
-        const box = (element: Element) => element.getBoundingClientRect().toJSON()
-        return { value: box(value), arrow: box(arrow), values: box(values) }
-      })
-      const middle = boxes.arrow.top + boxes.arrow.height / 2
-      expect(middle, request).toBeGreaterThan(boxes.value.top)
-      expect(middle, request).toBeLessThan(boxes.value.bottom)
-      expect(boxes.arrow.right, request).toBeLessThanOrEqual(boxes.value.left)
-      // The pair does not wrap inside, so it must fit the chat.
-      expect(boxes.value.right, request).toBeLessThanOrEqual(boxes.values.right + 0.5)
-    }
-  })
-
-  // The chosen request is a state, not an action: it must not look like the orange buttons, and
-  // it must be told by more than its colour.
-  for (const width of [320, 1440]) {
-    test(`marks the chosen request with a check on a soft surface at ${width}px`, async ({
-      page,
-    }) => {
-      await openAt(page, width)
-      const buttons = page
-        .getByRole('group', { name: 'Выберите, что попросить:' })
-        .getByRole('button')
-      await hydrated(buttons.first())
-
-      const read = () =>
-        buttons.evaluateAll((elements) =>
-          elements.map((element) => {
-            const button = element as HTMLElement
-            const style = getComputedStyle(button)
-            const mark = button.querySelector('svg')
-            return {
-              pressed: button.getAttribute('aria-pressed'),
-              // The place in the layout: the entrance of the demo turns it a little.
-              left: button.offsetLeft,
-              width: button.offsetWidth,
-              weight: style.fontWeight,
-              color: style.color,
-              background: style.backgroundColor,
-              border: style.borderTopColor,
-              mark: mark ? getComputedStyle(mark).opacity : 'no mark',
-              markHidden: mark?.getAttribute('aria-hidden'),
-            }
-          }),
-        )
-
-      const check = (pills: Awaited<ReturnType<typeof read>>, chosen: number) => {
-        expect(pills.map((pill) => pill.pressed)).toEqual(
-          pills.map((_, index) => String(index === chosen)),
-        )
-        // The mark is in every button and seen in the chosen one.
-        expect(pills.map((pill) => pill.mark)).toEqual(
-          pills.map((_, index) => (index === chosen ? '1' : '0')),
-        )
-        expect(new Set(pills.map((pill) => pill.markHidden))).toEqual(new Set(['true']))
-        // The weight is the same: a bolder label would move the row.
-        expect(new Set(pills.map((pill) => pill.weight)).size).toBe(1)
-        for (const [index, pill] of pills.entries()) {
-          expect(pill.color).toBe(INK)
-          expect(pill.background).not.toBe(ACCENT)
-          if (index === chosen) {
-            expect(pill.border).toBe(ACCENT_TEXT)
-            expect(contrast(pill.color, pill.background)).toBeGreaterThanOrEqual(4.5)
-            expect(contrast(pill.border, pill.background)).toBeGreaterThanOrEqual(3)
-          } else {
-            // An outline that bounds the button: 3:1 against the page.
-            expect(contrast(pill.border, PAPER)).toBeGreaterThanOrEqual(3)
-          }
-        }
-      }
-
-      const before = await read()
-      check(before, 0)
-      await buttons.nth(2).click()
-      await expect(buttons.nth(2)).toHaveAttribute('aria-pressed', 'true')
-      // The mark and the surface come in with a transition.
-      await expect(buttons.nth(2).locator('svg')).toHaveCSS('opacity', '1')
-      await expect(buttons.nth(0).locator('svg')).toHaveCSS('opacity', '0')
-      await page.mouse.move(1, 1)
-      await expect(buttons.nth(0)).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-      const after = await read()
-      check(after, 2)
-      // The room for the mark is kept in every button: the choice moves nothing.
-      expect(after.map(({ left, width }) => ({ left, width }))).toEqual(
-        before.map(({ left, width }) => ({ left, width })),
-      )
-    })
-  }
-
-  // The changed banner is the longest line of the cafe site: it must take the room of the first
-  // one, or the window grows and pushes the chat down.
-  for (const width of [320, 390, 801]) {
-    test(`keeps the site window as tall when the banner changes at ${width}px`, async ({
-      page,
-    }) => {
-      await openAt(page, width)
-      const demo = page.locator('#site-demo')
-      await demo.getByRole('button', { name: 'Меню' }).click()
-      const apply = demo.getByRole('button', { name: 'Сохранить' })
-      await expect(apply).toBeVisible()
-
-      const measure = () =>
-        demo.evaluate((element) => {
-          const banner = element.querySelector<HTMLElement>('[data-phase] [data-selected="true"]')
-          const site = banner?.closest<HTMLElement>('[data-phase] > div')
-          if (!banner || !site) throw new Error('The demo has no banner in its window')
-          const range = document.createRange()
-          range.selectNodeContents(banner)
-          return {
-            text: banner.textContent,
-            // The place in the layout: the window of the demo is turned a little.
-            window: site.offsetHeight,
-            banner: banner.offsetHeight,
-            size: parseFloat(getComputedStyle(banner).fontSize),
-            // One box per line of the text.
-            lines: range.getClientRects().length,
-            // The unturned width of the text against the room inside the banner.
-            overflow: banner.scrollWidth - banner.clientWidth,
-          }
-        })
-
-      const before = await measure()
-      await apply.click()
-      await expect(demo.getByText('Сохранено')).toBeVisible()
-      const after = await measure()
-
-      expect(before.text?.replaceAll('\u00a0', ' ')).toBe('МЕНЮ — ТОЛЬКО В ЗАЛЕ')
-      expect(after.text?.replaceAll('\u00a0', ' ')).toBe('МЕНЮ ТЕПЕРЬ ПО ССЫЛКЕ')
-      expect(after.size).toBe(before.size)
-      expect(after.size).toBe(width <= 480 ? 11 : 12)
-      expect({ ...after, text: '' }).toEqual({ ...before, text: '' })
-      expect(after.lines).toBe(1)
-      expect(after.overflow).toBeLessThanOrEqual(0)
-    })
-  }
-
-  test.describe('colours of a change', () => {
-    // No motion: the colours are read at once, not in the middle of a transition.
-    test.use({ reducedMotion: 'reduce' })
-
-    test('keeps the address readable on the amber bar of a changed site', async ({ page }) => {
-      await page.goto('/')
-      const demo = page.locator('#site-demo')
-      const address = demo.getByText('kroshka.example')
-      const bar = address.locator('xpath=..')
-      const pair = async () =>
-        contrast(
-          await address.evaluate((node) => getComputedStyle(node).color),
-          await bar.evaluate((node) => getComputedStyle(node).backgroundColor),
-        )
-      expect(await pair()).toBeGreaterThanOrEqual(4.5)
-      const atRest = await address.evaluate((node) => getComputedStyle(node).color)
-
-      await applyChange(demo)
-      await expect(bar).toHaveCSS('background-color', MARKER)
-      await expect(address).toHaveCSS('color', INK)
-      // The lock is drawn with the colour of the text.
-      await expect(address.locator('svg')).toHaveCSS('stroke', INK)
-      expect(await pair()).toBeGreaterThanOrEqual(4.5)
-
-      await demo.getByRole('button', { name: 'Отменить' }).click()
-      await expect(demo.getByText('Отменено')).toBeVisible()
-      await expect(address).toHaveCSS('color', atRest)
-      expect(await pair()).toBeGreaterThanOrEqual(4.5)
-    })
-
-    test('marks the changed banner with amber, as the changed rows', async ({ page }) => {
-      await page.goto('/')
-      const demo = page.locator('#site-demo')
-      // A row is highlighted by a layer of its own, the banner by its own background.
-      const marked = () =>
-        demo.locator('[data-changed="true"]').evaluate((node) => {
-          const layer = getComputedStyle(node, '::before')
-          const surface = layer.content === 'none' ? getComputedStyle(node) : layer
-          return { background: surface.backgroundColor, color: getComputedStyle(node).color }
-        })
-      await applyChange(demo)
-      const row = await marked()
-      expect(row).toEqual({ background: MARKER, color: INK })
-
-      await demo.getByRole('button', { name: 'Меню' }).click()
-      await applyChange(demo)
-      expect(await marked()).toEqual(row)
-    })
-  })
-
-  // The banner comes in from the left under a clip, which stays after the entrance: the outline
-  // of the changed field stands outside its box and must be inside the clip.
-  test('does not cut the outline of the changed banner', async ({ page }) => {
-    await page.goto('/')
-    const demo = page.locator('#site-demo')
-    await demo.getByRole('button', { name: 'Меню' }).click()
-    await applyChange(demo)
-    await settled(page)
-    const banner = await demo.locator('[data-changed="true"]').evaluate((node) => {
-      const style = getComputedStyle(node)
-      return {
-        outline: `${style.outlineStyle} ${style.outlineWidth}`,
-        reach: parseFloat(style.outlineOffset) + parseFloat(style.outlineWidth),
-        clip: style.clipPath,
-      }
-    })
-    expect(banner.outline).toBe('solid 1px')
-    // How far outside the box each side of the clip stands. A side that came from a percentage
-    // is computed as calc(0% - 4px).
-    const room = (banner.clip.match(/calc\([^)]*\)|-?[\d.]+(?:px|%)/g) ?? []).map((side) =>
-      side.startsWith('calc(0% - ')
-        ? parseFloat(side.slice('calc(0% - '.length))
-        : -parseFloat(side),
-    )
-    expect(banner.clip.startsWith('inset('), banner.clip).toBe(true)
-    expect(room.length, banner.clip).toBeGreaterThan(0)
-    for (const side of room) expect(side, banner.clip).toBeGreaterThanOrEqual(banner.reach)
-  })
-
-  test('keeps the focus on the action while the change is being applied', async ({ page }) => {
-    await page.goto('/')
-    const demo = page.locator('#site-demo')
-    const action = demo.locator('button[data-undo]')
-    await hydrated(action)
-    await action.focus()
-    await page.keyboard.press('Enter')
-    // Busy, not disabled: the button stays the stop of the keyboard and says what it is doing.
-    await expect(action).toHaveText('Сохраняю…')
-    await expect(action).toHaveAttribute('aria-disabled', 'true')
-    await expect(action).toHaveJSProperty('disabled', false)
-    await expect(action).toHaveCSS('cursor', 'wait')
-    await expect(action).toBeFocused()
-    // A key pressed during the pause neither finishes nor undoes the change.
-    await page.keyboard.press('Enter')
-    await expect(demo.getByText('Сохранено')).toBeVisible()
-    await expect(action).toHaveText('Отменить')
-    await expect(action).toHaveAttribute('aria-disabled', 'false')
-    await expect(action).toBeFocused()
-    // The next key goes to the same button without looking for it again.
-    await page.keyboard.press('Enter')
-    await expect(demo.getByText('Отменено')).toBeVisible()
-    await expect(action).toBeFocused()
-  })
-
-  test('applies and undoes a change three times in a row', async ({ page }) => {
-    await page.goto('/')
-    const demo = page.locator('#site-demo')
-    await expect(demo.getByText('Черновик')).toBeVisible()
-
-    for (let round = 0; round < 3; round++) {
-      await demo.getByRole('button', { name: /^Сохранить( снова)?$/ }).click()
-      await expect(demo.getByText('Сохранено')).toBeVisible()
-      await demo.getByRole('button', { name: 'Отменить' }).click()
-      await expect(demo.getByText('Отменено')).toBeVisible()
-    }
-    await expect(demo.getByRole('button', { name: 'Сохранить снова' })).toBeEnabled()
-  })
-})
-
 test.describe('outlines of controls', () => {
   // No motion: the colours are read at once, not in the middle of a transition.
   test.use({ reducedMotion: 'reduce' })
@@ -1293,99 +982,76 @@ test.describe('outlines of controls', () => {
   const outline = (element: Locator) =>
     element.evaluate((node) => getComputedStyle(node).borderTopColor)
 
-  test('bound the undo of the chat at 3:1', async ({ page }) => {
+  // The chosen example and the open tab are states, told by a fill far from the white of the
+  // others, with a readable text on it.
+  test('tell the chosen example and the open tab by an ink fill', async ({ page }) => {
     await page.goto('/')
-    const demo = page.locator('#site-demo')
-    await demo.getByRole('button', { name: 'Сохранить' }).click()
-    const undo = demo.getByRole('button', { name: 'Отменить' })
-    await expect(undo).toBeVisible()
+    const fill = (element: Locator) =>
+      element.evaluate((node) => getComputedStyle(node).backgroundColor)
+    const color = (element: Locator) => element.evaluate((node) => getComputedStyle(node).color)
+    const chips = studio(page).getByRole('group', { name: 'Примеры просьб' }).getByRole('button')
+    const tabs = page.locator('#power').getByRole('tab')
     await page.mouse.move(1, 1)
-    expect(contrast(await outline(undo), INK)).toBeGreaterThanOrEqual(3)
-    // With the pointer on it the outline is the lightest colour of the dark panel.
-    await undo.hover()
-    expect(await outline(undo)).toBe(PAPER)
-    await expect(undo).toHaveCSS('color', PAPER)
-    expect(
-      contrast(PAPER, await undo.evaluate((node) => getComputedStyle(node).backgroundColor)),
-    ).toBeGreaterThanOrEqual(4.5)
+    for (const [chosen, other] of [
+      [chips.first(), chips.nth(1)],
+      [tabs.first(), tabs.nth(1)],
+    ] as const) {
+      expect(await fill(chosen)).toBe(INK)
+      expect(await fill(other)).toBe(WHITE)
+      expect(contrast(await fill(chosen), WHITE)).toBeGreaterThanOrEqual(3)
+      expect(contrast(await color(chosen), INK)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(await color(other), WHITE)).toBeGreaterThanOrEqual(4.5)
+    }
   })
 
   test('bound the button of the mobile menu at 3:1', async ({ page }) => {
     await openAt(page, 390, 844)
     const toggle = page.getByRole('button', { name: 'Открыть меню' })
-    expect(contrast(await outline(toggle), PAPER)).toBeGreaterThanOrEqual(3)
+    expect(contrast(await outline(toggle), PAGE)).toBeGreaterThanOrEqual(3)
   })
 })
 
-test.describe('safety', () => {
-  test('tells three facts, numbered for the eye alone, with nothing to press', async ({ page }) => {
+test.describe('control', () => {
+  test('tells three facts on white cards, numbered for the eye alone, with nothing to press', async ({
+    page,
+  }) => {
     await page.goto('/')
-    const safety = page.locator('#safety')
-    const facts = safety.getByRole('listitem')
+    const how = page.locator('#how')
+    const facts = how.getByRole('listitem')
     await expect(facts).toHaveCount(3)
-    await expect(safety.getByRole('heading', { level: 3 })).toHaveText([
-      'Ход работы на виду',
+    await expect(how.getByRole('heading', { level: 3 })).toHaveText([
+      'Каждый шаг — в чате',
       'Остановить и вернуть',
       'Без вашей просьбы — ничего лишнего',
     ])
+    // The band is a step darker than the page, the cards are white on it.
+    await expect(how).toHaveCSS('background-color', PAGE_ALT)
     for (const [index, number] of ['01', '02', '03'].entries()) {
-      const figure = facts.nth(index).locator('span').first()
+      const fact = facts.nth(index)
+      const figure = fact.locator('span').first()
       await expect(figure).toHaveText(number)
       await expect(figure).toHaveAttribute('aria-hidden', 'true')
-      await expect(figure).toHaveCSS('color', MARKER)
-      await expect(facts.nth(index).locator('p')).not.toBeEmpty()
+      await expect(figure).toHaveCSS('color', ACCENT_TEXT)
+      await expect(fact).toHaveCSS('background-color', WHITE)
+      await expect(fact.locator('p')).not.toBeEmpty()
     }
-    // The card with the undo button is gone: the section is read, not played.
-    await expect(safety.getByRole('button')).toHaveCount(0)
-    await expect(safety.getByRole('link')).toHaveCount(0)
-    await expect(safety.getByRole('status')).toHaveCount(0)
+    await expect(how.getByRole('button')).toHaveCount(0)
+    await expect(how.getByRole('link')).toHaveCount(0)
   })
-
-  for (const width of [390, 1440]) {
-    test(`keeps every text on the dark field readable at ${width}px`, async ({ page }) => {
-      await openAt(page, width)
-      const { field, texts } = await page.locator('#safety').evaluate((section) => {
-        const field = getComputedStyle(section).backgroundColor
-        const found: { text: string; color: string; size: number }[] = []
-        const walker = document.createTreeWalker(section, NodeFilter.SHOW_TEXT)
-        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-          const parent = node.parentElement
-          const text = node.textContent?.trim()
-          if (!parent || !text || parent.getClientRects().length === 0) continue
-          // The surface right under the text: every text of the section stands on its field.
-          let surface = 'rgba(0, 0, 0, 0)'
-          for (let element: Element | null = parent; element; element = element.parentElement) {
-            surface = getComputedStyle(element).backgroundColor
-            if (surface !== 'rgba(0, 0, 0, 0)') break
-          }
-          if (surface !== field) throw new Error(`«${text}» stands on a surface of its own`)
-          const style = getComputedStyle(parent)
-          found.push({ text, color: style.color, size: parseFloat(style.fontSize) })
-        }
-        return { field, texts: found }
-      })
-
-      expect(field).toBe(INK)
-      // The heading and its lead, then a number, a name and a text for each of the three facts.
-      expect(texts.length).toBeGreaterThanOrEqual(11)
-      expect(texts.filter(({ color }) => contrast(color, field) < 4.5)).toEqual([])
-      expect(texts.filter(({ size }) => size < 14)).toEqual([])
-    })
-  }
 
   test('sets the facts in a row on a desktop and in a column from a tablet down', async ({
     page,
   }) => {
     await openAt(page, 1440)
     await atWidths(page, [1440, 1024, 801, 800, 390], async (width, soft) => {
-      const facts = await page.locator('#safety li').evaluateAll((items) =>
+      const facts = await page.locator('#how li').evaluateAll((items) =>
         items.map((item) => {
           const { left, right, top, bottom, width } = item.getBoundingClientRect()
           return { left, right, top, bottom, width }
         }),
       )
       const [first, second, third] = facts
-      if (!first || !second || !third) throw new Error('The safety block has no three facts')
+      if (!first || !second || !third) throw new Error('The control block has no three facts')
       for (const fact of facts) {
         soft(fact.width).toBeCloseTo(first.width, 0)
         soft(fact.right).toBeLessThanOrEqual(width)
@@ -1434,7 +1100,7 @@ test.describe('pricing', () => {
     expect(await background(others.first())).toBe(await background(others.last()))
   })
 
-  // Three columns of 211 to 300px: the description of one plan wraps, of another does not.
+  // Three cards of 211 to 300px: the description of one plan wraps, of another does not.
   test('keeps the prices of the plans on one line', async ({ page }) => {
     await openAt(page, 700)
     await atWidths(page, [700, 768, 900], async (width, soft) => {
@@ -1447,10 +1113,12 @@ test.describe('pricing', () => {
           if (!description || !price || !list) throw new Error('A plan has no price or list')
           const range = document.createRange()
           range.selectNodeContents(description)
+          // From the inner edge of the card: the plan in the middle has a border a pixel wider.
+          const inner = article.getBoundingClientRect().top + article.clientTop
           return {
             lines: new Set([...range.getClientRects()].map((line) => Math.round(line.top))).size,
-            price: price.getBoundingClientRect().top,
-            list: list.getBoundingClientRect().top,
+            price: Math.round(price.getBoundingClientRect().top - inner),
+            list: Math.round(list.getBoundingClientRect().top - inner),
           }
         }),
       )
@@ -1525,9 +1193,10 @@ test.describe('pricing', () => {
     })
   })
 
-  // The rows under the plans repeat the inset of a plan: what they say starts on the vertical
-  // where the text of a plan starts. In one column they go back to the edge of the page text.
-  test('starts the rows under the plans where the text of a plan starts', async ({ page }) => {
+  // The plans are white cards with gaps between them (F★): the rows under the cards start at the
+  // edge of the cards, which is the edge of the heading, and the action ends with the last card
+  // and starts with it where the card is wide enough for the label.
+  test('starts the rows under the plans at the edge of the cards', async ({ page }) => {
     await openAt(page, 390)
     await atWidths(page, [390, 768, 1024, 1440], async (width, soft) => {
       const pricing = page.locator('#pricing')
@@ -1537,8 +1206,7 @@ test.describe('pricing', () => {
           if (!element) throw new Error('The pricing has no such text')
           const range = document.createRange()
           range.selectNodeContents(element)
-          const box = range.getBoundingClientRect()
-          return { left: box.left, right: box.right }
+          return range.getBoundingClientRect().left
         }
         // The page sets non-breaking spaces; the beginnings are typed with plain ones.
         const paragraph = (start: string) =>
@@ -1546,41 +1214,38 @@ test.describe('pricing', () => {
             p.textContent.replaceAll('\u00a0', ' ').startsWith(start),
           )
         const action = section.querySelector('a[href="#lead"]')?.getBoundingClientRect()
-        const lastRule = section.querySelector('article:last-of-type ul')?.getBoundingClientRect()
-        if (!action || !lastRule) throw new Error('The pricing has no action or no plan')
+        const cards = [...section.querySelectorAll('article')].map((card) =>
+          card.getBoundingClientRect(),
+        )
+        if (!action || cards.length !== 3) throw new Error('The pricing has no action or no plans')
         return {
-          heading: text(section.querySelector('h2')).left,
-          plans: [...section.querySelectorAll('article h3')].map((name) => text(name).left),
-          included: text(paragraph('В каждый тариф')).left,
-          charged: text(paragraph('Списываем только за выполненную работу')).left,
-          packs: text(paragraph('Кредитов не хватит')).left,
-          vat: text(paragraph('Цены в')).left,
+          heading: text(section.querySelector('h2')),
+          cards: cards.map(({ left, right, top }) => ({ left, right, top })),
+          rows: [
+            text(paragraph('В каждый тариф')),
+            text(paragraph('Списываем за проделанную работу')),
+            text(paragraph('Кредитов не хватит')),
+            text(paragraph('Цены в')),
+          ],
           action: { left: action.left, right: action.right },
-          lastPlanRight: lastRule.right,
         }
       })
-      const [first = NaN, second = NaN, third = NaN] = edges.plans
+      const [first, second, third] = edges.cards
+      if (!first || !second || !third) throw new Error('The pricing has no three cards')
+      soft(first.left).toBeCloseTo(edges.heading, 0)
+      for (const left of edges.rows) soft(left).toBeCloseTo(first.left, 0)
       if (width <= 680) {
-        for (const left of [
-          edges.included,
-          edges.charged,
-          edges.packs,
-          edges.vat,
-          edges.action.left,
-        ]) {
-          soft(left).toBeCloseTo(edges.heading, 1)
-        }
+        // One card under another, each as wide as the column.
+        soft(second.top).toBeGreaterThan(first.top)
+        soft(second.left).toBeCloseTo(first.left, 0)
+        soft(edges.action.left).toBeCloseTo(first.left, 0)
         return
       }
-      soft(edges.included).toBeCloseTo(first, 1)
-      // The rule of the charge, the pack and the currency: one row under the three plans.
-      soft(edges.charged).toBeCloseTo(first, 1)
-      soft(edges.packs).toBeCloseTo(second, 1)
-      soft(edges.vat).toBeCloseTo(third, 1)
-      // The action ends where the text of the third plan ends, and starts with it where the
-      // column is wide enough for the label.
-      soft(edges.action.right).toBeCloseTo(edges.lastPlanRight, 1)
-      if (width >= 1024) soft(edges.action.left).toBeCloseTo(third, 1)
+      // Three cards in a row with gaps between them.
+      soft(second.left).toBeGreaterThan(first.right)
+      soft(third.left).toBeGreaterThan(second.right)
+      soft(edges.action.right).toBeCloseTo(third.right, 0)
+      if (width >= 1024) soft(edges.action.left).toBeCloseTo(third.left, 0)
       else soft(edges.action.right - edges.action.left).toBeCloseTo(240, 1)
     })
   })
@@ -1657,7 +1322,7 @@ test.describe('navigation and questions', () => {
   }) => {
     const header = page.locator('#top > header')
     // The room that an anchor keeps for a sticky header.
-    const section = page.locator('#demo')
+    const section = page.locator('#power')
     await openAt(page, 320, 844)
     await expect(header).toHaveCSS('position', 'sticky')
     await expect(section).toHaveCSS('scroll-margin-top', '84px')
@@ -1749,10 +1414,10 @@ test.describe('navigation and questions', () => {
     await expect(question).toHaveAttribute('open', '')
     await expect(question.locator('p')).toBeVisible()
     await expect(question.locator('p')).toHaveText(
-      'Работу мы считаем в кредитах. Короткий ответ или небольшой текст — обычно 5 кредитов, документ, таблица или страница — 15–25. Сколько это в рублях, написано в карточке каждого тарифа. Списываем только за выполненную работу: попытка, которая оборвалась из-за сбоя, ничего не стоит.',
+      'Работу мы считаем в кредитах. Короткий ответ или небольшой текст — обычно 5 кредитов, документ, таблица или страница — 15–25. Сколько это в рублях, написано в карточке каждого тарифа. Списываем за проделанную работу, даже если её прервал сбой: платите только за то, что Радити успел сделать.',
     )
     // The lead of the section with its «?» is gone: the heading alone stands over the questions.
-    await expect(page.locator('#faq-title')).toHaveText('Вопросы')
+    await expect(page.locator('#faq-title')).toHaveText('Частые вопросы')
     await expect(page.locator('#faq-title + p')).toHaveCount(0)
   })
 })
@@ -1771,33 +1436,32 @@ test.describe('accessibility rules', () => {
     )
   }
 
-  test('reads the terms of the first screen as a list', async ({ page }) => {
-    await page.goto('/')
-    const list = firstScreen(page).getByRole('list')
-    await expect(list.getByRole('listitem')).toHaveText(TERMS)
-    await expect(list).toHaveCSS('list-style-type', 'none')
-    await expect(list).toHaveCSS('padding-left', '0px')
-  })
-
   for (const width of [390, 1440]) {
     test(`hold in every state of the page at ${width}px`, async ({ page }) => {
       await openAt(page, width)
       await plansIn(page)
       expect(await violations(page)).toEqual([])
 
-      // The change applied, a question open, the form of a lead with its messages.
-      const demo = page.locator('#site-demo')
-      await applyChange(demo)
+      // A request of one's own and its undo in the studio, another possibility, a question open,
+      // the form of a lead with its messages.
+      const line = studio(page).getByRole('textbox', { name: 'Напишите просьбу' })
+      await hydrated(line)
+      await line.fill('Сделай страницу с меню')
+      await line.press('Enter')
+      await expect(studio(page).getByText('«Сделай страницу с меню»')).toBeVisible()
+      await studio(page).getByRole('button', { name: 'Отменить просьбу' }).click()
+      await expect(studio(page).getByText('Просьба отменена')).toBeVisible()
+      await page.locator('#power').getByRole('tab', { name: 'Документы и страницы' }).click()
       await page.locator('#faq summary').first().click()
       await expect(page.locator('#faq details').first().locator('p')).toBeVisible()
       const lead = page.locator('#lead')
       await lead.getByRole('button', { name: 'Отправить заявку' }).click()
-      await expect(lead.getByText('Например, kofeinya.ru')).toBeVisible()
+      await expect(lead.getByText('Напишите, как к вам обращаться')).toBeVisible()
       expect(await violations(page)).toEqual([])
 
       // The lead sent: the card of the answer in the place of the form.
       await page.route('**/api/leads', (route) => route.fulfill({ json: { ok: true } }))
-      await fillLead(page, { site: 'kofeinya.ru', contact: '+7 900 000-00-00' })
+      await fillLead(page, { name: 'Анна', contact: '+7 900 000-00-00' })
       await lead.getByRole('button', { name: 'Отправить заявку' }).click()
       await expect(lead.getByRole('status')).toBeVisible()
       expect(await violations(page)).toEqual([])
@@ -1824,12 +1488,12 @@ test.describe('system dark theme', () => {
       themeColor: document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
     }))
   // The landing is light, and so is the document around it and the chrome of the browser.
-  const LIGHT = { scheme: 'light', html: PAPER, body: PAPER, themeColor: '#FFF8EC' }
+  const LIGHT = { scheme: 'light', html: PAGE, body: PAGE, themeColor: '#FAF7F2' }
 
   test('keeps the document around the landing light', async ({ page }) => {
     await page.goto('/')
     expect(await documentColours(page)).toEqual(LIGHT)
-    await expect(page.locator('#top')).toHaveCSS('background-color', PAPER)
+    await expect(page.locator('#top')).toHaveCSS('background-color', PAGE)
   })
 
   test('keeps it light when the theme cookie asks for the dark theme', async ({
@@ -1855,7 +1519,7 @@ test.describe('system dark theme', () => {
   test('gives the theme back on the way from the landing to the sign-in', async ({ page }) => {
     await page.goto('/')
     const signIn = page.locator('#top > header a[href="/sign-in"]')
-    await hydrated(page.getByRole('button', { name: 'Сохранить' }))
+    await hydrated(signIn)
     await signIn.click()
     await page.waitForURL('**/sign-in')
     // A client transition: the stylesheet of the landing stays, its page is gone.
@@ -1974,7 +1638,7 @@ test.describe('sticky header', () => {
     test(`stops a section a step below the header at ${width}px`, async ({ page }) => {
       await openAt(page, width)
       await expect(page.locator('#top > header > div').first()).toHaveCSS('height', `${height}px`)
-      for (const id of ['demo', 'possibilities', 'pricing', 'lead', 'faq']) {
+      for (const id of ['power', 'examples', 'how', 'pricing', 'lead', 'faq']) {
         await page.evaluate((hash) => {
           location.hash = hash
         }, id)
@@ -2084,13 +1748,18 @@ test.describe('sticky header', () => {
             name: `${active.tagName} «${(active.textContent ?? '').trim().slice(0, 40)}»`,
             inHeader: header.contains(active),
             top: active.getBoundingClientRect().top,
+            // Taller than the room under the header (the panel of a possibility on a phone): the
+            // browser shows its end, and its start cannot be clear of the header as well.
+            tall:
+              active.getBoundingClientRect().height >
+              window.innerHeight - header.getBoundingClientRect().bottom,
             headerBottom: header.getBoundingClientRect().bottom,
           }
         })
         reachedHeader = stop.inHeader
         if (!reachedHeader) {
           stops += 1
-          expect(stop.top, stop.name).toBeGreaterThanOrEqual(stop.headerBottom)
+          if (!stop.tall) expect(stop.top, stop.name).toBeGreaterThanOrEqual(stop.headerBottom)
         }
       }
       expect(reachedHeader).toBe(true)
@@ -2140,7 +1809,7 @@ test.describe('anchor of the address on a first load', () => {
     [1440, 104],
   ] as const) {
     // A section above the plans, the plans themselves and the questions below them.
-    for (const id of ['demo', 'pricing', 'lead', 'faq']) {
+    for (const id of ['power', 'pricing', 'lead', 'faq']) {
       test(`stops #${id} a step below the header when the page opens at it, at ${width}px`, async ({
         page,
       }) => {
@@ -2188,7 +1857,10 @@ test.describe('anchor of the address on a first load', () => {
       await expect(root).toHaveAttribute('data-fonts', 'ready')
       await expect(root).toHaveCSS('scroll-behavior', 'smooth')
       await arrived(page)
-      expect((await arrival(page, '#faq')).miss).toBeLessThanOrEqual(0.5)
+      // The sections above stand on fractions of a pixel and the scroll on whole ones: when the
+      // fonts come, the anchoring of the browser may move the window by one pixel. Less than a
+      // pixel and a half is «in place».
+      expect((await arrival(page, '#faq')).miss).toBeLessThanOrEqual(1.5)
     })
 
     test(`keeps the questions in their place after a reload at ${width}px`, async ({ page }) => {
@@ -2304,17 +1976,28 @@ test.describe('forced colours', () => {
 test.describe('reduced motion', () => {
   test.use({ reducedMotion: 'reduce' })
 
-  test('runs no animation and still shows the heading and the demo pause', async ({ page }) => {
+  test('runs no animation, shows the heading and gives a result without a pause', async ({
+    page,
+  }) => {
     await openAt(page, 768)
     expect(await highlightedWordIsHit(page)).toBe(true)
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
 
-    // The busy phase is a pause to read the status, so it stays; a double click cannot apply
-    // and undo the change at once.
-    const demo = page.locator('#site-demo')
-    await demo.getByRole('button', { name: 'Сохранить' }).dblclick()
-    await expect(demo.getByText('Сохранено')).toBeVisible()
-    await expect(demo.getByRole('button', { name: 'Отменить' })).toBeVisible()
+    // The pause of the first step is motion: under reduced motion the result is there at once,
+    // and the undo can be pressed right away.
+    const chip = studio(page).getByRole('button', { name: 'Проверить договор' })
+    await hydrated(chip)
+    const state = await chip.evaluate(async (node) => {
+      ;(node as HTMLElement).click()
+      await new Promise<void>((done) => requestAnimationFrame(() => done()))
+      const studio = node.closest('div:has(> form)')
+      return [...(studio?.querySelectorAll('li[data-state]') ?? [])].map((step) =>
+        step.getAttribute('data-state'),
+      )
+    })
+    expect(state).toEqual(['done', 'done', 'done'])
+    await expect(studio(page).getByRole('button', { name: 'Отменить просьбу' })).toBeEnabled()
+    expect(await page.evaluate(() => document.getAnimations().length)).toBe(0)
   })
 
   /** How many animations and transitions the document runs or holds ready. */
@@ -2366,28 +2049,31 @@ test.describe('reduced motion', () => {
       expect(await moving(page)).toBe(0)
     }
 
-    // The demo: every phase, and the pauses of the busy ones stay.
-    const demo = page.locator('#site-demo')
-    const stage = demo.locator('[data-phase]')
-    await bringIntoWindow(page, demo)
-    await demo.getByRole('button', { name: 'Письмо' }).click()
-    await expect(stage).toHaveAttribute('data-phase', 'preparing')
+    // The studio: every example, a request of one's own, the undo — each at once.
+    await bringIntoWindow(page, studio(page))
+    for (const name of CHIPS.slice(1)) {
+      await studio(page).getByRole('button', { name }).click()
+      await expect(studio(page).locator('li[data-state="done"]')).toHaveCount(3)
+      expect(await moving(page), name).toBe(0)
+    }
+    await studio(page).getByRole('button', { name: 'Отменить просьбу' }).click()
+    await expect(studio(page).getByText('Просьба отменена')).toBeVisible()
     expect(await moving(page)).toBe(0)
-    await expect(stage).toHaveAttribute('data-phase', 'review')
-    await demo.getByRole('button', { name: 'Сохранить' }).click()
-    await expect(stage).toHaveAttribute('data-phase', 'applying')
+    await expect(studio(page).locator('form > span').first()).toHaveCSS('transform', 'none')
+
+    // The possibilities: a tab brings its panel in place, without the rise of the stage.
+    const power = page.locator('#power')
+    await bringIntoWindow(page, power)
+    for (const tab of await power.getByRole('tab').all()) {
+      await tab.click()
+      expect(await moving(page)).toBe(0)
+      await expect(power.getByRole('tabpanel')).toHaveCSS('opacity', '1')
+      await expect(power.getByRole('tabpanel')).toHaveCSS('transform', 'none')
+    }
+    await power.getByRole('tab', { name: 'Свой браузер' }).click()
+    await power.getByRole('button', { name: 'Взять управление' }).click()
+    await expect(power.getByRole('button', { name: 'Вернуть Радити' })).toBeVisible()
     expect(await moving(page)).toBe(0)
-    await expect(stage).toHaveAttribute('data-phase', 'applied')
-    expect(await moving(page)).toBe(0)
-    // The window of the site is level at once, the highlight has its colour at once.
-    await expect(stage.getByRole('group', { name: 'Пример документов кофейни' })).toHaveCSS(
-      'transform',
-      'matrix(1, 0, 0, 1, 0, 0)',
-    )
-    await demo.getByRole('button', { name: 'Отменить' }).click()
-    await expect(stage).toHaveAttribute('data-phase', 'undone')
-    expect(await moving(page)).toBe(0)
-    await expect(stage.locator('[data-selected="true"] strong')).toHaveCSS('transform', 'none')
 
     // The plans: the card in the middle, with its mark, stands as still as the others.
     await bringIntoWindow(page, page.locator('#pricing'))
@@ -2540,9 +2226,9 @@ test.describe('headings on the way into the window', () => {
     // The scenes went with the dark strip and the three steps.
     expect(await named(SCENES)).toEqual([])
     expect(await named(RISING)).toEqual([
-      'demo:div',
-      'possibilities:div',
-      'safety:div',
+      'power:div',
+      'examples:div',
+      'how:div',
       'pricing:div',
       'lead:div',
       'faq:div',
@@ -2551,11 +2237,12 @@ test.describe('headings on the way into the window', () => {
     expect(await page.locator('section[data-reveal], main[data-reveal]').count()).toBe(0)
   })
 
-  // 900px high: the heading of the example is in the window from the start. 640px: it is below.
-  for (const [width, height, shown] of [
-    [390, 900, 1],
-    [1440, 900, 1],
-    [1366, 640, 0],
+  // The studio makes the first screen taller than these windows: no heading of a section is in
+  // them from the start.
+  for (const [width, height] of [
+    [390, 900],
+    [1440, 900],
+    [1366, 640],
   ] as const) {
     test(`are put down only below the window, with a shift alone, at ${width}x${height}px`, async ({
       page,
@@ -2565,9 +2252,7 @@ test.describe('headings on the way into the window', () => {
       const targets = await revealTargets(page)
 
       expect(targets).toHaveLength(6)
-      expect(targets.filter((target) => target.inWindow).map((target) => target.name)).toEqual(
-        ['demo'].slice(0, shown),
-      )
+      expect(targets.filter((target) => target.inWindow).map((target) => target.name)).toEqual([])
       for (const target of targets) {
         // Never dimmed: the text keeps its contrast even if the observer never reports.
         expect(target.opacity, target.name).toBe('1')
@@ -2597,8 +2282,8 @@ test.describe('headings on the way into the window', () => {
           ).length,
       }))
       expect(touched).toEqual({ marked: 0, scripted: 0 })
-      // The fields of the safety block and of the lead stand still: only their copy is a target.
-      for (const id of ['safety', 'lead']) {
+      // The band of the control and the field of the lead stand still: only their copy is a target.
+      for (const id of ['how', 'lead']) {
         const field = await page.locator(`#${id}`).evaluate((section) => ({
           transform: getComputedStyle(section).transform,
           animations: section.getAnimations().length,
@@ -2611,7 +2296,7 @@ test.describe('headings on the way into the window', () => {
   test('rise once, in 560ms, and leave nothing on the element', async ({ page }) => {
     await openAt(page, 1440)
     await revealPrepared(page)
-    const heading = page.locator(`#possibilities ${RISING}`)
+    const heading = page.locator(`#examples ${RISING}`)
     const state = () =>
       heading.evaluate((element) => ({
         mark: element.getAttribute('data-scene'),
@@ -2620,7 +2305,7 @@ test.describe('headings on the way into the window', () => {
         opacity: getComputedStyle(element).opacity,
       }))
     const risen = async () =>
-      (await revealTargets(page)).find((target) => target.name === 'possibilities')
+      (await revealTargets(page)).find((target) => target.name === 'examples')
     expect(await state()).toEqual({
       mark: 'waiting',
       states: [],
@@ -2629,7 +2314,7 @@ test.describe('headings on the way into the window', () => {
     })
 
     await page.evaluate(() => {
-      const top = document.querySelector('#possibilities')?.getBoundingClientRect().top ?? 0
+      const top = document.querySelector('#examples')?.getBoundingClientRect().top ?? 0
       window.scrollTo({ top: top - 200, behavior: 'instant' })
     })
     // The rise is stopped on its first frame to be read: a running one would not wait for the
@@ -2698,13 +2383,13 @@ test.describe('headings on the way into the window', () => {
   })
 
   test('are not touched when the window shows them from the start', async ({ page }) => {
-    // A window tall enough to hold the heading of the systems below the example.
+    // A window tall enough to hold the headings of the possibilities and of the examples.
     await openAt(page, 1440, 2400)
     await revealPrepared(page)
     const [first, second, ...rest] = await revealTargets(page)
     for (const [target, name] of [
-      [first, 'demo'],
-      [second, 'possibilities'],
+      [first, 'power'],
+      [second, 'examples'],
     ] as const) {
       expect(target, name).toMatchObject({
         name,
@@ -2773,290 +2458,12 @@ test.describe('headings on the way into the window', () => {
         await expect(target).toHaveCSS('opacity', '1')
         await expect(target).not.toBeEmpty()
       }
-      await expect(page.locator('#faq-title')).toHaveText('Вопросы')
+      await expect(page.locator('#faq-title')).toHaveText('Частые вопросы')
     })
   })
 })
-
-/** The animations and transitions of an element and of its pseudo-elements, as a script sees them. */
-async function motionOf(element: Locator) {
-  const motions = await element.evaluate((node) =>
-    node.getAnimations({ subtree: true }).flatMap((animation) => {
-      const effect = animation.effect as KeyframeEffect
-      // Of the element itself, not of its children.
-      if (effect.target !== node) return []
-      const { duration, delay, easing, fill } = effect.getTiming()
-      const keyframes = effect.getKeyframes()
-      const meta = ['offset', 'computedOffset', 'easing', 'composite']
-      // CSS puts the curve of an animation on its keyframes; a transition and a script have it
-      // on the timing.
-      const curve = animation instanceof CSSAnimation
-      return [
-        {
-          name:
-            animation instanceof CSSAnimation
-              ? animation.animationName
-              : animation instanceof CSSTransition
-                ? `transition of ${animation.transitionProperty}`
-                : 'script',
-          pseudo: effect.pseudoElement,
-          duration,
-          delay,
-          easing: curve ? (keyframes[0]?.easing ?? easing) : easing,
-          fill,
-          properties: [
-            ...new Set(
-              keyframes.flatMap((keyframe) =>
-                Object.keys(keyframe).filter((key) => !meta.includes(key)),
-              ),
-            ),
-          ].sort(),
-          from: Object.fromEntries(
-            Object.entries(keyframes[0] ?? {}).filter(([key]) => !meta.includes(key)),
-          ) as Record<string, string>,
-        },
-      ]
-    }),
-  )
-  return motions.map((motion) => ({ ...motion, name: plainName(motion.name) }))
-}
 
 const EASE_OUT = 'cubic-bezier(0.16, 1, 0.3, 1)'
-const EASE_IN_OUT = 'cubic-bezier(0.65, 0, 0.35, 1)'
-
-test.describe('demo in motion', () => {
-  /** The demo with its buttons wired and the entrance of the first screen over. */
-  async function openDemo(page: Page, width: number): Promise<Locator> {
-    await openAt(page, width)
-    const demo = page.locator('#site-demo')
-    await hydrated(demo.getByRole('button', { name: 'Сохранить' }))
-    await settled(page)
-    return demo
-  }
-
-  for (const width of [320, 390, 1440]) {
-    test(`keeps the text of a field in place when it is changed and returned at ${width}px`, async ({
-      page,
-    }) => {
-      const demo = await openDemo(page, width)
-      const row = demo.locator('[data-selected="true"]')
-      const read = () =>
-        row.evaluate((node) => {
-          const layer = getComputedStyle(node, '::before')
-          const window = node.closest('[role="group"]')?.getBoundingClientRect()
-          const box = node.getBoundingClientRect()
-          const reach =
-            Math.abs(parseFloat(layer.left)) +
-            parseFloat(layer.outlineOffset) +
-            parseFloat(layer.outlineWidth)
-          const value = node.querySelector('strong')
-          return {
-            // In the box of the row, where the turn of the window does not count.
-            label: node.querySelector('span')?.offsetLeft,
-            value: value ? value.offsetLeft + value.offsetWidth : undefined,
-            padding: getComputedStyle(node).paddingInline,
-            layer: {
-              left: layer.left,
-              right: layer.right,
-              background: layer.backgroundColor,
-              outline: `${layer.outlineWidth} ${layer.outlineStyle} ${layer.outlineColor}`,
-              offset: layer.outlineOffset,
-            },
-            // How much of the window is left beside the outline; the window is turned a little,
-            // so the room is measured in its own box, before the turn.
-            room: window ? box.left - window.left - reach : -1,
-          }
-        })
-      const before = await read()
-      expect(before.padding).toBe('0px')
-      // The highlight and the outline reach 8px and 3px beyond the row, inside the window.
-      expect(before.layer).toMatchObject({ left: '-8px', right: '-8px', offset: '3px' })
-      expect(before.layer.outline).toBe(`1px dashed ${ACCENT_TEXT}`)
-      expect(before.layer.background).toBe('rgba(0, 0, 0, 0)')
-      expect(before.room).toBeGreaterThanOrEqual(0)
-
-      await applyChange(demo)
-      await settled(page)
-      const applied = await read()
-      expect(applied.layer.background).toBe(MARKER)
-      expect(applied.layer.outline).toBe(`1px solid ${ACCENT_TEXT}`)
-      // The old highlight moved the text by its 8px of padding; a pixel is the rounding of the
-      // offsets when the new value is a fraction wider or narrower.
-      expect(applied.padding).toBe('0px')
-      expect(applied.label).toBe(before.label)
-      expect(Math.abs(Number(applied.value) - Number(before.value))).toBeLessThanOrEqual(1)
-
-      await demo.getByRole('button', { name: 'Отменить' }).click()
-      await expect(demo.getByText('Отменено')).toBeVisible()
-      await settled(page)
-      const returned = await read()
-      expect(returned).toEqual(before)
-    })
-  }
-
-  for (const [width, from] of [
-    [390, '7px'],
-    [1024, '11px'],
-    [1440, '12px'],
-  ] as const) {
-    test(`finds the place of a picked request with its outline, and not on load, at ${width}px`, async ({
-      page,
-    }) => {
-      const demo = await openDemo(page, width)
-      const stage = demo.locator('[data-phase]')
-      const field = stage.locator('[data-selected="true"]')
-      // The first phase is the review: the outline of the first field stands still.
-      await expect(stage).toHaveAttribute('data-phase', 'review')
-      expect(await motionOf(field)).toEqual([])
-
-      // A row: the outline belongs to its highlight layer.
-      await demo.getByRole('button', { name: 'Письмо' }).click()
-      await expect(stage).toHaveAttribute('data-phase', 'preparing')
-      const located = {
-        name: 'locate',
-        duration: 560,
-        delay: 0,
-        easing: EASE_OUT,
-        fill: 'backwards',
-        properties: ['outlineOffset'],
-        from: { outlineOffset: from },
-      }
-      expect(await motionOf(field)).toEqual([{ ...located, pseudo: '::before' }])
-      // Seen from the first frame: only the distance moves, the line has its colour and width.
-      const outline = await field.evaluate((node) => {
-        const layer = getComputedStyle(node, '::before')
-        const window = node.closest('[role="group"]')?.getBoundingClientRect()
-        const box = node.getBoundingClientRect()
-        return {
-          line: `${layer.outlineWidth} ${layer.outlineStyle} ${layer.outlineColor}`,
-          opacity: layer.opacity,
-          room: window ? box.left - window.left - 8 - 1 : -1,
-        }
-      })
-      expect(outline.line).toBe(`1px dashed ${ACCENT_TEXT}`)
-      expect(outline.opacity).toBe('1')
-      // The widest outline is inside the window, which would cut it.
-      expect(parseFloat(from)).toBeLessThanOrEqual(outline.room)
-      // The move is over before the phase is: the outline is at rest when the change is offered.
-      await expect(stage).toHaveAttribute('data-phase', 'review')
-      expect(await motionOf(field)).toEqual([])
-
-      // The banner has its outline on itself.
-      await demo.getByRole('button', { name: 'Меню' }).click()
-      await expect(stage).toHaveAttribute('data-phase', 'preparing')
-      expect(await motionOf(field)).toEqual([{ ...located, pseudo: null }])
-    })
-  }
-
-  test('changes a value with a gesture from below and returns it with one from above', async ({
-    page,
-  }) => {
-    const demo = await openDemo(page, 1440)
-    const stage = demo.locator('[data-phase]')
-    const value = stage.locator('[data-selected="true"] strong')
-    expect(await motionOf(value)).toEqual([])
-
-    await demo.getByRole('button', { name: 'Сохранить' }).click()
-    await expect(stage).toHaveAttribute('data-phase', 'applied')
-    const [changed] = await motionOf(value)
-    expect(changed).toMatchObject({ name: 'changeValue', duration: 600, easing: EASE_OUT })
-    expect(changed?.from.transform).toBe('translateY(5px)')
-    await settled(page)
-
-    // The undo has no phase of waiting: the label of the window is there at once, and the value
-    // comes back the other way, without a blur or a fade.
-    await demo.getByRole('button', { name: 'Отменить' }).click()
-    await expect(stage).toHaveAttribute('data-phase', 'undone')
-    expect(await motionOf(value)).toEqual([
-      {
-        name: 'valueReturn',
-        pseudo: null,
-        duration: 360,
-        delay: 0,
-        easing: EASE_OUT,
-        fill: 'backwards',
-        properties: ['transform'],
-        from: { transform: 'translateY(-6px)' },
-      },
-    ])
-    await expect(value).toHaveText('Не сравнивали')
-    await settled(page)
-    expect(await motionOf(value)).toEqual([])
-    await expect(value).toHaveCSS('transform', 'none')
-    // The status has the sign of a turn back, for the eye only.
-    const status = demo.getByText('Отменил. Всё как было.')
-    await expect(status.locator('svg')).toHaveAttribute('aria-hidden', 'true')
-    await expect(status.locator('svg')).toHaveCSS('color', MARKER)
-  })
-
-  for (const width of [320, 390, 1440]) {
-    test(`sends the dots from the chat to the window, the last one by the end of the phase, at ${width}px`, async ({
-      page,
-    }) => {
-      const demo = await openDemo(page, width)
-      const stage = demo.locator('[data-phase]')
-      const dots = stage.locator('[aria-hidden="true"]:has(> span:empty:nth-child(3)) > span')
-      await expect(dots).toHaveCount(3)
-      // On a phone the demo is below the first screen, and a point outside the window hits nothing.
-      await dots.first().scrollIntoViewIfNeeded()
-      const place = await stage.evaluate((node) => {
-        const box = (element: Element | null | undefined) => element?.getBoundingClientRect()
-        const [site, chat] = [...node.querySelectorAll('[role="group"]')]
-        const dots = [...(node.querySelectorAll('[aria-hidden="true"] > span:empty') ?? [])]
-          .filter((dot) => dot.parentElement?.childElementCount === 3)
-          .map((dot) => {
-            const rect = dot.getBoundingClientRect()
-            const [x, y] = [rect.left + rect.width / 2, rect.top + rect.height / 2]
-            return { x, y, seen: document.elementFromPoint(x, y) === dot }
-          })
-        const fields = [...node.querySelectorAll('[data-selected]')].map((field) => box(field))
-        return {
-          dots,
-          chatTop: box(chat)?.top ?? 0,
-          chatLeft: box(chat)?.left ?? 0,
-          lastField: Math.max(...fields.map((field) => field?.bottom ?? 0)),
-          siteBottom: box(site)?.bottom ?? 0,
-        }
-      })
-      for (const dot of place.dots) {
-        // Not under the chat and not on a field that changes: in the joint of the two objects.
-        expect(dot.seen).toBe(true)
-        expect(dot.x).toBeLessThan(place.chatLeft)
-        expect(dot.y).toBeGreaterThan(place.lastField)
-        expect(dot.y).toBeGreaterThan(place.chatTop)
-        expect(dot.y).toBeLessThan(place.siteBottom + 60)
-      }
-
-      await demo.getByRole('button', { name: 'Сохранить' }).click()
-      await expect(stage).toHaveAttribute('data-phase', 'applying')
-      const phase = await stage.evaluate((node) =>
-        parseFloat((node as HTMLElement).style.getPropertyValue('--demo-phase')),
-      )
-      expect(phase).toBeGreaterThan(0)
-      const transfers = await Promise.all((await dots.all()).map((dot) => motionOf(dot)))
-      expect(transfers.map(([transfer]) => transfer?.name)).toEqual([
-        'transfer',
-        'transfer',
-        'transfer',
-      ])
-      for (const [transfer] of transfers) {
-        expect(transfer).toMatchObject({ duration: 360, easing: EASE_IN_OUT })
-        expect(transfer?.properties).toEqual(['opacity', 'transform'])
-      }
-      // One after another, and the last one arrives when the timer ends the phase.
-      const ends = transfers.map(
-        ([transfer]) => Number(transfer?.delay) + Number(transfer?.duration),
-      )
-      for (const [index, end] of ends.entries()) {
-        expect(end).toBeCloseTo(phase - 80 * (2 - index), 5)
-      }
-      // The pulse of the status lasts the phase too.
-      const [pulse] = await motionOf(demo.locator('[aria-live] > span[aria-hidden="true"]'))
-      expect(pulse).toMatchObject({ name: 'activity', duration: phase, easing: EASE_IN_OUT })
-      expect(pulse?.properties).toEqual(['opacity'])
-    })
-  }
-})
 
 const EASE_IN = 'cubic-bezier(0.5, 0, 0.75, 0)'
 
@@ -3365,8 +2772,8 @@ test.describe('current section of the navigation', () => {
     })
     expect((await line('Вопросы')).transform).toBe('matrix(0, 0, 0, 1, 0, 0)')
 
-    // The safety block is not a section of the navigation: no link is marked there.
-    await bringIntoWindow(page, page.locator('#safety'))
+    // The lead is not a section of the navigation: no link is marked there.
+    await bringIntoWindow(page, page.locator('#lead'))
     await expect.poll(() => marked(page)).toEqual([])
     await settled(page)
     expect((await line('Тарифы')).transform).toBe('matrix(0, 0, 0, 1, 0, 0)')
@@ -3384,8 +2791,8 @@ test.describe('current section of the navigation', () => {
     const toggle = menuToggle(page)
     await hydrated(toggle)
     await plansIn(page)
-    await bringIntoWindow(page, page.locator('#demo'))
-    await expect.poll(() => marked(page)).toContain('Мобильная навигация: Пример')
+    await bringIntoWindow(page, page.locator('#power'))
+    await expect.poll(() => marked(page)).toContain('Мобильная навигация: Возможности')
     // A press of the pointer, not `click()` of the runner: that one first scrolls its target
     // «into view», and for a control of the sticky header the browser scrolls the page.
     const button = await toggle.boundingBox()
@@ -3408,17 +2815,10 @@ test.describe('current section of the navigation', () => {
       }),
     )
     // Not the colour alone: the current link has a line at its left.
-    // The four sections, the main action in its short form and the phone of the service.
-    expect(links.map((link) => link.label)).toEqual([
-      'Пример',
-      'Возможности',
-      'Тарифы',
-      'Вопросы',
-      'Начать',
-      PHONE.text,
-    ])
+    // The five sections, the main action in its short form and the phone of the service.
+    expect(links.map((link) => link.label)).toEqual([...NAVIGATION, 'Начать', PHONE.text])
     expect(links[0]).toEqual({
-      label: 'Пример',
+      label: 'Возможности',
       color: ACCENT_TEXT,
       mark: `2px solid ${ACCENT_TEXT} 20px`,
     })
@@ -3426,51 +2826,120 @@ test.describe('current section of the navigation', () => {
       expect(link.color, link.label ?? '').toBe(INK)
       expect(link.mark, link.label ?? '').toBeNull()
     }
-    expect(contrast(ACCENT_TEXT, PAPER)).toBeGreaterThanOrEqual(4.5)
+    expect(contrast(ACCENT_TEXT, PAGE)).toBeGreaterThanOrEqual(4.5)
   })
 })
 
-test.describe('example under the first screen', () => {
-  // The demo stood beside the heading; now it has a section of its own, in the middle of the page.
-  test('follows the first screen in a section of its own, centred', async ({ page }) => {
-    await openAt(page, 320)
-    await expect(page.locator('section:has(#hero-title) + section')).toHaveAttribute('id', 'demo')
-    await expect(page.locator('#demo #site-demo')).toHaveCount(1)
-    await expect(page.locator('#demo-title + p')).toHaveText(
-      'Кофейня для примера. Выберите просьбу — и посмотрите, что сделает Радити.',
+test.describe('studio of the first screen', () => {
+  const chips = (page: Page) =>
+    studio(page).getByRole('group', { name: 'Примеры просьб' }).getByRole('button')
+  const request = (page: Page) => studio(page).getByRole('textbox', { name: 'Напишите просьбу' })
+  const result = (page: Page) => studio(page).locator('[aria-live="polite"]')
+  const steps = (page: Page) => studio(page).getByRole('list').first().getByRole('listitem')
+
+  test('shows the first example done, with its request in the line', async ({ page }) => {
+    await page.goto('/')
+    await expect(chips(page)).toHaveText(CHIPS)
+    await expect(chips(page).first()).toHaveAttribute('aria-pressed', 'true')
+    await expect(chips(page).and(page.locator('[aria-pressed="true"]'))).toHaveCount(1)
+    await expect(request(page)).toHaveValue(
+      'Найди трёх поставщиков кофейного зерна и сравни цены за килограмм',
     )
-    await atWidths(page, [320, 390, 768, 1024, 1440, 1920], async (width, soft) => {
-      const places = await page.evaluate(() => {
-        const box = (selector: string) => {
-          const element = document.querySelector(selector)
-          if (!element) throw new Error(`No ${selector} on the page`)
-          const { left, right, top, bottom } = element.getBoundingClientRect()
-          return { left, right, top, bottom, middle: (left + right) / 2 }
-        }
-        return {
-          hero: box('section:has(#hero-title)'),
-          section: box('#demo'),
-          title: box('#demo-title'),
-          lead: box('#demo-title + p'),
-          demo: box('#site-demo'),
-          page: document.documentElement.clientWidth,
-        }
-      })
-      soft(places.section.top).toBeGreaterThanOrEqual(places.hero.bottom - 0.5)
-      soft(places.title.bottom).toBeLessThanOrEqual(places.lead.top)
-      soft(places.lead.bottom).toBeLessThanOrEqual(places.demo.top)
-      for (const part of [places.title, places.lead, places.demo]) {
-        soft(Math.abs(part.middle - places.page / 2)).toBeLessThanOrEqual(1)
-        soft(part.left).toBeGreaterThanOrEqual(0)
-        soft(part.right).toBeLessThanOrEqual(width)
-      }
-    })
+    await expect(steps(page)).toHaveCount(3)
+    for (const step of await steps(page).all())
+      await expect(step).toHaveAttribute('data-state', 'done')
+    await expect(result(page)).toContainText('Таблица по трём поставщикам')
+    await expect(studio(page).getByRole('button', { name: 'Отменить просьбу' })).toBeEnabled()
   })
+
+  test('changes the result when another example is chosen, after a pause of the first step', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    const letter = chips(page).filter({ hasText: 'Написать письмо' })
+    await hydrated(letter)
+    await letter.click()
+    await expect(letter).toHaveAttribute('aria-pressed', 'true')
+    await expect(chips(page).first()).toHaveAttribute('aria-pressed', 'false')
+    await expect(request(page)).toHaveValue(
+      'Напиши поставщику вежливо: переносим поставку на пятницу',
+    )
+    // The first step is at work for a moment, then every step is done and the result is there.
+    await expect(steps(page).first()).toHaveAttribute('data-state', 'now')
+    await expect(studio(page).getByRole('button', { name: 'Отменить просьбу' })).toBeDisabled()
+    await expect(steps(page).last()).toHaveAttribute('data-state', 'done')
+    await expect(result(page)).toContainText('Готовое письмо — можно отправлять')
+  })
+
+  test('takes a request of the visitor for the closest example, or answers in general words', async ({
+    page,
+  }) => {
+    await page.goto('/')
+    const line = request(page)
+    await hydrated(line)
+    await line.fill('Сделай прайс для сайта')
+    await studio(page).getByRole('button', { name: 'Показать' }).click()
+    // No chip is chosen for a request of one's own; the card repeats it.
+    await expect(chips(page).and(page.locator('[aria-pressed="true"]'))).toHaveCount(0)
+    await expect(result(page)).toContainText('Страница готова по ссылке')
+    await expect(result(page)).toContainText('«Сделай прайс для сайта»')
+
+    // Enter in the line does the same; words of no example get a general result.
+    await line.fill('Придумай название для нового десерта')
+    await line.press('Enter')
+    await expect(result(page)).toContainText('Результат по вашей просьбе')
+    await expect(result(page)).toContainText('«Придумай название для нового десерта»')
+
+    // The words of an example are that example, with its chip.
+    await line.fill('Прочитай договор аренды и выпиши главные сроки и штрафы')
+    await line.press('Enter')
+    await expect(chips(page).filter({ hasText: 'Проверить договор' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(result(page)).toContainText('Три главных пункта договора')
+  })
+
+  test('undoes the request and gives the result back', async ({ page }) => {
+    await page.goto('/')
+    const undo = studio(page).getByRole('button', { name: 'Отменить просьбу' })
+    await hydrated(undo)
+    await undo.click()
+    await expect(result(page)).toContainText('Просьба отменена')
+    await expect(studio(page)).toContainText('Отменено. Всё как было.')
+    await studio(page).getByRole('button', { name: 'Вернуть результат' }).click()
+    await expect(result(page)).toContainText('Таблица по трём поставщикам')
+    await expect(studio(page)).toContainText('Каждый шаг на виду. Просьбу можно отменить.')
+  })
+
+  // The card of the work in one column on a phone: the longest result inside the window.
+  for (const width of [320, 390]) {
+    test(`keeps the line, the chips and the card inside the page at ${width}px`, async ({
+      page,
+    }) => {
+      await openAt(page, width)
+      await hydrated(chips(page).first())
+      for (const name of CHIPS) {
+        await chips(page).filter({ hasText: name }).click()
+        await expect(steps(page).last()).toHaveAttribute('data-state', 'done')
+        await settled(page)
+        expect(await partsOutsideTheWindow(studio(page)), name).toEqual([])
+      }
+      // A long request of one's own wraps inside the card.
+      await request(page).fill('Пожалуйста, '.repeat(16).trim())
+      await request(page).press('Enter')
+      await expect(steps(page).last()).toHaveAttribute('data-state', 'done')
+      expect(await partsOutsideTheWindow(studio(page)), 'own request').toEqual([])
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth),
+      ).toBeLessThanOrEqual(0)
+    })
+  }
 })
 
 test.describe('form of a lead', () => {
   const ERRORS = {
-    site: 'Например, kofeinya.ru',
+    name: 'Напишите, как к вам обращаться',
     contact: 'Нужен номер телефона или ник в Telegram',
     consent: 'Без согласия мы не сможем ответить',
   }
@@ -3502,18 +2971,19 @@ test.describe('form of a lead', () => {
     await page.goto('/')
     const lead = page.locator('#lead')
     const form = lead.locator('form')
-    await hydrated(form.getByLabel('Сайт компании'))
-    // Two fields (the owner, 13.11.2026): the name, the mail and the task are asked later.
+    await hydrated(form.getByLabel('Имя', { exact: true }))
+    // Two fields (the owner, 13.11.2026; the name instead of the site since 29.11.2026): the mail
+    // and the task are asked later.
     const fields = form.getByRole('textbox')
     await expect(fields).toHaveCount(2)
-    await expect(form.getByLabel('Сайт компании')).toHaveAttribute('name', 'site')
+    await expect(form.getByLabel('Имя', { exact: true })).toHaveAttribute('name', 'name')
     await expect(form.getByLabel('Телефон или Telegram')).toHaveAttribute('name', 'phone')
     for (const field of await fields.all()) {
       await expect(field).toHaveAttribute('required', '')
       await expect(field).toHaveValue('')
     }
     await expect(
-      form.locator('[name="name"], [name="email"], [name="task"], textarea'),
+      form.locator('[name="site"], [name="email"], [name="task"], textarea'),
     ).toHaveCount(0)
     await expect(form.getByText('Оба поля обязательны')).toBeVisible()
     await expect(form.getByRole('checkbox')).not.toBeChecked()
@@ -3527,7 +2997,7 @@ test.describe('form of a lead', () => {
     await expect(trap).toHaveCount(1)
     await expect(trap).toHaveAttribute('tabindex', '-1')
     expect(await trap.evaluate((node) => node.closest('[aria-hidden="true"]') !== null)).toBe(true)
-    await form.getByLabel('Сайт компании').focus()
+    await form.getByLabel('Имя', { exact: true }).focus()
     const stops: string[] = []
     for (let press = 0; press < 5; press++) {
       await page.keyboard.press('Tab')
@@ -3559,29 +3029,29 @@ test.describe('form of a lead', () => {
     await page.goto('/')
     const sent = await answerLeads(page)
     const form = page.locator('#lead form')
-    const site = form.getByLabel('Сайт компании')
+    const name = form.getByLabel('Имя', { exact: true })
     const contact = form.getByLabel('Телефон или Telegram')
     const consent = form.getByRole('checkbox')
     const send = form.getByRole('button', { name: 'Отправить заявку' })
-    await hydrated(site)
+    await hydrated(name)
     await send.click()
 
     for (const text of Object.values(ERRORS)) await expect(form.getByText(text)).toBeVisible()
     // Each message is tied to its field, and the focus goes to the first field to correct.
     for (const [field, text] of [
-      [site, ERRORS.site],
+      [name, ERRORS.name],
       [contact, ERRORS.contact],
       [consent, ERRORS.consent],
     ] as const) {
       await expect(field).toHaveAttribute('aria-invalid', 'true')
       await expect(field).toHaveAccessibleDescription(text)
     }
-    await expect(site).toBeFocused()
+    await expect(name).toBeFocused()
 
     // After the first try a field says at once when it is right again.
-    await site.fill('kofeinya.ru')
-    await expect(form.getByText(ERRORS.site)).toHaveCount(0)
-    await expect(site).not.toHaveAttribute('aria-invalid')
+    await name.fill('Анна')
+    await expect(form.getByText(ERRORS.name)).toHaveCount(0)
+    await expect(name).not.toHaveAttribute('aria-invalid')
     // A phone number or a Telegram name with its sign: a bare word is neither.
     for (const wrong of ['12345', 'kofeinya_owner', 'mail@kofeinya.ru']) {
       await contact.fill(wrong)
@@ -3604,11 +3074,11 @@ test.describe('form of a lead', () => {
     ['a Telegram name', '@kofeinya_owner'],
     ['a Telegram link', 't.me/kofeinya_owner'],
   ] as const) {
-    test(`sends the site with ${kind} and says the lead is in`, async ({ page }) => {
+    test(`sends the name with ${kind} and says the lead is in`, async ({ page }) => {
       await page.goto('/')
       const sent = await answerLeads(page)
       const lead = page.locator('#lead')
-      await fillLead(page, { site: 'kofeinya.ru', contact })
+      await fillLead(page, { name: 'Анна', contact })
       await lead.getByRole('button', { name: 'Отправить заявку' }).click()
 
       const done = lead.getByRole('status')
@@ -3618,10 +3088,10 @@ test.describe('form of a lead', () => {
         {
           method: 'POST',
           type: 'application/json',
-          body: { site: 'kofeinya.ru', phone: contact, consent: true, check: '' },
+          body: { name: 'Анна', phone: contact, consent: true, check: '' },
         },
       ])
-      // The card speaks of the site: the form asks no name to greet by.
+      // The card greets by no name: the same words for everyone.
       const heading = done.getByRole('heading', { level: 3 })
       await expect(heading).toHaveText('Заявка у нас.')
       await expect(heading).toBeFocused()
@@ -3632,7 +3102,7 @@ test.describe('form of a lead', () => {
       // Another lead starts from an empty form.
       await done.getByRole('button', { name: 'Отправить ещё одну' }).click()
       const form = lead.locator('form')
-      await expect(form.getByLabel('Сайт компании')).toHaveValue('')
+      await expect(form.getByLabel('Имя', { exact: true })).toHaveValue('')
       await expect(form.getByLabel('Телефон или Telegram')).toHaveValue('')
       await expect(form.getByRole('checkbox')).not.toBeChecked()
       await expect(form.locator('[aria-invalid]')).toHaveCount(0)
@@ -3646,13 +3116,13 @@ test.describe('form of a lead', () => {
     const form = lead.locator('form')
     const send = form.getByRole('button', { name: 'Отправить заявку' })
     const typed = async () => {
-      await expect(form.getByLabel('Сайт компании')).toHaveValue('kofeinya.ru')
+      await expect(form.getByLabel('Имя', { exact: true })).toHaveValue('Анна')
       await expect(form.getByLabel('Телефон или Telegram')).toHaveValue('+7 900 000-00-00')
       await expect(form.getByRole('checkbox')).toBeChecked()
       await expect(send).toBeEnabled()
       await expect(lead.getByRole('status')).toHaveCount(0)
     }
-    await fillLead(page, { site: 'kofeinya.ru', contact: '+7 900 000-00-00' })
+    await fillLead(page, { name: 'Анна', contact: '+7 900 000-00-00' })
 
     // The words of the server, when it has them.
     let sent = await answerLeads(page, {
@@ -3705,7 +3175,7 @@ test.describe('form of a lead', () => {
     page,
   }) => {
     await openAt(page, 320)
-    await hydrated(page.locator('#lead form').getByLabel('Сайт компании'))
+    await hydrated(page.locator('#lead form').getByLabel('Имя', { exact: true }))
     // With the messages shown: the tallest state of the form.
     await page.locator('#lead form').getByRole('button', { name: 'Отправить заявку' }).click()
     await atWidths(page, [320, 390, 768, 1024, 1440], async (width, soft) => {

@@ -649,5 +649,114 @@
         "cost": 0
       }
     }
+  ],
+  "platform-refusals": [
+    {
+      "type": "step_start",
+      "timestamp": 1791185400000,
+      "sessionID": "ses_00000000000000000000000901",
+      "part": {
+        "type": "step-start",
+        "id": "prt_00000000000000000000000903",
+        "sessionID": "ses_00000000000000000000000901",
+        "messageID": "msg_00000000000000000000000902"
+      }
+    },
+    {
+      "type": "tool_use",
+      "timestamp": 1791185400517,
+      "sessionID": "ses_00000000000000000000000901",
+      "part": {
+        "type": "tool",
+        "tool": "raditi_read_page",
+        "callID": "call_000000000000000000000001",
+        "state": {
+          "status": "error",
+          "input": {
+            "url": "https://example.ru/guessed/path"
+          },
+          "error": "{\"ok\":false,\"code\":\"PAGE_NOT_FOUND\",\"message\":\"The page does not exist (404). Do not guess addresses: find the page with search_web.\"}",
+          "time": {
+            "start": 1791185400100,
+            "end": 1791185400512
+          }
+        },
+        "id": "prt_00000000000000000000000904",
+        "sessionID": "ses_00000000000000000000000901",
+        "messageID": "msg_00000000000000000000000902"
+      }
+    },
+    {
+      "type": "tool_use",
+      "timestamp": 1791185400642,
+      "sessionID": "ses_00000000000000000000000901",
+      "part": {
+        "type": "tool",
+        "tool": "raditi_search_web",
+        "callID": "call_000000000000000000000002",
+        "state": {
+          "status": "error",
+          "input": {
+            "query": "test query"
+          },
+          "error": "{\"code\":\"SEARCH_TURN_LIMIT\",\"message\":\"The searches of this turn are spent.\"}",
+          "time": {
+            "start": 1791185400600,
+            "end": 1791185400637
+          }
+        },
+        "id": "prt_00000000000000000000000905",
+        "sessionID": "ses_00000000000000000000000901",
+        "messageID": "msg_00000000000000000000000902"
+      }
+    },
+    {
+      "type": "tool_use",
+      "timestamp": 1791185400726,
+      "sessionID": "ses_00000000000000000000000901",
+      "part": {
+        "type": "tool",
+        "tool": "raditi_artifact_layout",
+        "callID": "call_000000000000000000000003",
+        "state": {
+          "status": "error",
+          "input": {
+            "artifactId": "art_test",
+            "screen": "home"
+          },
+          "error": "{\"code\":\"ARTIFACT_NOT_FOUND\",\"message\":\"There is no such artifact.\"}",
+          "time": {
+            "start": 1791185400700,
+            "end": 1791185400721
+          }
+        },
+        "id": "prt_00000000000000000000000906",
+        "sessionID": "ses_00000000000000000000000901",
+        "messageID": "msg_00000000000000000000000902"
+      }
+    },
+    {
+      "type": "step_finish",
+      "timestamp": 1791185400800,
+      "sessionID": "ses_00000000000000000000000901",
+      "part": {
+        "type": "step-finish",
+        "reason": "tool-calls",
+        "tokens": {
+          "total": 1200,
+          "input": 1000,
+          "output": 180,
+          "reasoning": 20,
+          "cache": {
+            "write": 0,
+            "read": 0
+          }
+        },
+        "cost": 0,
+        "id": "prt_00000000000000000000000907",
+        "sessionID": "ses_00000000000000000000000901",
+        "messageID": "msg_00000000000000000000000902"
+      }
+    }
   ]
 }

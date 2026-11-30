@@ -4,19 +4,17 @@ import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Divider from '@mui/material/Divider'
-import FormControl from '@mui/material/FormControl'
 import Link from '@mui/material/Link'
-import Radio from '@mui/material/Radio'
-import RadioGroup from '@mui/material/RadioGroup'
 import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
-import { useThemePreference } from '@repo/ui/providers'
-import { brandColors } from '@repo/ui/theme/tokens'
+import { LockedSurface } from '@repo/ui/components'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
+import { AppearanceRow } from '@/components/appearance/appearance-row'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { AgentInstructions } from './agent-instructions'
 import { AgentMemorySettings } from './agent-memory-settings'
@@ -24,90 +22,7 @@ import { NotificationSettings } from './notification-settings'
 import { TelegramSettings } from './telegram-settings'
 
 const MARKETING_SLUG = 'marketing-consent'
-const themeOptions = [
-  { value: 'light', label: 'Светлая' },
-  { value: 'dark', label: 'Тёмная' },
-  { value: 'system', label: 'Системная' },
-] as const
-/** «Системная» is 70px wide at the phone size of the label; the card's border adds 4px. */
-const THEME_CARD_MIN_WIDTH = 76
-
-function ThemePreview({ mode }: { mode: (typeof themeOptions)[number]['value'] }) {
-  const schemes = mode === 'system' ? (['light', 'dark'] as const) : [mode]
-
-  return (
-    <Box
-      aria-hidden="true"
-      sx={{ position: 'relative', height: { xs: 72, sm: 100 }, overflow: 'hidden' }}
-    >
-      {schemes.map((scheme, index) => {
-        const dark = scheme === 'dark'
-        return (
-          <Box
-            key={scheme}
-            sx={{
-              position: 'absolute',
-              inset: 0,
-              display: 'flex',
-              bgcolor: dark ? brandColors.ink : brandColors.paper,
-              ...(index === 1 ? { clipPath: 'inset(0 0 0 50%)' } : {}),
-            }}
-          >
-            <Box
-              sx={{
-                width: { xs: 16, sm: 24 },
-                flexShrink: 0,
-                bgcolor: dark ? brandColors.ink2 : brandColors.card,
-                borderRight: 1,
-                borderColor: dark ? brandColors.ruleInk : brandColors.rule,
-              }}
-            />
-            <Box sx={{ flex: 1, minWidth: 0 }}>
-              <Box
-                sx={{
-                  height: { xs: 12, sm: 18 },
-                  borderBottom: 1,
-                  borderColor: dark ? brandColors.ruleInk : brandColors.rule,
-                  bgcolor: dark ? brandColors.ink2 : brandColors.card,
-                }}
-              />
-              <Stack spacing={0.75} sx={{ p: { xs: 1, sm: 1.5 } }}>
-                <Box
-                  sx={{
-                    width: '48%',
-                    height: 5,
-                    mb: 0.5,
-                    borderRadius: '2px', // impeccable-disable-line design-system-radius: miniature preview graphic
-                    bgcolor: dark ? brandColors.snow : brandColors.ink,
-                  }}
-                />
-                <Box
-                  sx={{
-                    width: '80%',
-                    height: 4,
-                    borderRadius: '2px', // impeccable-disable-line design-system-radius: miniature preview graphic
-                    bgcolor: dark ? brandColors.ruleInk : brandColors.rule,
-                  }}
-                />
-                <Box
-                  sx={{
-                    width: '62%',
-                    height: 4,
-                    borderRadius: '2px', // impeccable-disable-line design-system-radius: miniature preview graphic
-                    bgcolor: dark ? brandColors.ruleInk : brandColors.rule,
-                  }}
-                />
-              </Stack>
-            </Box>
-          </Box>
-        )
-      })}
-    </Box>
-  )
-}
-
 export function SettingsPanel({ email }: { email: string }) {
-  const { preference, setPreference } = useThemePreference()
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const listOptions = trpc.consent.list.queryOptions()
@@ -144,81 +59,10 @@ export function SettingsPanel({ email }: { email: string }) {
         bgcolor: 'background.paper',
         border: 1,
         borderColor: 'divider',
-        borderRadius: '14px',
+        borderRadius: radius(14),
       }}
     >
-      <FormControl
-        component="fieldset"
-        sx={{ display: 'block', minWidth: 0, m: 0, p: { xs: 2.5, sm: 4 }, border: 0 }}
-      >
-        <Box>
-          <Typography id="theme-label" component="h2" sx={{ fontWeight: 600, fontSize: 17 }}>
-            Тема оформления
-          </Typography>
-          <Typography
-            id="theme-description"
-            color="text.secondary"
-            variant="body2"
-            sx={{ mt: 0.5 }}
-          >
-            Системная тема подстраивается под устройство.
-          </Typography>
-        </Box>
-        <RadioGroup
-          name="theme-preference"
-          aria-labelledby="theme-label"
-          aria-describedby="theme-description"
-          value={preference}
-          onChange={(_event, next) => {
-            if (next === 'light' || next === 'dark' || next === 'system') setPreference(next)
-          }}
-          sx={{
-            display: 'grid',
-            // Three equal cards while each keeps the width of the longest label, «Системная»;
-            // in a narrower column the last card wraps instead of clipping its label.
-            gridTemplateColumns: `repeat(auto-fit, minmax(${THEME_CARD_MIN_WIDTH}px, 1fr))`,
-            gap: { xs: 1, sm: 2 },
-            mt: 3,
-          }}
-        >
-          {themeOptions.map(({ value, label }) => (
-            <Box
-              component="label"
-              key={value}
-              sx={{
-                minWidth: 0,
-                overflow: 'hidden',
-                border: '2px solid',
-                borderColor: preference === value ? 'primary.main' : 'divider',
-                borderRadius: '12px',
-                cursor: 'pointer',
-                '&:hover': { borderColor: 'primary.main' },
-                '&:has(.Mui-focusVisible)': {
-                  outline: '2px solid',
-                  outlineColor: 'primary.main',
-                  outlineOffset: 3,
-                },
-              }}
-            >
-              <ThemePreview mode={value} />
-              <Stack
-                direction={{ xs: 'column', sm: 'row' }}
-                sx={{
-                  minHeight: { xs: 68, sm: 48 },
-                  px: 0.5,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <Radio value={value} size="small" sx={{ p: { xs: 0.5, sm: 0.75 } }} />
-                <Typography component="span" sx={{ fontSize: { xs: 13, sm: 14 }, fontWeight: 500 }}>
-                  {label}
-                </Typography>
-              </Stack>
-            </Box>
-          ))}
-        </RadioGroup>
-      </FormControl>
+      <AppearanceRow />
 
       <AgentInstructions />
 
@@ -228,14 +72,19 @@ export function SettingsPanel({ email }: { email: string }) {
 
       <TelegramSettings />
 
-      <Box sx={{ p: { xs: 2.5, sm: 4 } }}>
+      {/* A consent keeps the platform's look under any appearance (plan 109, §E.4). */}
+      <LockedSurface sx={{ p: { xs: 2.5, sm: 4 }, bgcolor: 'background.paper' }}>
         <Stack
           direction="row"
           spacing={2}
           sx={{ alignItems: 'flex-start', justifyContent: 'space-between' }}
         >
           <Box sx={{ maxWidth: 520 }}>
-            <Typography id="marketing-label" component="h2" sx={{ fontWeight: 600, fontSize: 17 }}>
+            <Typography
+              id="marketing-label"
+              component="h2"
+              sx={{ fontWeight: 600, fontSize: '1.0625rem' }}
+            >
               Новости и предложения
             </Typography>
             <Typography
@@ -323,7 +172,7 @@ export function SettingsPanel({ email }: { email: string }) {
             Не удалось сохранить настройку. Попробуйте переключить её ещё раз.
           </Alert>
         ) : null}
-      </Box>
+      </LockedSurface>
 
       <Stack
         direction={{ xs: 'column', sm: 'row' }}
@@ -335,7 +184,7 @@ export function SettingsPanel({ email }: { email: string }) {
         }}
       >
         <Box sx={{ flexShrink: 0 }}>
-          <Typography component="h2" sx={{ fontWeight: 600, fontSize: 17 }}>
+          <Typography component="h2" sx={{ fontWeight: 600, fontSize: '1.0625rem' }}>
             Электронная почта
           </Typography>
           <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>

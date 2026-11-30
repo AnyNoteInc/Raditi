@@ -7,7 +7,7 @@ export function isQueueName(name: string): name is QueueName {
 
 const DAY = 24 * 60 * 60
 
-/** Turns, deploys and timers are retried by the task lifecycle (spec §7), not by BullMQ. */
+/** Turns are retried by the task lifecycle (spec §7), not by BullMQ. */
 const lifecycleJobs: DefaultJobOptions = {
   attempts: 1,
   removeOnComplete: { age: DAY, count: 1_000 },
@@ -17,16 +17,12 @@ const lifecycleJobs: DefaultJobOptions = {
 /** Default job options per queue; `age` is in seconds. */
 export const queueJobDefaults: Record<QueueName, DefaultJobOptions> = {
   'agent-turns': lifecycleJobs,
-  deploys: lifecycleJobs,
-  timers: lifecycleJobs,
-  'site-provisioning': lifecycleJobs,
-  'site-import': lifecycleJobs,
+  // A quick edit of an artifact note (docs/plan/98-quick-edits.md): one try; a lost one is settled
+  // by the sweeper of quick edits, never tried again behind the client's back.
+  'artifact-edits': lifecycleJobs,
   // The passes of the renewal schedulers (apps/core/src/billing). A failed pass is
   // not retried: the next tick does the same work from the rows of the database.
   billing: lifecycleJobs,
-  // Builds, syncs and browsers of previews (docs/plan/53-chat-preview-release.md): a failed job
-  // is put again by the rows of its preview, never by BullMQ.
-  previews: lifecycleJobs,
   // The start of a task's browser: a failed job is put again by the call that waits for it.
   'browser-sessions': lifecycleJobs,
   // A lead on its way to Telegram (docs/plan/65-landing-platforms-leads.md): its sending is retried
@@ -63,6 +59,18 @@ export const queueJobDefaults: Record<QueueName, DefaultJobOptions> = {
     removeOnComplete: { age: DAY, count: 1_000 },
     removeOnFail: { age: 7 * DAY },
   },
+  // An export of an artifact (docs/plan/88-artifacts.md, §7.13): three tries, from 5 s
+  // doubling; after them the export is «failed» and the person asks again. Job data holds the id only.
+  artifacts: {
+    attempts: 3,
+    backoff: { type: 'exponential', delay: 5_000 },
+    removeOnComplete: { age: DAY, count: 1_000 },
+    removeOnFail: { age: 7 * DAY },
+  },
+  // A publication in a VK community the client pressed (docs/plan/99-vk-community.md, ВК9): one
+  // attempt — a call that went out and did not answer is `lost`, never sent twice. Job data holds
+  // the id of the row only.
+  vk: lifecycleJobs,
   // SendSay hiccups are retried: 15 s, 30 s, … about half an hour in total.
   // Job data holds one-time links: a delivered letter leaves Redis at once, a failed one
   // after a day.

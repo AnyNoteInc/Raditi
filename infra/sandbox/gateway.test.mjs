@@ -167,7 +167,7 @@ test('the session headers of the OpenCode CLI stop at the gateway', async (t) =>
   const result = await call(port, '/zai/v4/chat/completions', {
     headers: {
       ...sharedHeaders,
-      'user-agent': 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
+      'user-agent': 'opencode/latest/2.4.2/cli',
       'accept-encoding': 'gzip, deflate, br, zstd',
       ...session,
     },
@@ -176,7 +176,7 @@ test('the session headers of the OpenCode CLI stop at the gateway', async (t) =>
   expectAbsent(result.headers, ['set-cookie'])
   expectPreserved(received[0], {
     ...sharedHeaders,
-    'user-agent': 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
+    'user-agent': 'opencode/latest/2.4.2/cli',
   })
   expectAbsent(received[0], [...Object.keys(session), 'accept-encoding'])
 })

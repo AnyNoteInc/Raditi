@@ -21,11 +21,17 @@ import {
 import type { BrowserSessions } from '../browser/browser-sessions.ts'
 import type { PoolProbeClient } from '../llm/pool-probe-client.ts'
 import type { CompletedTurn, TurnSupervisor } from '../turns/turn-supervisor.ts'
+import type { ArtifactOutbox } from '../artifacts/artifact-outbox.ts'
 import type { ChatFiles } from './chat-files.ts'
-import type { DocSections } from './doc-sections.ts'
+import type { ArtifactChecks } from '../artifacts/artifact-checks.ts'
+import type { TurnFacts } from './turn-facts.ts'
+import type { ClaimsAudit } from '../claims-audit/claims-audit.ts'
+import type { AppearanceChanges } from './appearance-changes.ts'
 import type { MemoryChanges } from './memory-changes.ts'
 import type { PageChanges } from './page-changes.ts'
 import type { RepoChanges, RepoTurnPreparer } from './repo-turns.ts'
+import type { VkChanges } from './vk-turns.ts'
+import type { AgentMailChanges } from './agent-mail-changes.ts'
 import type { ScheduleChanges } from './schedule-changes.ts'
 import type { LivePasses } from './live-passes.ts'
 import { readPassFacts } from './pass-facts.ts'
@@ -93,12 +99,34 @@ export interface PassRunnerDependencies {
    * (docs/plan/66-chat-visuals.md, В8); absent — they stay with the turn's container.
    */
   chatFiles?: Pick<ChatFiles, 'deliver' | 'failPages'>
-  /** The documents of the chat (docs/plan/69-pages.md, Ст19); absent — not settled here. */
-  docs?: Pick<DocSections, 'settle'> & Partial<Pick<DocSections, 'checkLive'>>
+  /** The files and imports of the outbox the artifacts reserved (docs/plan/88-artifacts.md, §7.5). */
+  artifactOutbox?: Pick<ArtifactOutbox, 'take'>
+  /**
+   * The agent's writes in artifacts (docs/plan/88-artifacts.md, Ар16, Ар19): checked while the
+   * turn runs and at its end; a turn that failed or was cancelled checks what it can and drops the
+   * rest. Absent — they wait for the sweep, which drops them.
+   */
+  artifacts?: Pick<ArtifactChecks, 'checkLive' | 'settle' | 'fail'> &
+    Partial<Pick<ArtifactChecks, 'tell'>>
+  /**
+   * The facts of the platform below the answer of a completed turn (docs/plan/101-harness-
+   * reliability.md, С2): frames left unchecked, links not opened. Absent — no such line.
+   */
+  turnFacts?: Pick<TurnFacts, 'tell'>
+  /**
+   * The audit of the claims of a completed turn's answer (docs/plan/101-harness-reliability.md,
+   * К3, ОН20): one GLM call the platform pays for, after the facts; never awaited, never throws.
+   */
+  claimsAudit?: Pick<ClaimsAudit, 'schedule'>
   /** What the turn asked of the pages besides versions (docs/plan/73-pages-sites.md, Дер23). */
   pageChanges?: Pick<PageChanges, 'apply'>
   /** What the turn asked of the memory of its chat (docs/plan/84-projects.md, ПР18). */
   memoryChanges?: Pick<MemoryChanges, 'apply' | 'fail'>
+  /**
+   * What the turn asked of the look of its author's cabinet (docs/plan/109-appearance.md, §C.3):
+   * applied, proposed or left after a completed turn, left at once after one that failed.
+   */
+  appearanceChanges?: Pick<AppearanceChanges, 'apply' | 'fail'>
   /**
    * The repository of the chat's project, prepared before the turn (docs/plan/84-projects.md,
    * §4.3, step 3); absent — the chat goes without it.
@@ -106,6 +134,13 @@ export interface PassRunnerDependencies {
   repositories?: Pick<RepoTurnPreparer, 'prepare'>
   /** What a turn with a repository left, told in the chat (§4.3, step 8). */
   repoChanges?: Pick<RepoChanges, 'apply' | 'fail'>
+  /** The posts and replies a turn proposed for VK, shown as cards (docs/plan/99-vk-community.md). */
+  vkChanges?: Pick<VkChanges, 'apply' | 'fail'>
+  /**
+   * The letters a turn reserved by `mail_send` (docs/plan/107-agent-mail.md, Пч3, Пч8): sent after a
+   * completed pass, closed unsent and told after one that failed or was cancelled.
+   */
+  agentMailChanges?: Pick<AgentMailChanges, 'apply' | 'fail'>
   /**
    * What the turn asked of the scheduled tasks of its author (docs/plan/82-scheduled-tasks.md,
    * Зп33): applied after a completed turn, refused at once after one that failed or was cancelled.
@@ -154,6 +189,7 @@ export class PassRunner {
     const claimed = await claimQueuedPass(this.deps.db, {
       taskId: job.taskId,
       attempt: job.attempt,
+      requestEventId: job.requestEventId,
       workspaceLimit: this.deps.workspaceTurnLimit ?? DEFAULT_WORKSPACE_TURN_LIMIT,
     })
     if (claimed === 'full') {
@@ -252,13 +288,16 @@ export class PassRunner {
   }
 
   /**
-   * The sections of documents the turn writes, checked while it runs (docs/plan/74, Д2): every
-   * `LIVE_DOC_CHECK_MS` once the turn holds its keys and values, one check at a time; a section
-   * that passed is shown at once. The end of the turn checks what is left, as before.
+   * The sections of documents and the writes in artifacts the turn makes, checked while it runs
+   * (docs/plan/74, Д2; docs/plan/88-artifacts.md, Ар19): every `LIVE_DOC_CHECK_MS` once the turn
+   * holds its keys and values, one check at a time; what passed is shown at once. The end of the
+   * turn checks what is left, as before; `refuses()` gives it to a turn that did not complete.
    */
   #liveDocs(taskId: string, turn: number) {
     type Refuses = (text: string) => 'turn_key' | 'client_value' | null
-    const check = this.deps.docs?.checkLive?.bind(this.deps.docs)
+    const checks = [this.deps.artifacts?.checkLive.bind(this.deps.artifacts)].filter(
+      (each) => each !== undefined,
+    )
     let timer: ReturnType<typeof setInterval> | null = null
     let running: Promise<void> | null = null
     let stopped = false
@@ -273,9 +312,12 @@ export class PassRunner {
       return refuses
     }
     const tick = () => {
-      if (running || stopped || !check || !refusal) return
+      if (running || stopped || checks.length === 0 || !refusal) return
       running = fresh()
-        .then((refuses) => (stopped ? undefined : check(taskId, turn, refuses)))
+        .then(async (refuses) => {
+          if (stopped) return
+          await Promise.all(checks.map((check) => check(taskId, turn, refuses)))
+        })
         .catch(() => undefined)
         .finally(() => {
           running = null
@@ -283,8 +325,9 @@ export class PassRunner {
     }
     return {
       arm: (armed: () => Promise<Refuses>) => {
-        if (stopped || !check || timer) return
+        if (stopped || timer) return
         refusal = armed
+        if (checks.length === 0) return
         timer = setInterval(tick, this.deps.liveDocCheckMs ?? LIVE_DOC_CHECK_MS)
         timer.unref?.()
       },
@@ -293,6 +336,9 @@ export class PassRunner {
         if (timer) clearInterval(timer)
         await running
       },
+      /** The turn's own check, if it got that far and Vault answers; null — nothing to check with. */
+      refuses: async (): Promise<Refuses | null> =>
+        refusal ? await fresh().catch(() => null) : null,
     }
   }
 
@@ -323,7 +369,7 @@ export class PassRunner {
       return 'ended'
     }
     if (plan.kind === 'ceiling') {
-      await settlement.settle(ref, { kind: 'ceiling', question: plan.question })
+      await settlement.settle(ref, plan)
       return 'ended'
     }
     const browser = plan.requirements.browser
@@ -386,10 +432,29 @@ export class PassRunner {
     }
     const turnNo = await this.#turnNo(job.taskId)
     if (turnNo === null) return 'ended'
+    // What the turn put from its outbox into artifacts (docs/plan/88-artifacts.md, §7.5): its
+    // imports are writes of the agent the check below reads; a turn that did not complete only
+    // closes them. The names they took are no files of the chat.
+    const takenByArtifacts =
+      (await this.deps.artifactOutbox?.take({
+        taskId: job.taskId,
+        turn: 'turn' in ending && ending.turn !== null ? ending.turn : plan.turn,
+        outbox: ending.kind === 'completed' ? (outbox ?? null) : null,
+      })) ?? new Set<string>()
     // The sections of documents the chat wrote are checked with what only the turn knew (Ст19),
     // before the answer reaches the client: a document the answer speaks of shows what passed.
-    if (ending.kind === 'completed' && refusesText)
-      await this.deps.docs?.settle(job.taskId, ending.turn, refusesText)
+    if (ending.kind === 'completed' && refusesText) {
+      await this.deps.artifacts?.settle(job.taskId, ending.turn, refusesText)
+    }
+    // A turn that did not complete — or completed without the values to check with — checks its
+    // writes in artifacts with what it held, if it got so far, and drops the rest; its claims end
+    // (Ар16): nothing waits for the collector, nothing holds a block.
+    if (ending.kind !== 'completed' || !refusesText)
+      await this.deps.artifacts?.fail(
+        job.taskId,
+        'turn' in ending ? ending.turn : null,
+        await live.refuses(),
+      )
     const answer = await this.#settle({ ...ref, turnNo }, ending, browser)
     this.#logger.log(
       `pass_settled task=${job.taskId} ending=${ending.kind} answer=${answer}${cause ? ` cause=${cause}` : ''}`,
@@ -400,13 +465,30 @@ export class PassRunner {
       answer === 'moved' &&
       ending.turn !== null
     ) {
-      await this.deps.chatFiles?.failPages(job.taskId, ending.turn)
-      // What it asked of the memory is never applied (§4.3, step 9), nor its proposal of a merge
-      // request shown.
-      await this.deps.memoryChanges?.fail(job.taskId, ending.turn)
-      await this.deps.repoChanges?.fail(job.taskId, ending.turn)
-      // And the changes of the scheduled tasks it reserved (Зп33): «ответ агента оборвался».
-      await this.deps.scheduleChanges?.failTurn(job.taskId, ending.turn)
+      // Each of these never throws and touches only its own rows: they close side by side.
+      await Promise.all([
+        this.deps.chatFiles?.failPages(job.taskId, ending.turn),
+        // What it asked of the memory is never applied (§4.3, step 9), nor its proposal of a
+        // merge request shown.
+        this.deps.memoryChanges?.fail(job.taskId, ending.turn),
+        // And its change of the look: «Оформление не изменено: ответ агента оборвался» (plan 109).
+        this.deps.appearanceChanges?.fail(job.taskId, ending.turn),
+        this.deps.repoChanges?.fail(job.taskId, ending.turn),
+        // And its proposals for VK: no card of a pass that broke off (plan 99, §3.3).
+        this.deps.vkChanges?.fail(job.taskId, ending.turn),
+        // And the letters it reserved (plan 107, Пч8): told as not sent.
+        this.deps.agentMailChanges?.fail(job.taskId, ending.turn),
+        // And the changes of the scheduled tasks it reserved (Зп33): «ответ агента оборвался».
+        this.deps.scheduleChanges?.failTurn(job.taskId, ending.turn),
+      ])
+    }
+    // The artifacts the turn made or changed stand below its answer (Ар46).
+    if (ending.kind === 'completed' && answer === 'moved') {
+      await this.deps.artifacts?.tell?.(job.taskId, ending.turn)
+      // Below them, what the platform itself found unchecked (plan 101, С2). Never throws.
+      await this.deps.turnFacts?.tell(job.taskId, ending.turn)
+      // Then, in the background, the audit of its claims (plan 101, К3): its row comes after.
+      this.deps.claimsAudit?.schedule(job.taskId, ending.turn)
     }
     // After the answer of the turn, so that its files stand below it in the chat. A turn without
     // files still settles the pages it named (docs/plan/69-pages.md, Ст6).
@@ -415,6 +497,7 @@ export class PassRunner {
         taskId: job.taskId,
         turn: ending.turn,
         outbox: outbox ?? null,
+        taken: takenByArtifacts,
       })
     // Then the changes the turn asked of its pages, after their versions: a page renamed or moved
     // in the turn keeps the version the turn gave it (Дер23).
@@ -432,6 +515,12 @@ export class PassRunner {
         ...(evidence ? { evidence } : {}),
         repository: plan.requirements.repository,
       })
+    // Then the look of the cabinet (docs/plan/109-appearance.md, §C.3, step 4): «Оформление
+    // изменено» stands after «Запомнено», before the card of the repository and those of VK.
+    if (ending.kind === 'completed' && answer === 'moved')
+      await this.deps.appearanceChanges?.apply(job.taskId, ending.turn, {
+        asked: plan.appearanceAsked,
+      })
     // Then the changes of the repository (§4.3, step 8): the card «Изменения в ветке», or why
     // they were not kept. The commit itself was published by the turn (ПР12).
     if (ending.kind === 'completed' && answer === 'moved' && repository && plan.request.repository)
@@ -440,6 +529,18 @@ export class PassRunner {
         branch: plan.request.repository.branch,
         mode: plan.request.repository.mode,
       })
+    // Last, the cards of the posts and replies it proposed for VK (docs/plan/99-vk-community.md,
+    // §3.3): they stand below the answer, and publish only by the client's button.
+    if (ending.kind === 'completed' && answer === 'moved') {
+      await this.deps.vkChanges?.apply(job.taskId, ending.turn)
+      // And the letters it reserved (docs/plan/107-agent-mail.md, Пч3, Пч4): checked with what only
+      // the turn knew; without the values of the client none is sent.
+      await this.deps.agentMailChanges?.apply(job.taskId, ending.turn, refusesText)
+    }
+    // A completed pass another end came before (a cancel) sends none of its letters, and says so:
+    // the agent told the client one would come.
+    if (ending.kind === 'completed' && answer !== 'moved')
+      await this.deps.agentMailChanges?.fail(job.taskId, ending.turn)
     if (ending.kind === 'busy') {
       // Another end of the task came first (a cancel, which wakes nobody): this one ended it.
       if (answer !== 'moved') return 'ended'

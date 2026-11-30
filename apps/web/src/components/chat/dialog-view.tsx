@@ -1,6 +1,6 @@
 'use client'
 
-import type { ChatCommandId } from '@repo/domain/release/chat-commands'
+import type { ChatCommandId } from '@repo/domain/chat/chat-commands'
 import { feedFailureText } from '@repo/domain/tasks/client-feed-failures'
 import type { ReasoningEffort } from '@repo/domain/llm/model-class'
 import {
@@ -15,6 +15,7 @@ import {
 } from '@repo/domain/tasks/client-feed-labels'
 import {
   chatDocumentsOf,
+  chatFilesOf,
   documentOfFile,
   openingDocumentOf,
 } from '@repo/domain/tasks/chat-documents'
@@ -23,13 +24,14 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Skeleton from '@mui/material/Skeleton'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
+import { useTheme, type SxProps, type Theme } from '@mui/material/styles'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useReducer,
   useRef,
@@ -37,52 +39,78 @@ import {
   type ReactNode,
 } from 'react'
 
+import { useOptionalAppearance } from '@/components/appearance/backdrop/backdrop-context'
+import {
+  CHAT_WALLPAPER_ATTRIBUTE,
+  useChatWallpaper,
+} from '@/components/appearance/backdrop/chat-wallpaper'
 import { AppIcon } from '@/components/application/app-icon'
 import { PanelToggle } from '@/components/application/cabinet-panel'
 import { ConfirmDialog } from '@/components/billing/confirm-dialog'
-import { MoveToProjectDialog, useMoveToProject } from '@/components/projects/move-to-project'
+import { useMoveToProject } from '@/components/projects/use-move-to-project'
 import { moveText, projectHref } from '@/components/projects/project-texts'
+import { useArtifactMentions } from '@/components/artifacts/use-artifact-mentions'
 import { useContextMentions } from '@/components/projects/use-context-mentions'
-import { ScheduleDialog, type ScheduleDialogOpening } from '@/components/scheduled/schedule-dialog'
+import type { ScheduleDialogOpening } from '@/components/scheduled/schedule-dialog'
 import { downloadText } from '@/lib/download-text'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
 
 import type { SentFile } from './attachment-chips'
-import { BrowserPane } from './browser-pane'
 import { sessionLive } from './browser-pane-model'
 import { callErrorCode, callErrorText, sendErrorText } from './call-error'
 import { newChatHref } from './chat-address'
-import { useChatDetails, useChatThinking } from './chat-details'
+import { useChatChoiceMadeHere, useChatDetails, useChatThinking } from './chat-details'
 import { rememberEffort } from './chat-effort'
-import type { ChatScheduleLabel, ScheduledTaskItem } from './chat-types'
+import type { ChatInfo, ChatScheduleLabel, DialogFeed, ScheduledTaskItem } from './chat-types'
+import { CHAT_WIDTH } from './chat-width'
 import {
   cancelText,
   clientCommandText,
   composerText,
   queueText,
   dialogText,
+  documentText,
   effortText,
   listText,
   taskWayText,
 } from './chat-texts'
 import { useClientCommands } from './client-commands'
 import { Composer, offScreen } from './composer'
-import { DialogMenuButton, dialogListKey, RemoveDialogConfirm, RenameField } from './dialog-actions'
+import {
+  DialogMenuButton,
+  dialogChatKey,
+  dialogListKey,
+  RemoveDialogConfirm,
+  RenameField,
+} from './dialog-actions'
 import { DialogNotFound } from './dialog-not-found'
 import {
+  artifactTool,
+  browserIcon,
+  browserName,
   closedTools,
+  fileTool,
   movesFocus,
+  toolKindOf,
   toolsDot,
   toolsReducer,
   toolsShown,
   toolTabId,
   toolTilesOf,
+  type ChatArtifactItem,
+  type ChatFileItem,
   type DialogTool,
   type ToolOpener,
 } from './dialog-tools'
 import { EffortMenu, type EffortMenuHandle } from './effort-menu'
-import { FeedList, LiveBlock, type FeedActions } from './feed-list'
+import {
+  FeedList,
+  LiveBlock,
+  wallpaperCardSx,
+  wallpaperPlateSx,
+  type FeedActions,
+} from './feed-list'
 import {
   liveSteps,
   openQuestion,
@@ -97,6 +125,7 @@ import {
   RESULTS_WIDTH,
   ResultsCard,
   ResultsToggle,
+  resultCountOf,
   useResultsCard,
   type SideHolds,
 } from './results-card'
@@ -109,25 +138,31 @@ import { useAttachments } from './use-attachments'
 import { useBrowserLaunch } from './use-browser-launch'
 import { useChatTodo } from './use-chat-todo'
 import { useDocumentArrivals } from './use-document-arrivals'
+import { agentDocumentIdsOf, useAgentDocumentArrivals } from './agent-document'
+import type { DocumentTarget } from './document-target'
+import { DictationAvailable } from '@/components/chat/dictation-button'
+import { artifactKindIcon } from '@/components/artifacts/artifact-kind-icon'
+import { usePagePublish } from './page-publish'
+import type { PublishTarget } from './publish-target-dialog'
 import {
-  agentDocEntry,
-  agentDocOfEntry,
-  agentDocumentIdsOf,
-  DocRevisions,
-  docRevisionsOf,
-  useAgentDocumentArrivals,
-} from './agent-document'
-import { DocumentsPane, type DocumentTarget } from './documents-pane'
-import { PublishTargetDialog, usePagePublish, type PublishTarget } from './page-publish'
+  ArtifactPane,
+  BrowserPane,
+  DocumentsPane,
+  MoveToProjectDialog,
+  PublishTargetDialog,
+  ScheduleDialog,
+} from './lazy-tools'
 import { useBrowserStream } from './use-browser-stream'
 import { useBrowserWatching } from './use-browser-watching'
 import { useFeedFollow } from './use-feed-follow'
 import { requestHistoryOf } from './prompt-history'
 import { QueueCards, useChatQueue } from './queue-cards'
+import { useSlashSkills } from './use-slash-skills'
 import { useWaitingTitle } from './use-waiting-title'
 import { useDialogFeed } from './use-dialog-feed'
 import { uuidv7 } from './uuid'
 import { UsageWindowHint } from '@/components/billing/usage-window-hint'
+import { radius } from '@/lib/look'
 
 /**
  * How long the changed words of «Изменить» wait for core to take the turn back in a chat with the
@@ -260,7 +295,13 @@ function DialogHead({
               {project !== null ? (
                 <Box
                   component="span"
-                  sx={{ flex: '0 1 auto', minWidth: 0, display: 'flex', gap: 1, fontSize: 15 }}
+                  sx={{
+                    flex: '0 1 auto',
+                    minWidth: 0,
+                    display: 'flex',
+                    gap: 1,
+                    fontSize: '0.9375rem',
+                  }}
                 >
                   <Box
                     component={Link}
@@ -275,7 +316,7 @@ function DialogHead({
                       whiteSpace: 'nowrap',
                       color: 'text.secondary',
                       textDecoration: 'none',
-                      borderRadius: '6px',
+                      borderRadius: radius(6),
                       '&:hover': { color: 'text.primary', textDecoration: 'underline' },
                       '&:focus-visible': {
                         outline: '2px solid',
@@ -296,7 +337,7 @@ function DialogHead({
                 title={title}
                 sx={{
                   minWidth: 0,
-                  fontSize: 15,
+                  fontSize: '0.9375rem',
                   fontWeight: 500,
                   lineHeight: 1.4,
                   whiteSpace: 'nowrap',
@@ -373,6 +414,10 @@ function DialogHead({
   )
 }
 
+/** What the journal «Быстрые правки» says in place of the field (БПр17). */
+const quickJournalText =
+  'Здесь собраны быстрые правки в артефактах. Чтобы поручить агенту новую работу, начните новый чат.'
+
 /**
  * The dialog itself. Its state comes from `task.feed`, read again and again while the page is
  * shown; whatever the client writes or presses is read back at once.
@@ -384,6 +429,8 @@ export function DialogView({
   title,
   browserStreamUrl = null,
   speech = false,
+  initialChat = null,
+  initialFeed = null,
 }: {
   /**
    * The scheduled task the chat is a run of, from `task.get` (docs/plan/82-scheduled-tasks.md,
@@ -404,10 +451,25 @@ export function DialogView({
   browserStreamUrl?: string | null
   /** Dictation is set up here (docs/plan/75-chat-input-output.md, ВВ16). */
   speech?: boolean
+  /**
+   * The chat as the page read it (`task.get`): the folders of the list take its project from it
+   * and do not ask again (docs/plan/96-review-fixes.md, P33.4).
+   */
+  initialChat?: ChatInfo | null
+  /** The first page of the feed the page read with the chat (P33.4); null — read here. */
+  initialFeed?: DialogFeed | null
 }) {
   const trpc = useTRPC()
   const queryClient = useQueryClient()
-  const { state, refresh } = useDialogFeed(taskId)
+  const slashSkills = useSlashSkills()
+  // Put into the cache before anything here mounts, as a HydrationBoundary does: the list's
+  // folders find the chat there and do not read it again.
+  useState(() => {
+    if (initialChat === null) return
+    const key = dialogChatKey(taskId)
+    if (queryClient.getQueryData(key) === undefined) queryClient.setQueryData(key, initialChat)
+  })
+  const { state, refresh } = useDialogFeed(taskId, initialFeed)
   const head = state.head
   const rows = state.rows
   // The client's earlier requests of this chat: the arrows of the field bring them back (ВВ23).
@@ -420,13 +482,26 @@ export function DialogView({
   // From `lg` the tools stand beside the dialog; below, an open one takes its place (И14).
   const theme = useTheme()
   const wide = useMediaQuery(theme.breakpoints.up('lg'))
+  // «Фон в чате» (docs/plan/109-appearance.md, §B.4 item 5): the card of the shell turns
+  // transparent while it holds this chat's marked root; everything of the chat is on a surface.
+  const wallpaper = useChatWallpaper()
+  // «Ответы агента» (plan 109, §A.6): on a card or as plain text; the platform's look outside UiProvider.
+  const agentBubble = useOptionalAppearance()?.tokens.chat.agentBubble ?? 'plain'
   // Said to a screen reader: the server took a new level, the file of the chat was saved.
   const [note, setNote] = useState('')
   /** The window of a scheduled task the cards of the feed open (Зп35); null — closed. */
   const [scheduleOpening, setScheduleOpening] = useState<ScheduleDialogOpening | null>(null)
+  // Its code is loaded at the first opening, and the window stays mounted after it to close softly.
+  const [scheduleOpened, setScheduleOpened] = useState(false)
+  if (scheduleOpening !== null && !scheduleOpened) setScheduleOpened(true)
   const effortMenu = useRef<EffortMenuHandle>(null)
   const { details } = useChatDetails()
   const { thinking } = useChatThinking()
+  // A chat that has just been opened folds the lines «Агент работал …» of finished turns
+  // whatever this browser chose before (owner's request of 21.11.2026): the lines follow the
+  // choices only from the moment one of them is made on this dialog (ПИ7 keeps holding them
+  // from then on).
+  const choiceMadeHere = useChatChoiceMadeHere()
   // The level chosen here, shown while the head still says the level it was chosen over.
   const [effortChosen, setEffortChosen] = useState<{
     effort: ReasoningEffort
@@ -483,7 +558,7 @@ export function DialogView({
     head?.task.status === 'queued' ||
     head?.task.status === 'preparing' ||
     head?.task.status === 'running'
-  const chatQueue = useChatQueue(taskId, agentWorks)
+  const chatQueue = useChatQueue(taskId, agentWorks, rows.at(-1)?.id)
   // The tab says the chat waits while it is hidden (docs/plan/75, ВВ11).
   useWaitingTitle(head?.task.status ?? null)
   const queued = chatQueue.data?.items ?? []
@@ -568,36 +643,106 @@ export function DialogView({
     if (!held.isConnected || held.getClientRects().length === 0)
       document.getElementById(TOOLS_BUTTON_ID)?.focus()
   }, [shown])
-  // The pages and text documents of the agent (docs/plan/67-agent-documents.md, Д4): one that comes
-  // while the client looks at the chat opens «Документы» on it — beside the dialog from `lg`, never
-  // in its place below: there only «+» says so.
+  // The pages and text documents of the agent (docs/plan/67-agent-documents.md, Д4), since plan 88
+  // (Ар44, Ар45) each a tab of its own: one that comes while the client looks at the chat opens its
+  // tab once in the showing — beside the dialog from `lg`, never in its place below: there only «+»
+  // says so. The version a tab shows is its own target.
   const chatDocuments = useMemo(() => chatDocumentsOf(rows), [rows])
-  const [documentTarget, setDocumentTarget] = useState<DocumentTarget | null>(null)
+  const [fileTargets, setFileTargets] = useState<Readonly<Record<string, DocumentTarget>>>({})
   const openDocument = useCallback((name: string, fileId: string | null) => {
-    setDocumentTarget((before) => ({ name, fileId, seq: (before?.seq ?? 0) + 1 }))
+    setFileTargets((before) => ({
+      ...before,
+      [name]: { name, fileId, seq: (before[name]?.seq ?? 0) + 1 },
+    }))
   }, [])
   useDocumentArrivals(rows, head !== null, (names) => {
     const name = openingDocumentOf(names)
     if (name === null) return
-    // The tab shows what came, whether it opens now or later; its history keeps what was before.
     openDocument(name, null)
-    dispatchTools({ type: 'documentArrived', opens: wide })
+    dispatchTools({ type: 'arrived', tool: fileTool(name), opens: wide })
   })
-  // The documents the agent writes section by section (docs/plan/74, Д5): one it begins while the
-  // client looks at the chat opens the tab on it, as a file does, and fills there as it is written.
+  // The artifacts the agent makes (docs/plan/88-artifacts.md, Ар45): one it begins while the
+  // client looks at the chat opens its tab, and fills there as it is written.
   const agentDocs = useMemo(
-    () => agentDocumentIdsOf(rows as readonly { type: string; docId?: string }[]),
-    [rows],
-  )
-  const docRevisions = useMemo(
-    () => docRevisionsOf(rows as readonly { type: string; docId?: string; revision?: number }[]),
+    () =>
+      agentDocumentIdsOf(
+        rows as readonly { type: string; docId?: string; artifactId?: string; kind?: string }[],
+      ),
     [rows],
   )
   useAgentDocumentArrivals(agentDocs, head !== null, (docId) => {
-    openDocument(agentDocEntry(docId), null)
-    dispatchTools({ type: 'documentArrived', opens: wide })
+    dispatchTools({ type: 'arrived', tool: artifactTool(docId), opens: wide })
   })
-  const documentCount = chatDocuments.length + agentDocs.length
+  // The artifacts of the chat by group (Ар44): made here, mentioned, of its project. Read again
+  // as a new one comes in the feed.
+  const chatArtifacts = useQuery({
+    ...trpc.artifact.ofChat.queryOptions({ taskId }),
+    enabled: head !== null,
+  })
+  // A canvas, slides or images of a turn too (АТ9): their cards in the feed read their titles here.
+  const agentDocKey = [
+    ...agentDocs,
+    ...rows.flatMap((row) => (row.type === 'feed.artifact' ? [row.artifactId] : [])),
+  ].join(',')
+  useEffect(() => {
+    if (agentDocKey === '') return
+    void queryClient.invalidateQueries({ queryKey: trpc.artifact.ofChat.queryKey({ taskId }) })
+  }, [agentDocKey, queryClient, trpc, taskId])
+  // A change of the look the agent made in this chat (docs/plan/109-appearance.md, §C.5): the
+  // cabinet reads the account's look and the cards their changes again, and repaints at once.
+  const appearanceChangeKey = rows
+    .flatMap((row) => (row.type === 'feed.appearance_change' ? [row.changeId] : []))
+    .join(',')
+  useEffect(() => {
+    if (appearanceChangeKey === '') return
+    void queryClient.invalidateQueries({ queryKey: trpc.appearance.current.queryKey() })
+    void queryClient.invalidateQueries({ queryKey: trpc.appearance.changes.pathKey() })
+  }, [appearanceChangeKey, queryClient, trpc])
+  const artifactItems = useMemo<ChatArtifactItem[]>(() => {
+    const listed = chatArtifacts.data ?? []
+    const items: ChatArtifactItem[] = listed.map((artifact) => ({
+      id: artifact.id,
+      title: artifact.title,
+      icon: artifactKindIcon(artifact.kind),
+      group: artifact.group,
+    }))
+    // An artifact of the feed the list has not read yet stands among those made here.
+    for (const id of agentDocs)
+      if (!items.some((item) => item.id === id))
+        items.push({ id, title: documentText.artifact, icon: 'document', group: 'made' })
+    return items
+  }, [chatArtifacts.data, agentDocs])
+  const fileItems = useMemo<ChatFileItem[]>(
+    () =>
+      chatDocuments.map((document) => ({
+        name: document.name,
+        title: document.title,
+        icon: document.kind === 'page' ? 'pages' : 'document',
+      })),
+    [chatDocuments],
+  )
+  /** The name on a tab and its sign (Ар44): the browser's, an artifact's title, a file's. */
+  const labelOf = (tool: DialogTool): string => {
+    const kind = toolKindOf(tool)
+    if (kind.kind === 'artifact')
+      return artifactItems.find((item) => item.id === kind.id)?.title ?? documentText.artifact
+    if (kind.kind === 'file')
+      return fileItems.find((item) => item.name === kind.name)?.title ?? kind.name
+    return browserName
+  }
+  const iconOf = (tool: DialogTool) => {
+    const kind = toolKindOf(tool)
+    if (kind.kind === 'artifact')
+      return artifactItems.find((item) => item.id === kind.id)?.icon ?? 'document'
+    if (kind.kind === 'file')
+      return fileItems.find((item) => item.name === kind.name)?.icon ?? 'document'
+    return browserIcon
+  }
+  const activeKind = shown && tools.active !== null ? toolKindOf(tools.active) : null
+  // «Результаты» name the other files the agent left too — a Word file, a PDF —: a chat whose
+  // result is such a file shows it there, and the card is never drawn without a line.
+  const chatFiles = useMemo(() => chatFilesOf(rows), [rows])
+  const resultCount = resultCountOf({ agentDocs, documents: chatDocuments, files: chatFiles })
   // «План работы» (docs/plan/89-agent-todos.md): the agent's to-do list of the last turn. `/undo`
   // and `/redo` change which turn is last with no new status: their newest row reads it again.
   const lastRewind = useMemo(
@@ -611,8 +756,8 @@ export function DialogView({
   // The column beside the chat — «План работы» over «Результаты» (owner's request of 14.11.2026;
   // docs/plan/89, ТД6): from `lg`, while the area of the feed is wide enough and the client has
   // not hidden it. A plan brings it in a chat with no documents too.
-  const results = useResultsCard(feedArea, wide && (documentCount > 0 || todo !== null))
-  const sideHolds: SideHolds = todo === null ? 'results' : documentCount > 0 ? 'both' : 'plan'
+  const results = useResultsCard(feedArea, wide && (resultCount > 0 || todo !== null))
+  const sideHolds: SideHolds = todo === null ? 'results' : resultCount > 0 ? 'both' : 'plan'
   useBrowserLaunch(head, {
     taskId,
     enabled: withBrowser && browserStreamUrl !== null,
@@ -623,7 +768,9 @@ export function DialogView({
   useBrowserWatching({ taskId, enabled: browserLive })
   const attachments = useAttachments()
   // `@` in a chat of a project names the files of its context (docs/plan/84-projects.md, ПР24).
-  const mentions = useContextMentions(head?.task.project?.id ?? null)
+  const contextMentions = useContextMentions(head?.task.project?.id ?? null)
+  // …and the artifacts of the client (docs/plan/88-artifacts.md, Ар47).
+  const mentions = useArtifactMentions(contextMentions)
   // The names of the files the messages sent: read once a message has one.
   const sentIds = rows.flatMap((row) =>
     row.type === 'feed.request' && 'attachments' in row && Array.isArray(row.attachments)
@@ -1084,52 +1231,89 @@ export function DialogView({
     }
   }
 
-  const actions: FeedActions = {
-    taskId,
-    onStop: () => runCommand('cancel'),
-    onOpenDocument: (fileId) => {
-      const document = documentOfFile(chatDocuments, fileId)
-      if (document === null) return
-      openDocument(document.name, fileId)
-      openTool('documents', { by: 'menu' })
-    },
-    onOpenAgentDocument: (docId) => {
-      openDocument(agentDocEntry(docId), null)
-      openTool('documents', { by: 'menu' })
-    },
-    shownAgentDocument:
-      shown && tools.active === 'documents' && documentTarget
-        ? agentDocOfEntry(documentTarget.name)
-        : null,
-    onContinue: () => void press('continue', proceed.mutateAsync),
-    onTakeControl: takeControl,
-    onResumeAgent: resumeWork,
-    // «Изменить»: the words are changed in place, and only «Отправить» takes the turn back (ВВ25).
-    onEditLast: sendEdited,
-    // The client holds the control of a browser that is there: a closed session holds nothing.
-    controlling: head?.browser?.controller === 'user' && browserLive,
-    browserLive,
-    busy,
-    stopping,
-    // The window of a scheduled task over the chat (docs/plan/82-scheduled-tasks.md, Зп35).
-    ...(userId !== null
-      ? {
-          onEditSchedule: (task: ScheduledTaskItem) =>
-            setScheduleOpening({ kind: 'edit', schedule: task }),
-          onNewSchedule: () => setScheduleOpening({ kind: 'new' }),
+  // What the rows may ask for, as one object that stays the same while nothing it says changed:
+  // the rows are drawn again only when they or it change (docs/plan/96, P33.3). The presses call
+  // the dialog's newest handlers through `handlers`, which every render brings up to date.
+  const handlers = useRef({
+    runCommand,
+    openDocument,
+    openTool,
+    press,
+    sendEdited,
+    takeControl,
+    resumeWork,
+    chatDocuments,
+    proceed: proceed.mutateAsync,
+  })
+  useLayoutEffect(() => {
+    handlers.current = {
+      runCommand,
+      openDocument,
+      openTool,
+      press,
+      sendEdited,
+      takeControl,
+      resumeWork,
+      chatDocuments,
+      proceed: proceed.mutateAsync,
+    }
+  })
+  const controlling = head?.browser?.controller === 'user' && browserLive
+  const shownAgentDocument = activeKind?.kind === 'artifact' ? activeKind.id : null
+  const schedulable = userId !== null
+  const actions = useMemo<FeedActions>(
+    () => ({
+      taskId,
+      onStop: () => handlers.current.runCommand('cancel'),
+      onOpenDocument: (fileId) => {
+        const { chatDocuments: documents, openDocument: open, openTool: show } = handlers.current
+        const document = documentOfFile(documents, fileId)
+        if (document === null) return
+        open(document.name, fileId)
+        show(fileTool(document.name), { by: 'menu' })
+      },
+      onOpenAgentDocument: (docId) =>
+        handlers.current.openTool(artifactTool(docId), { by: 'menu' }),
+      shownAgentDocument,
+      onContinue: () => void handlers.current.press('continue', handlers.current.proceed),
+      onTakeControl: () => handlers.current.takeControl(),
+      onResumeAgent: () => handlers.current.resumeWork(),
+      // «Изменить»: the words are changed in place, and only «Отправить» takes the turn back (ВВ25).
+      onEditLast: (text) => handlers.current.sendEdited(text),
+      // The client holds the control of a browser that is there: a closed session holds nothing.
+      controlling,
+      browserLive,
+      busy,
+      stopping,
+      // The window of a scheduled task over the chat (docs/plan/82-scheduled-tasks.md, Зп35).
+      ...(schedulable
+        ? {
+            onEditSchedule: (task: ScheduledTaskItem) =>
+              setScheduleOpening({ kind: 'edit', schedule: task }),
+            onNewSchedule: () => setScheduleOpening({ kind: 'new' }),
+          }
+        : {}),
+    }),
+    [taskId, shownAgentDocument, controlling, browserLive, busy, stopping, schedulable],
+  )
+  const sentFilesData = sentFiles.data
+  const sentFilesOf = useCallback(
+    (ids: readonly string[]): SentFile[] =>
+      ids.map((id) => {
+        const known = sentFilesData?.find((file) => file.id === id)
+        return {
+          id,
+          name: known?.name ?? null,
+          size: known?.size ?? null,
+          kind: known?.kind ?? 'document',
         }
-      : {}),
-  }
-  const sentFilesOf = (ids: readonly string[]): SentFile[] =>
-    ids.map((id) => {
-      const known = sentFiles.data?.find((file) => file.id === id)
-      return {
-        id,
-        name: known?.name ?? null,
-        size: known?.size ?? null,
-        kind: known?.kind ?? 'document',
-      }
-    })
+      }),
+    [sentFilesData],
+  )
+  const activityOf = useCallback(
+    (turn: number) => <TurnActivity taskId={taskId} turn={turn} live={false} />,
+    [taskId],
+  )
 
   if (state.missing) return <DialogNotFound />
 
@@ -1158,13 +1342,32 @@ export function DialogView({
     onRun: runCommand,
     onOpen: refresh,
     plain: true,
+    skills: slashSkills,
   }
   // The reminder of the field names «Настройки → Переменные» (docs/plan/83-remove-projects.md,
   // БП4): an ended chat reads it from its closed field too.
   const noSecrets = taskWayText.noSecrets
   let composer
   if (head === null) composer = null
-  else if (terminal) {
+  else if (head.task.quick) {
+    // «Быстрые правки» are a journal (docs/plan/98-quick-edits.md, БПр17): they take no words.
+    composer = (
+      <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1.5 }}>
+        <Typography variant="body2" color="text.secondary" sx={{ textAlign: 'center' }}>
+          {quickJournalText}
+        </Typography>
+        <Button
+          component={Link}
+          href={newChatHref(null)}
+          variant="outlined"
+          startIcon={<AppIcon name="plus" size={18} />}
+          sx={{ borderRadius: '999px' }}
+        >
+          {feedInputText.newDialog}
+        </Button>
+      </Box>
+    )
+  } else if (terminal) {
     // A closed dialog keeps the commands it still has behind the button of the field, which takes
     // no words (R9: commands work with the field closed).
     composer = (
@@ -1262,7 +1465,14 @@ export function DialogView({
   // Its dot says what is new behind it, never while the panel is open (И13); below `lg` its menu
   // comes up from the bottom of the screen (И14). A chat with no tool has no «+» at all (К19).
   const tiles =
-    head === null ? [] : toolTilesOf(head, tools, { answered, rewound, documents: documentCount })
+    head === null
+      ? []
+      : toolTilesOf(head, tools, {
+          answered,
+          rewound,
+          artifacts: artifactItems,
+          files: fileItems,
+        })
   const menu =
     head === null || tiles.length === 0 ? null : (
       <ToolsMenu
@@ -1278,7 +1488,14 @@ export function DialogView({
 
   /** What the panel of a tool holds. */
   function toolContent(tool: DialogTool): ReactNode {
-    switch (tool) {
+    const kind = toolKindOf(tool)
+    switch (kind.kind) {
+      case 'artifact':
+        return (
+          <DictationAvailable.Provider value={speech}>
+            <ArtifactPane artifactId={kind.id} />
+          </DictationAvailable.Provider>
+        )
       case 'browser':
         return (
           <BrowserPane
@@ -1303,14 +1520,14 @@ export function DialogView({
             rewound={rewound}
           />
         )
-      case 'documents':
+      case 'file':
         return (
-          <DocRevisions.Provider value={docRevisions}>
+          <>
             <DocumentsPane
               taskId={taskId}
               rows={rows}
-              agentDocs={agentDocs}
-              target={documentTarget}
+              only
+              target={fileTargets[kind.name] ?? { name: kind.name, fileId: null, seq: 0 }}
               fullscreen={fullscreen}
               onFullscreen={setFullscreen}
               {...(canPublishPages.data === true
@@ -1335,7 +1552,7 @@ export function DialogView({
                 onClose={() => setPublishing(null)}
               />
             )}
-          </DocRevisions.Provider>
+          </>
         )
     }
   }
@@ -1343,6 +1560,7 @@ export function DialogView({
   return (
     <Box
       ref={root}
+      {...(wallpaper ? { [CHAT_WALLPAPER_ATTRIBUTE]: '' } : {})}
       sx={{
         flex: { xs: '1 0 auto', lg: '1 1 0' },
         minHeight: { lg: 0 },
@@ -1436,6 +1654,9 @@ export function DialogView({
               mr: `-${RESULTS_ROOM}px`,
               display: 'flex',
               justifyContent: 'flex-end',
+              // The column keeps the height of its cards: stretched to this row of no height, it
+              // squeezed «Результаты» — the card that scrolls in itself — into its scrollbar (v1.74.0).
+              alignItems: 'flex-start',
             }}
           >
             <Box
@@ -1445,30 +1666,26 @@ export function DialogView({
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '12px',
+                '& > *': { flexShrink: 0 },
               }}
             >
               {todo !== null ? (
                 <TodoCard taskId={taskId} todo={todo} waiting={question !== null} />
               ) : null}
-              {documentCount > 0 ? (
+              {resultCount > 0 ? (
                 <ResultsCard
+                  taskId={taskId}
                   agentDocs={agentDocs}
                   documents={chatDocuments}
+                  files={chatFiles}
                   underPlan={todo !== null}
-                  shownAgentDoc={
-                    shown && tools.active === 'documents' && documentTarget
-                      ? agentDocOfEntry(documentTarget.name)
-                      : null
-                  }
-                  onOpenAgentDoc={(docId) => {
-                    openDocument(agentDocEntry(docId), null)
-                    openTool('documents', { by: 'menu' })
-                  }}
+                  shownAgentDoc={activeKind?.kind === 'artifact' ? activeKind.id : null}
+                  onOpenAgentDoc={(docId) => openTool(artifactTool(docId), { by: 'menu' })}
                   onOpenFile={(fileId) => {
                     const document = documentOfFile(chatDocuments, fileId)
                     if (document === null) return
                     openDocument(document.name, fileId)
-                    openTool('documents', { by: 'menu' })
+                    openTool(fileTool(document.name), { by: 'menu' })
                   }}
                 />
               ) : null}
@@ -1484,8 +1701,9 @@ export function DialogView({
             gap: { xs: 3, md: 4 },
             minWidth: 0,
             width: '100%',
-            // The feed and the field on one axis, a comfortable measure (owner's brief, 26.10.2026).
-            maxWidth: 780,
+            // The feed and the field on one axis, a comfortable measure (owner's brief, 26.10.2026);
+            // «Ширина ленты» of the look sets it (plan 109, §A.6).
+            maxWidth: CHAT_WIDTH,
             mx: 'auto',
             // Whatever of the feed takes the focus — a link of an answer, a button of a card —, or
             // is shown by the browser, keeps clear of what sticks over the feed: the head at the
@@ -1502,9 +1720,9 @@ export function DialogView({
               <Skeleton
                 variant="rounded"
                 height={64}
-                sx={{ borderRadius: '14px', width: '70%', justifySelf: 'end' }}
+                sx={{ borderRadius: radius(14), width: '70%', justifySelf: 'end' }}
               />
-              <Skeleton variant="rounded" height={120} sx={{ borderRadius: '14px' }} />
+              <Skeleton variant="rounded" height={120} sx={{ borderRadius: radius(14) }} />
             </Box>
           ) : (
             <FeedList
@@ -1513,55 +1731,67 @@ export function DialogView({
               openQuestionId={question?.id ?? null}
               actions={actions}
               filesOf={sentFilesOf}
-              details={details || thinking}
-              activityOf={(turn) => <TurnActivity taskId={taskId} turn={turn} live={false} />}
+              details={choiceMadeHere && (details || thinking)}
+              activityOf={activityOf}
+              wallpaper={wallpaper}
+              agentBubble={agentBubble}
             />
           )}
           {head ? (
-            <LiveBlock
-              head={head}
-              steps={liveSteps(rows, head)}
-              stopping={stopping}
-              activity={
-                head.task.status === 'running' && head.task.turnNo > 0 ? (
-                  <TurnActivity
-                    key={`${head.task.id}:${head.task.turnNo}`}
-                    taskId={taskId}
-                    turn={head.task.turnNo}
-                    live
-                  />
-                ) : undefined
-              }
-              browser={
-                withBrowser
-                  ? {
-                      controlling: head.browser?.controller === 'user' && browserLive,
-                      onResume: resumeWork,
-                      busy,
-                    }
-                  : undefined
-              }
-            />
+            <WallpaperSurface on={wallpaper} sx={{ ...wallpaperPlateSx, alignSelf: 'flex-start' }}>
+              <LiveBlock
+                head={head}
+                steps={liveSteps(rows, head)}
+                stopping={stopping}
+                activity={
+                  head.task.status === 'running' && head.task.turnNo > 0 ? (
+                    <TurnActivity
+                      key={`${head.task.id}:${head.task.turnNo}`}
+                      taskId={taskId}
+                      turn={head.task.turnNo}
+                      live
+                    />
+                  ) : undefined
+                }
+                browser={
+                  withBrowser
+                    ? {
+                        controlling: head.browser?.controller === 'user' && browserLive,
+                        onResume: resumeWork,
+                        busy,
+                      }
+                    : undefined
+                }
+              />
+            </WallpaperSurface>
           ) : null}
           {head ? (
-            <QueueCards
-              taskId={taskId}
-              items={queued}
-              canInterrupt={
-                (head.task.status === 'preparing' || head.task.status === 'running') && !stopping
-              }
-              waiting={
-                !agentWorks &&
-                (head.task.status === 'awaiting_user' || head.task.status === 'awaiting_approval')
-              }
-              onSendAll={(text, files) => send(text, files)}
-              onChanged={refresh}
-            />
+            <WallpaperSurface on={wallpaper} sx={wallpaperCardSx}>
+              <QueueCards
+                taskId={taskId}
+                items={queued}
+                canInterrupt={
+                  (head.task.status === 'preparing' || head.task.status === 'running') && !stopping
+                }
+                waiting={
+                  !agentWorks &&
+                  (head.task.status === 'awaiting_user' || head.task.status === 'awaiting_approval')
+                }
+                onSendAll={(text, files) => send(text, files)}
+                onChanged={refresh}
+              />
+            </WallpaperSurface>
           ) : null}
           {state.failures > 0 ? (
             <Box
               role="status"
-              sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 1.5,
+                ...(wallpaper ? wallpaperCardSx : {}),
+              }}
             >
               <Typography variant="body2" color="text.secondary">
                 {feedStateText.pollFailed}
@@ -1586,6 +1816,20 @@ export function DialogView({
               pb: { xs: 'max(12px, env(safe-area-inset-bottom))', sm: 2 },
               // The field stands on the page itself: what scrolls under it is hidden, never faded.
               bgcolor: 'var(--mui-palette-background-paper)',
+              // Over «Фон в чате» an opaque band from edge to edge of the chat, as the head: a
+              // layer under the field whose shadow reaches past the column, cut to the field's
+              // height. A shadow makes no overflow, and the field's own lists are not cut.
+              ...(wallpaper && {
+                '&::before': {
+                  content: '""',
+                  position: 'absolute',
+                  inset: 0,
+                  zIndex: -1,
+                  pointerEvents: 'none',
+                  boxShadow: '0 0 0 100vmax var(--mui-palette-background-paper)',
+                  clipPath: 'inset(0 -100vmax)',
+                },
+              }),
             }}
           >
             {/* Where the column beside the chat does not fit, the plan of the work stands over
@@ -1625,9 +1869,11 @@ export function DialogView({
         onCloseAll={closeTools}
         onBack={backToDialog}
         content={toolContent}
+        labelOf={labelOf}
+        iconOf={iconOf}
       />
 
-      {userId !== null ? (
+      {userId !== null && scheduleOpened ? (
         <ScheduleDialog
           opening={scheduleOpening}
           userId={userId}
@@ -1649,6 +1895,27 @@ export function DialogView({
           {nbsp(cancelText.body({ changes: false, onSite: false }))}
         </Typography>
       </ConfirmDialog>
+    </Box>
+  )
+}
+
+/**
+ * A part of the chat under the feed over «Фон в чате» (plan 109, §B.4 item 5, И3): on a surface of
+ * its own; as it was without the background. Shows nothing when what it holds shows nothing.
+ */
+function WallpaperSurface({
+  on,
+  sx,
+  children,
+}: {
+  on: boolean
+  sx: SxProps<Theme>
+  children: ReactNode
+}) {
+  if (!on) return <>{children}</>
+  return (
+    <Box data-feed-surface="" sx={sx}>
+      {children}
     </Box>
   )
 }

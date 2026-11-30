@@ -6,6 +6,7 @@ import { request, type IncomingHttpHeaders } from 'node:http'
 import { createServer as createHttpsServer } from 'node:https'
 import { connect, type AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
+import { setTimeout as delay } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
 import { createPrismaClient, type PrismaClient } from '@repo/db'
@@ -26,7 +27,7 @@ const enabled = Boolean(process.env.DATABASE_URL && process.env.RADITI_GATEWAY_D
 const zaiKey = 'zai-synthetic-plan-key-for-stands-only'
 const zaiMarker = 'synthetic-zai-provider-text-canary'
 const zaiCredential = { v: '1', kind: 'zai_api_key', apiKey: zaiKey }
-const zaiUserAgent = 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14'
+const zaiUserAgent = 'opencode/latest/2.4.2/cli'
 interface ZaiRecord {
   path: string
   credential: string
@@ -358,7 +359,7 @@ describe.skipIf(!enabled)(
       text
         .split('\n\n')
         .filter(Boolean)
-        .map((block) => block.replace(/^event: message\ndata: /, ''))
+        .map((block) => block.replace(/^(?:event: message\n)?data: /, ''))
     const providerHeaderNames = ['set-cookie', 'x-log-id', 'x-request-id', 'ga-traceid', 'alt-svc']
 
     it('streams GLM through CONNECT, stores the provider usage and shows the provider only the plan key', async () => {
@@ -637,12 +638,12 @@ describe.skipIf(!enabled)(
         const first = call(f.port, keyA.token)
         await expect.poll(async () => (await provider()).requests.length).toBe(1)
         const second = call(f.directPort, keyB.token)
-        await expect
-          .poll(() =>
-            db.llmKey.findUnique({ where: { id: keyB.id } }).then((row) => row?.lastRefusal),
-          )
-          .toBe('transient')
-        // The second key waits for the slot: nothing of it is open or sent while the first runs.
+        await delay(1_000)
+        // The second key waits for the slot: nothing of it is open or sent while the first runs,
+        // and a wait it outlives is no refusal of the key.
+        expect(
+          (await db.llmKey.findUniqueOrThrow({ where: { id: keyB.id } })).lastRefusal,
+        ).toBeNull()
         expect(await open()).toBe(1)
         expect((await provider()).requests).toHaveLength(1)
         expect((await first).status).toBe(200)

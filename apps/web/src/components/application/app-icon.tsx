@@ -4,9 +4,15 @@ const paths = {
   projects:
     'M3 7h6l2 2h10v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Zm0 0V5a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v2',
   profile: 'M20 21v-2a6 6 0 0 0-6-6h-4a6 6 0 0 0-6 6v2M16 5a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  /** «Поделиться» of an artifact: two people (docs/plan/93-artifacts-trim.md, АТ9). */
+  people:
+    'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0ZM22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8',
   /** «Страницы»: a sheet with its lines (docs/plan/69-pages.md, Ст30). */
   pages: 'M6 3h8l4 4v14H6V3ZM14 3v4h4M9 12h6M9 16h6',
   settings: 'M4 7h16M4 17h16M8 4v6M16 14v6',
+  /** «Оформление»: a palette with its paints (lucide `palette`, ISC). */
+  palette:
+    'M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8ZM13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01',
   plans: 'M3 11V4a1 1 0 0 1 1-1h7l10 10-8 8L3 11ZM7.5 7.5h.01',
   payment: 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 10h18M7 15h3',
   usage: 'M4 20h16M7 20v-6M12 20V6M17 20v-9',
@@ -125,6 +131,18 @@ const paths = {
   /** «Подключить GitLab» (lucide `gitlab`). */
   gitlab:
     'm22 13.29-3.33-10a.42.42 0 0 0-.14-.18.38.38 0 0 0-.22-.11.39.39 0 0 0-.23.07.42.42 0 0 0-.14.18l-2.26 6.67H8.32L6.1 3.26a.42.42 0 0 0-.1-.18.38.38 0 0 0-.26-.08.39.39 0 0 0-.23.07.42.42 0 0 0-.14.18L2 13.29a.74.74 0 0 0 .27.83L12 21l9.69-6.88a.71.71 0 0 0 .31-.83Z',
+  // «Артефакты» (docs/plan/88-artifacts.md, Ар43) and their kinds (Ар6).
+  /** «Артефакты» in the rail: two sheets, one over the other. */
+  artifacts:
+    'M9 3h9a2 2 0 0 1 2 2v11M6 7h9a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2ZM8 12h5M8 16h5',
+  /** «Холст»: two screens side by side. */
+  canvas: 'M3 5h10v10H3V5ZM16 9h5v10h-5V9ZM6 18h4',
+  /** «Презентация»: a board on its stand. */
+  slides: 'M3 4h18v11H3V4ZM12 15v5M8 20h8',
+  /** An email the agent sent to the client (docs/plan/107-agent-mail.md): an envelope. */
+  mail: 'M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM22 6l-10 7L2 6',
+  /** «История версий». */
+  history: 'M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 8v4l3 2',
 } as const
 
 export type AppIconName = keyof typeof paths

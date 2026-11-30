@@ -47,6 +47,7 @@ import { ProjectPicker } from '@/components/projects/project-picker'
 import type { PickedProject } from '@/components/projects/project-types'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { motionMs, radius } from '@/lib/look'
 
 import { ScheduleCostLine } from './schedule-cost'
 import {
@@ -354,7 +355,7 @@ function ScheduleFormBody({
         <Typography
           component="h2"
           id={titleId}
-          sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3, minWidth: 0 }}
+          sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3, minWidth: 0 }}
         >
           {opening.kind === 'edit'
             ? scheduleDialogTexts.editTitle
@@ -446,7 +447,7 @@ function ScheduleFormBody({
                 flexDirection: 'column',
                 gap: 0.5,
                 p: 1,
-                borderRadius: '20px',
+                borderRadius: radius(20),
                 bgcolor: 'var(--mui-palette-action-hover)',
                 boxShadow: instructionsError
                   ? 'inset 0 0 0 1px var(--mui-palette-error-main)'
@@ -488,7 +489,7 @@ function ScheduleFormBody({
                   bgcolor: 'transparent',
                   color: 'text.primary',
                   font: 'inherit',
-                  fontSize: 16,
+                  fontSize: '1rem',
                   lineHeight: 1.6,
                   outline: 'none',
                   '&&:focus-visible': { outline: 'none' },
@@ -549,7 +550,7 @@ function ScheduleFormBody({
             sx={{
               bgcolor: 'transparent',
               borderColor: 'divider',
-              borderRadius: '14px',
+              borderRadius: radius(14),
               color: 'text.primary',
               '& .MuiAlert-icon': { color: 'warning.main' },
             }}
@@ -663,7 +664,7 @@ function ScheduleFormBody({
             <Typography
               component="label"
               htmlFor={notifyId}
-              sx={{ fontSize: 15, lineHeight: 1.5, cursor: 'pointer' }}
+              sx={{ fontSize: '0.9375rem', lineHeight: 1.5, cursor: 'pointer' }}
             >
               {scheduleDialogTexts.notify}
             </Typography>
@@ -690,8 +691,8 @@ function ScheduleFormBody({
                 minHeight: 40,
                 px: 1,
                 ml: -1,
-                borderRadius: '10px',
-                fontSize: 14,
+                borderRadius: radius(10),
+                fontSize: '0.875rem',
                 fontWeight: 500,
                 color: 'text.secondary',
                 '&:hover': { color: 'text.primary', bgcolor: 'action.hover' },
@@ -708,7 +709,7 @@ function ScheduleFormBody({
                 sx={{
                   display: 'flex',
                   transform: more ? 'rotate(90deg)' : 'none',
-                  transition: 'transform 150ms ease',
+                  transition: `transform ${motionMs(150)} ease`,
                   '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
                 }}
               >
@@ -874,7 +875,7 @@ export function ScheduleDialog({
                 flexDirection: 'column',
                 border: 1,
                 borderColor: 'divider',
-                borderRadius: '14px',
+                borderRadius: radius(14),
               },
         },
       }}

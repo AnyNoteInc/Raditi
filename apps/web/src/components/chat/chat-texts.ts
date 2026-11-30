@@ -279,6 +279,14 @@ export const mentionText = Object.freeze({
   none: 'У проекта нет файлов в рабочей копии.',
   nothing: 'Нет такого файла.',
   folder: (path: string) => `Папка ${path}`,
+  /** An artifact in the list of `@` (docs/plan/88-artifacts.md, Ар47). */
+  artifact: (title: string) => `Артефакт «${title}»`,
+  artifactMark: 'Артефакт',
+  /** The list of `@` that names artifacts too. */
+  withArtifacts: 'Файлы и артефакты',
+  /** «Артефакт…» in the menu «+» of the field (Ар47). */
+  addArtifact: 'Артефакт…',
+  addArtifactHint: 'Назвать артефакт агенту — через «@»',
   /** Read when the list opens. */
   opened: 'Файлы проекта. Стрелки — выбрать, Enter — вставить, Escape — закрыть.',
 })
@@ -290,6 +298,8 @@ export const paletteText = Object.freeze({
   opened: (count: number, word: string) =>
     `${count} ${word}. Стрелки вверх и вниз — выбор, Enter — выполнить, Escape — закрыть.`,
   unavailable: 'Недоступна',
+  /** The group of the enabled skills of the account (docs/plan/97-skills.md, Нв18). */
+  skills: 'Навыки',
 })
 
 export const composerText = Object.freeze({
@@ -365,6 +375,7 @@ export const resultsText = Object.freeze({
     total === 0 ? 'пишется' : `пишется · ${written} из ${total}`,
   version: (version: number) => `v${version}`,
   open: (title: string) => `Открыть «${title}»`,
+  download: (name: string) => `Скачать файл «${name}»`,
 })
 
 const steps = (count: number) => `${count} ${plural(count, 'шаг', 'шага', 'шагов')}`
@@ -442,6 +453,8 @@ export const chatsText = Object.freeze({
   /** The action of the list (owner's request of 19.11.2026): «Создать», read aloud as a chat. */
   newChat: 'Создать',
   newChatLabel: 'Создать чат',
+  /** «+» beside a project folder in «По проектам»: a new chat with that project chosen. */
+  newProjectChat: (projectName: string) => `Новый чат в проекте «${projectName}»`,
   back: 'К чатам',
   /** «Показывать чаты» (owner's request of 19.11.2026, after docs/plan/61, К23). */
   groupButton: 'Группировка чатов',
@@ -688,6 +701,9 @@ export const dialogMenuText = Object.freeze({
   /** What the deletion leads to. */
   removeBody:
     'Чат пропадёт из списка. Если агент ещё работает, он остановится, а отложенные кредиты вернутся.',
+  /** The box under it, checked as the confirmation opens. */
+  removeArtifacts: 'Удалить и артефакты этого чата',
+  removeArtifactsHint: 'Они попадут в корзину артефактов, их можно вернуть в течение 30 дней.',
   removeConfirm: 'Удалить',
   removeKeep: 'Оставить',
 })
@@ -842,7 +858,7 @@ export const toolText = Object.freeze({
   /** Why «+» bears the dot, the most pressing first (И13). */
   dot: Object.freeze({
     browser: 'браузер ждёт вас',
-    documents: 'есть новый документ',
+    results: 'есть новый результат',
   }),
   /** The landmark beside the dialog (И20). */
   panel: 'Инструменты чата',
@@ -858,16 +874,25 @@ export const toolText = Object.freeze({
   closeMenu: 'Закрыть меню',
   /** The hint of the cross of a tab; the cross itself is hidden from a screen reader (И7). */
   closeTab: (name: string) => `Закрыть вкладку «${name}»`,
-  /** The name of a tool on its tab. */
+  /** The name of the browser on its tab; an artifact or a file is named by its title (Ар44). */
   tab: Object.freeze({
     browser: browserText.view,
-    documents: 'Документы',
   }),
-  /** The name of a tool in the menu. */
+  /** The name of the browser in the menu. */
   item: Object.freeze({
     browser: browserText.view,
-    documents: 'Документы',
   }),
+  /** The groups of the menu «+» (Ар44, board B-chat-list). */
+  groups: Object.freeze({
+    tools: 'Инструменты',
+    made: 'Сделано в чате',
+    mentioned: 'Упомянуто в чате',
+    project: 'Из проекта',
+    files: 'Файлы чата',
+  }),
+  /** «Ещё N ▾»: the tabs that do not fit the strip (Ар44). */
+  more: (count: number) => `Ещё ${count}`,
+  moreLabel: (count: number) => `Ещё ${count} вкладок`,
   /** The marks on the right of the tiles (И5); a browser that holds a session says who drives it. */
   mark: Object.freeze({
     open: 'Открыто',
@@ -877,6 +902,8 @@ export const toolText = Object.freeze({
     none: 'нет',
     /** The session of the browser holds none any more. */
     browserClosed: 'Закрыт',
+    /** Open, but its tab stands in «Ещё» (Ар44). */
+    inMore: 'В «Ещё»',
   }),
 })
 
@@ -889,6 +916,8 @@ export const toolText = Object.freeze({
 export const documentText = Object.freeze({
   // A document is a document, whichever kind: a page is what the client publishes (plan 69).
   kind: Object.freeze({ page: 'Документ', markdown: 'Документ' }),
+  /** An artifact of the chat whose title is not read yet (docs/plan/88-artifacts.md, Ар44). */
+  artifact: 'Артефакт',
   version: (number: number) => `версия ${number}`,
   versionOf: (number: number, all: number) => `Версия ${number} из ${all}`,
   open: 'Открыть',
@@ -906,6 +935,9 @@ export const documentText = Object.freeze({
   fullscreen: 'На весь экран',
   leaveFullscreen: 'Выйти из полноэкранного режима',
   newTab: 'Открыть в новой вкладке',
+  /** «Открыть как артефакт» of a `.md`, `.html` or `.svg` file (docs/plan/88-artifacts.md, Ар3). */
+  openAsArtifact: 'Открыть как артефакт',
+  openAsArtifactFailed: 'Не удалось открыть файл как артефакт.',
   publish: 'Опубликовать как страницу',
   contents: 'Оглавление',
   source: 'Текст',
