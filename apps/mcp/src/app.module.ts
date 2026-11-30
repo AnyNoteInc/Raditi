@@ -5,6 +5,7 @@ import { mcpProfilesOf, type McpConfig } from './config/config.ts'
 import { McpConfigModule } from './config/config.module.ts'
 import { McpHealthModule } from './health/health.module.ts'
 import { InfraModule } from './infra/infra.module.ts'
+import { AppearanceModule } from './appearance/appearance.module.ts'
 import { ArtifactsModule } from './artifacts/artifacts.module.ts'
 import { MailModule } from './mail/mail.module.ts'
 import { MemoryModule } from './memory/memory.module.ts'
@@ -34,13 +35,15 @@ import { WebModule } from './web/web.module.ts'
  * docs/plan/88-artifacts.md, with the synonyms doc_* of plan 69) and
  * the scheduled tasks of the chat's author (schedule_*, ScheduleModule,
  * docs/plan/82-scheduled-tasks.md) — always. The memory of a chat (memory_*, MemoryModule,
- * docs/plan/84-projects.md, ПР18) — always, offered to a turn whose chat has its memory on. The
+ * docs/plan/84-projects.md, ПР18) — always, offered to a turn whose chat has its memory on. The look
+ * of the cabinet of the chat's author (appearance_*, AppearanceModule, docs/plan/109-appearance.md) —
+ * always, offered to a turn whose author lets the agent change it and whose client watches. The
  * repository of a chat's project (repo_*, RepoModule, §4.4) — always, offered to a turn whose plan
  * names one. The built-in server «ВКонтакте» (vk_*, VkModule, docs/plan/99-vk-community.md) — always,
  * offered to a turn whose workspace has it on; so is the built-in server «Почта» (mail_send,
  * MailModule, docs/plan/107-agent-mail.md), on by default. The modules come in this order —
- * site_info, web, search, reader, artifacts, pages, memory, repo, schedule, vk, mail — and so do
- * their tools.
+ * site_info, web, search, reader, artifacts, pages, memory, appearance, repo, schedule, vk, mail —
+ * and so do their tools.
  */
 @Module({})
 export class AppModule {
@@ -65,6 +68,7 @@ export class AppModule {
         ArtifactsModule,
         ...(config.pages ? [PagesModule] : []),
         MemoryModule,
+        AppearanceModule,
         RepoModule,
         ScheduleModule,
         VkModule,

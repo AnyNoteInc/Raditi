@@ -50,7 +50,7 @@ function Row({
       sx={{ alignItems: 'flex-start', justifyContent: 'space-between', mt: 2 }}
     >
       <Box sx={{ maxWidth: 520 }}>
-        <Typography id={label.id} sx={{ fontWeight: 500, fontSize: 15 }}>
+        <Typography id={label.id} sx={{ fontWeight: 500, fontSize: '0.9375rem' }}>
           {label.text}
         </Typography>
         <Typography id={hint.id} color="text.secondary" variant="body2" sx={{ mt: 0.25 }}>
@@ -102,7 +102,11 @@ export function NotificationSettings() {
 
   return (
     <Box component="section" aria-labelledby="notifications-title" sx={{ p: { xs: 2.5, sm: 4 } }}>
-      <Typography id="notifications-title" component="h2" sx={{ fontWeight: 600, fontSize: 17 }}>
+      <Typography
+        id="notifications-title"
+        component="h2"
+        sx={{ fontWeight: 600, fontSize: '1.0625rem' }}
+      >
         {notificationText.title}
       </Typography>
       <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5, maxWidth: 520 }}>

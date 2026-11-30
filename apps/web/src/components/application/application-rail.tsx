@@ -1,11 +1,14 @@
 'use client'
 
 import Box from '@mui/material/Box'
+import { MOTION_MIN_WIDTH } from '@repo/ui/backdrop'
 import { BrandMark } from '@repo/ui/components'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
+import { BackdropPauseButton } from '@/components/appearance/backdrop/backdrop-pause-button'
 import { CreditRing } from '@/components/billing/credit-ring'
+import { radius } from '@/lib/look'
 
 import { AppIcon, type AppIconName } from './app-icon'
 import type { ApplicationUser } from './user-avatar'
@@ -40,6 +43,9 @@ const sections: readonly RailSection[] = [
  */
 const LOW = '@media (max-height: 480px)'
 
+/** The shell is layered over a background of the look from `md` (plan 109, §B.4). */
+const LAYERED = '[data-backdrop="layered"] &'
+
 const within = (pathname: string, href: string) =>
   pathname === href || pathname.startsWith(`${href}/`)
 
@@ -61,6 +67,7 @@ export function ApplicationRail({
     <Box
       component="aside"
       aria-label="Боковая панель"
+      data-application-rail=""
       sx={{
         position: 'fixed',
         inset: '0 auto 0 0',
@@ -73,6 +80,14 @@ export function ApplicationRail({
         bgcolor: { xs: 'background.default', md: 'transparent' },
         // A whole value: a responsive `borderRight: 1` takes the colour of the text, not the rule's.
         borderRight: { xs: '1px solid var(--mui-palette-divider)', md: 'none' },
+        // Over a background of the look (plan 109, §B.4, И3) the rail is an opaque plate from `md`
+        // with its rule: its labels never lie on the background.
+        [LAYERED]: {
+          [`@media (min-width: ${MOTION_MIN_WIDTH}px)`]: {
+            backgroundColor: 'var(--mui-palette-brand-plate)',
+            borderRight: '1px solid var(--mui-palette-divider)',
+          },
+        },
         zIndex: 1100,
         pt: 1.5,
         pl: 'env(safe-area-inset-left)',
@@ -132,9 +147,9 @@ export function ApplicationRail({
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 0.5,
-                borderRadius: '14px',
+                borderRadius: radius(14),
                 color: 'text.secondary',
-                fontSize: 11,
+                fontSize: '0.6875rem',
                 lineHeight: '14px',
                 // «Артефакты» is half a pixel wider than an item: every label is a little tighter (Ар43).
                 letterSpacing: '-0.01em',
@@ -177,6 +192,8 @@ export function ApplicationRail({
           gap: 0.75,
         }}
       >
+        {/* The pause of a moving background, over the credits (plan 109, §B.5). */}
+        <BackdropPauseButton />
         <CreditRing placement="sidebar" />
         <UserMenu user={user} placement="sidebar" />
       </Box>

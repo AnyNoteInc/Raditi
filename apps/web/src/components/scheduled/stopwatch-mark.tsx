@@ -1,5 +1,7 @@
 import Box from '@mui/material/Box'
 
+import { motionMs } from '@/lib/look'
+
 /**
  * A stopwatch, drawn (docs/plan/82-scheduled-tasks.md, Зп4): a dial with its marks, a crown and a
  * button, and an orange hand that goes round once unless the viewer asked for less motion. The
@@ -20,7 +22,9 @@ export function StopwatchMark({ size = 112 }: { size?: number }) {
         },
         '& .hand': { transformOrigin: '60px 66px', transformBox: 'view-box' },
         '@media (prefers-reduced-motion: no-preference)': {
-          '& .hand': { animation: 'scheduledHand 1600ms cubic-bezier(0.45, 0, 0.2, 1) 200ms both' },
+          '& .hand': {
+            animation: `scheduledHand ${motionMs(1600)} cubic-bezier(0.45, 0, 0.2, 1) ${motionMs(200)} both`,
+          },
         },
       }}
     >
@@ -70,10 +74,16 @@ export function StopwatchMark({ size = 112 }: { size?: number }) {
             y2="38"
             strokeWidth="3"
             strokeLinecap="round"
-            sx={{ stroke: 'var(--raditi-accent)' }}
+            sx={{ stroke: 'var(--mui-palette-brand-accent)' }}
           />
         </Box>
-        <Box component="circle" cx="60" cy="66" r="4.5" sx={{ fill: 'var(--raditi-accent)' }} />
+        <Box
+          component="circle"
+          cx="60"
+          cy="66"
+          r="4.5"
+          sx={{ fill: 'var(--mui-palette-brand-accent)' }}
+        />
       </svg>
     </Box>
   )

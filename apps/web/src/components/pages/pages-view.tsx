@@ -15,6 +15,7 @@ import { useState } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { SectionHeading } from '@/components/application/section-heading'
 import { useTRPC } from '@/trpc/client'
+import { motionMs } from '@/lib/look'
 
 import {
   PageActionsMenu,
@@ -308,7 +309,7 @@ export function PagesView({ userId }: { userId: string }) {
                         sx={{
                           display: 'flex',
                           transform: site.expanded ? 'rotate(90deg)' : 'none',
-                          transition: 'transform 150ms ease',
+                          transition: `transform ${motionMs(150)} ease`,
                           '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
                         }}
                       >
@@ -324,7 +325,12 @@ export function PagesView({ userId }: { userId: string }) {
                       {site ? (
                         <Box
                           component="span"
-                          sx={{ ml: 1, fontWeight: 400, color: 'text.secondary', fontSize: 14 }}
+                          sx={{
+                            ml: 1,
+                            fontWeight: 400,
+                            color: 'text.secondary',
+                            fontSize: '0.875rem',
+                          }}
                         >
                           {treeTexts.pages(site.pages)}
                         </Box>

@@ -34,6 +34,7 @@
     "verify:pages": "exec node apps/preview/scripts/verify-pages.mjs",
     "verify:projects": "exec node infra/dev/projects-verify/verify-projects.mjs",
     "verify:mail": "pnpm db:generate && pnpm --filter core --filter mcp build && exec node infra/dev/mail-verify/verify-mail.mjs",
+    "verify:appearance": "pnpm db:generate && pnpm --filter core --filter mcp build && exec node apps/core/scripts/verify-appearance.mjs",
     "verify:vk": "pnpm db:generate && pnpm --filter core --filter mcp build && exec node infra/dev/vk-verify/verify-vk.mjs",
     "verify:llm-gateway": "pnpm --filter core verify:llm-gateway",
     "verify:turn-eval": "pnpm --filter core verify:turn-eval",

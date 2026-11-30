@@ -38,9 +38,11 @@ http:
     # on the same checks; web reads a text whole only within its announced size.
     # And dictation (docs/plan/75-chat-input-output.md, ВВ17): up to 30 seconds of PCM, 960 000
     # bytes, which web reads only after the session, Origin, consent and declared-length checks.
+    # And a background picture of the cabinet (up to 10 MiB, docs/plan/109-appearance.md, §E.8),
+    # read by web only after the session, Origin, consent and rate checks.
     web-api-body:
       entryPoints: [websecure]
-      rule: 'Host(`{{ env "APP_DOMAIN" }}`) && PathPrefix(`/api/`) && !Path(`/api/profile/avatar`) && !PathPrefix(`/api/attachments/`) && !PathPrefix(`/api/project-files/`) && !Path(`/api/speech`) && !Method(`GET`) && !Method(`HEAD`)'
+      rule: 'Host(`{{ env "APP_DOMAIN" }}`) && PathPrefix(`/api/`) && !Path(`/api/profile/avatar`) && !Path(`/api/appearance/images`) && !PathPrefix(`/api/attachments/`) && !PathPrefix(`/api/project-files/`) && !Path(`/api/speech`) && !Method(`GET`) && !Method(`HEAD`)'
       priority: 900
       middlewares: [api-body-limit]
       service: web

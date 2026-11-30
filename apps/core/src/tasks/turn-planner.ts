@@ -2,6 +2,9 @@ import type { AttemptCreditBudget } from '@repo/billing'
 import type { TurnAccountSkillRow } from '@repo/db'
 import {
   accountSkillsSection,
+  appearanceSection,
+  appearanceToolsOffered,
+  askedAboutAppearance,
   askedToRemember,
   skillCallOf,
   turnSkillPath,
@@ -105,6 +108,8 @@ export interface ClientRequest {
   command: string | null
   /** The ids of the files sent with these words. */
   attachments?: readonly string[]
+  /** Who wrote or pressed it (`feed.request.authorId`); absent — not known. */
+  authorId?: string | null
   createdAt: Date
 }
 
@@ -187,7 +192,14 @@ export interface PassFacts {
     /** `tasks.turn_no` when the pass was claimed. */
     turnNo: number
     modelClass: ModelClass
+    /** The author of the chat (`tasks.created_by_id`); absent or null — none. */
+    createdBy?: { id: string } | null
   }
+  /**
+   * «Агент может менять оформление» of the author of the chat (docs/plan/109-appearance.md, §C.7):
+   * absent — the default, allowed.
+   */
+  appearanceAgent?: boolean
   /**
    * What the task works with (`tasks.needs_browser`): the browser, when the worker is configured.
    * No chat has a repository (docs/plan/83-remove-projects.md, БП2).
@@ -297,6 +309,12 @@ export type PassPlan =
        * of memory are only proposed (docs/plan/84-projects.md, ПР19).
        */
       unattended: boolean
+      /**
+       * The author's own words of the pass speak of the look of the cabinet, and every request of
+       * the pass is the author's (docs/plan/109-appearance.md, §C.3, step 2): a change of the look
+       * the turn reserved applies at once only then; otherwise it is a proposal.
+       */
+      appearanceAsked: boolean
     }
   /** The key cannot cover a first call: the platform asks «Продолжить?» (Р8). */
   | {
@@ -535,12 +553,44 @@ function clientWordsOf(facts: PassFacts, since: Date | null): string {
  * platform of a command. Whether they ask to remember is read from them alone.
  */
 function passWordsOf(facts: PassFacts): string {
+  return passRequestsOf(facts)
+    .map((request) => request.text!)
+    .join('\n\n')
+}
+
+/** The requests of the pass whose words passWordsOf reads. */
+function passRequestsOf(facts: PassFacts): ClientRequest[] {
   const since = facts.turns.get(facts.task.turnNo)?.startedAt ?? null
   return requestsNotUndone(facts)
     .filter((request) => request.kind !== 'agent_command' && request.text !== null)
     .filter((request) => since === null || request.createdAt.getTime() > since.getTime())
-    .map((request) => request.text!)
-    .join('\n\n')
+}
+
+/**
+ * Every request of the pass whose words are read is the author's of the chat
+ * (docs/plan/109-appearance.md, §C.3, step 2): the look of the author's cabinet changes at once only
+ * on the author's own words. A pass without such words is not.
+ */
+export function passAuthoredByChatAuthor(facts: PassFacts): boolean {
+  const authorId = facts.task.createdBy?.id ?? null
+  const requests = passRequestsOf(facts)
+  return (
+    authorId !== null &&
+    requests.length > 0 &&
+    requests.every((request) => request.authorId === authorId)
+  )
+}
+
+/**
+ * The pass gets the tools of the look (§C.1, §C.7, К12): the same predicate mcp offers the
+ * families `appearance` and `appearance_changes` by, so the section and the tools go together.
+ */
+export function appearanceOffered(facts: PassFacts): boolean {
+  return appearanceToolsOffered({
+    authorId: facts.task.createdBy?.id ?? null,
+    agentMayChange: facts.appearanceAgent ?? true,
+    unattended: Boolean(facts.unattended),
+  })
 }
 
 /**
@@ -737,7 +787,7 @@ export async function planTurn(facts: PassFacts, env: PlannerEnvironment): Promi
         inbox: inboxFacts,
         variables: facts.variables ?? [],
         repository: repository !== null,
-      })}${facts.task.turnNo === 0 && !facts.unattended ? CHAT_TITLE_SECTION : ''}${requestedFormatsSection(requestedFileFormats(clientWordsOf(facts, start.since)))}${repoSection}${facts.unattended ? unattendedSection(facts.unattended.name, { project: Boolean(facts.project), repository: repository !== null }) : ''}${clientInstructionsSection(facts.clientInstructions)}${projectSection(facts.project)}${projectContextSection(projectFiles.map((file) => file.facts))}${action ? '' : artifactsSection(facts.chatArtifacts ?? [], undefined, { project: facts.projectArtifacts ?? [] })}${memorySection(facts.memory)}${accountSkillsSection(accountSkills, calledSkill)}${comments ? artifactCommentsSection(comments) : ''}`,
+      })}${facts.task.turnNo === 0 && !facts.unattended ? CHAT_TITLE_SECTION : ''}${requestedFormatsSection(requestedFileFormats(clientWordsOf(facts, start.since)))}${repoSection}${facts.unattended ? unattendedSection(facts.unattended.name, { project: Boolean(facts.project), repository: repository !== null }) : ''}${clientInstructionsSection(facts.clientInstructions)}${projectSection(facts.project)}${projectContextSection(projectFiles.map((file) => file.facts))}${action ? '' : artifactsSection(facts.chatArtifacts ?? [], undefined, { project: facts.projectArtifacts ?? [] })}${memorySection(facts.memory)}${appearanceOffered(facts) ? appearanceSection() : ''}${accountSkillsSection(accountSkills, calledSkill)}${comments ? artifactCommentsSection(comments) : ''}`,
       egressProxy: SANDBOX_EGRESS_PROXY_URL,
       internet: true,
       ...(skills.length ? { skills: [...skills] } : {}),
@@ -796,6 +846,12 @@ export async function planTurn(facts: PassFacts, env: PlannerEnvironment): Promi
     requirements: { ...requirements },
     remember: !action && askedToRemember(passWordsOf(facts)),
     unattended: Boolean(facts.unattended),
+    // Never in a pass without its client (И7), even if a stale reservation reached its end.
+    appearanceAsked:
+      !action &&
+      !facts.unattended &&
+      askedAboutAppearance(passWordsOf(facts)) &&
+      passAuthoredByChatAuthor(facts),
   }
 }
 

@@ -9,6 +9,7 @@ import NextLink from 'next/link'
 
 import { ArtifactKindIcon } from '@/components/artifacts/artifact-kind-icon'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 /** The words of the card of a canvas, slides or images in the feed: Russian, «вы». */
 export const feedArtifactTexts = Object.freeze({
@@ -56,7 +57,7 @@ export function FeedArtifact({
         gap: 1.5,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '14px',
+        borderRadius: radius(14),
         bgcolor: 'background.paper',
         px: 1.75,
         py: 1.25,
@@ -67,7 +68,7 @@ export function FeedArtifact({
         <ArtifactKindIcon kind={kind} size={20} />
       </Box>
       <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-        <Typography sx={{ fontWeight: 600, fontSize: 15, overflowWrap: 'anywhere' }}>
+        <Typography sx={{ fontWeight: 600, fontSize: '0.9375rem', overflowWrap: 'anywhere' }}>
           {title}
         </Typography>
         {title !== label ? (
@@ -89,7 +90,7 @@ export function FeedArtifact({
           variant="outlined"
           onClick={() => onOpen(artifactId)}
           aria-label={feedArtifactTexts.openLabel(title)}
-          sx={{ minHeight: 40, flexShrink: 0, borderRadius: '20px' }}
+          sx={{ minHeight: 40, flexShrink: 0, borderRadius: radius(20) }}
         >
           {feedArtifactTexts.open}
         </Button>
@@ -100,7 +101,7 @@ export function FeedArtifact({
           component={NextLink}
           href={`/artifacts/${artifactId}`}
           aria-label={feedArtifactTexts.openLabel(title)}
-          sx={{ minHeight: 40, flexShrink: 0, borderRadius: '20px' }}
+          sx={{ minHeight: 40, flexShrink: 0, borderRadius: radius(20) }}
         >
           {feedArtifactTexts.open}
         </Button>

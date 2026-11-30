@@ -7,6 +7,7 @@ import Typography from '@mui/material/Typography'
 import { AnimatedBrandSymbol } from '@repo/ui/animated-brand-symbol'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { motionMs, radius } from '@/lib/look'
 
 import { projectsEmptyText } from './project-texts'
 
@@ -27,8 +28,8 @@ function FolderMark() {
           to: { transform: 'none', opacity: 1 },
         },
         '@media (prefers-reduced-motion: no-preference)': {
-          '& .sheet': { animation: 'projectsSheet 520ms var(--raditi-ease-out) both' },
-          '& .sheet + .sheet': { animationDelay: '120ms' },
+          '& .sheet': { animation: `projectsSheet ${motionMs(520)} var(--raditi-ease-out) both` },
+          '& .sheet + .sheet': { animationDelay: motionMs(120) },
         },
       }}
     >
@@ -45,7 +46,7 @@ function FolderMark() {
             top: sheet.top,
             width: 54,
             height: 66,
-            borderRadius: '8px',
+            borderRadius: radius(8),
             border: 1,
             borderColor: 'divider',
             bgcolor: 'background.paper',
@@ -71,7 +72,7 @@ function FolderMark() {
           right: 12,
           bottom: 0,
           height: 66,
-          borderRadius: '12px',
+          borderRadius: radius(12),
           border: 1.5,
           borderColor: 'text.secondary',
           bgcolor: 'background.default',
@@ -115,11 +116,18 @@ export function ProjectsEmpty({
       <Typography
         id="projects-empty-title"
         component="h2"
-        sx={{ mt: 3, fontSize: { xs: 22, md: 26 }, fontWeight: 600, lineHeight: 1.3 }}
+        sx={{
+          mt: 3,
+          fontSize: { xs: '1.375rem', md: '1.625rem' },
+          fontWeight: 600,
+          lineHeight: 1.3,
+        }}
       >
         {projectsEmptyText.title}
       </Typography>
-      <Typography sx={{ mt: 1.25, color: 'text.secondary', fontSize: { xs: 15, md: 16 } }}>
+      <Typography
+        sx={{ mt: 1.25, color: 'text.secondary', fontSize: { xs: '0.9375rem', md: '1rem' } }}
+      >
         {projectsEmptyText.lead}
       </Typography>
       <Button
@@ -142,7 +150,7 @@ export function ProjectsEmpty({
           width: '100%',
           border: 1,
           borderColor: 'divider',
-          borderRadius: '12px',
+          borderRadius: radius(12),
           overflow: 'hidden',
           bgcolor: 'background.paper',
         }}
@@ -172,7 +180,7 @@ export function ProjectsEmpty({
               <Box sx={{ display: 'flex', color: 'text.secondary', pt: '2px' }} aria-hidden>
                 <AppIcon name={example.icon} size={18} />
               </Box>
-              <Typography component="span" sx={{ fontSize: 15, lineHeight: 1.45 }}>
+              <Typography component="span" sx={{ fontSize: '0.9375rem', lineHeight: 1.45 }}>
                 {example.name}
               </Typography>
             </ButtonBase>

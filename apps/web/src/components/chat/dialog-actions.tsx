@@ -17,6 +17,7 @@ import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { moveText } from '@/components/projects/project-texts'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { callErrorText, isNotFound } from './call-error'
 import { chatHref, CHATS_HREF } from './chat-address'
@@ -124,7 +125,7 @@ export function DialogMenuButton({
         onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { borderRadius: '12px', minWidth: 200 } } }}
+        slotProps={{ paper: { sx: { borderRadius: radius(12), minWidth: 200 } } }}
       >
         {/* The height of an item is given by breakpoint: MUI lets a menu item shrink to its
             content from `sm` up by a media query of its own, which wins over a plain value — an
@@ -135,7 +136,7 @@ export function DialogMenuButton({
               setAnchor(null)
               pin.onToggle()
             }}
-            sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+            sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="pin" size={18} />
@@ -149,7 +150,7 @@ export function DialogMenuButton({
               setAnchor(null)
               archive.onToggle()
             }}
-            sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+            sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="archive" size={18} />
@@ -163,7 +164,7 @@ export function DialogMenuButton({
               setAnchor(null)
               project.onMove()
             }}
-            sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+            sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="projects" size={18} />
@@ -177,7 +178,7 @@ export function DialogMenuButton({
               setAnchor(null)
               project.onTakeOut()
             }}
-            sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+            sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
           >
             <ListItemIcon>
               <AppIcon name="close" size={18} />
@@ -190,7 +191,7 @@ export function DialogMenuButton({
             setAnchor(null)
             onRename()
           }}
-          sx={{ minHeight: { xs: 44 }, fontSize: 14 }}
+          sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem' }}
         >
           <ListItemIcon>
             <AppIcon name="pencil" size={18} />
@@ -202,7 +203,7 @@ export function DialogMenuButton({
             setAnchor(null)
             onRemove()
           }}
-          sx={{ minHeight: { xs: 44 }, fontSize: 14, color: 'error.main' }}
+          sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem', color: 'error.main' }}
         >
           <ListItemIcon sx={{ color: 'inherit' }}>
             <AppIcon name="trash" size={18} />
@@ -296,11 +297,12 @@ export function RenameField({
           px: 1,
           border: 1,
           borderColor: 'divider',
-          borderRadius: '8px',
+          borderRadius: radius(8),
           bgcolor: 'background.paper',
           color: 'text.primary',
           font: 'inherit',
-          fontSize,
+          // In rem, so that «Размер текста» reaches the field (plan 109, §A.10).
+          fontSize: `${fontSize / 16}rem`,
           outline: 'none',
           '&:focus-visible': { borderColor: 'text.primary' },
         }}

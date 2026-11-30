@@ -1,0 +1,478 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#120A07">
+  <title>Радити · Горизонт 2030–2045 — Компактный интерактивный концепт</title>
+  <meta name="description" content="Компактная одноэкранная интерактивная презентация ежедневного приложения 2030–2045: 412 сервисов РФ и СНГ в одной пластичной агентской поверхности с динамическим motion-дизайном.">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body class="is-loading">
+  <a class="skip-link" href="#spatialDeck">Перейти к интерактивной сцене</a>
+
+  <!-- Always-live Full-Viewport WebGL2 / GLSL Intent Field + Particles -->
+  <canvas class="webgl-backdrop" id="intentFieldCanvas" aria-hidden="true"></canvas>
+  <div class="stage-vignette" aria-hidden="true"></div>
+  <div class="stage-grid-lines" aria-hidden="true"></div>
+
+  <!-- Fast Kinetic Preloader (<= 750ms, click to skip) -->
+  <div class="preloader" id="preloader" aria-hidden="true">
+    <div class="preloader-inner">
+      <div class="preloader-row mono">
+        <span>РАДИТИ // ГОРИЗОНТ 2030–2045</span>
+        <span>412 СЕРВИСОВ РФ И СНГ → 01 ПОВЕРХНОСТЬ</span>
+      </div>
+      <div class="preloader-center">
+        <div class="preloader-num" id="preloaderCounter">000</div>
+        <div class="preloader-msg" id="preloaderCaption">Инициализация поля намерений…</div>
+      </div>
+      <div class="preloader-track"><div class="preloader-fill" id="preloaderBar"></div></div>
+    </div>
+  </div>
+
+  <!-- Sleek Non-Obscuring Magnetic Cursor (offset tag never covers button text) -->
+  <div class="cursor-dot" id="cursorDot" aria-hidden="true"></div>
+  <div class="cursor-ring" id="cursorRing" aria-hidden="true">
+    <span class="cursor-tag mono" id="cursorLabel"></span>
+  </div>
+
+  <!-- =========================================================================
+       COMPACT SINGLE-PAGE SHELL (TOP HUD + 5-SCENE KINETIC STAGE + BOTTOM DOCK)
+       ========================================================================= -->
+  <div class="app-shell">
+    <!-- Top Compact Editorial HUD (single-line guaranteed on desktop & mobile) -->
+    <header class="hud-top" id="topbar">
+      <button type="button" class="brand-btn" data-go-scene="0" data-cursor="НАЧАЛО" data-magnetic>
+        <span class="brand-mark" aria-hidden="true"><i></i></span>
+        <span class="brand-name">радити</span>
+        <span class="brand-era mono">2030–2045</span>
+      </button>
+
+      <div class="hud-center mono" aria-live="polite">
+        <span class="live-dot"></span>
+        <span class="hud-scene-label" id="hudSceneLabel">01 / 05 · ОТ 412 ПРИЛОЖЕНИЙ К ОДНОЙ ПОВЕРХНОСТИ</span>
+        <span class="hud-sep">·</span>
+        <span class="hud-coords" id="cursorCoord">X:050 Y:050</span>
+      </div>
+
+      <div class="hud-right">
+        <button type="button" class="hud-chip mono" id="tourToggleBtn" aria-pressed="false" data-cursor="АВТО-ТУР" title="Запустить автоматический тур по всем 5 актам">
+          <span class="tour-dot"></span>
+          <span id="tourToggleText">ТУР</span>
+        </button>
+        <button type="button" class="hud-chip mono" id="motionToggleBtn" aria-pressed="false" data-cursor="АНИМАЦИЯ" title="Переключить интенсивность движения">
+          <span class="motion-dot"></span>
+          <span id="motionToggleText">MOTION</span>
+        </button>
+        <button type="button" class="btn-cta-sm" data-go-scene="1" data-cursor="СИМУЛЯТОР" data-magnetic>
+          <span class="cta-full">ОС 2035</span>
+          <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M11 6l4 4-4 4"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Spatial Kinetic Stage (5 Compact Full-Story Scenes) -->
+    <main class="spatial-deck" id="spatialDeck">
+
+      <!-- =====================================================================
+           SCENE 01: THESIS + LIVE 412 → 1 GRAVITY COLLAPSE PHYSICS
+           ===================================================================== -->
+      <section class="scene is-active" id="scene-0" data-scene="0" data-title="01 / 05 · ОТ 412 ПРИЛОЖЕНИЙ К ОДНОЙ ПОВЕРХНОСТИ">
+        <div class="scene-inner scene-hero-grid">
+          <!-- Left Editorial Column -->
+          <div class="hero-left">
+            <div class="eyebrow-pill mono stagger-item">
+              <span class="live-dot"></span>
+              <span>ИССЛЕДОВАНИЕ РФ И СНГ · 30 ВЕРТИКАЛЕЙ · 100 КЕЙСОВ</span>
+            </div>
+
+            <h1 class="hero-h1">
+              <span class="split-line"><span class="split-inner">Не открывайте</span></span>
+              <span class="split-line"><span class="split-inner"><span class="h1-strike">412 приложений.<svg viewBox="0 0 420 22" preserveAspectRatio="none" aria-hidden="true"><path d="M4 16 C 120 4, 290 19, 416 7"/></svg></span></span></span>
+              <span class="split-line"><span class="split-inner">Опишите <em class="amber-pill">намерение.</em></span></span>
+            </h1>
+
+            <p class="hero-lead stagger-item">
+              К <strong>2030–2045</strong> эпоха «иконок и меню» завершится. Ежедневное приложение станет <strong>пластичной агентской поверхностью</strong>: за 0.34с она подключает нужные MCP-серверы и облачный браузер, собирает интерфейс под задачу и сворачивается после подтверждения.
+            </p>
+
+            <div class="hero-kpis stagger-item">
+              <div class="hk-card" data-tilt>
+                <span class="hk-num" data-count="412">412</span>
+                <span class="hk-lbl">приложений РФ и СНГ</span>
+              </div>
+              <div class="hk-card" data-tilt>
+                <span class="hk-num" data-count="289">289</span>
+                <span class="hk-lbl">MCP-серверов в 2026</span>
+              </div>
+              <div class="hk-card" data-tilt>
+                <span class="hk-num" data-count="69.7" data-suffix="%">69,7%</span>
+                <span class="hk-lbl">открыто по API / MCP</span>
+              </div>
+              <div class="hk-card hk-card-accent" data-tilt>
+                <span class="hk-num">0.34с</span>
+                <span class="hk-lbl">сборка A2UI-экрана</span>
+              </div>
+            </div>
+
+            <div class="hero-actions stagger-item">
+              <button type="button" class="btn-primary-xl" data-go-scene="1" data-cursor="ЗАПУСТИТЬ" data-magnetic>
+                <span>Потрогать живую ОС 2035</span>
+                <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M5 10h10M11 6l4 4-4 4"/></svg>
+              </button>
+              <button type="button" class="btn-glass-lg" data-go-scene="2" data-cursor="ЭПОХИ" data-magnetic>
+                <span>Эволюция 2026 → 2045</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Right Interactive 412 → 1 Gravity Collapse Physics Card -->
+          <div class="collapse-panel stagger-item" data-tilt>
+            <div class="cp-head">
+              <div class="mono cp-era" id="collapseEraLabel">2026 · ФРАГМЕНТАЦИЯ 412 ЭКРАНОВ</div>
+              <div class="cp-stats mono">
+                <span>ЭКРАНОВ/ДЕНЬ: <strong id="collapseSwitches">48</strong></span>
+                <span>ЭКОНОМИЯ: <strong id="collapseSaved">0 мин</strong></span>
+              </div>
+            </div>
+
+            <div class="cp-canvas-box" data-cursor="ФИЗИКА">
+              <canvas id="collapseCanvas"></canvas>
+              <div class="cp-core" id="collapseCoreLabel">
+                <span class="cp-core-brand">радити</span>
+                <span class="cp-core-sub mono">1 ЖИВАЯ ПОВЕРХНОСТЬ</span>
+              </div>
+            </div>
+
+            <div class="cp-controls">
+              <div class="cp-slider-meta mono">
+                <span>2026 · Зоопарк иконок</span>
+                <span class="cp-pct" id="collapseSliderValue">СЖАТИЕ: 18%</span>
+                <span>2035 · Единое поле</span>
+              </div>
+              <input type="range" id="collapseSlider" class="raditi-range" min="0" max="100" value="18" aria-label="Сжатие 412 приложений в единую поверхность">
+              <div class="cp-presets">
+                <button type="button" class="mini-pill is-active" data-collapse-preset="18">2026 · 412 иконок</button>
+                <button type="button" class="mini-pill" data-collapse-preset="58">2030 · MCP-карточки</button>
+                <button type="button" class="mini-pill" data-collapse-preset="100">2035–2045 · Эфемерная ОС</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SCENE 02: LIVE INTERACTIVE GEN-UI OS 2035 SIMULATOR
+           ===================================================================== -->
+      <section class="scene" id="scene-1" data-scene="1" data-title="02 / 05 · ЖИВОЙ СИМУЛЯТОР ОС 2035 (GEN-UI)">
+        <div class="scene-inner scene-studio-wrap">
+          <!-- Compact Header + 6 Scenario Switcher -->
+          <div class="studio-header-bar stagger-item">
+            <div class="sh-title-group">
+              <h2 class="scene-h2-sm">Интерфейс собирается <em class="amber-text">под запрос.</em></h2>
+              <span class="mono sh-sub">ВЫБЕРИТЕ СЦЕНАРИЙ РФ/СНГ ИЛИ ВВЕДИТЕ СВОЙ</span>
+            </div>
+            <div class="scenario-strip" id="scenarioTabs" role="tablist">
+              <button type="button" class="sc-pill is-active" role="tab" aria-selected="true" data-scenario="morning" data-cursor="УТРО">
+                <span class="mono">07:30</span><strong>Утро</strong>
+              </button>
+              <button type="button" class="sc-pill" role="tab" aria-selected="false" data-scenario="grocery" data-cursor="КБЖУ">
+                <span class="mono">12:40</span><strong>ВкусВилл КБЖУ</strong>
+              </button>
+              <button type="button" class="sc-pill" role="tab" aria-selected="false" data-scenario="seller" data-cursor="СЕЛЛЕР">
+                <span class="mono">16:15</span><strong>WB / Ozon / 1С</strong>
+              </button>
+              <button type="button" class="sc-pill" role="tab" aria-selected="false" data-scenario="home" data-cursor="ДОМ">
+                <span class="mono">19:00</span><strong>Дом и ЖКХ</strong>
+              </button>
+              <button type="button" class="sc-pill" role="tab" aria-selected="false" data-scenario="travel" data-cursor="ТУТУ">
+                <span class="mono">20:30</span><strong>Казань</strong>
+              </button>
+              <button type="button" class="sc-pill" role="tab" aria-selected="false" data-scenario="shield" data-cursor="ЩИТ">
+                <span class="mono">21:45</span><strong>Щит сделок</strong>
+              </button>
+            </div>
+          </div>
+
+          <!-- Compact OS Frame -->
+          <div class="os-frame stagger-item" id="osShell">
+            <!-- Top Invariants + Malleability Controls -->
+            <div class="os-bar-top">
+              <div class="os-bar-left">
+                <span class="os-badge-live mono"><i class="live-dot"></i><span id="osStatusText">A2UI READY · 320ms</span></span>
+                <span class="os-badge-vault mono">152-ФЗ · OPENBAO VAULT</span>
+                <div class="os-rituals-inline" id="osRitualsList"></div>
+              </div>
+              <div class="os-bar-right">
+                <div class="os-seg" role="group" aria-label="Пластичность раскладки">
+                  <button type="button" class="os-seg-btn is-active" data-layout-mode="cards">Полотно</button>
+                  <button type="button" class="os-seg-btn" data-layout-mode="compact">Компактно</button>
+                  <button type="button" class="os-seg-btn" data-layout-mode="table">Матрица</button>
+                </div>
+                <button type="button" class="os-pin mono" id="osPinBtn" data-cursor="РИТУАЛ">
+                  <span id="osPinIcon">☆</span><span id="osPinText">Закрепить</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- Live Streaming MCP Pipeline Rail -->
+            <div class="os-pipe-rail mono" id="osPipeline" aria-live="polite"></div>
+
+            <!-- Generated Interactive Surface -->
+            <div class="os-canvas" id="osStage" data-layout="cards"></div>
+
+            <!-- Bottom Invariant Dock: Approval + Intent Input -->
+            <div class="os-bottom-dock">
+              <div class="os-approval-row" id="osApprovalDock">
+                <div class="oa-left">
+                  <span class="oa-dot"></span>
+                  <span class="mono oa-tag" id="approvalTag">REQUEST_APPROVAL</span>
+                  <span class="mono oa-hmac" id="approvalHmac">HMAC: 4a9e…7b21</span>
+                  <span class="oa-text" id="approvalSummary"></span>
+                </div>
+                <div class="oa-btns">
+                  <button type="button" class="btn-undo-sm" id="osRollbackBtn" hidden data-cursor="ОТКАТ">Отменить</button>
+                  <button type="button" class="btn-ok-sm" id="osApproveBtn" data-cursor="HMAC">
+                    <span id="osApproveText">Подтвердить</span>
+                    <svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M4.5 10.5l3.5 3.5 7.5-8"/></svg>
+                  </button>
+                </div>
+              </div>
+
+              <form class="os-intent-row" id="intentForm">
+                <span class="intent-caret" aria-hidden="true"></span>
+                <input type="text" id="intentInput" class="intent-field" placeholder="Свой запрос — например: «проверь штрафы ГИБДД», «портфель Т-Инвестиций» или «смета ванной 4.5 м²»…" autocomplete="off">
+                <div class="quick-muts">
+                  <button type="button" class="q-chip" data-mutation="focus">Только срочное</button>
+                  <button type="button" class="q-chip" data-mutation="custom-fines">Штрафы &amp; ОСАГО</button>
+                  <button type="button" class="q-chip" data-mutation="custom-invest">Т-Инвестиции</button>
+                  <button type="button" class="q-chip" data-mutation="custom-renovation">Смета ремонта</button>
+                </div>
+                <button type="submit" class="btn-gen-sm" data-cursor="СИНТЕЗ">Синтез UI →</button>
+              </form>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SCENE 03: EVOLUTION 2026 → 2045 + MULTI-SURFACE A2UI PROJECTION
+           ===================================================================== -->
+      <section class="scene" id="scene-2" data-scene="2" data-title="03 / 05 · ЭВОЛЮЦИЯ 2026–2045 И 4 ФОРМЫ A2UI">
+        <div class="scene-inner scene-split-2">
+          <!-- Left: 4-Wave Kinetic Timeline -->
+          <div class="evo-panel stagger-item">
+            <div class="panel-head">
+              <span class="mono panel-kicker">ТРАЕКТОРИЯ ПАРАДИГМЫ · НИЛЬСЕН · INK &amp; SWITCH · GEN-UI</span>
+              <h2 class="scene-h2-sm">От чата к <em class="amber-text">симбиотической ОС.</em></h2>
+            </div>
+
+            <div class="era-tabs-row" id="eraPills">
+              <button type="button" class="era-chip is-active" data-era="0" data-cursor="ВОЛНА I">
+                <span class="mono">2026–2028</span><strong>MCP + web_*</strong>
+              </button>
+              <button type="button" class="era-chip" data-era="1" data-cursor="ВОЛНА II">
+                <span class="mono">2029–2033</span><strong>Intent A2UI</strong>
+              </button>
+              <button type="button" class="era-chip" data-era="2" data-cursor="ВОЛНА III">
+                <span class="mono">2034–2039</span><strong>Пластичная ОС</strong>
+              </button>
+              <button type="button" class="era-chip" data-era="3" data-cursor="ВОЛНА IV">
+                <span class="mono">2040–2045</span><strong>Симбиоз A2A</strong>
+              </button>
+            </div>
+
+            <div class="era-stage-card" id="eraStageCard" data-tilt>
+              <!-- Populated dynamically with animated kinetic SVG flow & thesis -->
+            </div>
+          </div>
+
+          <!-- Right: Live 4-Device A2UI Projection Morpher -->
+          <div class="proj-panel stagger-item">
+            <div class="panel-head">
+              <span class="mono panel-kicker">ОДНА МОДЕЛЬ ЗАДАЧИ · ЧЕТЫРЕ ФИЗИЧЕСКИЕ ФОРМЫ</span>
+              <h2 class="scene-h2-sm">Проекция <em class="amber-text">A2UI / AG-UI.</em></h2>
+            </div>
+
+            <div class="device-tabs-row" id="surfaceSwitcher">
+              <button type="button" class="dev-chip is-active" data-device="desktop" data-cursor="ДЕСКТОП">
+                <span class="mono">01</span><strong>Десктоп</strong>
+              </button>
+              <button type="button" class="dev-chip" data-device="mobile" data-cursor="СМАРТФОН">
+                <span class="mono">02</span><strong>Смартфон</strong>
+              </button>
+              <button type="button" class="dev-chip" data-device="glasses" data-cursor="AR-ОЧКИ">
+                <span class="mono">03</span><strong>AR-очки</strong>
+              </button>
+              <button type="button" class="dev-chip" data-device="car" data-cursor="АВТО">
+                <span class="mono">04</span><strong>Авто / Голос</strong>
+              </button>
+            </div>
+
+            <div class="proj-live-stage" data-tilt>
+              <div class="device-frame device-desktop" id="deviceFrame"></div>
+              <div class="proj-bottom-bar">
+                <div class="proj-kv mono" id="projMetrics"></div>
+                <pre class="proj-code mono" id="projJson"></pre>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SCENE 04: RU/CIS MCP MESH ATLAS (412 SERVICES · 30 VERTICALS)
+           ===================================================================== -->
+      <section class="scene" id="scene-3" data-scene="3" data-title="04 / 05 · АТЛАС РФ И СНГ: 412 СЕРВИСОВ И 30 ВЕРТИКАЛЕЙ">
+        <div class="scene-inner scene-atlas-wrap">
+          <div class="atlas-top-row stagger-item">
+            <div>
+              <span class="mono panel-kicker">БАЗА ИССЛЕДОВАНИЯ 2026-11-RU-CIS-MARKET-MCP</span>
+              <h2 class="scene-h2-sm">Фундамент уже собран: <em class="amber-text">412 сервисов РФ и СНГ.</em></h2>
+            </div>
+
+            <!-- Unified Segmented Coverage Bar -->
+            <div class="atlas-legend-box">
+              <div class="atlas-big-bar" aria-label="Распределение готовности 412 приложений">
+                <span class="abb-off" style="width:8.5%" title="35 офиц. MCP (8.5%)"></span>
+                <span class="abb-comm" style="width:28.2%" title="116 community MCP (28.2%)"></span>
+                <span class="abb-api" style="width:33%" title="136 API → MCP (33.0%)"></span>
+                <span class="abb-web" style="width:30.3%" title="125 облачный браузер web_* (30.3%)"></span>
+              </div>
+              <div class="atlas-legend mono">
+                <span><i class="dot-off"></i>35 офиц. MCP (8,5%)</span>
+                <span><i class="dot-comm"></i>116 comm. MCP (28,2%)</span>
+                <span><i class="dot-api"></i>136 API→MCP (33%)</span>
+                <span><i class="dot-web"></i>125 web_* (30,3%)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="atlas-filter-bar stagger-item" id="atlasFilters">
+            <button type="button" class="mini-pill is-active" data-filter="all">Топ-12 вертикалей</button>
+            <button type="button" class="mini-pill" data-filter="official">Прорыв офиц. MCP</button>
+            <button type="button" class="mini-pill" data-filter="b2b">Малый бизнес и селлеры</button>
+            <button type="button" class="mini-pill" data-filter="browser">Белые пятна → web_*</button>
+            <button type="button" class="mini-pill" data-filter="cis">СНГ: KZ · UZ · BY</button>
+          </div>
+
+          <div class="atlas-compact-grid stagger-item" id="atlasGrid"></div>
+        </div>
+      </section>
+
+      <!-- =====================================================================
+           SCENE 05: TRUST, 152-FZ, ROLLBACK & AWWWARDS MOTION CRAFT
+           ===================================================================== -->
+      <section class="scene" id="scene-4" data-scene="4" data-title="05 / 05 · ДОВЕРИЕ 152-ФЗ, ОТКАТ И РЕФЕРЕНСЫ AWWWARDS">
+        <div class="scene-inner scene-trust-grid">
+          <!-- Left: 4 Spatial Invariants + Awwwards Reference Matrix -->
+          <div class="trust-left stagger-item">
+            <span class="mono panel-kicker">РЕШЕНИЕ «ПАРАДОКСА ПРЕДСКАЗУЕМОСТИ»</span>
+            <h2 class="scene-h2-sm">Интерфейс пластичен. <em class="amber-pill-sm">Доверие — незыблемо.</em></h2>
+
+            <div class="inv-grid-compact">
+              <div class="inv-tile" data-tilt>
+                <span class="mono inv-idx">01 · READ-ONLY ФОН</span>
+                <strong><code>raditi_schedule_*</code> только читает</strong>
+                <p>Деньги, заказы, письма и подписи — исключительно по карточке <code>request_approval</code>.</p>
+              </div>
+              <div class="inv-tile" data-tilt>
+                <span class="mono inv-idx">02 · 152-ФЗ &amp; VAULT</span>
+                <strong>Секреты в OpenBao в РФ</strong>
+                <p>Агент не видит ключи банков; ПДн маскируются на шлюзе <code>apps/mcp</code> до выхода к модели.</p>
+              </div>
+              <div class="inv-tile" data-tilt>
+                <span class="mono inv-idx">03 · МЫШЕЧНАЯ ПАМЯТЬ</span>
+                <strong>4 постоянных якоря экрана</strong>
+                <p>Строка намерения, пульс источников, орбита ритуалов и откат всегда на своих местах.</p>
+              </div>
+              <div class="inv-tile" data-tilt>
+                <span class="mono inv-idx">04 · ГИБРИД WEB_*</span>
+                <strong>100% покрытие РФ и СНГ</strong>
+                <p>Госуслуги, ЕМИАС и ЖКХ закрываются облачным браузером с передачей управления на 2FA.</p>
+              </div>
+            </div>
+
+            <!-- Interactive Awwwards & HCI Reference Strip -->
+            <div class="awwwards-bar">
+              <div class="mono aw-label">РЕФЕРЕНСЫ MOTION DESIGN &amp; HCI (НАВЕДИТЕ ДЛЯ ДЕТАЛЕЙ):</div>
+              <div class="aw-pills" id="awRefPills">
+                <button type="button" class="aw-pill is-active" data-aw="0">Lusion v3 · SOTY'23</button>
+                <button type="button" class="aw-pill" data-aw="1">Igloo Inc · SOTY'24</button>
+                <button type="button" class="aw-pill" data-aw="2">Lando Norris · SOTY'25</button>
+                <button type="button" class="aw-pill" data-aw="3">Obys &amp; Lenis</button>
+                <button type="button" class="aw-pill" data-aw="4">Konpo &amp; Osmo</button>
+                <button type="button" class="aw-pill" data-aw="5">Ink &amp; Switch · GenUI</button>
+              </div>
+              <div class="aw-detail" id="awRefDetail">
+                <strong>Lusion v3 (Awwwards SOTY 2023):</strong> реалтайм-полотно WebGL2 / GLSL с доменным шумом, пульсацией переходов и частицами намерений на 60 fps.
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Interactive 3D Version & Rollback Stack + Signature Stamp -->
+          <div class="trust-right stagger-item">
+            <div class="rollback-stack" id="rollbackStack" data-state="applied" data-tilt>
+              <div class="stack-backup">
+                <div class="mono sb-tag">СНИМОК СОХРАНЁН · 16:14:02</div>
+                <div class="sb-title">До действия агента (чистый откат)</div>
+                <div class="sb-row"><span>Автоакция Ozon −18%</span><strong>Выключено</strong></div>
+                <div class="sb-row"><span>Заказ в МойСклад</span><strong>Не создан</strong></div>
+                <div class="sb-row"><span>Списание бюджета</span><strong>0 ₽</strong></div>
+              </div>
+
+              <div class="stack-front">
+                <div class="sf-top mono">
+                  <span class="sf-badge" id="stackBadge">ПРИМЕНЕНО ПО HMAC</span>
+                  <span>RCPT #4829-A1</span>
+                </div>
+                <h3 id="stackHeading">Автоакция заблокирована, поставка готова</h3>
+                <div class="sf-rows">
+                  <div class="sf-row"><span>Убыточные SKU (−6%)</span><strong id="diffVal1">Исключены</strong></div>
+                  <div class="sf-row"><span>Поставка (МойСклад)</span><strong id="diffVal2">420 шт · черновик</strong></div>
+                  <div class="sf-row"><span>Спасённая маржа</span><strong id="diffVal3">+64 800 ₽</strong></div>
+                </div>
+              </div>
+            </div>
+
+            <button type="button" class="sf-btn" id="stackToggleBtn" data-cursor="ОТКАТ">
+              <span id="stackToggleLabel">Откатить к снимку 16:14</span>
+            </button>
+
+            <div class="trust-signature">
+              <div class="ts-wordmark">
+                <span class="brand-mark brand-mark-lg" aria-hidden="true"><i></i></span>
+                <span class="ts-name">радити</span>
+                <span class="mono ts-years">2030—2045</span>
+              </div>
+              <button type="button" class="mini-pill" data-go-scene="1" data-cursor="К ОС">← Вернуться в симулятор</button>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <!-- Floating Bottom Spatial Dock with Spring Sliding Indicator -->
+    <nav class="spatial-dock-wrap" aria-label="Навигация по актам презентации">
+      <div class="spatial-dock" id="spatialDock">
+        <button type="button" class="dock-arrow" id="dockPrev" aria-label="Предыдущий экран" data-cursor="НАЗАД">←</button>
+        <div class="dock-tabs" id="dockTabs">
+          <div class="dock-indicator" id="dockIndicator" aria-hidden="true"></div>
+          <button type="button" class="dock-tab is-active" data-go-scene="0"><span class="mono">01</span><span>412 → 1</span></button>
+          <button type="button" class="dock-tab" data-go-scene="1"><span class="mono">02</span><span>Живая ОС</span></button>
+          <button type="button" class="dock-tab" data-go-scene="2"><span class="mono">03</span><span>2026–45</span></button>
+          <button type="button" class="dock-tab" data-go-scene="3"><span class="mono">04</span><span>Атлас<span class="hide-xs"> РФ/СНГ</span></span></button>
+          <button type="button" class="dock-tab" data-go-scene="4"><span class="mono">05</span><span>Доверие</span></button>
+        </div>
+        <button type="button" class="dock-arrow" id="dockNext" aria-label="Следующий экран" data-cursor="ДАЛЕЕ">→</button>
+        <span class="dock-hint mono">КОЛЕСО / ← →</span>
+      </div>
+    </nav>
+  </div>
+
+  <script type="module" src="./webgl-field.js"></script>
+  <script type="module" src="./motion-engine.js"></script>
+  <script type="module" src="./genui-studio.js"></script>
+</body>
+</html>

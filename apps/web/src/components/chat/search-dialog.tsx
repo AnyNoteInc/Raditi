@@ -13,6 +13,7 @@ import { useDeferredValue, useEffect, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPCClient } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { chatHref } from './chat-address'
 import { listTime } from './chat-format'
@@ -59,7 +60,7 @@ function FoundRow({ item, onOpen }: { item: DialogListItem; onOpen: () => void }
           minHeight: 52,
           px: 1.25,
           py: 0.75,
-          borderRadius: '10px',
+          borderRadius: radius(10),
           color: 'text.primary',
           textDecoration: 'none',
           '&:hover, &:focus-visible': { bgcolor: 'action.hover' },
@@ -81,7 +82,7 @@ function FoundRow({ item, onOpen }: { item: DialogListItem; onOpen: () => void }
           <Typography
             component="span"
             sx={{
-              fontSize: 14,
+              fontSize: '0.875rem',
               whiteSpace: 'nowrap',
               overflow: 'hidden',
               textOverflow: 'ellipsis',

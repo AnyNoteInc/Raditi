@@ -28,6 +28,7 @@ import { useId, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
+import { motionMs } from '@/lib/look'
 
 import { artifactErrorData } from './artifact-access-error'
 import { ArtifactHeadButton } from './artifact-head'
@@ -405,7 +406,7 @@ export function ArtifactShareButton({ artifact }: { artifact: CabinetArtifact })
                   component="span"
                   sx={{
                     display: 'flex',
-                    transition: 'transform 150ms',
+                    transition: `transform ${motionMs(150)}`,
                     transform: more ? 'rotate(180deg)' : 'none',
                   }}
                 >

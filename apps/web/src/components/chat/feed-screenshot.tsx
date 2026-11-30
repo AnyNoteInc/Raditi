@@ -5,6 +5,8 @@ import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
 import { useParams } from 'next/navigation'
 
+import { radius } from '@/lib/look'
+
 /** The words of a snapshot in the dialog. */
 export const feedScreenshotText = Object.freeze({
   title: (number: number) => `Снимок экрана № ${number}`,
@@ -44,14 +46,14 @@ export function FeedScreenshot({
         p: { xs: 2, sm: 2.5 },
         border: 1,
         borderColor: 'divider',
-        borderRadius: '18px',
+        borderRadius: radius(18),
         bgcolor: 'background.paper',
         display: 'flex',
         flexDirection: 'column',
         gap: 1.25,
       }}
     >
-      <Typography component="figcaption" sx={{ fontSize: 15, fontWeight: 600 }}>
+      <Typography component="figcaption" sx={{ fontSize: '0.9375rem', fontWeight: 600 }}>
         {feedScreenshotText.title(number)}
       </Typography>
       <Box
@@ -61,7 +63,7 @@ export function FeedScreenshot({
         rel="noopener"
         sx={{
           display: 'block',
-          borderRadius: '12px',
+          borderRadius: radius(12),
           overflow: 'hidden',
           border: 1,
           borderColor: 'divider',

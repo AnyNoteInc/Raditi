@@ -1,5 +1,7 @@
 import { keyframes } from '@mui/material/styles'
 
+import { motionMs } from '@/lib/look'
+
 // The motion of a dialog: a row that arrives fades in; the agent at work is the moving mark of
 // Raditi (`BrandProgress`), and the item of its plan it works on now breathes (docs/plan/89, §6.1).
 // Nothing else moves, and nothing moves for a viewer who asked for less.
@@ -14,7 +16,7 @@ const reduced = '@media (prefers-reduced-motion: reduce)'
 
 /** A row, a step or an opened block that appears in answer to something. */
 export const riseIn = {
-  animation: `${rise} 220ms var(--raditi-ease-out) both`,
+  animation: `${rise} ${motionMs(220)} var(--raditi-ease-out) both`,
   [reduced]: { animation: 'none' },
 } as const
 
@@ -25,6 +27,6 @@ const breathe = keyframes`
 
 /** The mark of the item the agent works on now: a slow pulse of 1.6 s, still for less motion. */
 export const atWorkPulse = {
-  animation: `${breathe} 1.6s ease-in-out infinite`,
+  animation: `${breathe} ${motionMs(1600)} ease-in-out infinite`,
   [reduced]: { animation: 'none' },
 } as const

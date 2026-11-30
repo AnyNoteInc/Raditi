@@ -26,6 +26,7 @@ import {
 } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { motionMs, radius } from '@/lib/look'
 
 import { createFramePainter, type FramePainter } from './browser-canvas'
 import {
@@ -89,7 +90,7 @@ function StatusChip({ status, id }: { status: PaneStatus; id: string }) {
         borderRadius: '999px',
         bgcolor: tone.bg,
         color: tone.fg,
-        fontSize: 13.5,
+        fontSize: '0.84375rem',
         fontWeight: 600,
         whiteSpace: 'nowrap',
       }}
@@ -104,7 +105,7 @@ function StatusChip({ status, id }: { status: PaneStatus; id: string }) {
             borderRadius: '50%',
             bgcolor: 'primary.main',
             '@media (prefers-reduced-motion: no-preference)': {
-              animation: 'raditi-pulse 1.6s ease-in-out infinite',
+              animation: `raditi-pulse ${motionMs(1600)} ease-in-out infinite`,
               '@keyframes raditi-pulse': { '50%': { opacity: 0.35 } },
             },
           }}
@@ -143,7 +144,7 @@ function Overlay({
           alignItems: 'flex-start',
           gap: 1.25,
           p: 1.5,
-          borderRadius: '12px',
+          borderRadius: radius(12),
           bgcolor: 'background.paper',
           boxShadow: 3,
         }}
@@ -239,7 +240,7 @@ function Overlay({
             sx={{
               maxWidth: 420,
               p: { xs: 2, sm: 3 },
-              borderRadius: '14px',
+              borderRadius: radius(14),
               bgcolor: 'background.paper',
               boxShadow: 6,
               display: 'flex',
@@ -247,7 +248,7 @@ function Overlay({
               gap: 1.25,
             }}
           >
-            <Typography component="h3" sx={{ fontSize: 18, fontWeight: 600 }}>
+            <Typography component="h3" sx={{ fontSize: '1.125rem', fontWeight: 600 }}>
               {browserText.help[overlay.reason]}
             </Typography>
             {overlay.message ? (
@@ -309,7 +310,7 @@ function Address({
           px: 1.5,
           borderRadius: '999px',
           bgcolor: 'action.hover',
-          fontSize: 14,
+          fontSize: '0.875rem',
         }}
       >
         {icon}
@@ -392,7 +393,7 @@ function Address({
             bgcolor: 'transparent',
             color: 'text.primary',
             font: 'inherit',
-            fontSize: 14,
+            fontSize: '0.875rem',
           }}
         />
       </Box>
@@ -1015,7 +1016,10 @@ export function BrowserPane({
                 {feedBrowserButtons.stop}
               </MenuItem>
             ) : null}
-            <MenuItem disabled sx={{ minHeight: 36, fontSize: 13, opacity: '1 !important' }}>
+            <MenuItem
+              disabled
+              sx={{ minHeight: 36, fontSize: '0.8125rem', opacity: '1 !important' }}
+            >
               {manual ? browserText.windowSize : browserText.windowSizeLocked}
             </MenuItem>
             {browserViewports.map((size) => {
@@ -1193,7 +1197,7 @@ export function BrowserPane({
               borderRadius: '999px',
               bgcolor: 'background.paper',
               boxShadow: 2,
-              fontSize: 12.5,
+              fontSize: '0.78125rem',
               color: 'text.secondary',
             }}
           >
@@ -1221,7 +1225,7 @@ export function BrowserPane({
             py: 0.5,
             borderTop: 1,
             borderColor: 'divider',
-            fontSize: 13.5,
+            fontSize: '0.84375rem',
           }}
         >
           <Box sx={{ flex: '1 1 auto' }}>{browserText.mobileHint}</Box>
@@ -1256,7 +1260,7 @@ export function BrowserPane({
             py: 1,
             bgcolor: 'primary.main',
             color: 'primary.contrastText',
-            fontSize: 13.5,
+            fontSize: '0.84375rem',
           }}
         >
           <AppIcon name="pointer" size={16} />

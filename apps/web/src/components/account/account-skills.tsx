@@ -31,6 +31,7 @@ import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { callErrorText } from '@/components/chat/call-error'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import {
   HistorySkillDialog,
@@ -71,7 +72,7 @@ function Section({
     <Box
       component="section"
       aria-label={title}
-      sx={{ border: 1, borderColor: 'divider', borderRadius: '14px', minWidth: 0 }}
+      sx={{ border: 1, borderColor: 'divider', borderRadius: radius(14), minWidth: 0 }}
     >
       <Box
         sx={{
@@ -86,7 +87,7 @@ function Section({
         }}
       >
         <Box sx={{ flex: '1 1 260px', minWidth: 0 }}>
-          <Typography component={heading} sx={{ fontSize: 17, fontWeight: 600 }}>
+          <Typography component={heading} sx={{ fontSize: '1.0625rem', fontWeight: 600 }}>
             {title}
           </Typography>
           {note ? (
@@ -120,7 +121,7 @@ function SlashChip({ name }: { name: string }) {
       size="small"
       label={`/${name}`}
       translate="no"
-      sx={{ height: 22, fontSize: 12.5, maxWidth: '100%' }}
+      sx={{ height: 22, fontSize: '0.78125rem', maxWidth: '100%' }}
     />
   )
 }
@@ -634,7 +635,7 @@ function MarketplaceBlock({
     <Box
       role="group"
       aria-label={marketplace.name}
-      sx={{ border: 1, borderColor: 'divider', borderRadius: '12px', minWidth: 0 }}
+      sx={{ border: 1, borderColor: 'divider', borderRadius: radius(12), minWidth: 0 }}
     >
       <Box
         sx={{

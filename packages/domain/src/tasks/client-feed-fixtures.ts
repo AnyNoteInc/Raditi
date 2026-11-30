@@ -410,6 +410,41 @@ export const feedFixtures: readonly FeedFixture[] = Object.freeze([
     type: 'feed.memory_left',
     payload: { v: 1, action: 'save', reason: 'secret' },
   },
+  // docs/plan/109-appearance.md, §C.4: a change of the cabinet's look applied, and one proposed.
+  {
+    name: 'appearance_change v1 applied',
+    type: 'feed.appearance_change',
+    payload: {
+      v: 1,
+      changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de1',
+      outcome: 'applied',
+      areas: ['scheme', 'colors', 'background'],
+      preset: null,
+      scheme: 'dark',
+      background: { kind: 'motion', preset: 'aurora' },
+      swatches: {
+        light: ['#fff8ec', '#fffcf5', '#2fd4a3', '#241710'],
+        dark: ['#241710', '#352217', '#2fd4a3', '#fff1de'],
+      },
+      adjusted: 1,
+    },
+  },
+  {
+    name: 'appearance_change v1 proposed',
+    type: 'feed.appearance_change',
+    payload: {
+      v: 1,
+      changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de2',
+      outcome: 'proposed',
+      reason: 'not_asked',
+      areas: ['preset'],
+      preset: 'sea',
+      scheme: null,
+      background: { kind: 'gradient' },
+      swatches: null,
+      adjusted: 0,
+    },
+  },
   // docs/plan/84-projects.md, ПР12, ПР26: what a turn left in the chat's branch, and changes not kept.
   {
     name: 'repo_changes v1',

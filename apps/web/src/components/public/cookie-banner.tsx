@@ -43,7 +43,14 @@ export function CookieBanner({ initiallyOpen }: { initiallyOpen: boolean }) {
   }
 
   return (
-    <div role="region" aria-label="Файлы cookie" className={styles.banner}>
+    // A consent keeps the platform's look under any appearance of the cabinet (plan 109, §E.4).
+    // The attribute is written out: the landing loads no MUI, so nothing is imported for it.
+    <div
+      role="region"
+      aria-label="Файлы cookie"
+      className={styles.banner}
+      data-appearance-locked=""
+    >
       <p className={styles.text}>
         Мы используем файлы cookie. Необходимые нужны, чтобы сайт и&nbsp;вход в&nbsp;кабинет
         работали — без них сайт не&nbsp;откроется. Аналитические помогают понять, как сайтом

@@ -8,14 +8,19 @@ import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
+import { lockedSlotProps } from '@repo/ui/components'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 import { formatCount } from '@/lib/count'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { motionMs, radius } from '@/lib/look'
 
 import { paletteOf, sectionHeading, sectionPadding } from './billing-surface'
+
+/** A hint opens in a portal outside the locked usage view: it keeps the platform's look too. */
+const lockedHint = { popper: lockedSlotProps.root }
 import type { UsageActivityDay } from './billing-types'
 import {
   ACTIONS_YEAR,
@@ -143,7 +148,14 @@ function Columns({
             {days.map((day, index) => {
               const segments = segmentsOf(day).filter(({ value }) => value > 0)
               return (
-                <Tooltip key={day.date} title={hint(day)} placement="top" arrow disableInteractive>
+                <Tooltip
+                  key={day.date}
+                  title={hint(day)}
+                  placement="top"
+                  arrow
+                  disableInteractive
+                  slotProps={lockedHint}
+                >
                   <Box
                     data-day={day.date}
                     sx={{
@@ -167,7 +179,7 @@ function Columns({
                         display: 'flex',
                         flexDirection: 'column-reverse',
                         gap: '2px',
-                        borderRadius: '4px 4px 0 0', // impeccable-disable-line design-system-radius: the end of a chart bar
+                        borderRadius: `${radius(4)} ${radius(4)} 0 0`, // impeccable-disable-line design-system-radius: the end of a chart bar
                         overflow: 'hidden',
                       }}
                     >
@@ -238,7 +250,7 @@ function DayTick({ label }: { label: string }) {
   )
 }
 
-const chartTitle = { fontSize: 15, fontWeight: 500, lineHeight: 1.4 } as const
+const chartTitle = { fontSize: '0.9375rem', fontWeight: 500, lineHeight: 1.4 } as const
 
 /** The title of a chart, its total and a line of what it counts; the title may stand above. */
 function ChartHeading({ title, total, note }: { title?: string; total: string; note: string }) {
@@ -252,7 +264,7 @@ function ChartHeading({ title, total, note }: { title?: string; total: string; n
       <Typography
         sx={{
           mt: title === undefined ? 0 : 0.5,
-          fontSize: 24,
+          fontSize: '1.5rem',
           fontWeight: 600,
           lineHeight: 1.2,
           letterSpacing: '-0.02em',
@@ -334,7 +346,7 @@ function ActionsYear({ days }: { days: readonly UsageActivityDay[] }) {
               component="span"
               variant="caption"
               color="textSecondary"
-              sx={{ fontSize: 11, lineHeight: `${CELL}px` }}
+              sx={{ fontSize: '0.6875rem', lineHeight: `${CELL}px` }}
             >
               {label}
             </Typography>
@@ -358,6 +370,7 @@ function ActionsYear({ days }: { days: readonly UsageActivityDay[] }) {
                         placement="top"
                         arrow
                         disableInteractive
+                        slotProps={lockedHint}
                       >
                         <Box
                           data-day={day.date}
@@ -365,7 +378,7 @@ function ActionsYear({ days }: { days: readonly UsageActivityDay[] }) {
                           sx={(theme) => ({
                             width: CELL,
                             height: CELL,
-                            borderRadius: '3px', // impeccable-disable-line design-system-radius: a cell of the grid
+                            borderRadius: radius(3), // impeccable-disable-line design-system-radius: a cell of the grid
                             bgcolor: heatFill(theme, heatLevel(day.actions, max)),
                           })}
                         />
@@ -415,7 +428,7 @@ function ActionsYear({ days }: { days: readonly UsageActivityDay[] }) {
             sx={(theme) => ({
               width: CELL,
               height: CELL,
-              borderRadius: '3px', // impeccable-disable-line design-system-radius: a cell of the grid
+              borderRadius: radius(3), // impeccable-disable-line design-system-radius: a cell of the grid
               bgcolor: heatFill(theme, level),
             })}
           />
@@ -466,7 +479,7 @@ function CreditsChart({ days }: { days: readonly UsageActivityDay[] }) {
           mt: 1.5,
           p: 0,
           listStyle: 'none',
-          fontSize: 14,
+          fontSize: '0.875rem',
           lineHeight: 1.45,
         }}
       >
@@ -479,7 +492,7 @@ function CreditsChart({ days }: { days: readonly UsageActivityDay[] }) {
                 width: 10,
                 height: 10,
                 flexShrink: 0,
-                borderRadius: '2px', // impeccable-disable-line design-system-radius: the square of a legend entry
+                borderRadius: radius(2), // impeccable-disable-line design-system-radius: the square of a legend entry
                 bgcolor: creditFill(theme, part),
               })}
             />
@@ -553,7 +566,7 @@ function Loading({
     </Box>
   ) : (
     <Box role="status" aria-label="Загрузка активности">
-      <Skeleton variant="rounded" height={height} sx={{ mt: 3, borderRadius: '12px' }} />
+      <Skeleton variant="rounded" height={height} sx={{ mt: 3, borderRadius: radius(12) }} />
     </Box>
   )
 }
@@ -630,7 +643,7 @@ export function UsageActivity() {
             <Box
               sx={{
                 opacity: credits.isPlaceholderData ? 0.6 : 1,
-                transition: 'opacity 120ms',
+                transition: `opacity ${motionMs(120)}`,
               }}
             >
               <CreditsChart days={credits.data.days} />

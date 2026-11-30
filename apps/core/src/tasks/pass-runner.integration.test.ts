@@ -144,6 +144,7 @@ describe.skipIf(!databaseUrl)('the handler of a pass with PostgreSQL', () => {
         tell?: ReturnType<typeof vi.fn>
       }
       memoryChanges?: { apply: ReturnType<typeof vi.fn>; fail: ReturnType<typeof vi.fn> }
+      appearanceChanges?: { apply: ReturnType<typeof vi.fn>; fail: ReturnType<typeof vi.fn> }
       capacity?: TurnCapacity
     } = {},
   ) {
@@ -163,6 +164,9 @@ describe.skipIf(!databaseUrl)('the handler of a pass with PostgreSQL', () => {
       ...(options.browser !== undefined ? { browser: options.browser as never } : {}),
       ...(options.artifacts ? { artifacts: options.artifacts as never } : {}),
       ...(options.memoryChanges ? { memoryChanges: options.memoryChanges as never } : {}),
+      ...(options.appearanceChanges
+        ? { appearanceChanges: options.appearanceChanges as never }
+        : {}),
       drivers,
       backends: llmBackends,
       leases: { inspect: vi.fn(inspect) as never },
@@ -566,6 +570,21 @@ describe.skipIf(!databaseUrl)('the handler of a pass with PostgreSQL', () => {
         }),
         fail: vi.fn(async () => {}),
       }
+      // The look of the cabinet right after the memory (docs/plan/109-appearance.md, §C.3).
+      const order: string[] = []
+      memoryChanges.apply.mockImplementationOnce(async () => {
+        order.push('memory')
+        answered.push(
+          (await db.taskEvent.count({ where: { taskId: dialog.taskId, type: 'feed.result' } })) ===
+            1,
+        )
+      })
+      const appearanceChanges = {
+        apply: vi.fn(async () => {
+          order.push('appearance')
+        }),
+        fail: vi.fn(async () => {}),
+      }
       const evidence = { outside: true, commands: false }
       const { passes } = runner(
         async () => {
@@ -599,7 +618,7 @@ describe.skipIf(!databaseUrl)('the handler of a pass with PostgreSQL', () => {
           }
         },
         undefined,
-        { memoryChanges },
+        { memoryChanges, appearanceChanges },
       )
       await passes.run(dialog.job)
       expect(memoryChanges.apply).toHaveBeenCalledWith(dialog.taskId, 1, refusesText, {
@@ -610,6 +629,10 @@ describe.skipIf(!databaseUrl)('the handler of a pass with PostgreSQL', () => {
       })
       expect(answered).toEqual([true])
       expect(memoryChanges.fail).not.toHaveBeenCalled()
+      // The words of the pass do not speak of the look: a change would only be proposed.
+      expect(appearanceChanges.apply).toHaveBeenCalledWith(dialog.taskId, 1, { asked: false })
+      expect(order).toEqual(['memory', 'appearance'])
+      expect(appearanceChanges.fail).not.toHaveBeenCalled()
     })
 
     it('plans the turn, runs it under the supervisor and ends the pass', async () => {

@@ -4,6 +4,8 @@ import ButtonBase from '@mui/material/ButtonBase'
 import Drawer from '@mui/material/Drawer'
 import { useState, type ReactNode } from 'react'
 
+import { radius } from '@/lib/look'
+
 import { AppIcon } from './app-icon'
 
 /**
@@ -40,8 +42,8 @@ export function PanelDrawer({
           mr: 1,
           border: 1,
           borderColor: 'divider',
-          borderRadius: '12px',
-          fontSize: 14,
+          borderRadius: radius(12),
+          fontSize: '0.875rem',
           fontWeight: 600,
           color: 'text.primary',
         }}
@@ -60,7 +62,7 @@ export function PanelDrawer({
             sx: {
               width: 300,
               maxWidth: '86vw',
-              borderRadius: '0 16px 16px 0',
+              borderRadius: `0 ${radius(16)} ${radius(16)} 0`,
               p: 1.5,
               pb: 'max(12px, env(safe-area-inset-bottom))',
               gap: 1.5,

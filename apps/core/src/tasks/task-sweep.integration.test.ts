@@ -73,6 +73,18 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
       ...extra,
     })
 
+  it('closes the changes of the look no end of a turn reached two hours on (plan 109, §C.3)', async () => {
+    const now = new Date('2026-11-30T12:00:00Z')
+    const appearance = {
+      apply: vi.fn(async () => {}),
+      fail: vi.fn(async () => {}),
+      sweep: vi.fn(async () => 2),
+    }
+    expect(await sweep(now, { appearance }).sweepAppearance()).toBe(2)
+    expect(appearance.sweep).toHaveBeenCalledWith(new Date('2026-11-30T10:00:00Z'))
+    expect(await sweep(now).sweepAppearance()).toBe(0)
+  })
+
   async function dialog(
     status: string,
     turnNo: number,

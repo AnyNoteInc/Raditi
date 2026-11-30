@@ -19,6 +19,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 import { useTRPC } from '@/trpc/client'
 
 import { useChatThinking } from './chat-details'
@@ -153,7 +154,7 @@ export function ModelMenu({
         transformOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         slotProps={{
           paper: {
-            sx: { borderRadius: '16px', width: 360, maxWidth: 'calc(100vw - 32px)', mt: -1 },
+            sx: { borderRadius: radius(16), width: 360, maxWidth: 'calc(100vw - 32px)', mt: -1 },
           },
           list: { 'aria-label': modelText.label },
         }}
@@ -248,7 +249,7 @@ export function ModelMenu({
         transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         slotProps={{
           paper: {
-            sx: { borderRadius: '16px', width: 380, maxWidth: 'calc(100vw - 32px)', ml: 1 },
+            sx: { borderRadius: radius(16), width: 380, maxWidth: 'calc(100vw - 32px)', ml: 1 },
           },
           list: { 'aria-label': effortText.label },
         }}
@@ -293,7 +294,7 @@ export function ModelMenu({
                     fontSize: '0.75rem',
                     px: 0.875,
                     py: 0.25,
-                    borderRadius: '8px',
+                    borderRadius: radius(8),
                     bgcolor: 'action.selected',
                     color: 'text.secondary',
                   }}
@@ -311,8 +312,8 @@ export function ModelMenu({
                     fontSize: '0.75rem',
                     px: 0.875,
                     py: 0.25,
-                    borderRadius: '8px',
-                    bgcolor: 'var(--raditi-marker-soft)',
+                    borderRadius: radius(8),
+                    bgcolor: 'var(--mui-palette-brand-markerSoft)',
                     color: 'warning.main',
                   }}
                 >

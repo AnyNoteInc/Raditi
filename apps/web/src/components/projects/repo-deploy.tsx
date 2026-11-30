@@ -2,7 +2,6 @@
 
 import { repoMergeTexts, repoPressRefusalText } from '@repo/domain/repo'
 import type { RepoProviderKind } from '@repo/domain'
-import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
@@ -12,6 +11,7 @@ import FormControlLabel from '@mui/material/FormControlLabel'
 import Radio from '@mui/material/Radio'
 import RadioGroup from '@mui/material/RadioGroup'
 import Typography from '@mui/material/Typography'
+import { LockedSurface, lockedSlotProps } from '@repo/ui/components'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 
@@ -147,17 +147,23 @@ export function DeployButton({ projectId }: { projectId: string }) {
 
   return (
     <>
-      <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+      <LockedSurface sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
         <Button size="small" variant="outlined" onClick={show} sx={{ minHeight: 44 }}>
           {deployText.button}
         </Button>
-      </Box>
+      </LockedSurface>
       {actionId ? (
-        <Box sx={{ flexBasis: '100%' }}>
+        <LockedSurface sx={{ flexBasis: '100%' }}>
           <PressState projectId={projectId} actionId={actionId} />
-        </Box>
+        </LockedSurface>
       ) : null}
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        fullWidth
+        maxWidth="sm"
+        slotProps={lockedSlotProps}
+      >
         <DialogTitle>{deployText.title(ready?.ref ?? 'main')}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           {ready === null && error === null ? (
@@ -183,7 +189,7 @@ export function DeployButton({ projectId }: { projectId: string }) {
                     label={
                       <Typography
                         variant="body2"
-                        sx={{ fontFamily: 'var(--font-mono, monospace)' }}
+                        sx={{ fontFamily: 'var(--look-font-mono, monospace)' }}
                       >
                         {action.name}
                       </Typography>

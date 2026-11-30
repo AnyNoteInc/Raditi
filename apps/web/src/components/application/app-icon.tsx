@@ -10,6 +10,9 @@ const paths = {
   /** «Страницы»: a sheet with its lines (docs/plan/69-pages.md, Ст30). */
   pages: 'M6 3h8l4 4v14H6V3ZM14 3v4h4M9 12h6M9 16h6',
   settings: 'M4 7h16M4 17h16M8 4v6M16 14v6',
+  /** «Оформление»: a palette with its paints (lucide `palette`, ISC). */
+  palette:
+    'M12 22a1 1 0 0 1 0-20 10 9 0 0 1 10 9 5 5 0 0 1-5 5h-2.25a1.75 1.75 0 0 0-1.4 2.8l.3.4a1.75 1.75 0 0 1-1.4 2.8ZM13.5 6.5h.01M17.5 10.5h.01M8.5 7.5h.01M6.5 12.5h.01',
   plans: 'M3 11V4a1 1 0 0 1 1-1h7l10 10-8 8L3 11ZM7.5 7.5h.01',
   payment: 'M5 5h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM3 10h18M7 15h3',
   usage: 'M4 20h16M7 20v-6M12 20V6M17 20v-9',

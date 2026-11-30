@@ -84,6 +84,10 @@ model User {
   accountSkills               AccountSkill[]
   skillMarketplaces           SkillMarketplace[]
   artifactQuickEdits          ArtifactQuickEdit[]
+  appearance                  UserAppearance?
+  appearanceThemes            AppearanceTheme[]
+  appearanceImages            AppearanceImage[]
+  appearanceChanges           AppearanceChange[]
 
   @@map("users")
 }
@@ -1005,6 +1009,7 @@ model Task {
   setUpSchedules         ScheduledTask[]        @relation("ScheduledTaskSource")
   scheduleChanges        ScheduleReservation[]
   quickEdits             ArtifactQuickEdit[]
+  appearanceChanges      AppearanceChange[]
 
   /// One live quick task per person and workspace (docs/plan/98-quick-edits.md, БПр2).
   @@unique([workspaceId, createdById], map: "tasks_quick_edits_owner_key", where: raw("kind = 'quick_edits' AND deleted_at IS NULL"))
@@ -1356,6 +1361,96 @@ model AgentInstructions {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("agent_instructions")
+}
+
+// ─── The look of the cabinet (docs/plan/109-appearance.md, §E.1) ─────────────────────────────
+
+/// The look of a user's cabinet: appearanceSpecSchema of @repo/domain, ≤ 8 KiB (CHECKs
+/// user_appearance_*). No row — the look of «Радити» at version 0; every change of `spec` grows
+/// `version` (compare and set). `updated_by` — user or agent.
+model UserAppearance {
+  userId         String   @id @map("user_id") @db.Uuid
+  spec           Json     @default("{\"v\":1}")
+  version        Int      @default(1)
+  /// «Агент может менять оформление»: off — the end of a pass leaves its changes (`left/off`).
+  agentMayChange Boolean  @default(true) @map("agent_may_change")
+  /// The saved look applied last, while the spec is still it.
+  themeId        String?  @map("theme_id") @db.Uuid
+  updatedBy      String   @default("user") @map("updated_by") @db.VarChar(8)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user  User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  theme AppearanceTheme? @relation(fields: [themeId], references: [id], onDelete: SetNull)
+
+  @@index([themeId])
+  @@map("user_appearance")
+}
+
+/// «Мои оформления»: at most 24 a user (under an advisory lock), names unique after trimming.
+model AppearanceTheme {
+  id        String   @id @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  name      String   @db.VarChar(40)
+  spec      Json
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  appliedBy UserAppearance[]
+
+  @@unique([userId, name])
+  @@map("appearance_themes")
+}
+
+/// A background picture a user uploaded: WebP in raditi-artifacts under
+/// appearance/<userId>/<id>.webp, its main colours (≤ 6 hex) and range of lightness. At most 12 a
+/// user (under an advisory lock).
+model AppearanceImage {
+  id            String   @id @db.Uuid
+  userId        String   @map("user_id") @db.Uuid
+  storageKey    String   @unique @map("storage_key") @db.VarChar(200)
+  width         Int
+  height        Int
+  bytes         Int
+  swatches      Json     @default("[]")
+  average       String   @db.Char(7)
+  luminanceLow  Float    @map("luminance_low") @db.Real
+  luminanceHigh Float    @map("luminance_high") @db.Real
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("appearance_images")
+}
+
+/// What the agent asked of the look in one turn: 1–5 appearanceRequestSchema of @repo/domain
+/// (one row a turn), then what the end of the pass did — `applied`, `proposed` or `left` with a
+/// reason — and the client after it: `accepted`, `declined`, `reverted` (CHECKs
+/// appearance_changes_*).
+model AppearanceChange {
+  id            String    @id @db.Uuid
+  userId        String    @map("user_id") @db.Uuid
+  taskId        String    @map("task_id") @db.Uuid
+  turnNo        Int       @map("turn_no")
+  requests      Json
+  status        String    @default("reserved") @db.VarChar(10)
+  reason        String?   @db.VarChar(16)
+  beforeSpec    Json?     @map("before_spec")
+  afterSpec     Json?     @map("after_spec")
+  beforeVersion Int?      @map("before_version")
+  afterVersion  Int?      @map("after_version")
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  settledAt     DateTime? @map("settled_at") @db.Timestamptz(6)
+  decidedAt     DateTime? @map("decided_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task Task @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, turnNo])
+  @@index([createdAt], map: "appearance_changes_reserved_idx", where: raw("(status)::text = 'reserved'::text"))
+  @@index([userId, createdAt(sort: Desc)])
+  @@map("appearance_changes")
 }
 
 /// A file the client attached to a message (docs/plan/57-browser-tasks.md, Б26), in raditi-inbox

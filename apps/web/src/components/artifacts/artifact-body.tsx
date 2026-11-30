@@ -6,6 +6,8 @@ import Typography from '@mui/material/Typography'
 import { artifactKindSpecOf } from '@repo/domain/artifacts'
 import dynamic from 'next/dynamic'
 
+import { radius } from '@/lib/look'
+
 import type { ArtifactBodyProps } from './artifact-body-props'
 
 export type { ArtifactBodyProps } from './artifact-body-props'
@@ -23,8 +25,8 @@ export const bodyTexts = Object.freeze({
 function BodyLoading() {
   return (
     <Box role="status" aria-label={bodyTexts.loading} sx={{ display: 'grid', gap: 1.5 }}>
-      <Skeleton variant="rounded" height={32} sx={{ borderRadius: '10px', width: '60%' }} />
-      <Skeleton variant="rounded" height={280} sx={{ borderRadius: '14px' }} />
+      <Skeleton variant="rounded" height={32} sx={{ borderRadius: radius(10), width: '60%' }} />
+      <Skeleton variant="rounded" height={280} sx={{ borderRadius: radius(14) }} />
     </Box>
   )
 }

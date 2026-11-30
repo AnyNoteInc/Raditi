@@ -11,6 +11,7 @@ import { useId, useState } from 'react'
 
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 // «Инструкции агенту» of the settings (docs/plan/76-agent-instructions.md, И1): what the agent
 // should always know or do, in every chat of the client. They go to the model with every pass.
@@ -52,7 +53,11 @@ export function AgentInstructions() {
 
   return (
     <Box component="section" aria-labelledby={`${fieldId}-title`} sx={{ p: { xs: 2.5, sm: 4 } }}>
-      <Typography id={`${fieldId}-title`} component="h2" sx={{ fontWeight: 600, fontSize: 17 }}>
+      <Typography
+        id={`${fieldId}-title`}
+        component="h2"
+        sx={{ fontWeight: 600, fontSize: '1.0625rem' }}
+      >
         {instructionsText.title}
       </Typography>
       <Typography
@@ -87,13 +92,13 @@ export function AgentInstructions() {
               maxWidth: 640,
               mt: 2,
               p: 1.5,
-              borderRadius: '12px',
+              borderRadius: radius(12),
               border: '1px solid',
               borderColor: 'divider',
               bgcolor: 'transparent',
               color: 'text.primary',
               font: 'inherit',
-              fontSize: 15,
+              fontSize: '0.9375rem',
               lineHeight: 1.6,
               resize: 'vertical',
               '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },

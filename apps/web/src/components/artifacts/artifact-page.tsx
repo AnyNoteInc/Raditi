@@ -24,6 +24,7 @@ import { useCallback, useContext, useId, useMemo, useState, type ReactNode } fro
 import { AppIcon } from '@/components/application/app-icon'
 import { uuidv7 } from '@/components/chat/uuid'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { ArtifactBody, artifactBodyWide } from './artifact-body'
 import {
@@ -99,7 +100,10 @@ export function ArtifactPresenceBar({ presence }: { presence: ArtifactPresence |
       role="group"
     >
       {others.length > 0 && (
-        <AvatarGroup max={4} sx={{ '& .MuiAvatar-root': { width: 28, height: 28, fontSize: 12 } }}>
+        <AvatarGroup
+          max={4}
+          sx={{ '& .MuiAvatar-root': { width: 28, height: 28, fontSize: '0.75rem' } }}
+        >
           {others.map((person) => (
             <Tooltip key={person.userId} title={person.name}>
               <Avatar alt={person.name}>{initialsOf(person.name)}</Avatar>
@@ -140,7 +144,7 @@ export function ArtifactTitle({
   const write = useMutation(trpc.artifact.write.mutationOptions())
   const [draft, setDraft] = useState<string | null>(null)
   const canEdit = artifactRoleAtLeast(artifact.role, 'edit')
-  const fontSize = size === 'large' ? { xs: 18, md: 22 } : 16
+  const fontSize = size === 'large' ? { xs: '1.125rem', md: '1.375rem' } : '1rem'
   if (draft !== null)
     return (
       <TextField
@@ -194,7 +198,7 @@ export function ArtifactTitle({
             all: 'inherit',
             display: 'inline',
             cursor: 'text',
-            borderRadius: '6px',
+            borderRadius: radius(6),
             '&:hover, &:focus-visible': { bgcolor: 'action.hover' },
             '&:focus-visible': { outline: 2, outlineColor: 'primary.main', outlineStyle: 'solid' },
           }}
@@ -288,7 +292,7 @@ export function ArtifactAskPanel({
       sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, p: 2 }}
     >
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-        <Typography id={titleId} component="h2" sx={{ fontSize: 16, fontWeight: 650, flex: 1 }}>
+        <Typography id={titleId} component="h2" sx={{ fontSize: '1rem', fontWeight: 650, flex: 1 }}>
           {pageTexts.ask}
         </Typography>
         <Tooltip title={pageTexts.hideAsk}>
@@ -514,7 +518,7 @@ export function ArtifactPage({
               sx={{
                 position: 'sticky',
                 top: 16,
-                borderRadius: '16px',
+                borderRadius: radius(16),
                 border: 1,
                 borderColor: 'divider',
                 bgcolor: 'background.paper',

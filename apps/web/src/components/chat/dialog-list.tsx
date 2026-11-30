@@ -25,6 +25,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { useMoveToProject } from '@/components/projects/use-move-to-project'
 import { useTRPCClient } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { chatHref, NEW_CHAT_SEGMENT, newChatHref, projectOfSearch } from './chat-address'
 import { dialogGroups, listTime } from './chat-format'
@@ -135,7 +136,7 @@ function ListLoading() {
   return (
     <Box role="status" aria-label={listText.loading} sx={{ display: 'grid', gap: 1, pt: 1 }}>
       {[0, 1, 2].map((index) => (
-        <Skeleton key={index} variant="rounded" height={56} sx={{ borderRadius: '12px' }} />
+        <Skeleton key={index} variant="rounded" height={56} sx={{ borderRadius: radius(12) }} />
       ))}
     </Box>
   )
@@ -145,7 +146,7 @@ function ListFailed({ retrying, onRetry }: { retrying: boolean; onRetry: () => v
   return (
     <Alert
       severity="error"
-      sx={{ borderRadius: '12px' }}
+      sx={{ borderRadius: radius(12) }}
       action={
         <Button
           color="inherit"
@@ -218,7 +219,7 @@ function DialogLink({
         // where a pointer hovers it shows in place of the time.
         '@media (hover: none)': { pr: 6 },
         py: 0.75,
-        borderRadius: '10px',
+        borderRadius: radius(10),
         textDecoration: 'none',
         color: 'text.primary',
         bgcolor: current ? 'action.selected' : 'transparent',
@@ -235,7 +236,7 @@ function DialogLink({
           sx={{
             flex: '1 1 auto',
             minWidth: 0,
-            fontSize: 14,
+            fontSize: '0.875rem',
             fontWeight: current ? 500 : 400,
             lineHeight: 1.45,
             whiteSpace: 'nowrap',
@@ -262,7 +263,7 @@ function DialogLink({
           flexWrap: 'wrap',
           gap: '0 6px',
           minWidth: 0,
-          fontSize: 12,
+          fontSize: '0.75rem',
           color: quiet,
           '& svg': { width: 13, height: 13 },
         }}
@@ -591,8 +592,8 @@ function Folder({
             gap: 1,
             pl: 0.75,
             pr: activeProject !== null ? 0.75 : 1.25,
-            borderRadius: '10px',
-            fontSize: 14,
+            borderRadius: radius(10),
+            fontSize: '0.875rem',
             fontWeight: 500,
             textAlign: 'left',
             color: 'text.primary',
@@ -631,7 +632,7 @@ function Folder({
                   width: 8,
                   height: 8,
                   borderRadius: '50%',
-                  bgcolor: 'var(--raditi-accent)',
+                  bgcolor: 'var(--mui-palette-brand-accent)',
                 }}
               />
               <Box component="span" sx={offScreen}>
@@ -654,7 +655,7 @@ function Folder({
                 width: 44,
                 height: 44,
                 flex: 'none',
-                borderRadius: '10px',
+                borderRadius: radius(10),
                 color: 'text.secondary',
                 '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
                 '&:focus-visible': {
@@ -775,8 +776,8 @@ export function ArchiveButton() {
           justifyContent: 'flex-start',
           gap: 1,
           px: 1.25,
-          borderRadius: '10px',
-          fontSize: 14,
+          borderRadius: radius(10),
+          fontSize: '0.875rem',
           color: 'text.secondary',
           '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
         }}

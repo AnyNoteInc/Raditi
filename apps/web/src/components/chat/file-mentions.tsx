@@ -5,6 +5,7 @@ import Typography from '@mui/material/Typography'
 import { useEffect, useRef, type KeyboardEvent } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { PALETTE_ROOM } from './command-palette'
 import { mentionText } from './chat-texts'
@@ -206,12 +207,15 @@ export function MentionList({
         bgcolor: 'background.paper',
         border: 1,
         borderColor: 'divider',
-        borderRadius: '16px',
+        borderRadius: radius(16),
         boxShadow: '0 8px 24px -12px rgba(0, 0, 0, 0.18)',
       }}
     >
       {empty !== null ? (
-        <Typography role="status" sx={{ px: 1.25, py: 1, fontSize: 14, color: 'text.secondary' }}>
+        <Typography
+          role="status"
+          sx={{ px: 1.25, py: 1, fontSize: '0.875rem', color: 'text.secondary' }}
+        >
           {empty}
         </Typography>
       ) : (
@@ -236,7 +240,7 @@ export function MentionList({
                   minHeight: 40,
                   px: 1.25,
                   py: 0.5,
-                  borderRadius: '10px',
+                  borderRadius: radius(10),
                   cursor: 'pointer',
                   bgcolor: selected ? 'action.selected' : 'transparent',
                 }}
@@ -248,7 +252,7 @@ export function MentionList({
                   component="span"
                   sx={{
                     minWidth: 0,
-                    fontSize: 14,
+                    fontSize: '0.875rem',
                     fontWeight: 500,
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
@@ -259,7 +263,7 @@ export function MentionList({
                 </Typography>
                 <Typography
                   component="span"
-                  sx={{ fontSize: 12.5, color: 'text.secondary', ml: 'auto' }}
+                  sx={{ fontSize: '0.78125rem', color: 'text.secondary', ml: 'auto' }}
                 >
                   {mentionText.artifactMark}
                 </Typography>
@@ -288,7 +292,7 @@ export function MentionList({
                 minHeight: 40,
                 px: 1.25,
                 py: 0.5,
-                borderRadius: '10px',
+                borderRadius: radius(10),
                 cursor: 'pointer',
                 bgcolor: selected ? 'action.selected' : 'transparent',
               }}
@@ -300,7 +304,7 @@ export function MentionList({
                 component="span"
                 sx={{
                   minWidth: 0,
-                  fontSize: 14,
+                  fontSize: '0.875rem',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
                   whiteSpace: 'nowrap',

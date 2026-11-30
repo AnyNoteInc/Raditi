@@ -13,6 +13,7 @@ import { useState } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { callErrorText } from './call-error'
 import { fileSizeText } from './chat-format'
@@ -71,7 +72,7 @@ export function FeedFile({
         py: 1.5,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '18px',
+        borderRadius: radius(18),
         bgcolor: 'background.paper',
         minWidth: 0,
       }}
@@ -81,7 +82,12 @@ export function FeedFile({
       </Box>
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography
-          sx={{ fontSize: 15, fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.35 }}
+          sx={{
+            fontSize: '0.9375rem',
+            fontWeight: 600,
+            overflowWrap: 'anywhere',
+            lineHeight: 1.35,
+          }}
         >
           {name}
         </Typography>

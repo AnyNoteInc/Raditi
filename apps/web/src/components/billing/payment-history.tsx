@@ -36,7 +36,7 @@ function Status({ payment }: { payment: PaymentEntry }) {
         sx={{
           height: 'auto',
           minHeight: 26,
-          fontSize: 12,
+          fontSize: '0.75rem',
           borderColor: 'currentColor',
           ...(status.color === 'default' ? { color: 'text.secondary' } : {}),
           '& .MuiChip-icon': { ml: 1, color: 'inherit' },
@@ -170,7 +170,7 @@ export function PaymentHistory({
             width: '100%',
             minWidth: 600,
             borderCollapse: 'collapse',
-            fontSize: 14,
+            fontSize: '0.875rem',
             lineHeight: 1.45,
             '& th': {
               py: 1.25,

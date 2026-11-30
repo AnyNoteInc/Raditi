@@ -174,6 +174,20 @@ catalog:
   '@fontsource-variable/golos-text': ^5.3.0
   '@fontsource-variable/unbounded': ^5.3.0
   '@fontsource-variable/jetbrains-mono': ^5.3.0
+  '@fontsource-variable/onest': ^5.3.1
+  '@fontsource-variable/inter': ^5.3.0
+  '@fontsource-variable/manrope': ^5.3.0
+  '@fontsource-variable/rubik': ^5.3.0
+  '@fontsource-variable/nunito': ^5.3.0
+  '@fontsource-variable/commissioner': ^5.3.0
+  '@fontsource-variable/geologica': ^5.3.0
+  '@fontsource-variable/montserrat': ^5.3.0
   '@fontsource-variable/literata': ^5.3.0
+  '@fontsource-variable/lora': ^5.3.0
+  '@fontsource-variable/source-serif-4': ^5.3.1
+  '@fontsource-variable/comfortaa': ^5.3.0
+  '@fontsource-variable/playfair-display': ^5.3.0
+  '@fontsource-variable/fira-code': ^5.3.0
+  '@fontsource-variable/roboto-mono': ^5.3.0
   # The edit frame of artifacts patches HTML by parse5 offsets (docs/plan/88-artifacts.md, spike 1).
   parse5: 8.1.1

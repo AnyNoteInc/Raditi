@@ -20,6 +20,7 @@ import { workspaceEnvRouter } from './routers/workspace-env.ts'
 import { agentSkillsRouter } from './routers/agent-skills.ts'
 import { builtinMcpRouter } from './routers/builtin-mcp.ts'
 import { accountSkillsRouter } from './routers/account-skills.ts'
+import { appearanceRouter } from './routers/appearance.ts'
 import { createCallerFactory, router } from './trpc.ts'
 
 export const appRouter = router({
@@ -58,6 +59,8 @@ export const appRouter = router({
   accountSkills: accountSkillsRouter,
   // «Запланированные задачи»: the scheduled tasks of the user (docs/plan/82-scheduled-tasks.md).
   schedule: scheduleRouter,
+  // «Оформление»: the look of the cabinet of the user's account (docs/plan/109-appearance.md).
+  appearance: appearanceRouter,
 })
 
 export type AppRouter = typeof appRouter

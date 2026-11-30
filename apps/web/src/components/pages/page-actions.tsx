@@ -21,6 +21,7 @@ import { useState, type FormEvent } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import {
   fileTexts,
@@ -814,7 +815,13 @@ export function PageActionsMenu({
           aria-label={pageTexts.more(page.title)}
           aria-haspopup="menu"
           onClick={(event) => setAnchor(event.currentTarget)}
-          sx={{ width: 40, height: 40, borderRadius: '10px', border: 1, borderColor: 'divider' }}
+          sx={{
+            width: 40,
+            height: 40,
+            borderRadius: radius(10),
+            border: 1,
+            borderColor: 'divider',
+          }}
         >
           <AppIcon name="more" size={18} />
         </IconButton>

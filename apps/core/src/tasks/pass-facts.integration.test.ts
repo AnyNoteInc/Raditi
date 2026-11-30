@@ -489,6 +489,22 @@ describe.skipIf(!databaseUrl)('the facts of a pass with PostgreSQL', () => {
     expect((await facts())?.memory).toBeNull()
   })
 
+  it('reads the author of the chat, who wrote each request and whether the agent may change the look (plan 109, §C.7)', async () => {
+    const { task, userId, facts } = await dialog()
+    // No author: none, and the look allowed by default.
+    expect((await facts())?.task.createdBy).toBeNull()
+    expect((await facts())?.appearanceAgent).toBe(true)
+    await db.task.update({ where: { id: task.id }, data: { createdById: userId } })
+    const read = await facts()
+    expect(read?.task.createdBy).toEqual({ id: userId })
+    expect(read?.appearanceAgent).toBe(true)
+    expect(read?.requests.length).toBeGreaterThan(0)
+    expect(read?.requests.every((request) => request.authorId === userId)).toBe(true)
+    await db.userAppearance.create({ data: { userId, agentMayChange: false } })
+    expect((await facts())?.appearanceAgent).toBe(false)
+    await db.userAppearance.delete({ where: { userId } })
+  })
+
   it('reads the project of the chat: its name, goal and instructions, none from the trash (ПР7, ПР20)', async () => {
     const { task, workspaceId, userId, facts } = await dialog()
     expect((await facts())?.project).toBeNull()

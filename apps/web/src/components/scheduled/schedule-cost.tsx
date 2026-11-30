@@ -65,7 +65,7 @@ export function ScheduleCostLine({
     >
       <Typography
         variant="body2"
-        sx={{ color: 'inherit', lineHeight: 1.5, ...(value ? { fontSize: 15 } : {}) }}
+        sx={{ color: 'inherit', lineHeight: 1.5, ...(value ? { fontSize: '0.9375rem' } : {}) }}
       >
         {nbsp(text)}
       </Typography>

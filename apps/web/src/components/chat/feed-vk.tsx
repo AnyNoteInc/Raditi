@@ -12,11 +12,13 @@ import Button from '@mui/material/Button'
 import Link from '@mui/material/Link'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import { LockedSurface } from '@repo/ui/components'
 import { useMutation } from '@tanstack/react-query'
 import { createContext, useContext, useState } from 'react'
 
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 // The cards of VK in the chat (docs/plan/99-vk-community.md, §3.3): the post or the reply the agent
 // prepared, with «Опубликовать» — the only way it reaches VK (rule 4) —, and what the press did.
@@ -79,7 +81,7 @@ export function FeedVkProposal({
     }
   }
   return (
-    <Box
+    <LockedSurface
       data-feed-vk-proposal={row.kind}
       sx={{
         display: 'flex',
@@ -87,7 +89,7 @@ export function FeedVkProposal({
         gap: 1,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '12px',
+        borderRadius: radius(12),
         p: 1.5,
       }}
     >
@@ -148,7 +150,7 @@ export function FeedVkProposal({
           </Button>
         </Box>
       )}
-    </Box>
+    </LockedSurface>
   )
 }
 
@@ -164,13 +166,16 @@ export function FeedVkAction({
   }
 }) {
   return (
-    <Box data-feed-vk-action={row.state} sx={{ display: 'flex', gap: 1, color: 'text.secondary' }}>
+    <LockedSurface
+      data-feed-vk-action={row.state}
+      sx={{ display: 'flex', gap: 1, color: 'text.secondary' }}
+    >
       <Typography variant="body2">{feedVkActionText(row)}</Typography>
       {row.url && row.state === 'done' ? (
         <Link href={row.url} target="_blank" rel="noreferrer" variant="body2">
           {vkCardText.open}
         </Link>
       ) : null}
-    </Box>
+    </LockedSurface>
   )
 }

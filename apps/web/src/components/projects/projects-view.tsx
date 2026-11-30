@@ -18,6 +18,7 @@ import { useEffect, useId, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import {
   ProjectMenuButton,
@@ -106,7 +107,12 @@ export function ProjectsView() {
         <Typography
           variant="h2"
           component="h1"
-          sx={{ flex: '1 1 auto', minWidth: 0, fontSize: { xs: 26, md: 30 }, lineHeight: 1.2 }}
+          sx={{
+            flex: '1 1 auto',
+            minWidth: 0,
+            fontSize: { xs: '1.625rem', md: '1.875rem' },
+            lineHeight: 1.2,
+          }}
         >
           {projectsText.title}
         </Typography>
@@ -131,7 +137,12 @@ export function ProjectsView() {
           sx={{ display: 'grid', gap: 2.5, gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' } }}
         >
           {[0, 1].map((index) => (
-            <Skeleton key={index} variant="rounded" height={150} sx={{ borderRadius: '14px' }} />
+            <Skeleton
+              key={index}
+              variant="rounded"
+              height={150}
+              sx={{ borderRadius: radius(14) }}
+            />
           ))}
         </Box>
       ) : null}
@@ -198,7 +209,11 @@ export function ProjectsView() {
           </Box>
 
           {current === 'trash' ? (
-            <Typography variant="h3" component="h2" sx={{ fontSize: 18, fontWeight: 600, mb: 2 }}>
+            <Typography
+              variant="h3"
+              component="h2"
+              sx={{ fontSize: '1.125rem', fontWeight: 600, mb: 2 }}
+            >
               {projectsText.tabs.trash}
             </Typography>
           ) : null}
@@ -327,7 +342,7 @@ function SortMenu({
         onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
-        slotProps={{ paper: { sx: { borderRadius: '12px', minWidth: 200 } } }}
+        slotProps={{ paper: { sx: { borderRadius: radius(12), minWidth: 200 } } }}
       >
         {sorts.map((each) => (
           <MenuItem
@@ -339,7 +354,7 @@ function SortMenu({
               setAnchor(null)
               onChange(each)
             }}
-            sx={{ minHeight: { xs: 44 }, fontSize: 14, gap: 1.5 }}
+            sx={{ minHeight: { xs: 44 }, fontSize: '0.875rem', gap: 1.5 }}
           >
             {projectsText.sort[each]}
             <Box
@@ -391,7 +406,7 @@ function ProjectCard({
         p: { xs: 2.5, md: 3 },
         border: 1,
         borderColor: 'divider',
-        borderRadius: '14px',
+        borderRadius: radius(14),
         bgcolor: 'background.paper',
         transition: 'border-color var(--raditi-motion-fast) var(--raditi-ease-out)',
         '&:hover': inTrash ? undefined : { borderColor: 'text.secondary' },
@@ -405,7 +420,7 @@ function ProjectCard({
         <Typography
           id={titleId}
           component="h3"
-          sx={{ flex: '1 1 auto', minWidth: 0, fontSize: 16, fontWeight: 600, lineHeight: 1.4 }}
+          sx={{ flex: '1 1 auto', minWidth: 0, fontSize: '1rem', fontWeight: 600, lineHeight: 1.4 }}
         >
           {inTrash ? (
             project.name
@@ -418,7 +433,12 @@ function ProjectCard({
                 textDecoration: 'none',
                 overflowWrap: 'anywhere',
                 // The whole card opens the project; its buttons stand above the link.
-                '&::after': { content: '""', position: 'absolute', inset: 0, borderRadius: '14px' },
+                '&::after': {
+                  content: '""',
+                  position: 'absolute',
+                  inset: 0,
+                  borderRadius: radius(14),
+                },
                 '&:focus-visible': { outline: 'none' },
                 '&:focus-visible::after': {
                   outline: '2px solid',
@@ -446,7 +466,7 @@ function ProjectCard({
         <Typography
           sx={{
             color: 'text.secondary',
-            fontSize: 14,
+            fontSize: '0.875rem',
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',

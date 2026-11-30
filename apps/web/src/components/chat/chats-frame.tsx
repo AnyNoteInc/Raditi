@@ -18,10 +18,11 @@ import {
 } from '@/components/application/cabinet-panel'
 import { PanelResizer } from '@/components/application/panel-resizer'
 import {
-  CABINET_GAP,
+  CABINET_GAP_VAR,
   CABINET_PANEL_WIDTH,
   CABINET_RADIUS,
 } from '@/components/application/cabinet-shell'
+import { radius } from '@/lib/look'
 
 import { CHATS_HREF, NEW_CHAT_HREF, NEW_CHAT_SEGMENT } from './chat-address'
 import { chatsText, listText } from './chat-texts'
@@ -66,7 +67,7 @@ function GroupMenu({
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         transformOrigin={{ vertical: 'top', horizontal: 'left' }}
         slotProps={{
-          paper: { sx: { borderRadius: '14px', minWidth: 228 } },
+          paper: { sx: { borderRadius: radius(14), minWidth: 228 } },
           list: { 'aria-labelledby': titleId },
         }}
       >
@@ -74,7 +75,7 @@ function GroupMenu({
           id={titleId}
           component="li"
           role="presentation"
-          sx={{ px: 2, py: 0.75, fontSize: 12, fontWeight: 500, color: 'text.secondary' }}
+          sx={{ px: 2, py: 0.75, fontSize: '0.75rem', fontWeight: 500, color: 'text.secondary' }}
         >
           {chatsText.groupTitle}
         </Typography>
@@ -88,7 +89,7 @@ function GroupMenu({
               setAnchor(null)
               if (group !== value) onChange(group)
             }}
-            sx={{ minHeight: { xs: 44 }, gap: 1.25, fontSize: 14 }}
+            sx={{ minHeight: { xs: 44 }, gap: 1.25, fontSize: '0.875rem' }}
           >
             <Box component="span" sx={{ flex: '1 1 auto' }}>
               {groupNames[group]}
@@ -181,8 +182,8 @@ export function ChatsFrame({
           // From `md` the list is the panel beside the rail (docs/plan/64-cabinet-navigation.md,
           // Н2): a card the viewer hides with «]».
           position: { md: 'fixed' },
-          top: { md: CABINET_GAP },
-          bottom: { md: CABINET_GAP },
+          top: { md: CABINET_GAP_VAR },
+          bottom: { md: CABINET_GAP_VAR },
           left: { md: 'var(--app-rail-width)' },
           width: { md: CABINET_PANEL_WIDTH },
           overflowY: { md: 'auto' },
@@ -206,7 +207,7 @@ export function ChatsFrame({
               flex: '1 1 auto',
               minWidth: 0,
               pl: { md: 1.5 },
-              fontSize: { xs: 26, md: 18 },
+              fontSize: { xs: '1.625rem', md: '1.125rem' },
               fontWeight: 600,
               lineHeight: 1.25,
             }}
@@ -320,9 +321,15 @@ export function ChatsFrame({
               mb: 1,
               pr: 1,
               color: 'text.primary',
-              fontSize: 14,
+              fontSize: '0.875rem',
               textDecoration: 'none',
               '&:hover': { textDecoration: 'underline' },
+              // «Фон в чате» (plan 109, И3): no text stands on the backdrop itself.
+              '[data-wallpaper] &': {
+                pl: 1,
+                bgcolor: 'background.paper',
+                borderRadius: radius(10),
+              },
             }}
           >
             <AppIcon name="back" size={22} />

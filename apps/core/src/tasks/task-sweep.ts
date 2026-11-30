@@ -53,6 +53,7 @@ import { collectExpiredAttachments, expiredAttachmentsIn } from './attachment-co
 import type { LivePasses } from './live-passes.ts'
 import type { PageMetrics } from '../pages/page-metrics.ts'
 import type { MemoryChanges } from './memory-changes.ts'
+import { APPEARANCE_SWEEP_AFTER_MS, type AppearanceChanges } from './appearance-changes.ts'
 import type { ProjectTrash } from '../projects/project-trash.ts'
 import type { PageChanges } from './page-changes.ts'
 import type { PagePublications } from './page-publications.ts'
@@ -137,6 +138,12 @@ export interface TaskSweepDependencies {
    */
   memory?: Pick<MemoryChanges, 'sweep' | 'apply'> | null
   /**
+   * The look of the cabinet a turn asked for (docs/plan/109-appearance.md, §C.3): a turn the sweep
+   * ends settles or leaves it as the live end does; a reserved change no end reached is closed
+   * failed two hours on, without a card. Absent — not swept.
+   */
+  appearance?: Pick<AppearanceChanges, 'apply' | 'fail' | 'sweep'> | null
+  /**
    * The changes of the scheduled tasks no end of a turn reached (docs/plan/82-scheduled-tasks.md,
    * Зп33): closed and told once the turn is over. Absent — not swept.
    */
@@ -218,6 +225,7 @@ export class TaskSweep {
       ['artifacts', () => this.deps.artifacts?.sweep({ busy: (id) => this.deps.live.has(id) })],
       ['projects', () => this.deps.projects?.sweep()],
       ['memory', () => this.sweepMemory()],
+      ['appearance', () => this.sweepAppearance()],
       ['schedules', () => this.sweepSchedules()],
       ['manual runs', () => this.closeStaleManualRuns()],
     ] as const) {
@@ -355,6 +363,9 @@ export class TaskSweep {
     if (answer === 'moved' && ending.kind === 'completed')
       await this.deps.mail?.apply(task.id, ending.turn, null)
     else if (answer === 'moved') await this.deps.mail?.fail(task.id, assignment.turnNo)
+    // And its change of the look (plan 109, §C.3): none of a turn that failed.
+    if (answer === 'moved' && ending.kind !== 'completed')
+      await this.deps.appearance?.fail(task.id, assignment.turnNo)
     return answer
   }
 
@@ -384,6 +395,8 @@ export class TaskSweep {
       evidence: swept.evidence,
       repository: swept.repository,
     })
+    // The look: the client's words are not read again, so a change is only proposed (§C.3).
+    await this.deps.appearance?.apply(taskId, turn, { asked: false })
   }
 
   /**
@@ -731,6 +744,20 @@ export class TaskSweep {
     if (!memory) return 0
     const closed = await memory.sweep(before)
     if (closed > 0) this.#logger.log(`task_sweep_memory failed=${closed}`)
+    return closed
+  }
+
+  /**
+   * Changes of the look of turns that never ended, two hours on (docs/plan/109-appearance.md,
+   * §C.3): left failed without a card.
+   */
+  async sweepAppearance(): Promise<number> {
+    const { appearance } = this.deps
+    if (!appearance) return 0
+    const closed = await appearance.sweep(
+      new Date(this.#now().getTime() - APPEARANCE_SWEEP_AFTER_MS),
+    )
+    if (closed > 0) this.#logger.log(`task_sweep_appearance failed=${closed}`)
     return closed
   }
 

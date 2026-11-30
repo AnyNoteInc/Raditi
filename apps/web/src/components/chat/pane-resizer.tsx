@@ -10,6 +10,8 @@ import {
   type RefObject,
 } from 'react'
 
+import { motionMs } from '@/lib/look'
+
 import { toolText } from './chat-texts'
 import {
   clampPaneWidth,
@@ -140,7 +142,7 @@ export function PaneResizer({
           height: 44,
           borderRadius: '999px',
           bgcolor: 'divider',
-          transition: 'background-color 120ms',
+          transition: `background-color ${motionMs(120)}`,
         },
         '&:hover::after, &:focus-visible::after': { bgcolor: 'primary.main' },
         '&:focus-visible': {

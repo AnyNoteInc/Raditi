@@ -22,6 +22,20 @@ import {
 } from '../memory/feed.ts'
 import { memoryChangeKinds, memoryKinds } from '../memory/schemas.ts'
 import {
+  appearanceAreas,
+  appearanceChangeOutcomes,
+  appearanceChangeReasons,
+  feedAppearanceChangePayloadSchema,
+} from '../appearance/feed.ts'
+import {
+  appearancePresetIds,
+  appearanceSchemes,
+  backgroundKinds,
+  HEX,
+  motionPresetIds,
+  patternIds,
+} from '../appearance/schema.ts'
+import {
   feedRepoActionPayloadSchema,
   feedRepoChangesPayloadSchema,
   feedRepoLeftPayloadSchema,
@@ -164,6 +178,9 @@ export const feedEventTypes = [
   // was not sent (docs/plan/107-agent-mail.md, Пч4, Пч5).
   'feed.mail_sent',
   'feed.mail_left',
+  // What the end of a pass did with the changes of the cabinet's look the agent reserved
+  // (docs/plan/109-appearance.md, §C.4).
+  'feed.appearance_change',
   // What the platform itself found unchecked in a completed turn: frames the layout check did not
   // pass since their change, links to pages the agent did not open (plan 101, С2, ОН13).
   'feed.facts',
@@ -1038,6 +1055,7 @@ export const feedPayloadSchemas = Object.freeze({
   'feed.vk_action': feedVkActionPayloadSchema,
   'feed.mail_sent': feedMailSentPayloadSchema,
   'feed.mail_left': feedMailLeftPayloadSchema,
+  'feed.appearance_change': feedAppearanceChangePayloadSchema,
   'feed.facts': feedFactsPayloadSchema,
 }) satisfies Record<FeedEventType, z.ZodType>
 
@@ -1093,6 +1111,7 @@ export const feedRowSchemaWithin = (maxBytes: number) =>
       row('feed.vk_action', feedVkActionPayloadSchema),
       row('feed.mail_sent', feedMailSentPayloadSchema),
       row('feed.mail_left', feedMailLeftPayloadSchema),
+      row('feed.appearance_change', feedAppearanceChangePayloadSchema),
       row('feed.facts', feedFactsPayloadSchema),
     ])
     .superRefine((value, ctx) => {
@@ -1594,6 +1613,45 @@ const readMailSent = z.object({
 const readMailLeft = z.object({
   reason: known(mailLeftReasons, 'failed' as const),
 })
+// A change of the cabinet's look (plan 109, §C.4): an outcome this code does not know says the
+// less — left; an area, a ready look or a kind it does not know is left out of the words.
+const knownOrNull = <T extends string>(values: readonly T[]) =>
+  z.unknown().transform((value): T | null => values.find((item) => item === value) ?? null)
+const readAppearanceChange = z
+  .object({
+    changeId: z.uuid(),
+    outcome: known(appearanceChangeOutcomes, 'left' as const),
+    // A reason this code does not know is left out: a card left without one says the answer broke off.
+    reason: z
+      .unknown()
+      .optional()
+      .transform((value) => appearanceChangeReasons.find((item) => item === value)),
+    areas: z
+      .array(z.unknown())
+      .max(20)
+      .transform((areas) =>
+        areas.flatMap((area) => appearanceAreas.filter((item) => item === area)),
+      ),
+    preset: knownOrNull(appearancePresetIds),
+    scheme: knownOrNull(appearanceSchemes),
+    background: z
+      .object({
+        kind: z.enum(backgroundKinds),
+        preset: z.enum(motionPresetIds).optional().catch(undefined),
+        pattern: z.enum(patternIds).optional().catch(undefined),
+      })
+      .nullable()
+      .catch(null),
+    swatches: z
+      .object({
+        light: z.array(z.string().regex(HEX)).length(4),
+        dark: z.array(z.string().regex(HEX)).length(4),
+      })
+      .nullable()
+      .catch(null),
+    adjusted: z.number().int().min(0).max(64).catch(0),
+  })
+  .transform(({ reason, ...rest }) => (reason === undefined ? rest : { ...rest, reason }))
 
 const readCancelled = z.object({
   turn: turnNo.nullable(),
@@ -1671,6 +1729,7 @@ export type FeedEvent =
   | ({ type: 'feed.vk_action' } & z.infer<typeof readVkAction>)
   | ({ type: 'feed.mail_sent' } & z.infer<typeof readMailSent>)
   | ({ type: 'feed.mail_left' } & z.infer<typeof readMailLeft>)
+  | ({ type: 'feed.appearance_change' } & z.infer<typeof readAppearanceChange>)
   | ({ type: 'feed.facts' } & z.infer<typeof readFeedFacts>)
   | { type: 'newer' }
   | { type: 'unreadable' }
@@ -1885,6 +1944,13 @@ const readers: Record<FeedEventType, Record<number, Reader>> = {
   'feed.mail_left': {
     1: (payload) =>
       readWith(readMailLeft, payload, (data) => ({ type: 'feed.mail_left', ...data })),
+  },
+  'feed.appearance_change': {
+    1: (payload) =>
+      readWith(readAppearanceChange, payload, (data) => ({
+        type: 'feed.appearance_change',
+        ...data,
+      })),
   },
   'feed.facts': {
     1: (payload) => readWith(readFeedFacts, payload, (data) => ({ type: 'feed.facts', ...data })),

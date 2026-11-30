@@ -8,12 +8,14 @@ import Link from '@mui/material/Link'
 import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
+import { LockedSurface } from '@repo/ui/components'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import { hardNavigate } from '@/lib/hard-navigate'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { CancelRenewalDialog, type RenewalCancelling } from './auto-renewal-dialog'
 import { pageHeading, sectionHeading, sectionPadding, surface } from './billing-surface'
@@ -245,7 +247,7 @@ export function PlansView({ email }: { email: string }) {
   return (
     // The tariff cards fold by the width of this column, not of the window: the sidebar
     // beside it has two widths.
-    <Box sx={{ containerType: 'inline-size' }}>
+    <LockedSurface sx={{ containerType: 'inline-size' }}>
       <Typography component="h1" sx={pageHeading}>
         Тарифы
       </Typography>
@@ -269,8 +271,8 @@ export function PlansView({ email }: { email: string }) {
         </Alert>
       ) : !overview.data || !offers.data ? (
         <Box role="status" aria-label="Загрузка тарифов">
-          <Skeleton variant="text" width={320} sx={{ maxWidth: '100%', mt: 1, fontSize: 16 }} />
-          <Skeleton variant="rounded" height={420} sx={{ mt: 4, borderRadius: '14px' }} />
+          <Skeleton variant="text" width={320} sx={{ maxWidth: '100%', mt: 1, fontSize: '1rem' }} />
+          <Skeleton variant="rounded" height={420} sx={{ mt: 4, borderRadius: radius(14) }} />
         </Box>
       ) : (
         <>
@@ -432,6 +434,6 @@ export function PlansView({ email }: { email: string }) {
           onClose={() => setOverduePayment(closed)}
         />
       ) : null}
-    </Box>
+    </LockedSurface>
   )
 }

@@ -15,6 +15,7 @@ import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { callErrorText, OFFLINE_TEXT } from '@/components/chat/call-error'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { accountSkillsText as text } from './account-skills-text'
 
@@ -103,7 +104,7 @@ export function SkillDialog({
             p: { xs: 2, sm: 3 },
             border: 1,
             borderColor: 'divider',
-            borderRadius: '14px',
+            borderRadius: radius(14),
           },
         },
       }}
@@ -111,7 +112,7 @@ export function SkillDialog({
       <Typography
         component="h2"
         id={titleId}
-        sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}
+        sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}
       >
         {title}
       </Typography>

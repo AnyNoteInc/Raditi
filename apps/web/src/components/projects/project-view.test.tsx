@@ -12,7 +12,7 @@ const allModelChoices = () =>
     model,
     efforts: ['low', 'high', 'max'],
   }))
-let modelChoices: () => ReturnType<typeof allModelChoices> = allModelChoices
+const modelChoices: () => ReturnType<typeof allModelChoices> = allModelChoices
 
 const PROJECT_ID = '0199a3f2-0000-7000-8000-00000000c001'
 

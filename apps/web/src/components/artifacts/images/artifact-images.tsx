@@ -21,6 +21,7 @@ import { useState } from 'react'
 
 import { uuidv7 } from '@/components/chat/uuid'
 import { useTRPC, useTRPCClient } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import type { ArtifactBodyProps } from '../artifact-body-props'
 import { ArtifactFrame } from '../frame/artifact-frame'
@@ -194,7 +195,7 @@ export function ArtifactImages(props: ArtifactBodyProps & { onAccessLost: () => 
                 p: 0.5,
                 border: 2,
                 borderColor: each.key === picture?.key ? 'primary.main' : 'divider',
-                borderRadius: '8px',
+                borderRadius: radius(8),
                 bgcolor: 'background.paper',
                 cursor: 'pointer',
                 textAlign: 'left',
@@ -206,7 +207,7 @@ export function ArtifactImages(props: ArtifactBodyProps & { onAccessLost: () => 
                   aspectRatio: `${own.width} / ${own.height}`,
                   maxHeight: 200,
                   bgcolor: '#fff',
-                  borderRadius: '4px',
+                  borderRadius: radius(4),
                   overflow: 'hidden',
                   mx: 'auto',
                 }}

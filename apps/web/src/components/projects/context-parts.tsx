@@ -8,6 +8,7 @@ import { useState, type DragEvent, type ReactNode } from 'react'
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
 import { fileSizeText } from '@/components/chat/chat-format'
+import { radius } from '@/lib/look'
 
 import { contextText } from './project-texts'
 import { droppedFiles, type ChosenFile, type ContextUpload } from './use-context-uploads'
@@ -43,7 +44,7 @@ export function ContextTile({ icon, failed = false }: { icon: AppIconName; faile
         width: 40,
         height: 40,
         flex: 'none',
-        borderRadius: '8px',
+        borderRadius: radius(8),
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -90,7 +91,7 @@ export function ContextUsage({
           }}
         />
       </Box>
-      <Typography sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+      <Typography sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
         {contextText.used(shown)}
         {compact ? null : ` · ${contextText.usedOf(bytes, limitBytes)}`}
       </Typography>
@@ -136,7 +137,7 @@ export function ContextUploadChips({
               py: 0.75,
               border: 1,
               borderColor: failed ? 'error.main' : 'divider',
-              borderRadius: '12px',
+              borderRadius: radius(12),
               bgcolor: 'background.paper',
             }}
           >
@@ -146,7 +147,7 @@ export function ContextUploadChips({
                 component="span"
                 title={item.name}
                 sx={{
-                  fontSize: 14,
+                  fontSize: '0.875rem',
                   whiteSpace: 'nowrap',
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -159,7 +160,7 @@ export function ContextUploadChips({
                 <Box
                   component="span"
                   role="alert"
-                  sx={{ fontSize: 12.5, color: 'error.main', maxWidth: 280 }}
+                  sx={{ fontSize: '0.78125rem', color: 'error.main', maxWidth: 280 }}
                 >
                   {item.error ?? contextText.failed}{' '}
                   <Box
@@ -186,7 +187,7 @@ export function ContextUploadChips({
                 </Box>
               ) : busy ? (
                 <>
-                  <Box component="span" sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+                  <Box component="span" sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
                     {contextText.uploading(percent)}
                   </Box>
                   <Box
@@ -217,7 +218,7 @@ export function ContextUploadChips({
                   </Box>
                 </>
               ) : (
-                <Box component="span" sx={{ fontSize: 12.5, color: 'text.secondary' }}>
+                <Box component="span" sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
                   {contextMeta(item.name, item.kind, item.size)}
                 </Box>
               )}
@@ -274,7 +275,7 @@ export function ContextDropArea({
         })
       }}
       sx={{
-        borderRadius: '16px',
+        borderRadius: radius(16),
         bgcolor: 'action.hover',
         border: 1,
         borderStyle: 'dashed',

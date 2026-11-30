@@ -45,7 +45,7 @@ const allModelChoices = () =>
     model,
     efforts: ['low', 'high', 'max'],
   }))
-let modelChoices: () => ReturnType<typeof allModelChoices> = allModelChoices
+const modelChoices: () => ReturnType<typeof allModelChoices> = allModelChoices
 
 type Press = { taskId: string; requestId: string }
 type Posted = { requestEventId: string; repeated: boolean }
@@ -118,11 +118,26 @@ const calls = vi.hoisted(() => ({
       (input: { taskId: string }) => Promise<{ url: string; ticket: string; sessionId: string }>
     >(),
   watch: vi.fn(async (_input: { taskId: string }) => ({ watched: true })),
+  // «Ответы агента» of the look (plan 109, §A.6): no UiProvider unless a test gives one.
+  agentBubble: null as 'plain' | 'card' | null,
 }))
 
-vi.mock('@repo/ui/providers', () => ({
-  useThemePreference: () => ({ preference: 'system', setPreference: calls.setPreference }),
-}))
+vi.mock('@repo/ui/providers', async () => {
+  const { defaultAppThemeTokens } = await import('@repo/ui/theme')
+  return {
+    useThemePreference: () => ({ preference: 'system', setPreference: calls.setPreference }),
+    useAppearance: () => {
+      if (calls.agentBubble === null)
+        throw new Error('useAppearance must be used inside UiProvider')
+      return {
+        tokens: {
+          ...defaultAppThemeTokens,
+          chat: { ...defaultAppThemeTokens.chat, agentBubble: calls.agentBubble },
+        },
+      }
+    },
+  }
+})
 
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ replace: calls.replace, push: calls.push }),
@@ -492,6 +507,24 @@ const NETWORK_TEXT = 'Не удалось связаться с сервером
 
 describe('a dialog', () => {
   // The page passes null from 61.12 on: nothing fails by itself then (docs/plan/61, К18).
+
+  it('sets its feed in the measure and the answers of the look (plan 109, §A.6)', async () => {
+    for (const agentBubble of [null, 'plain', 'card'] as const) {
+      calls.agentBubble = agentBubble
+      showDialog()
+      await screen.findByText('Поменял цену капучино на 290 ₽.')
+      const answer = screen.getByText('Поменял цену капучино на 290 ₽.').closest('[data-feed-row]')
+      if (agentBubble === 'card') expect(answer).toHaveAttribute('data-feed-surface', 'card')
+      else expect(answer).not.toHaveAttribute('data-feed-surface')
+      const measured = [...document.querySelectorAll<HTMLElement>('*')].filter((element) =>
+        getComputedStyle(element).maxWidth.includes('--look-chat-width'),
+      )
+      expect(measured).toHaveLength(1)
+      expect(measured[0]?.contains(answer)).toBe(true)
+      cleanup()
+    }
+    calls.agentBubble = null
+  })
 
   it('draws the first page the server read with the page and asks nothing after it (P33.4)', async () => {
     const seeded = waiting({ events: [requestRow('1', 'Сделайте прайс')], cursor: '1' })

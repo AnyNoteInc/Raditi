@@ -363,6 +363,67 @@ describe('TelegramJobs.deliver', () => {
     )
   })
 
+  it('tells a change of the look with the way to the cabinet (docs/plan/109-appearance.md, §C.6)', async () => {
+    const card = (id: bigint, payload: Record<string, unknown>) => ({
+      id,
+      type: 'feed.appearance_change',
+      payload: {
+        v: 1,
+        changeId: `0199a3f2-0000-7000-8000-0000000c000${id}`,
+        areas: [],
+        preset: null,
+        scheme: null,
+        background: null,
+        swatches: null,
+        adjusted: 0,
+        ...payload,
+      },
+    })
+    const swatches = {
+      light: ['#fff8ec', '#fffcf5', '#2f8f5b', '#241710'],
+      dark: ['#241710', '#352217', '#2fd4a3', '#fff1de'],
+    }
+    const h = harness({
+      events: [
+        result,
+        card(3n, {
+          outcome: 'applied',
+          areas: ['scheme', 'colors'],
+          scheme: 'dark',
+          background: { kind: 'solid' },
+          swatches,
+        }),
+        card(4n, {
+          outcome: 'proposed',
+          reason: 'not_asked',
+          areas: ['background'],
+          background: { kind: 'motion', preset: 'aurora' },
+          swatches,
+        }),
+        card(5n, { outcome: 'left', reason: 'failed' }),
+      ],
+    })
+    await h.jobs.deliver({ taskId: TASK, kind: 'answered', attempt: 1, turnNo: 2 })
+    expect(h.prisma.taskEvent.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          type: { in: expect.arrayContaining(['feed.appearance_change']) },
+        }),
+      }),
+    )
+    const text = h.sent.map((sent) => sent.text).join('\n')
+    expect(text).toContain(
+      'Оформление кабинета изменено: тёмная схема и цвета. Вернуть как было можно в кабинете.',
+    )
+    expect(text).toContain(
+      'Агент предлагает новое оформление кабинета. Посмотреть и применить можно в кабинете.',
+    )
+    expect(text).toContain('Оформление не изменено: ответ агента оборвался.')
+    expect(h.sent.at(-1)?.keyboard).toEqual([
+      [{ text: 'Открыть в кабинете', url: `https://raditi.example.ru/chats/${TASK}` }],
+    ])
+  })
+
   it('names an artifact only of the chat’s own client, another’s as «Артефакт обновлён» (plan 88, Ар55)', async () => {
     const own = '0199a3f2-0000-7000-8000-0000000a0001'
     const foreign = '0199a3f2-0000-7000-8000-0000000a0002'

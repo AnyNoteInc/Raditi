@@ -194,7 +194,22 @@ catalogs:
     '@eslint/js':
       specifier: ^10.0.1
       version: 10.0.1
+    '@fontsource-variable/comfortaa':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/commissioner':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/fira-code':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/geologica':
+      specifier: ^5.3.0
+      version: 5.3.0
     '@fontsource-variable/golos-text':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/inter':
       specifier: ^5.3.0
       version: 5.3.0
     '@fontsource-variable/jetbrains-mono':
@@ -203,6 +218,33 @@ catalogs:
     '@fontsource-variable/literata':
       specifier: ^5.3.0
       version: 5.3.0
+    '@fontsource-variable/lora':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/manrope':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/montserrat':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/nunito':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/onest':
+      specifier: ^5.3.1
+      version: 5.3.1
+    '@fontsource-variable/playfair-display':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/roboto-mono':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/rubik':
+      specifier: ^5.3.0
+      version: 5.3.0
+    '@fontsource-variable/source-serif-4':
+      specifier: ^5.3.1
+      version: 5.3.1
     '@fontsource-variable/unbounded':
       specifier: ^5.3.0
       version: 5.3.0
@@ -1234,7 +1276,22 @@ importers:
       '@emotion/styled':
         specifier: 'catalog:'
         version: 11.14.1(@emotion/react@11.14.0(@types/react@19.3.0)(react@19.3.0)(supports-color@7.2.0))(@types/react@19.3.0)(react@19.3.0)(supports-color@7.2.0)
+      '@fontsource-variable/comfortaa':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/commissioner':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/fira-code':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/geologica':
+        specifier: 'catalog:'
+        version: 5.3.0
       '@fontsource-variable/golos-text':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/inter':
         specifier: 'catalog:'
         version: 5.3.0
       '@fontsource-variable/jetbrains-mono':
@@ -1243,6 +1300,33 @@ importers:
       '@fontsource-variable/literata':
         specifier: 'catalog:'
         version: 5.3.0
+      '@fontsource-variable/lora':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/manrope':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/montserrat':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/nunito':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/onest':
+        specifier: 'catalog:'
+        version: 5.3.1
+      '@fontsource-variable/playfair-display':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/roboto-mono':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/rubik':
+        specifier: 'catalog:'
+        version: 5.3.0
+      '@fontsource-variable/source-serif-4':
+        specifier: 'catalog:'
+        version: 5.3.1
       '@fontsource-variable/unbounded':
         specifier: 'catalog:'
         version: 5.3.0
@@ -3239,14 +3323,56 @@ packages:
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
 
+  '@fontsource-variable/comfortaa@5.3.0':
+    resolution: {integrity: sha512-al/XR/3rUwZRLPAgAN7VsHKudQ27++W2sEQPhRpkg7x9a8VISekS3eQr4c3lICNWDfflz+gVes8dfekL/yY+Ng==}
+
+  '@fontsource-variable/commissioner@5.3.0':
+    resolution: {integrity: sha512-0IEvi8SO1slc5Pc9tA4OtA01I8UiCcEq/uh12oNjfHuABU9Lnz61l2V8o2cMPUUo3BAo5MbISVK2I/DSpBRw7Q==}
+
+  '@fontsource-variable/fira-code@5.3.0':
+    resolution: {integrity: sha512-ZhvHeknlicraKVSJBa1NrJnXDVByUkC407zwgELYfmnx3p9g8vwIPfQCxx8YD3K7dAeCdLuHJOHlpMfRsIcApQ==}
+
+  '@fontsource-variable/geologica@5.3.0':
+    resolution: {integrity: sha512-N4pGIVYOXkyXDMooL/HeNYWbx7aMxRP+xABgkjZwi6bVeM/GM/cqHdO8UNFQiR5QR52yLI1RrzgKxm0DKWO2wQ==}
+
   '@fontsource-variable/golos-text@5.3.0':
     resolution: {integrity: sha512-D+Evz5yqXYh6tsalc537FS+cPDWn2FTdO8j/K1ZZuFAvA7ib6WnusTiihciq7mMnm6GBo6XTlh0JXPrhBsam2g==}
+
+  '@fontsource-variable/inter@5.3.0':
+    resolution: {integrity: sha512-OupL48va4JNofb97w6NYeF9S7W/kHNKM0Er8Dem5nqi4jeOLrVJDoE8tZEpnMJmtkvNbB1EIPPwHcdkF6b1oUA==}
 
   '@fontsource-variable/jetbrains-mono@5.3.0':
     resolution: {integrity: sha512-F32xpS2NsGYoQi2ADSkKTgpJj7ozajsGgDJ8woTnqjmIB+dxDIqImjl4pXZVEExu8UFZ2ndhmX18EBS/hdz3Lw==}
 
   '@fontsource-variable/literata@5.3.0':
     resolution: {integrity: sha512-1Jw7xvOcoGyB83lxB2nG4bfNbqtX2/TTbdh9sHAOmU064SvmSdulDtA5RBu5JYWf64fdaKX7xU+z3GO1T2bCHA==}
+
+  '@fontsource-variable/lora@5.3.0':
+    resolution: {integrity: sha512-2ph8KiZ8Bn141hWuC3ErtpJ+Ui8p2MJQn8TJNRSRmLmnCIOCtHfiBM9R7WLRPeUG/q6hXyHOxWQ8DvRSX+ixvQ==}
+
+  '@fontsource-variable/manrope@5.3.0':
+    resolution: {integrity: sha512-6D5dgokHsWDDMtmXHznKa0hK229NN+1a4BLPmUCLqcO1Pw5EEhWY5RFt0AcXnVRAljFFPfRtLkJePQj6LSsV6g==}
+
+  '@fontsource-variable/montserrat@5.3.0':
+    resolution: {integrity: sha512-7PaZoxaxrWLAyrhO46v65An9LhUhfkTExWLhfbywYZCnZEgg/W1rEHnlNmZKjNZ3nJTVYyicqxlJt10z/26yTA==}
+
+  '@fontsource-variable/nunito@5.3.0':
+    resolution: {integrity: sha512-tw0ch7evIDSwoeUy+0XzocYHfbRWLeCRPJy22KgbrLjDLAbNw/fErBiil10Ssrs3Sjr55zaZrr36a975j8cBkQ==}
+
+  '@fontsource-variable/onest@5.3.1':
+    resolution: {integrity: sha512-xaaw6G4HDB2/RczsWLD/2bnib4ykmQlTlBUN3GOEOiyErilZukQWVJG95h9zwAy0i8KY+QzDa+COPfqhI72Acw==}
+
+  '@fontsource-variable/playfair-display@5.3.0':
+    resolution: {integrity: sha512-IHdzTvE8eGIXHteZql7KXoqdc3Gfm+Zs1u4XlSC3MeplkwviT3sx/P6gI0tLwg/xIYLF4ZJYveZ5V+bl9cnDwA==}
+
+  '@fontsource-variable/roboto-mono@5.3.0':
+    resolution: {integrity: sha512-h5r+KY/6qy8JEOj33JgcrFO81YAnvrc1EAwMpl/EPJLb2OIvOy0/jmB5M7qs7x/uXk5JUP5Ux4LrkeOK7faHkQ==}
+
+  '@fontsource-variable/rubik@5.3.0':
+    resolution: {integrity: sha512-yQUf8qle24MJYA+EuauyF+cqjjN6I715nGjitt3sGmwZA0XfA4fWJcLq1C/diREZl4Qzn1E80nLMc0ipC/a4Lg==}
+
+  '@fontsource-variable/source-serif-4@5.3.1':
+    resolution: {integrity: sha512-4Rtay22SC4lMvw11r/+9kxANB6P3M0X8s1NudBC2v0J1KU2y3DcMoNcT3lBoZ/CqLirzf+StlO6UlJilyrvaUg==}
 
   '@fontsource-variable/unbounded@5.3.0':
     resolution: {integrity: sha512-ea565Ncn4r7gPdBEHcmaF31V11hDfkL7b/JCklLobQbMfbu2ZZQrVWNgdeEFWFLqNh36yhieZWOgxdAnMTzrLg==}
@@ -10270,11 +10396,39 @@ snapshots:
   '@floating-ui/utils@0.2.12':
     optional: true
 
+  '@fontsource-variable/comfortaa@5.3.0': {}
+
+  '@fontsource-variable/commissioner@5.3.0': {}
+
+  '@fontsource-variable/fira-code@5.3.0': {}
+
+  '@fontsource-variable/geologica@5.3.0': {}
+
   '@fontsource-variable/golos-text@5.3.0': {}
+
+  '@fontsource-variable/inter@5.3.0': {}
 
   '@fontsource-variable/jetbrains-mono@5.3.0': {}
 
   '@fontsource-variable/literata@5.3.0': {}
+
+  '@fontsource-variable/lora@5.3.0': {}
+
+  '@fontsource-variable/manrope@5.3.0': {}
+
+  '@fontsource-variable/montserrat@5.3.0': {}
+
+  '@fontsource-variable/nunito@5.3.0': {}
+
+  '@fontsource-variable/onest@5.3.1': {}
+
+  '@fontsource-variable/playfair-display@5.3.0': {}
+
+  '@fontsource-variable/roboto-mono@5.3.0': {}
+
+  '@fontsource-variable/rubik@5.3.0': {}
+
+  '@fontsource-variable/source-serif-4@5.3.1': {}
 
   '@fontsource-variable/unbounded@5.3.0': {}
 

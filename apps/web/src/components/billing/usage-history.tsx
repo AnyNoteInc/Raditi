@@ -13,6 +13,7 @@ import { AppIcon } from '@/components/application/app-icon'
 import { formatMoscowDate, formatMoscowDay } from '@/lib/moscow-date'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPCClient } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { sectionHeading, sectionPadding } from './billing-surface'
 import type { BillingUsage, UsageEntry } from './billing-types'
@@ -37,7 +38,7 @@ function Outcome({ entry }: { entry: UsageEntry }) {
           sx={{
             height: 'auto',
             minHeight: 26,
-            fontSize: 12,
+            fontSize: '0.75rem',
             borderColor: 'currentColor',
             '& .MuiChip-icon': { ml: 1, color: 'inherit' },
           }}
@@ -188,7 +189,7 @@ export function UsageHistory({
         </Typography>
       ) : backwards ? null : shown === null ? (
         <Box role="status" aria-label="Загрузка истории">
-          <Skeleton variant="rounded" height={120} sx={{ mt: 2.5, borderRadius: '12px' }} />
+          <Skeleton variant="rounded" height={120} sx={{ mt: 2.5, borderRadius: radius(12) }} />
         </Box>
       ) : entries.length === 0 ? (
         <Typography variant="body2" sx={{ mt: 2.5 }}>
@@ -223,7 +224,7 @@ export function UsageHistory({
                 width: '100%',
                 minWidth: 600,
                 borderCollapse: 'collapse',
-                fontSize: 14,
+                fontSize: '0.875rem',
                 lineHeight: 1.45,
                 '& th': {
                   py: 1.25,

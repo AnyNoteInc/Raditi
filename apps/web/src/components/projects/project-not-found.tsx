@@ -11,7 +11,7 @@ import { PROJECTS_HREF, projectPageText, projectsText } from './project-texts'
 export function ProjectNotFound() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <Typography component="h1" sx={{ fontSize: 26, fontWeight: 600 }}>
+      <Typography component="h1" sx={{ fontSize: '1.625rem', fontWeight: 600 }}>
         {projectPageText.notFound}
       </Typography>
       <Typography color="text.secondary">{projectPageText.notFoundBody}</Typography>

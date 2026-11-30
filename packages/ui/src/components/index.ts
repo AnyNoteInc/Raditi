@@ -20,3 +20,9 @@ export { default as VisibilityIcon } from '@mui/icons-material/Visibility'
 export { default as VisibilityOffIcon } from '@mui/icons-material/VisibilityOff'
 
 export { BrandMark, type BrandMarkProps } from './brand-mark.tsx'
+export {
+  LOCKED_ATTRIBUTE,
+  LockedSurface,
+  lockedSlotProps,
+  type LockedSurfaceProps,
+} from './locked-surface.tsx'
