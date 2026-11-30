@@ -448,7 +448,7 @@ async function main() {
   rt.begin('V6', 'the switch and the disconnection')
   await caller.builtinMcp.switch({ server: 'vk', enabled: false })
   rt.check(
-    (await enabledBuiltinMcp(db, workspaceId)).length === 0,
+    !(await enabledBuiltinMcp(db, workspaceId)).includes('vk'),
     'off: the admission of mcp offers no family vk',
   )
   await caller.builtinMcp.switch({ server: 'vk', enabled: true })
@@ -460,7 +460,7 @@ async function main() {
     'the disconnection erases the key in Vault',
   )
   rt.check(
-    (await enabledBuiltinMcp(db, workspaceId)).length === 0,
+    !(await enabledBuiltinMcp(db, workspaceId)).includes('vk'),
     'the last community turns «ВКонтакте» off',
   )
   const kept = await db.vkAction.count({ where: { workspaceId, communityId: null } })
