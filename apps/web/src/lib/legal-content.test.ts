@@ -198,6 +198,26 @@ describe('legal documents', () => {
       for (const words of Object.values(named)) expect(list?.[1], place).toMatch(words)
   })
 
+  it('names one entry of the registry of operators, linked to its own page', () => {
+    // The owner, 01.12.2026: the requisites of the operator and the four required documents give
+    // the number of the registry of Roskomnadzor and the order that entered it.
+    const number = '77-26-552555'
+    const link = `[${number}](https://pd.rkn.gov.ru/operators-registry/operators-list/?id=${number})`
+    for (const slug of [
+      'information',
+      'privacy-policy',
+      'consent',
+      'public-offer',
+      'user-agreement',
+    ]) {
+      expect(text(slug), slug).toContain(link)
+      expect(text(slug), slug).toContain('Роскомнадзора от 18.05.2026 № 259')
+    }
+    for (const document of legalDocuments)
+      for (const [found] of text(document.slug).matchAll(/\b\d{2}-\d{2}-\d{6}\b/g))
+        expect(found, document.slug).toBe(number)
+  })
+
   it('formats the edition date in Russian', () => {
     expect(formatEditionDate('2026-09-26')).toBe('26 сентября 2026 г.')
     expect(formatEditionDate('not a date')).toBe('not a date')

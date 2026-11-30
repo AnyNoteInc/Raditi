@@ -62,7 +62,7 @@ export const legalDocuments = [
     title: 'Сведения об операторе',
     consentType: null,
     required: false,
-    version: '2026-10-11',
+    version: '2026-12-01',
   },
 ] as const satisfies readonly LegalDocument[]
 
