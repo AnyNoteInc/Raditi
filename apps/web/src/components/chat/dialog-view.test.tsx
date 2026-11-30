@@ -39,6 +39,14 @@ import {
   AUTHOR_ID,
 } from './testing'
 
+/** What `task.models` answers (docs/plan/108-chat-models.md): every pair runs unless a test says. */
+const allModelChoices = () =>
+  (['glm-5.3', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const).map((model) => ({
+    model,
+    efforts: ['low', 'high', 'max'],
+  }))
+let modelChoices: () => ReturnType<typeof allModelChoices> = allModelChoices
+
 type Press = { taskId: string; requestId: string }
 type Posted = { requestEventId: string; repeated: boolean }
 
@@ -204,6 +212,12 @@ vi.mock('@/trpc/client', () => ({
       },
     },
     task: {
+      models: {
+        queryOptions: () => ({
+          queryKey: ['task', 'models'],
+          queryFn: async () => modelChoices(),
+        }),
+      },
       message: mutation(calls.message),
       queueAdd: mutation(calls.queueAdd),
       queueList: query('task.queueList', calls.queueList),

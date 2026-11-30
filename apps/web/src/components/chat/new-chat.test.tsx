@@ -9,6 +9,14 @@ import { taskWayText } from './chat-texts'
 import { NewChat } from './new-chat'
 import { forgetNewDialog, isNewDialog } from './new-dialog-hint'
 
+/** What `task.models` answers (docs/plan/108-chat-models.md): every pair runs unless a test says. */
+const allModelChoices = () =>
+  (['glm-5.3', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const).map((model) => ({
+    model,
+    efforts: ['low', 'high', 'max'],
+  }))
+let modelChoices: () => ReturnType<typeof allModelChoices> = allModelChoices
+
 type Created = { taskId: string; alias: string; created: boolean }
 type CreateInput = {
   taskId: string
@@ -58,6 +66,12 @@ vi.mock('@/trpc/client', () => ({
       },
     },
     task: {
+      models: {
+        queryOptions: () => ({
+          queryKey: ['task', 'models'],
+          queryFn: async () => modelChoices(),
+        }),
+      },
       create: {
         mutationOptions: (options: UseMutationOptions<Created, Error, CreateInput>) => ({
           ...options,
@@ -492,6 +506,43 @@ describe('new chat', () => {
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
     expect(create.mock.calls[0]![0]).toMatchObject({ effort: 'max', model: 'glm-5.3-flashx' })
     window.localStorage.clear()
+  })
+
+  it('switches off what the server cannot run, and starts on GLM-5.3 instead of it', async () => {
+    // GLM-4.7-Flash is off; GLM-5.3-Flash runs at «Низкое» only.
+    modelChoices = () =>
+      allModelChoices().map((choice) =>
+        choice.model === 'glm-4.7-flash'
+          ? { ...choice, efforts: [] }
+          : choice.model === 'glm-5.3-flash'
+            ? { ...choice, efforts: ['low'] }
+            : choice,
+      )
+    window.localStorage.setItem('raditi-chat-model', 'glm-4.7-flash')
+    try {
+      showChat()
+      // The model remembered here cannot run: the chat starts on the default one.
+      const menu = await screen.findByRole('button', { name: MENU })
+      fireEvent.click(menu)
+      const models = within(await screen.findByRole('menu', { name: 'Модель' }))
+      const off = models.getByRole('menuitemradio', { name: /GLM-4\.7-Flash/ })
+      expect(off.getAttribute('aria-disabled')).toBe('true')
+      expect(off.textContent).toContain('Сейчас недоступна на этом уровне размышления')
+      expect(
+        models
+          .getByRole('menuitemradio', { name: /GLM-5\.3-Flash\b/ })
+          .getAttribute('aria-disabled'),
+      ).toBe('true')
+      fireEvent.keyDown(screen.getByRole('menu', { name: 'Модель' }), { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('menu', { name: 'Модель' })).toBeNull())
+      write('Предложите пять названий')
+      fireEvent.click(send())
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
+      expect(create.mock.calls[0]![0]).toMatchObject({ model: 'glm-5.3' })
+    } finally {
+      modelChoices = allModelChoices
+      window.localStorage.clear()
+    }
   })
 
   it('remembers the model and the level after the page is opened anew', async () => {

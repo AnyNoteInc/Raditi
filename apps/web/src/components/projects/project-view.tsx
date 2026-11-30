@@ -19,7 +19,7 @@ import { isPageCommand, useClientCommands } from '@/components/chat/client-comma
 import { Composer } from '@/components/chat/composer'
 import { ProjectChats } from '@/components/chat/dialog-list'
 import type { EffortMenuHandle } from '@/components/chat/effort-menu'
-import { ModelMenu } from '@/components/chat/model-menu'
+import { ModelMenu, usableModel, useChatModelChoices } from '@/components/chat/model-menu'
 import { readPromptHistory } from '@/components/chat/prompt-history'
 import { useAttachments } from '@/components/chat/use-attachments'
 import { useStartChat } from '@/components/chat/use-start-chat'
@@ -61,7 +61,9 @@ export function ProjectView({
   const project = query.data
   const [effort, setEffort] = useRememberedEffort()
   // …and the model (docs/plan/108-chat-models.md).
-  const [model, setModel] = useRememberedModel()
+  const [remembered, setModel] = useRememberedModel()
+  // A model the server cannot run now gives way to the default one (docs/plan/108-chat-models.md).
+  const model = usableModel(useChatModelChoices(), remembered, effort)
   const attachments = useAttachments()
   const { start, error, busy } = useStartChat({ userId, effort, model })
   const [history, setHistory] = useState<readonly string[]>([])

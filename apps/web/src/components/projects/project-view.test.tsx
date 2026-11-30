@@ -6,6 +6,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ProjectView } from './project-view'
 import type { ProjectDetails } from './project-types'
 
+/** What `task.models` answers (docs/plan/108-chat-models.md): every pair runs unless a test says. */
+const allModelChoices = () =>
+  (['glm-5.3', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const).map((model) => ({
+    model,
+    efforts: ['low', 'high', 'max'],
+  }))
+let modelChoices: () => ReturnType<typeof allModelChoices> = allModelChoices
+
 const PROJECT_ID = '0199a3f2-0000-7000-8000-00000000c001'
 
 const calls = vi.hoisted(() => ({
@@ -94,6 +102,12 @@ vi.mock('@/trpc/client', async () => {
         },
       },
       task: {
+        models: {
+          queryOptions: () => ({
+            queryKey: ['task', 'models'],
+            queryFn: async () => modelChoices(),
+          }),
+        },
         create: mutation(calls.create),
         rename: noop,
         remove: noop,

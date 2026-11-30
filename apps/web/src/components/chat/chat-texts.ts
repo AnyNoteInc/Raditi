@@ -671,6 +671,8 @@ export const modelText = Object.freeze({
   effortIntro:
     'Чем глубже размышление, тем тщательнее ответ, но он дольше и расходует больше кредитов.',
   recommended: 'Рекомендуется',
+  /** A model that cannot run at the chosen level now (`task.models`). */
+  unavailable: 'Сейчас недоступна на этом уровне размышления',
   maxWarning: 'расход в 2 раза и больше',
   /** The model of a dialog that goes on changes from the agent's next turn. */
   changed: 'Модель сменится со следующего шага агента',

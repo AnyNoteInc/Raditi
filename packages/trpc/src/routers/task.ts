@@ -53,6 +53,7 @@ import {
 import { dialogCommands, dialogFacts } from '../services/chat/dialog-facts.ts'
 import { accessibleTask, taskNotFound } from '../services/chat/access.ts'
 import { readChatInfo } from '../services/chat/info.ts'
+import { readChatModelChoices } from '../services/chat/models.ts'
 import {
   cancelDialog,
   continueDialog,
@@ -412,6 +413,16 @@ export const taskRouter = router({
     .mutation(({ ctx, input }) =>
       setDialogEffort(ctx.prisma, { ...input, userId: ctx.user.id, now: new Date() }),
     ),
+
+  /**
+   * The models a client may pick now and the levels each runs at (docs/plan/108-chat-models.md):
+   * the menu switches the others off.
+   */
+  models: consentedProcedure
+    .output(
+      z.array(z.strictObject({ model: chatModelSchema, efforts: z.array(reasoningEffortSchema) })),
+    )
+    .query(({ ctx }) => readChatModelChoices(ctx.prisma, new Date())),
 
   /** The model of a dialog that goes on: from its next turn (docs/plan/108-chat-models.md). */
   setModel: consentedProcedure

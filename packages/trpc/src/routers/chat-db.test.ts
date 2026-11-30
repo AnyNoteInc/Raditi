@@ -40,6 +40,7 @@ import {
   type TelegramMedia,
 } from '../services/telegram/intake.ts'
 import { readTelegramUpdate } from '@repo/telegram'
+import { readChatModelChoices } from '../services/chat/models.ts'
 
 // The procedures of a dialog on PostgreSQL (docs/plan/53-chat-preview-release.md, R2): what one
 // transaction writes together, what a repeat writes again (nothing), and what a refusal leaves
@@ -1170,6 +1171,31 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
         modelClass: 'standard',
       })
       expect((await flash.task.feed({ taskId })).task.model).toBe('glm-5.3-flash')
+    })
+
+    it('lists the models that could run now and the levels of each (task.models)', async () => {
+      const choices = await db.$transaction(async (tx) => {
+        const read = () => readChatModelChoices(tx, new Date())
+        const none = await read()
+        const priced = await underPricedModel(tx, 'standard', () =>
+          underPricedModel(tx, 'heavy', read, { chatModel: 'glm-5.3-flashx' }),
+        )
+        return { none, priced }
+      })
+      // The seeds switch every profile off: nothing could run.
+      expect(choices.none).toEqual([
+        { model: 'glm-5.3', efforts: [] },
+        { model: 'glm-5.3-flashx', efforts: [] },
+        { model: 'glm-5.3-flash', efforts: [] },
+        { model: 'glm-4.7-flash', efforts: [] },
+      ])
+      // A profile switched on and priced runs at its level alone.
+      expect(choices.priced).toEqual([
+        { model: 'glm-5.3', efforts: ['high'] },
+        { model: 'glm-5.3-flashx', efforts: ['max'] },
+        { model: 'glm-5.3-flash', efforts: [] },
+        { model: 'glm-4.7-flash', efforts: [] },
+      ])
     })
 
     it('changes the model of a dialog that waits, keeping its level, NULL for GLM-5.3', async () => {

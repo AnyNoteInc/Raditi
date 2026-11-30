@@ -28,7 +28,7 @@ import { composerText, taskWayText } from './chat-texts'
 import { isPageCommand, useClientCommands } from './client-commands'
 import { Composer } from './composer'
 import type { EffortMenuHandle } from './effort-menu'
-import { ModelMenu } from './model-menu'
+import { ModelMenu, usableModel, useChatModelChoices } from './model-menu'
 import { readPromptHistory } from './prompt-history'
 import { useAttachments } from './use-attachments'
 import { useSlashSkills } from './use-slash-skills'
@@ -65,7 +65,9 @@ export function NewChat({
   // The level chosen last in this browser (owner's request of 09.11.2026).
   const [effort, setEffort] = useRememberedEffort()
   // …and the model (docs/plan/108-chat-models.md).
-  const [model, setModel] = useRememberedModel()
+  const [remembered, setModel] = useRememberedModel()
+  // A model the server cannot run now gives way to the default one (docs/plan/108-chat-models.md).
+  const model = usableModel(useChatModelChoices(), remembered, effort)
   const greeting = useGreeting(userName)
   const attachments = useAttachments()
   const { start: startChat, error, busy } = useStartChat({ userId, effort, model })

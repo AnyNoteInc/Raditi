@@ -1,6 +1,11 @@
 'use client'
 
-import { chatModelNames, chatModels, type ChatModel } from '@repo/domain/llm/chat-model'
+import {
+  chatModelNames,
+  chatModels,
+  defaultChatModel,
+  type ChatModel,
+} from '@repo/domain/llm/chat-model'
 import { reasoningEfforts, type ReasoningEffort } from '@repo/domain/llm/model-class'
 import Box from '@mui/material/Box'
 import ButtonBase from '@mui/material/ButtonBase'
@@ -10,9 +15,11 @@ import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Switch from '@mui/material/Switch'
 import Typography from '@mui/material/Typography'
+import { useQuery } from '@tanstack/react-query'
 import { useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { useTRPC } from '@/trpc/client'
 
 import { useChatThinking } from './chat-details'
 import { effortText, modelText } from './chat-texts'
@@ -31,6 +38,42 @@ function Check({ shown }: { shown: boolean }) {
     </Box>
   )
 }
+
+/** What the server says may run now: a model and the levels it runs at (`task.models`). */
+export type ChatModelChoices = readonly { model: ChatModel; efforts: readonly ReasoningEffort[] }[]
+
+/**
+ * The models that could run now (docs/plan/108-chat-models.md); null while unknown — then the
+ * menu offers all, and the server still refuses a pair it cannot run.
+ */
+export function useChatModelChoices(): ChatModelChoices | null {
+  const trpc = useTRPC()
+  const read = useQuery({ ...trpc.task.models.queryOptions(), staleTime: 60_000 })
+  return read.data ?? null
+}
+
+/** Whether the model runs at the level now; anything while the choices are unknown. */
+export const runsAt = (
+  choices: ChatModelChoices | null,
+  model: ChatModel,
+  effort: ReasoningEffort,
+): boolean =>
+  choices === null ||
+  (choices.find((choice) => choice.model === model)?.efforts.includes(effort) ?? false)
+
+/**
+ * The model a new chat starts with: the one this browser remembers, unless it cannot run at the
+ * level now and the default model can — a model the operator switched off never refuses chat
+ * after chat.
+ */
+export const usableModel = (
+  choices: ChatModelChoices | null,
+  model: ChatModel,
+  effort: ReasoningEffort,
+): ChatModel =>
+  runsAt(choices, model, effort) || !runsAt(choices, defaultChatModel, effort)
+    ? model
+    : defaultChatModel
 
 /**
  * The model and «Размышление» of a chat (docs/plan/108-chat-models.md, the owner's design of
@@ -65,6 +108,7 @@ export function ModelMenu({
   const open = anchor !== null
   const button = useRef<HTMLButtonElement>(null)
   const { shown: thinking, toggle: toggleThinking } = useChatThinking()
+  const choices = useChatModelChoices()
   useImperativeHandle(handle, () => ({ open: () => setAnchor(button.current) }), [])
   const close = () => {
     setEffortAnchor(null)
@@ -128,7 +172,8 @@ export function ModelMenu({
             key={each}
             role="menuitemradio"
             aria-checked={each === model}
-            disabled={disabled}
+            // Only a pair that could run: the next pass would refuse any other.
+            disabled={disabled || !runsAt(choices, each, effort)}
             onClick={() => {
               close()
               if (each !== model) onModelChange(each)
@@ -137,7 +182,9 @@ export function ModelMenu({
           >
             <ListItemText
               primary={chatModelNames[each]}
-              secondary={modelText.notes[each]}
+              secondary={
+                runsAt(choices, each, effort) ? modelText.notes[each] : modelText.unavailable
+              }
               slotProps={itemText}
             />
             <Check shown={each === model} />
@@ -228,6 +275,7 @@ export function ModelMenu({
             key={level}
             role="menuitemradio"
             aria-checked={level === effort}
+            disabled={!runsAt(choices, model, level)}
             onClick={() => {
               close()
               if (level !== effort) onEffortChange(level)
