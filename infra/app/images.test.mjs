@@ -112,6 +112,14 @@ for (const app of ['llm', 'mcp', 'preview', 'runner', 'browser']) {
   })
 }
 
+test('web: the runtime serves public/ beside the standalone server', () => {
+  // The standalone output leaves public/ out: without it sw.js, the icons of the manifest and the
+  // grain tile of a background answer 404 (docs/plan/109-appearance.md, release v1.92.0).
+  const copies = stage(dockerfiles.web, 'runtime').filter((line) => line.startsWith('COPY '))
+  assert.ok(copies.includes('COPY --from=build /repo/apps/web/public ./apps/web/public'))
+  assert.ok(copies.includes('COPY --from=build /repo/apps/web/.next/standalone ./'))
+})
+
 test('core: git and gitleaks at pinned versions, for its git worker', () => {
   const runtime = stage(dockerfiles.core, 'runtime').join('\n')
   assert.match(dockerfiles.core, /^ARG GIT_VERSION=1:2\.47\.\d+-\S+$/m)
