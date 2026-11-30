@@ -22,6 +22,8 @@ import {
   llmPriceMissing,
   maxTaskAttempts,
   modelClassSchema,
+  chatModelOf,
+  chatModels,
   type ChatModel,
   Money,
   newTaskVerdict,
@@ -1520,10 +1522,19 @@ async function firstCallReserve(
   tx: Pick<BillingTx, 'llmModel'>,
   modelClass: ModelClass,
   now: Date,
+  chatModel: ChatModel,
 ): Promise<Decimal> {
+  // The profiles of the other models a client picks are never this chat's (docs/plan/108): a
+  // Flash chat must not take the allowance of GLM-5.3. A model outside the four stays, as before.
+  const others = chatModels.filter((model) => model !== chatModel)
   const models = await tx.llmModel.findMany({
     // A turn's first call: profiles of quick edits never serve one (plan 98, БПр3).
-    where: { enabled: true, modelClass, quick: false },
+    where: {
+      enabled: true,
+      modelClass,
+      quick: false,
+      OR: [{ providerModelId: null }, { providerModelId: { notIn: others } }],
+    },
     select: {
       reserveOutputTokens: true,
       prices: {
@@ -1648,7 +1659,7 @@ export async function attemptCreditBudget(
   const { taskId, attempt, now } = budgetQuerySchema.parse(input)
   const task = await tx.task.findUnique({
     where: { id: taskId },
-    select: { workspaceId: true, modelClass: true },
+    select: { workspaceId: true, modelClass: true, chatModel: true },
   })
   if (task === null) throw notFound('Task not found')
   const modelClass = modelClassSchema.safeParse(task.modelClass)
@@ -1688,7 +1699,7 @@ export async function attemptCreditBudget(
     where: { state: 'open', key: { taskId, taskAttempt: attempt } },
     _sum: { reservedRub: true },
   })
-  const finish = await firstCallReserve(tx, modelClass.data, now)
+  const finish = await firstCallReserve(tx, modelClass.data, now, chatModelOf(task.chatModel))
   const openReserved = new Money(opened._sum.reservedRub ?? 0)
 
   const customerLeft = new Money(customerLeftRub)

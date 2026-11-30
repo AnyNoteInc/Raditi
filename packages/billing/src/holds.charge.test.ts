@@ -1874,6 +1874,27 @@ describe.skipIf(!databaseUrl)('PostgreSQL charge from token usage', () => {
         finishRub: '60.0000000000',
       })
 
+      // The dearer one is the profile of another model a client picks (docs/plan/108): a chat
+      // on GLM-5.3 does not take its allowance, a chat on that model does.
+      const flash = async (tx: Prisma.TransactionClient) => {
+        await tx.llmModel.update({
+          where: { id: dearer.pool.modelId },
+          data: { providerModelId: 'glm-5.3-flash' },
+        })
+      }
+      expect(
+        await budget(model, taskId, 1, { enabled: [model, dearer], given: flash }),
+      ).toMatchObject({ finishRub: FINISH, budgetRub: '118.50' })
+      expect(
+        await budget(model, taskId, 1, {
+          enabled: [model, dearer],
+          given: async (tx) => {
+            await flash(tx)
+            await tx.task.update({ where: { id: taskId }, data: { chatModel: 'glm-5.3-flash' } })
+          },
+        }),
+      ).toMatchObject({ finishRub: '60.0000000000', budgetRub: '132.00' })
+
       // The newest price in force is the one a call is costed with; the output reserved is the
       // model's own.
       const repriced: BudgetOptions = {
