@@ -17,6 +17,7 @@
     "@emotion/styled": "catalog:",
     "@fontsource-variable/golos-text": "catalog:",
     "@fontsource-variable/jetbrains-mono": "catalog:",
+    "@fontsource-variable/literata": "catalog:",
     "@fontsource-variable/unbounded": "catalog:",
     "@mdx-js/loader": "catalog:",
     "@mdx-js/react": "catalog:",

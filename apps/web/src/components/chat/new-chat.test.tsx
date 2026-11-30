@@ -202,8 +202,9 @@ describe('new chat', () => {
     expect(input).toEqual({
       taskId: expect.stringMatching(UUID_V7),
       text: 'Предложите пять названий для пекарни',
-      // «Высокое» unless the client picks another.
+      // «Высокое» and GLM-5.3 unless the client picks others.
       effort: 'high',
+      model: 'glm-5.3',
       projectId: null,
     })
     expect(push).toHaveBeenCalledWith(`/chats/${input.taskId}`)
@@ -464,27 +465,53 @@ describe('new chat', () => {
     })
   })
 
-  it('lets the client pick how hard the model thinks, «Высокое» first', async () => {
+  const MENU = 'Модель: GLM-5.3, размышление: высокое'
+
+  it('lets the client pick the model and how hard it thinks, GLM-5.3 «Высокое» first', async () => {
     showChat()
-    fireEvent.click(screen.getByRole('button', { name: 'Размышление: Высокое' }))
+    fireEvent.click(screen.getByRole('button', { name: MENU }))
+    const models = within(await screen.findByRole('menu', { name: 'Модель' }))
+    fireEvent.click(models.getByRole('menuitemradio', { name: /GLM-5\.3-FlashX/ }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Модель: GLM-5.3-FlashX, размышление: высокое' }),
+    )
+    fireEvent.click(
+      within(await screen.findByRole('menu', { name: 'Модель' })).getByRole('menuitem', {
+        name: /Размышление/,
+      }),
+    )
     const efforts = within(await screen.findByRole('menu', { name: 'Размышление' }))
-    fireEvent.click(efforts.getByRole('menuitemradio', { name: /Максимальное/ }))
-    expect(screen.getByRole('button', { name: 'Размышление: Максимальное' })).toBeTruthy()
+    // «Высокое» is the recommended one; «Максимальное» warns of what it spends.
+    expect(efforts.getByRole('menuitemradio', { name: /Высокое.*Рекомендуется/ })).toBeTruthy()
+    fireEvent.click(efforts.getByRole('menuitemradio', { name: /Максимальное.*расход/ }))
+    expect(
+      screen.getByRole('button', { name: 'Модель: GLM-5.3-FlashX, размышление: максимальное' }),
+    ).toBeTruthy()
     write('Расскажи про этот проект')
     fireEvent.click(send())
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
-    expect(create.mock.calls[0]![0]).toMatchObject({ effort: 'max' })
+    expect(create.mock.calls[0]![0]).toMatchObject({ effort: 'max', model: 'glm-5.3-flashx' })
+    window.localStorage.clear()
   })
 
-  it('remembers the level of thinking after the page is opened anew', () => {
+  it('remembers the model and the level after the page is opened anew', async () => {
     const first = showChat()
-    fireEvent.click(screen.getByRole('button', { name: 'Размышление: Высокое' }))
-    fireEvent.click(screen.getByRole('menuitemradio', { name: /Максимальное/ }))
+    fireEvent.click(screen.getByRole('button', { name: MENU }))
+    fireEvent.click(screen.getByRole('menuitemradio', { name: /GLM-4\.7-Flash/ }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Модель: GLM-4.7-Flash, размышление: высокое' }),
+    )
+    fireEvent.click(screen.getByRole('menuitem', { name: /Размышление/ }))
+    fireEvent.click(await screen.findByRole('menuitemradio', { name: /Низкое/ }))
     first.clear()
     cleanup()
     showChat()
-    expect(screen.getByRole('button', { name: 'Размышление: Максимальное' })).toBeTruthy()
-    expect(window.localStorage.getItem('raditi-chat-effort')).toBe('max')
+    expect(
+      screen.getByRole('button', { name: 'Модель: GLM-4.7-Flash, размышление: низкое' }),
+    ).toBeTruthy()
+    expect(window.localStorage.getItem('raditi-chat-effort')).toBe('low')
+    expect(window.localStorage.getItem('raditi-chat-model')).toBe('glm-4.7-flash')
+    window.localStorage.clear()
   })
 })
 

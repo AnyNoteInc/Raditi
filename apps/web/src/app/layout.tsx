@@ -1,6 +1,8 @@
 import '@fontsource-variable/golos-text'
 import '@fontsource-variable/unbounded'
 import '@fontsource-variable/jetbrains-mono'
+// The serif of the agent's words in a chat (docs/plan/108-chat-models.md).
+import '@fontsource-variable/literata'
 import './globals.css'
 
 import type { Metadata } from 'next'

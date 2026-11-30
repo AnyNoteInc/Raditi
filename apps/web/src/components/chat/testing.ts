@@ -43,6 +43,7 @@ export function taskHead(patch: Partial<FeedHead> = {}): FeedHead {
     runningSince: null,
     requirements: { repository: false, browser: false },
     effort: 'high',
+    model: 'glm-5.3',
     project: null,
     quick: false,
     ...patch,

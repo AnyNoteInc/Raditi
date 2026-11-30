@@ -92,6 +92,7 @@ const calls = vi.hoisted(() => ({
     vi.fn<(input: { id: string; notes: string }) => Promise<{ notes: string | null }>>(),
   attachments: vi.fn(async (_input: { taskId: string }) => [] as unknown[]),
   setEffort: vi.fn<(input: { taskId: string; effort: string }) => Promise<{ effort: string }>>(),
+  setModel: vi.fn<(input: { taskId: string; model: string }) => Promise<{ model: string }>>(),
   rename: vi.fn<(input: { taskId: string; title: string }) => Promise<{ title: string }>>(),
   remove: vi.fn<(input: { taskId: string }) => Promise<{ removed: true }>>(),
   moveToProject: vi.fn(async (input: { taskId: string; projectId: string | null }) => ({
@@ -218,6 +219,7 @@ vi.mock('@/trpc/client', () => ({
       undoTurn: mutation(calls.undoTurn),
       redoTurn: mutation(calls.redoTurn),
       setEffort: mutation(calls.setEffort),
+      setModel: mutation(calls.setModel),
       rename: mutation(calls.rename),
       remove: mutation(calls.remove),
       moveToProject: mutation(calls.moveToProject),
@@ -527,7 +529,7 @@ describe('a dialog', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Команды' }))
       await screen.findByRole('listbox', { name: 'Команды' })
       fireEvent.click(option(/Модель и размышление/))
-      return within(await screen.findByRole('menu', { name: 'Размышление' }))
+      return within(await screen.findByRole('menu', { name: 'Модель' }))
     }
 
     it('`/new` starts a new chat', async () => {
@@ -558,16 +560,37 @@ describe('a dialog', () => {
       expect(URL.createObjectURL).not.toHaveBeenCalled()
     })
 
-    it('`/models` opens the menu of the level, which changes it as its button does', async () => {
+    it('`/models` opens the menu of the model, whose «Размышление» changes the level', async () => {
       showDialog()
       await run(/Модель и размышление/)
+      const models = within(await screen.findByRole('menu', { name: 'Модель' }))
+      // Each model says what it is for (docs/plan/108-chat-models.md); GLM-5.3 is the chat's.
+      expect(
+        models.getByRole('menuitemradio', { name: /GLM-5\.3-Flash\b.*Экономная/ }),
+      ).toBeTruthy()
+      expect(
+        models.getByRole('menuitemradio', { name: /^GLM-5\.3\s*Для/ }).getAttribute('aria-checked'),
+      ).toBe('true')
+      fireEvent.click(models.getByRole('menuitem', { name: /Размышление/ }))
       const efforts = within(await screen.findByRole('menu', { name: 'Размышление' }))
+      expect(efforts.getByText(/Чем глубже размышление/)).toBeTruthy()
       fireEvent.click(efforts.getByRole('menuitemradio', { name: /Максимальное/ }))
       await waitFor(() => expect(calls.setEffort).toHaveBeenCalledTimes(1))
       expect(calls.setEffort.mock.calls[0]![0]).toEqual({ taskId: TASK_ID, effort: 'max' })
     })
 
-    it('`/models` shows the level while the agent works, and says when it can be changed', async () => {
+    it('changes the model of the chat from its next turn (docs/plan/108-chat-models.md)', async () => {
+      calls.setModel.mockResolvedValue({ model: 'glm-5.3-flash' })
+      showDialog()
+      await run(/Модель и размышление/)
+      const models = within(await screen.findByRole('menu', { name: 'Модель' }))
+      fireEvent.click(models.getByRole('menuitemradio', { name: /GLM-5\.3-Flash\b.*Экономная/ }))
+      await waitFor(() => expect(calls.setModel).toHaveBeenCalledTimes(1))
+      expect(calls.setModel.mock.calls[0]![0]).toEqual({ taskId: TASK_ID, model: 'glm-5.3-flash' })
+      expect(await screen.findByText('Модель сменится со следующего шага агента')).toBeTruthy()
+    })
+
+    it('`/models` shows the model while the agent works, and says when it can be changed', async () => {
       showDialog(
         feedAnswer({
           status: 'running',
@@ -577,19 +600,22 @@ describe('a dialog', () => {
         }),
       )
       await screen.findByText('Поменяйте цену')
-      const efforts = await openedEfforts()
-      expect(efforts.getByText('Уровень можно поменять, пока чат ждёт вас.')).toBeTruthy()
-      const levels = efforts.getAllByRole('menuitemradio')
-      expect(levels.map((level) => level.getAttribute('aria-disabled'))).toEqual([
-        'true',
-        'true',
-        'true',
-      ])
-      fireEvent.click(efforts.getByRole('menuitemradio', { name: /Максимальное/ }))
+      const models = await openedEfforts()
+      expect(
+        models.getByText('Модель и размышление можно поменять, пока чат ждёт вас.'),
+      ).toBeTruthy()
+      expect(
+        models.getAllByRole('menuitemradio').map((item) => item.getAttribute('aria-disabled')),
+      ).toEqual(['true', 'true', 'true', 'true'])
+      expect(
+        models.getByRole('menuitem', { name: /Размышление/ }).getAttribute('aria-disabled'),
+      ).toBe('true')
+      fireEvent.click(models.getByRole('menuitemradio', { name: /GLM-4\.7-Flash/ }))
       // The mutation would start on the next tick: nothing is left to run when this is read.
       await act(async () => {
         await new Promise((resolve) => setTimeout(resolve, 0))
       })
+      expect(calls.setModel).not.toHaveBeenCalled()
       expect(calls.setEffort).not.toHaveBeenCalled()
     })
 

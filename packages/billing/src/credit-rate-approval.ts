@@ -146,6 +146,12 @@ export interface CreditRateState {
      * the class runs on, so its rate is never «mixed» with the class. Absent — false.
      */
     vision?: boolean
+    /**
+     * The model of the provider (docs/plan/108-chat-models.md): a class holds a profile of each
+     * model a client picks, so only the profiles of one model in one class are «mixed». Absent —
+     * one model for the class, as before plan 108.
+     */
+    providerModelId?: string | null
     /** null: the model has no price at that moment and cannot run. */
     prices: ModelPrices | null
     /** The prices are of this approval. */
@@ -251,13 +257,21 @@ export function creditRatePreview(state: CreditRateState): CreditRatePreview {
     ) as [string, string, string, string]
     return { ...model, creditsPer1m: { input, cacheRead, cacheWrite, output } }
   })
-  const pricesByClass = new Map<ModelClass, Set<string>>()
-  for (const { modelClass, prices, vision } of state.models) {
+  const pricesByProfile = new Map<string, { modelClass: ModelClass; seen: Set<string> }>()
+  for (const { modelClass, prices, vision, providerModelId } of state.models) {
     if (prices === null || vision === true) continue
-    const seen = pricesByClass.get(modelClass) ?? new Set<string>()
-    seen.add(effectivePrices(prices).join('/'))
-    pricesByClass.set(modelClass, seen)
+    const key = `${providerModelId ?? ''}\u0000${modelClass}`
+    const entry = pricesByProfile.get(key) ?? { modelClass, seen: new Set<string>() }
+    entry.seen.add(effectivePrices(prices).join('/'))
+    pricesByProfile.set(key, entry)
   }
+  const mixedClasses = [
+    ...new Set(
+      [...pricesByProfile.values()]
+        .filter(({ seen }) => seen.size > 1)
+        .map(({ modelClass }) => modelClass),
+    ),
+  ]
 
   return {
     effectiveFrom: state.effectiveFrom,
@@ -271,7 +285,7 @@ export function creditRatePreview(state: CreditRateState): CreditRatePreview {
       gift: { credits: state.outstanding.gift, costRub: rub(costOf(state.outstanding.gift)) },
     },
     models,
-    mixedClasses: [...pricesByClass].filter(([, seen]) => seen.size > 1).map(([name]) => name),
+    mixedClasses,
     exposure: {
       plans: overLimit,
       move: moves,
@@ -441,6 +455,7 @@ export async function approveCreditRateIn(
       slug: true,
       modelClass: true,
       vision: true,
+      providerModelId: true,
       provider: { select: { slug: true } },
       prices: { orderBy: { effectiveFrom: 'desc' }, select: priceColumns },
     },
@@ -506,6 +521,7 @@ export async function approveCreditRateIn(
         model: model.slug,
         modelClass: model.modelClass,
         vision: model.vision,
+        providerModelId: model.providerModelId,
         listed: own !== undefined,
         prices: own?.prices ?? (inForce === undefined ? null : storedPrices(inForce)),
       }

@@ -101,9 +101,19 @@ export const newDatabaseCatalogue = {
   drivers: [shellDriver, { id: 'quick', enabled: false }],
   providers: newBackends.map((slug) => ({ slug, enabled: false })),
   models: newBackends.flatMap((provider) =>
-    // By slug: the profile that sees images of plan 88 (Ар32) sorts first.
+    // By slug, byte by byte: the models of a chat at three classes each (docs/plan/108), the
+    // profile that sees images of plan 88 (Ар32) among those of GLM-5.3-Flash.
     [
+      'glm-4.7-flash-heavy',
+      'glm-4.7-flash-light',
+      'glm-4.7-flash-standard',
+      'glm-5.3-flash-heavy',
+      'glm-5.3-flash-light',
       'glm-5.3-flash-low',
+      'glm-5.3-flash-standard',
+      'glm-5.3-flashx-heavy',
+      'glm-5.3-flashx-light',
+      'glm-5.3-flashx-standard',
       'glm-5.3-heavy',
       'glm-5.3-light',
       ...(provider === 'zai-api' ? ['glm-5.3-quick'] : []),
@@ -124,7 +134,7 @@ export async function catalogue(client) {
     models: (
       await client.query(
         `SELECT p.slug AS provider, m.slug, m.enabled FROM llm_models m
-           JOIN llm_providers p ON p.id = m.provider_id ORDER BY p.slug, m.slug`,
+           JOIN llm_providers p ON p.id = m.provider_id ORDER BY p.slug, m.slug COLLATE "C"`,
       )
     ).rows,
   }
@@ -345,7 +355,7 @@ export async function verifySwitchToOpencode({ client, psql, deploy, resolve, se
   // driver of quick edits and its profile are new (plan 98).
   assert.deepEqual(
     { drivers: report.agent_drivers, providers: report.llm_providers, models: report.llm_models },
-    { drivers: [1, 1], providers: [2, 0], models: [9, 0] },
+    { drivers: [1, 1], providers: [2, 0], models: [27, 0] },
   )
   const seeded = await catalogue(client)
   assert.deepEqual(seeded, {

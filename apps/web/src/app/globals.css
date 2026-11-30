@@ -3,6 +3,8 @@
   --font-golos: 'Golos Text Variable';
   --font-unbounded: 'Unbounded Variable';
   --font-jetbrains: 'JetBrains Mono Variable';
+  /* The words of the agent and the greeting of a new chat (docs/plan/108-chat-models.md). */
+  --raditi-font-reply: 'Literata Variable', Georgia, 'Times New Roman', serif;
 }
 
 /* What MUI's CssBaseline sets on the root, for the pages without MUI too — the landing, the

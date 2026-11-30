@@ -178,7 +178,10 @@ describe('the rows of a dialog', () => {
       headOf({ status: 'done', task: { turnNo: 1 } }),
     )
     const heading = within(feed).getByRole('heading', { name: 'Что изменится' })
-    expect(heading.nextElementSibling?.textContent).toBe('Поменял цену капучино на 290 ₽.')
+    // The words sit in the serif of the agent (docs/plan/108-chat-models.md), first under it.
+    expect(heading.nextElementSibling?.firstElementChild?.textContent).toBe(
+      'Поменял цену капучино на 290 ₽.',
+    )
   })
 
   it('asks the agent question, with no standing words under it (owner, 26.10.2026)', () => {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 
 import { describe, expect, it } from 'vitest'
 
-import { agentDriverIds, llmBackendIds, type AgentCapabilities } from '@repo/domain'
+import { agentDriverIds, chatModels, llmBackendIds, type AgentCapabilities } from '@repo/domain'
 import { PlanKind } from '../../src/generated/prisma/enums.ts'
 import {
   PAYG_RULES_EFFECTIVE_FROM,
@@ -315,19 +315,20 @@ describe('subscription catalogue defaults', () => {
   it('uses separate disabled profiles with the explicit backend output reserves', () => {
     // Every profile belongs to a backend of the domain: none is seeded for a removed provider.
     expect([...new Set(llmModelSeeds.map((model) => model.providerSlug))]).toEqual(llmBackendIds)
-    // Each backend offers every class once, and the profile that sees images (plan 88, Ар32).
+    // Each backend offers every class once for each model of a chat (docs/plan/108), and the
+    // profile that sees images (plan 88, Ар32).
     for (const backend of llmBackendIds)
       expect(
         llmModelSeeds
           .filter((model) => model.providerSlug === backend && !model.quick)
           .map((model) => model.modelClass),
-      ).toEqual(['light', 'standard', 'heavy', 'light'])
+      ).toEqual([...chatModels.flatMap(() => ['light', 'standard', 'heavy']), 'light'])
     const naturalKeys = llmModelSeeds.map((model) => `${model.providerSlug}/${model.slug}`)
     expect(new Set(naturalKeys).size).toBe(llmModelSeeds.length)
     for (const model of turnProfiles) {
       expect(model.enabled).toBe(false)
       expect(model.reserveOutputTokens).toBe(32_000)
-      expect(model.contextTokens).toBe(model.slug === 'glm-5.3-flash-low' ? 200_000 : 1_000_000)
+      expect(model.contextTokens).toBe(model.providerModelId === 'glm-5.3' ? 1_000_000 : 200_000)
       expect(Object.keys(model).sort()).toEqual([
         'contextTokens',
         'enabled',
@@ -345,35 +346,48 @@ describe('subscription catalogue defaults', () => {
   it.each([
     ['the Z.ai plan', 'zai-coding', 'Z.ai GLM Coding Plan'],
     ['the Z.ai pay-per-token API', 'zai-api', 'Z.ai API'],
-  ])('offers one GLM model in three profiles of %s, all switched off', (_name, slug, name) => {
-    const all = turnProfiles.filter((model) => model.providerSlug === slug)
-    expect(all.map((model) => model.slug)).toEqual([
-      'glm-5.3-light',
-      'glm-5.3-standard',
-      'glm-5.3-heavy',
-      'glm-5.3-flash-low',
-    ])
-    // The fourth sees images for the helper look (plan 88, Ар32): switched off, no rate.
-    expect(all[3]).toMatchObject({
-      providerModelId: 'glm-5.3-flash',
-      modelClass: 'light',
-      vision: true,
-      enabled: false,
-    })
-    expect(all.slice(0, 3).every((model) => !model.vision)).toBe(true)
-    const profiles = all.slice(0, 3)
-    for (const model of profiles) {
-      // One model for every class: the classes differ by the level of reasoning of the turn.
-      expect(model.providerModelId).toBe('glm-5.3')
-      expect(model.enabled).toBe(false)
-    }
-    expect(llmProviderSeeds.find((provider) => provider.slug === slug)).toEqual({
-      slug,
-      name,
-      kind: 'subscription',
-      enabled: false,
-    })
-  })
+  ])(
+    'offers each model of a chat in three profiles of %s, all switched off',
+    (_name, slug, name) => {
+      const all = turnProfiles.filter((model) => model.providerSlug === slug)
+      // GLM-5.3 keeps the slugs every chat before plan 108 ran on.
+      expect(all.map((model) => model.slug)).toEqual([
+        'glm-5.3-light',
+        'glm-5.3-standard',
+        'glm-5.3-heavy',
+        'glm-5.3-flashx-light',
+        'glm-5.3-flashx-standard',
+        'glm-5.3-flashx-heavy',
+        'glm-5.3-flash-light',
+        'glm-5.3-flash-standard',
+        'glm-5.3-flash-heavy',
+        'glm-4.7-flash-light',
+        'glm-4.7-flash-standard',
+        'glm-4.7-flash-heavy',
+        'glm-5.3-flash-low',
+      ])
+      // The last sees images for the helper look (plan 88, Ар32): switched off, no rate.
+      expect(all.at(-1)).toMatchObject({
+        providerModelId: 'glm-5.3-flash',
+        modelClass: 'light',
+        vision: true,
+        enabled: false,
+      })
+      const profiles = all.slice(0, -1)
+      expect(profiles.every((model) => !model.vision)).toBe(true)
+      for (const [index, model] of profiles.entries()) {
+        // A model at the three classes: the classes differ by the level of reasoning of the turn.
+        expect(model.providerModelId).toBe(chatModels[Math.floor(index / 3)])
+        expect(model.enabled).toBe(false)
+      }
+      expect(llmProviderSeeds.find((provider) => provider.slug === slug)).toEqual({
+        slug,
+        name,
+        kind: 'subscription',
+        enabled: false,
+      })
+    },
+  )
 
   it('names the profiles of both Z.ai offers alike, so only their provider tells them apart', () => {
     // The billing readers name a priced model by its display name (credit-conversion): two
@@ -395,7 +409,7 @@ describe('subscription catalogue defaults', () => {
     const profiles = turnProfiles.filter((model) =>
       ['zai-coding', 'zai-api'].includes(model.providerSlug),
     )
-    expect(profiles).toHaveLength(8)
+    expect(profiles).toHaveLength(2 * (chatModels.length * 3 + 1))
     for (const model of profiles)
       expect(model.reserveOutputTokens).toBeGreaterThanOrEqual(policyMaxOutputTokens)
   })

@@ -303,6 +303,8 @@ export const paletteText = Object.freeze({
 })
 
 export const composerText = Object.freeze({
+  /** Under the field of a chat that goes on (docs/plan/108-chat-models.md). */
+  disclaimer: 'Радити — ИИ и может ошибаться.',
   label: 'Сообщение',
   newPlaceholder: 'Что нужно сделать?',
   revisionPlaceholder: 'Что поправить?',
@@ -652,6 +654,27 @@ export const effortText = Object.freeze({
   /** The switch of `/thinking` under the levels (owner's request of 15.11.2026). */
   showThinking: 'Показывать размышления',
   showThinkingHint: 'Ход мыслей агента в ленте — то же, что /thinking',
+})
+
+/**
+ * The model of a chat (docs/plan/108-chat-models.md): what each is for, under its name in the menu,
+ * and the levels of reasoning in its submenu, as the owner approved them on 30.11.2026.
+ */
+export const modelText = Object.freeze({
+  label: 'Модель',
+  notes: Object.freeze({
+    'glm-5.3': 'Для сложной работы: сайты, документы, код',
+    'glm-5.3-flashx': 'Самая быстрая для коротких правок и ответов',
+    'glm-5.3-flash': 'Экономная для простых задач',
+    'glm-4.7-flash': 'Самая дешёвая: черновики и простые вопросы',
+  }),
+  effortIntro:
+    'Чем глубже размышление, тем тщательнее ответ, но он дольше и расходует больше кредитов.',
+  recommended: 'Рекомендуется',
+  maxWarning: 'расход в 2 раза и больше',
+  /** The model of a dialog that goes on changes from the agent's next turn. */
+  changed: 'Модель сменится со следующего шага агента',
+  locked: 'Модель и размышление можно поменять, пока чат ждёт вас.',
 })
 
 /** What the commands of the page say (docs/plan/61-chats-first.md, §5.14). */

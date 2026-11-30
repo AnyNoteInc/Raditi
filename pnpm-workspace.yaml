@@ -174,5 +174,6 @@ catalog:
   '@fontsource-variable/golos-text': ^5.3.0
   '@fontsource-variable/unbounded': ^5.3.0
   '@fontsource-variable/jetbrains-mono': ^5.3.0
+  '@fontsource-variable/literata': ^5.3.0
   # The edit frame of artifacts patches HTML by parse5 offsets (docs/plan/88-artifacts.md, spike 1).
   parse5: 8.1.1

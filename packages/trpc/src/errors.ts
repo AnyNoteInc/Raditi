@@ -555,10 +555,10 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
       return 'Задания для этого сайта пока не принимаются: сайт ещё не подключён или его работа приостановлена. Подробности — в разделе «Обзор»'
     if (reason === 'not_synthetic')
       return 'Это тестовая среда: здесь принимаются задания только для проверочных сайтов. Настоящие данные в неё не передаются'
-    // A new dialog and «Попробовать ещё» alike: the model of the chosen reasoning has no profile
-    // with a price right now.
+    // A new dialog, «Попробовать ещё» and a switch of the model or the level alike: the pair of
+    // the model and the level (docs/plan/108-chat-models.md) has no profile with a price now.
     if (reason === 'class_unavailable')
-      return 'Сейчас агент на этом уровне размышления недоступен. Попробуйте ещё раз немного позже'
+      return 'Сейчас эта модель на этом уровне размышления недоступна. Выберите другую модель или уровень либо попробуйте немного позже'
     if (reason === 'browser_unavailable')
       return 'Сейчас этот проект недоступен для чата. Попробуйте ещё раз немного позже'
     if (reason === 'browser_insecure')

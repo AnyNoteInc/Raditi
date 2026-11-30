@@ -9,7 +9,6 @@ import NextLink from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { useEffect, useRef, useState } from 'react'
 
-import { UsageWindowHint } from '@/components/billing/usage-window-hint'
 import { ProjectPicker, useProjectChoices } from '@/components/projects/project-picker'
 import { projectHref, projectPickerText } from '@/components/projects/project-texts'
 import { useArtifactMentions } from '@/components/artifacts/use-artifact-mentions'
@@ -22,13 +21,14 @@ import {
 
 import { projectOfSearch, rememberProjectInAddress } from './chat-address'
 import { takeChatDraft } from './chat-draft'
-import { useRememberedEffort } from './chat-effort'
+import { useRememberedEffort, useRememberedModel } from './chat-effort'
 import { useGreeting } from './chat-greeting'
 import { riseIn } from './chat-motion'
 import { composerText, taskWayText } from './chat-texts'
 import { isPageCommand, useClientCommands } from './client-commands'
 import { Composer } from './composer'
-import { EffortMenu, type EffortMenuHandle } from './effort-menu'
+import type { EffortMenuHandle } from './effort-menu'
+import { ModelMenu } from './model-menu'
 import { readPromptHistory } from './prompt-history'
 import { useAttachments } from './use-attachments'
 import { useSlashSkills } from './use-slash-skills'
@@ -64,9 +64,11 @@ export function NewChat({
 }) {
   // The level chosen last in this browser (owner's request of 09.11.2026).
   const [effort, setEffort] = useRememberedEffort()
+  // …and the model (docs/plan/108-chat-models.md).
+  const [model, setModel] = useRememberedModel()
   const greeting = useGreeting(userName)
   const attachments = useAttachments()
-  const { start: startChat, error, busy } = useStartChat({ userId, effort })
+  const { start: startChat, error, busy } = useStartChat({ userId, effort, model })
   // The project chosen by the pill; `undefined` — the one of the address, once the list says it.
   const [chosen, setChosen] = useState<PickedProject | null | undefined>(
     projectId === null ? null : undefined,
@@ -139,8 +141,10 @@ export function NewChat({
         <Typography
           component={beside ? 'h2' : 'h1'}
           sx={{
-            fontSize: { xs: 24, sm: 28 },
-            fontWeight: 500,
+            // The serif of the agent's words (docs/plan/108-chat-models.md).
+            fontFamily: 'var(--raditi-font-reply)',
+            fontSize: { xs: 28, sm: 40 },
+            fontWeight: 400,
             letterSpacing: '-0.01em',
             lineHeight: 1.25,
             overflowWrap: 'anywhere',
@@ -194,7 +198,15 @@ export function NewChat({
             disabled={busy}
           />
         }
-        effort={<EffortMenu value={effort} onChange={setEffort} handle={effortMenu} />}
+        effort={
+          <ModelMenu
+            model={model}
+            effort={effort}
+            onModelChange={setModel}
+            onEffortChange={setEffort}
+            handle={effortMenu}
+          />
+        }
       />
       {project !== null ? (
         <Typography
@@ -208,7 +220,6 @@ export function NewChat({
           </Link>
         </Typography>
       ) : null}
-      <UsageWindowHint />
       {clientCommands.menu}
     </Box>
   )

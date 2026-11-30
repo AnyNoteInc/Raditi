@@ -1,6 +1,13 @@
 // Reference data for the idempotent seed (prisma/seed.ts). Pure: no I/O, no Prisma runtime.
 // Money and prices are decimal strings, never JS numbers (spec §16).
-import { platformDriverIds, type AgentCapabilities, type AgentDriverId } from '@repo/domain'
+import {
+  chatModelNames,
+  chatModels,
+  chatProfileSlug,
+  platformDriverIds,
+  type AgentCapabilities,
+  type AgentDriverId,
+} from '@repo/domain'
 
 import type { ModelClass, PlanKind } from '../../src/generated/prisma/enums.ts'
 
@@ -262,17 +269,22 @@ export interface LlmModelSeed {
 // (16,306 / 3,261 / 54,352 ₽ for 1M input / cached input / output, П3 — waiting for him).
 export const llmModelSeeds: readonly LlmModelSeed[] = (['zai-coding', 'zai-api'] as const).flatMap(
   (providerSlug) => [
-    ...(['light', 'standard', 'heavy'] as const).map((modelClass): LlmModelSeed => ({
-      providerSlug,
-      slug: `glm-5.3-${modelClass}`,
-      name: `GLM-5.3 · ${modelClass}`,
-      providerModelId: 'glm-5.3',
-      modelClass,
-      reserveOutputTokens: 32_000,
-      contextTokens: 1_000_000,
-      vision: false,
-      enabled: false,
-    })),
+    // The models a client picks for a chat (docs/plan/108-chat-models.md), each at the three
+    // classes: `glm-5.3-standard`, `glm-5.3-flash-heavy`… The context of the pinned CLI's
+    // catalogue: 1M for GLM-5.3, 200K for the others.
+    ...chatModels.flatMap((model) =>
+      (['light', 'standard', 'heavy'] as const).map((modelClass): LlmModelSeed => ({
+        providerSlug,
+        slug: chatProfileSlug(model, modelClass),
+        name: `${chatModelNames[model]} · ${modelClass}`,
+        providerModelId: model,
+        modelClass,
+        reserveOutputTokens: 32_000,
+        contextTokens: model === 'glm-5.3' ? 1_000_000 : 200_000,
+        vision: false,
+        enabled: false,
+      })),
+    ),
     {
       providerSlug,
       slug: 'glm-5.3-flash-low',

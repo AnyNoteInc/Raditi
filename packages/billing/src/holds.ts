@@ -22,6 +22,7 @@ import {
   llmPriceMissing,
   maxTaskAttempts,
   modelClassSchema,
+  type ChatModel,
   Money,
   newTaskVerdict,
   notFound,
@@ -1567,10 +1568,14 @@ async function firstCallReserve(
  */
 export async function modelClassPriced(
   tx: Pick<BillingTx, 'llmModel' | 'llmModelPrice'>,
-  input: { modelClass: ModelClass; backends: readonly string[]; now: Date },
+  input: { modelClass: ModelClass; backends: readonly string[]; now: Date; chatModel?: ChatModel },
 ): Promise<boolean> {
   const modelClass = modelClassSchema.parse(input.modelClass)
-  const profile = await classProfile(tx, { modelClass, backends: input.backends })
+  const profile = await classProfile(tx, {
+    modelClass,
+    backends: input.backends,
+    ...(input.chatModel === undefined ? {} : { chatModel: input.chatModel }),
+  })
   if (profile === null) return false
   const price = await tx.llmModelPrice.findFirst({
     where: { modelId: profile.modelId, effectiveFrom: { lte: input.now } },

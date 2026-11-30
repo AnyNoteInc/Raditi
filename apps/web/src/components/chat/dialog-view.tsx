@@ -2,6 +2,7 @@
 
 import type { ChatCommandId } from '@repo/domain/chat/chat-commands'
 import { feedFailureText } from '@repo/domain/tasks/client-feed-failures'
+import { defaultChatModel, type ChatModel } from '@repo/domain/llm/chat-model'
 import type { ReasoningEffort } from '@repo/domain/llm/model-class'
 import {
   feedFailureKeptText,
@@ -56,7 +57,7 @@ import { sessionLive } from './browser-pane-model'
 import { callErrorCode, callErrorText, sendErrorText } from './call-error'
 import { newChatHref } from './chat-address'
 import { useChatChoiceMadeHere, useChatDetails, useChatThinking } from './chat-details'
-import { rememberEffort } from './chat-effort'
+import { rememberEffort, rememberModel } from './chat-effort'
 import type { ChatInfo, ChatScheduleLabel, DialogFeed, ScheduledTaskItem } from './chat-types'
 import {
   cancelText,
@@ -66,6 +67,7 @@ import {
   dialogText,
   documentText,
   effortText,
+  modelText,
   listText,
   taskWayText,
 } from './chat-texts'
@@ -97,7 +99,8 @@ import {
   type DialogTool,
   type ToolOpener,
 } from './dialog-tools'
-import { EffortMenu, type EffortMenuHandle } from './effort-menu'
+import type { EffortMenuHandle } from './effort-menu'
+import { ModelMenu } from './model-menu'
 import { FeedList, LiveBlock, type FeedActions } from './feed-list'
 import {
   liveSteps,
@@ -483,6 +486,11 @@ export function DialogView({
     effort: ReasoningEffort
     over: ReasoningEffort | undefined
   } | null>(null)
+  // The model chosen here, the same way (docs/plan/108-chat-models.md).
+  const [modelChosen, setModelChosen] = useState<{
+    model: ChatModel
+    over: ChatModel | undefined
+  } | null>(null)
   const [cancelOpen, setCancelOpen] = useState(false)
   // Why the server refused the last thing written or pressed: one sentence under the field.
   const [fieldError, setFieldError] = useState<string | null>(null)
@@ -576,6 +584,7 @@ export function DialogView({
     setWordsTaken((times) => times + 1)
   }
   const setEffort = useMutation(trpc.task.setEffort.mutationOptions())
+  const setModel = useMutation(trpc.task.setModel.mutationOptions())
   const busy =
     undoTurn.isPending ||
     redoTurn.isPending ||
@@ -942,6 +951,23 @@ export function DialogView({
     refresh()
   }
 
+  /** The model of the dialog: from the agent's next turn (`task.setModel`). */
+  async function changeModel(model: ChatModel) {
+    setFieldError(null)
+    setNote('')
+    setModelChosen({ model, over: head?.task.model })
+    try {
+      await setModel.mutateAsync({ taskId, model })
+      // The next new chat starts with it too.
+      rememberModel(model)
+      setNote(modelText.changed)
+    } catch (failure) {
+      setModelChosen(null)
+      setFieldError(callErrorText(failure))
+    }
+    refresh()
+  }
+
   // A repeat that the server answers `repeated` is the same words written before (the id is of
   // these very words): they are in the dialog, and the field is cleared like after a first send.
   async function send(text: string, attachmentIds: readonly string[] = []): Promise<boolean> {
@@ -1290,16 +1316,22 @@ export function DialogView({
     effortChosen !== null && effortChosen.over === head?.task.effort
       ? effortChosen.effort
       : (head?.task.effort ?? 'high')
+  const model =
+    modelChosen !== null && modelChosen.over === head?.task.model
+      ? modelChosen.model
+      : (head?.task.model ?? defaultChatModel)
   // «Размышление» in the row of the field (owner's requests of 26.10.2026): the level holds from
   // the agent's next turn.
   const settings =
     head === null ? null : (
-      <EffortMenu
-        value={effort}
-        onChange={(next) => void changeEffort(next)}
-        // The level holds from the agent's next turn: it is changed while the dialog waits.
-        disabled={!awaitingClient || setEffort.isPending}
-        lockedText={terminal ? effortText.ended : effortText.locked}
+      <ModelMenu
+        model={model}
+        effort={effort}
+        onModelChange={(next) => void changeModel(next)}
+        onEffortChange={(next) => void changeEffort(next)}
+        // Both hold from the agent's next turn: they are changed while the dialog waits.
+        disabled={!awaitingClient || setEffort.isPending || setModel.isPending}
+        lockedText={terminal ? effortText.ended : modelText.locked}
         handle={effortMenu}
       />
     )
@@ -1347,6 +1379,7 @@ export function DialogView({
             busy={false}
             onSend={send}
             effort={settings}
+            footnote={composerText.disclaimer}
             commands={composerCommands}
             noSecrets={noSecrets}
           />
@@ -1406,6 +1439,7 @@ export function DialogView({
         busy={message.isPending || queueAdd.isPending}
         onSend={send}
         effort={settings}
+        footnote={composerText.disclaimer}
         commands={composerCommands}
         attachments={attachments}
         mentions={mentions}

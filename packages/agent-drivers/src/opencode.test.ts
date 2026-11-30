@@ -250,6 +250,18 @@ describe('OpenCode driver: prepared files and argv', () => {
     })
   })
 
+  it('tells the CLI the context of the model the client picked (docs/plan/108-chat-models.md)', async () => {
+    const value = config(
+      await driver.prepare({ ...context, llm: { ...context.llm, model: 'glm-5.3-flashx' } }),
+    )
+    expect(value.model).toBe('raditi/glm-5.3-flashx')
+    // GLM-5.3 alone holds 1M: the CLI compacts the others before the provider refuses.
+    expect(value.providers.raditi.models['glm-5.3-flashx']!.limit).toEqual({
+      context: 200_000,
+      output: 65_536,
+    })
+  })
+
   it('tells how to call webfetch only to a turn that has it (plan 101, §А.8)', async () => {
     const open = config(
       await driver.prepare({ ...context, egressProxy: 'http://sandbox-gw:3128', internet: true }),

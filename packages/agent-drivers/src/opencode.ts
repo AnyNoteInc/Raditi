@@ -90,6 +90,16 @@ const mcpOptions = {
 const MODEL_LIMIT = { context: 1_000_000, output: 65_536 }
 /** The model that sees images (Ар32): the catalogue's values of GLM-5.3-Flash. */
 const VISION_MODEL_LIMIT = { context: 200_000, output: 32_000 }
+/**
+ * The other models a client picks (docs/plan/108-chat-models.md): GLM-5.3 alone holds 1M; the
+ * others are told the context of GLM-5.3-Flash, so that the CLI compacts before the provider refuses.
+ */
+const limitOf = (id: string, images: boolean) =>
+  images
+    ? VISION_MODEL_LIMIT
+    : id === 'glm-5.3'
+      ? MODEL_LIMIT
+      : { ...MODEL_LIMIT, context: 200_000 }
 
 const effort = z.enum(['low', 'high', 'max'])
 const contextSchema = runContextSchema(effort)
@@ -495,7 +505,7 @@ function modelEntry(id: string, { images }: { images: boolean }) {
       // `max_completion_tokens` (docs/plan/105-opencode-v2-spike.md, point 2).
       maxTokensField: 'max_tokens',
     },
-    limit: images ? VISION_MODEL_LIMIT : MODEL_LIMIT,
+    limit: limitOf(id, images),
   }
 }
 

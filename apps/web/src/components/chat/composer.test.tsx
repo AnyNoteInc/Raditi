@@ -524,20 +524,21 @@ describe('the field', () => {
     )
   })
 
-  it('keeps its controls in one order: «+», «/», «Размышление», then «Отправить»', () => {
+  it('keeps its controls in one order: «+», «/», «Отправить», then the model under the field', () => {
     render(
       <Composer
         placeholder="Что поправить?"
         onSend={vi.fn(async () => true)}
         commands={{ verdicts: verdicts(), onRun: vi.fn() }}
-        effort={<button type="button">Размышление: Высокое</button>}
+        effort={<button type="button">GLM-5.3 Высокое</button>}
       />,
     )
+    // The model stands under the field (docs/plan/108-chat-models.md), after «Отправить».
     expect(
       screen
         .getAllByRole('button')
         .map((button) => button.textContent || button.getAttribute('aria-label')),
-    ).toEqual(['Прикрепить файлы', 'Команды', 'Размышление: Высокое', 'Отправить'])
+    ).toEqual(['Прикрепить файлы', 'Команды', 'Отправить', 'GLM-5.3 Высокое'])
     const attach = screen.getByRole<HTMLButtonElement>('button', { name: 'Прикрепить файлы' })
     // A plus in place of the paperclip, first in the row (owner's request of 19.11.2026).
     expect(outline(attach)).toBe(outlineOf('plus'))

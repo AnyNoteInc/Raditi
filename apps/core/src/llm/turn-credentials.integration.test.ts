@@ -822,8 +822,10 @@ describe.skipIf(!enabled)('fenced turn keys, write-once recovery and admission c
     const grant = { ...f.grant, modelSlug: sampleModelSlug }
     const profiles = {
       provider: { slug: sampleProviderSlug },
-      slug: { startsWith: 'glm-5.3-' },
+      // The profiles of GLM-5.3 itself: the other models of a chat (docs/plan/108) share the prefix.
+      providerModelId: 'glm-5.3',
       vision: false,
+      quick: false,
     }
     const issue = () => f.credentials.issue(f.ref, grant)
     // The catalogue as the migrations and the seeds leave it: the driver of the product on,
