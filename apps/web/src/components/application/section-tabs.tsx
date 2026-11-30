@@ -4,6 +4,8 @@ import Box from '@mui/material/Box'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
+import { radius } from '@/lib/look'
+
 // The tabs of the third layer of a section (docs/plan/64-cabinet-navigation.md, Н5, Н6): each a
 // page of its own: «Ваши» and «Шаблоны» of «Запланированные задачи» (docs/plan/82, Зп2).
 
@@ -76,8 +78,8 @@ export function SectionTabs({
               alignItems: 'center',
               minHeight: 44,
               px: 1.75,
-              borderRadius: '8px 8px 0 0',
-              fontSize: 14,
+              borderRadius: `${radius(8)} ${radius(8)} 0 0`,
+              fontSize: '0.875rem',
               fontWeight: on ? 600 : 500,
               color: on ? 'text.primary' : 'text.secondary',
               textDecoration: 'none',

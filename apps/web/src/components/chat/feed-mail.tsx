@@ -9,6 +9,7 @@ import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 import { nbsp } from '@/lib/nbsp'
 
 // The rows of the built-in MCP «Почта» in the chat (docs/plan/107-agent-mail.md, Пч5): an email
@@ -25,7 +26,7 @@ export function FeedMailSent({ row }: { row: { subject: string; preview: string 
         alignItems: 'flex-start',
         border: 1,
         borderColor: 'divider',
-        borderRadius: '12px',
+        borderRadius: radius(12),
         p: 1.5,
       }}
     >

@@ -1,5 +1,6 @@
 import {
   accountSkillRefusalTexts,
+  appearanceRefusalTexts,
   skillInvalidText,
   attachmentRefusalText,
   attachmentRefusals,
@@ -110,6 +111,8 @@ const MESSAGE_BY_DOMAIN_CODE: Readonly<Record<string, string>> = {
   ...accountSkillRefusalTexts,
   // The built-in MCP servers and VK communities (docs/plan/99-vk-community.md).
   ...vkRefusalTexts,
+  // The look of the cabinet (docs/plan/109-appearance.md, §E.6).
+  ...appearanceRefusalTexts,
   BUILTIN_MCP_UNAVAILABLE: 'Сейчас нельзя подключить ключ. Попробуйте немного позже',
   BUILTIN_MCP_NOT_ALLOWED: 'Менять встроенные MCP могут только владелец и администраторы',
   BUILTIN_MCP_NEEDS_KEY: 'Чтобы включить ВКонтакте, подключите группу по ключу доступа',

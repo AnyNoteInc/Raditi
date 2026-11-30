@@ -17,6 +17,7 @@ import { fileSizeText } from '@/components/chat/chat-format'
 import { formatMoscowMoment } from '@/lib/moscow-date'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { SkillDialog } from './account-skill-install'
 import { accountSkillsText as text } from './account-skills-text'
@@ -43,7 +44,7 @@ function SkillMd({ skillMd }: { skillMd: string }) {
       sx={{
         border: 1,
         borderColor: 'divider',
-        borderRadius: '12px',
+        borderRadius: radius(12),
         px: { xs: 1.5, sm: 2 },
         py: 1,
         maxHeight: '50dvh',
@@ -130,7 +131,7 @@ export function ViewSkillDialog({
                         gap: 1,
                         justifyContent: 'space-between',
                         py: 0.25,
-                        fontSize: 14,
+                        fontSize: '0.875rem',
                       }}
                     >
                       <Box
@@ -187,7 +188,7 @@ function Paths({ label, paths }: { label: string; paths: readonly string[] }) {
             component="li"
             key={path}
             translate="no"
-            sx={{ fontFamily: fontFamilies.mono, fontSize: 14, overflowWrap: 'anywhere' }}
+            sx={{ fontFamily: fontFamilies.mono, fontSize: '0.875rem', overflowWrap: 'anywhere' }}
           >
             {path}
           </Box>

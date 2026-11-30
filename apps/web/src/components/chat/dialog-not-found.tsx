@@ -13,7 +13,7 @@ import { dialogText } from './chat-texts'
 export function DialogNotFound() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <Typography component="h1" sx={{ fontSize: 26, fontWeight: 600 }}>
+      <Typography component="h1" sx={{ fontSize: '1.625rem', fontWeight: 600 }}>
         {dialogText.notFound}
       </Typography>
       <Typography color="text.secondary">{dialogText.notFoundHint}</Typography>

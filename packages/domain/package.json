@@ -40,7 +40,8 @@
     "./repo": "./src/repo/index.ts",
     "./vk": "./src/vk/index.ts",
     "./builtin-mcp": "./src/builtin-mcp/index.ts",
-    "./artifacts": "./src/artifacts/index.ts"
+    "./artifacts": "./src/artifacts/index.ts",
+    "./appearance": "./src/appearance/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",

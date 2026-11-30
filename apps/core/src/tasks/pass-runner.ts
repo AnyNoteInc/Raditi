@@ -26,6 +26,7 @@ import type { ChatFiles } from './chat-files.ts'
 import type { ArtifactChecks } from '../artifacts/artifact-checks.ts'
 import type { TurnFacts } from './turn-facts.ts'
 import type { ClaimsAudit } from '../claims-audit/claims-audit.ts'
+import type { AppearanceChanges } from './appearance-changes.ts'
 import type { MemoryChanges } from './memory-changes.ts'
 import type { PageChanges } from './page-changes.ts'
 import type { RepoChanges, RepoTurnPreparer } from './repo-turns.ts'
@@ -121,6 +122,11 @@ export interface PassRunnerDependencies {
   pageChanges?: Pick<PageChanges, 'apply'>
   /** What the turn asked of the memory of its chat (docs/plan/84-projects.md, ПР18). */
   memoryChanges?: Pick<MemoryChanges, 'apply' | 'fail'>
+  /**
+   * What the turn asked of the look of its author's cabinet (docs/plan/109-appearance.md, §C.3):
+   * applied, proposed or left after a completed turn, left at once after one that failed.
+   */
+  appearanceChanges?: Pick<AppearanceChanges, 'apply' | 'fail'>
   /**
    * The repository of the chat's project, prepared before the turn (docs/plan/84-projects.md,
    * §4.3, step 3); absent — the chat goes without it.
@@ -465,6 +471,8 @@ export class PassRunner {
         // What it asked of the memory is never applied (§4.3, step 9), nor its proposal of a
         // merge request shown.
         this.deps.memoryChanges?.fail(job.taskId, ending.turn),
+        // And its change of the look: «Оформление не изменено: ответ агента оборвался» (plan 109).
+        this.deps.appearanceChanges?.fail(job.taskId, ending.turn),
         this.deps.repoChanges?.fail(job.taskId, ending.turn),
         // And its proposals for VK: no card of a pass that broke off (plan 99, §3.3).
         this.deps.vkChanges?.fail(job.taskId, ending.turn),
@@ -506,6 +514,12 @@ export class PassRunner {
         unattended: plan.unattended,
         ...(evidence ? { evidence } : {}),
         repository: plan.requirements.repository,
+      })
+    // Then the look of the cabinet (docs/plan/109-appearance.md, §C.3, step 4): «Оформление
+    // изменено» stands after «Запомнено», before the card of the repository and those of VK.
+    if (ending.kind === 'completed' && answer === 'moved')
+      await this.deps.appearanceChanges?.apply(job.taskId, ending.turn, {
+        asked: plan.appearanceAsked,
       })
     // Then the changes of the repository (§4.3, step 8): the card «Изменения в ветке», or why
     // they were not kept. The commit itself was published by the turn (ПР12).

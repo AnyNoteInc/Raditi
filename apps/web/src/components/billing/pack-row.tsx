@@ -41,7 +41,7 @@ export function PackRow({
       <Box sx={{ flex: '1 1 280px', minWidth: 0 }}>
         <Typography
           component="h3"
-          sx={{ fontSize: 15, fontWeight: 500, lineHeight: 1.4, overflowWrap: 'anywhere' }}
+          sx={{ fontSize: '0.9375rem', fontWeight: 500, lineHeight: 1.4, overflowWrap: 'anywhere' }}
         >
           {nbsp(`${pack.name} — ${formatRubles(pack.price)} ₽`)}
         </Typography>

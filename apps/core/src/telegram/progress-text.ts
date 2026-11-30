@@ -50,6 +50,9 @@ function toolText(tool: string): string {
   if (artifact) return artifact
   if (name === 'wp_rest' || name === 'restore') return 'Работает с содержимым сайта'
   if (name === 'site_info') return 'Смотрит сведения о сайте'
+  // The look of the client's own cabinet (docs/plan/109-appearance.md, §C.6).
+  if (name === 'appearance_get' || name === 'appearance_check') return 'Смотрит оформление кабинета'
+  if (name === 'appearance_set' || name === 'appearance_reset') return 'Готовит оформление кабинета'
   return 'Работает с инструментами'
 }
 

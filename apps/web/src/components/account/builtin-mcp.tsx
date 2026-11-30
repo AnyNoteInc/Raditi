@@ -15,6 +15,7 @@ import { useId, useState, type FormEvent, type ReactNode } from 'react'
 import { callErrorText } from '@/components/chat/call-error'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 // «Настройки → Встроенные MCP» (docs/plan/99-vk-community.md, ВК15; owner's words of 27.11.2026:
 // «давай добавим в настройки раздел buildin mcp и там на vk сделаем тогл и если да, то нужно ввести
@@ -73,9 +74,9 @@ export interface BuiltinMcpView {
 
 function Card({ children }: { children: ReactNode }) {
   return (
-    <Box component="section" sx={{ border: 1, borderColor: 'divider', borderRadius: '14px' }}>
+    <Box component="section" sx={{ border: 1, borderColor: 'divider', borderRadius: radius(14) }}>
       <Box sx={{ px: { xs: 2, sm: 2.75 }, py: 2, borderBottom: 1, borderColor: 'divider' }}>
-        <Typography component="h1" sx={{ fontSize: 17, fontWeight: 600 }}>
+        <Typography component="h1" sx={{ fontSize: '1.0625rem', fontWeight: 600 }}>
           {builtinMcpText.title}
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5, maxWidth: 720 }}>

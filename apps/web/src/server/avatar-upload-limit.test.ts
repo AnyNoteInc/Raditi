@@ -4,7 +4,10 @@ import { createPrismaClient, type PrismaClient } from '@repo/db'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
+  admitAppearanceImageUpload,
   admitAvatarUpload,
+  APPEARANCE_IMAGE_UPLOAD_WINDOW_MS,
+  APPEARANCE_IMAGE_UPLOADS_PER_WINDOW,
   AVATAR_UPLOAD_WINDOW_MS,
   AVATAR_UPLOADS_PER_WINDOW,
 } from './avatar-upload-limit'
@@ -21,6 +24,20 @@ describe('avatar upload limit', () => {
 
     $queryRaw.mockResolvedValueOnce([{ count: AVATAR_UPLOADS_PER_WINDOW + 1 }])
     await expect(admitAvatarUpload(db, userId)).resolves.toBe(false)
+  })
+
+  it('admits 20 background pictures an hour (docs/plan/109-appearance.md, §E.8)', async () => {
+    const userId = randomUUID()
+    expect([APPEARANCE_IMAGE_UPLOADS_PER_WINDOW, APPEARANCE_IMAGE_UPLOAD_WINDOW_MS]).toEqual([
+      20,
+      60 * 60_000,
+    ])
+    const $queryRaw = vi.fn(async () => [{ count: APPEARANCE_IMAGE_UPLOADS_PER_WINDOW }])
+    const db = { $queryRaw } as unknown as Pick<PrismaClient, '$queryRaw'>
+    await expect(admitAppearanceImageUpload(db, userId)).resolves.toBe(true)
+    expect($queryRaw.mock.calls[0]).toContain(`appearance-image-upload:${userId}`)
+    $queryRaw.mockResolvedValueOnce([{ count: APPEARANCE_IMAGE_UPLOADS_PER_WINDOW + 1 }])
+    await expect(admitAppearanceImageUpload(db, userId)).resolves.toBe(false)
   })
 
   it('fails closed when the counter gives no answer', async () => {

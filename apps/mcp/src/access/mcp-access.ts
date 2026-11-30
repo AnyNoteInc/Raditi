@@ -40,6 +40,16 @@ export const mcpTurnAccessSchema = z
       .nullable()
       .optional(),
     /**
+     * The look of the cabinet of the chat's author (docs/plan/109-appearance.md, §C.1): whose look
+     * the agent reads and changes, and whether the author lets it (`user_appearance.
+     * agent_may_change`, no row — true). Null or absent — the chat has no author. Not the memory's
+     * user: the look does not depend on «Агент запоминает важное».
+     */
+    appearance: z
+      .strictObject({ userId: z.uuid(), agentMayChange: z.boolean() })
+      .nullable()
+      .optional(),
+    /**
      * The repository of the turn, as its plan names it (docs/plan/84-projects.md, §4.3): the family
      * `repo` is offered only with it. Its tokens never come here — `mcp` holds none (§4.6).
      */
@@ -109,6 +119,7 @@ export class PostgresMcpAccess implements McpAccessStore {
         k.session_id AS "sessionId", k.turn_no AS turn,
         k.first_epoch AS "firstEpoch", a.lease_epoch AS epoch, t.needs_browser AS "needsBrowser",
         u.id AS "authorId", u.agent_memory AS "agentMemory", t.project_id AS "projectId",
+        COALESCE(ua.agent_may_change, true) AS "appearanceAgent",
         (p.deleted_at IS NOT NULL) AS "projectGone",
         a.plan->'repository' AS "repository",
         a.plan->>'committedAt' AS "answeredAt", a.deadline_at AS "deadlineAt",
@@ -118,6 +129,7 @@ export class PostgresMcpAccess implements McpAccessStore {
           AS "builtinMcpRows"
       FROM llm_keys k JOIN tasks t ON t.id = k.task_id
       LEFT JOIN users u ON u.id = t.created_by_id
+      LEFT JOIN user_appearance ua ON ua.user_id = t.created_by_id
       LEFT JOIN projects p ON p.id = t.project_id
       JOIN turn_assignments a ON a.task_id = k.task_id AND a.turn_no = k.turn_no
         AND a.first_epoch = k.first_epoch AND a.session_id = k.session_id
@@ -215,6 +227,7 @@ function accessOf(row: unknown): unknown {
     needsBrowser,
     authorId,
     agentMemory,
+    appearanceAgent,
     projectId,
     projectGone,
     repository,
@@ -226,6 +239,11 @@ function accessOf(row: unknown): unknown {
   const memory =
     typeof authorId === 'string' && agentMemory === true && projectGone !== true
       ? { userId: authorId, projectId: projectId ?? null }
+      : null
+  // The look of the author's cabinet (plan 109, §C.1): allowed unless the author turned it off.
+  const appearance =
+    typeof authorId === 'string'
+      ? { userId: authorId, agentMayChange: appearanceAgent !== false }
       : null
   const repo =
     repository && typeof repository === 'object'
@@ -241,6 +259,7 @@ function accessOf(row: unknown): unknown {
     ...access,
     requirements: { repository: repo !== null, browser: needsBrowser },
     memory,
+    appearance,
     repository: repo,
     builtinMcp: builtinMcpOf(builtinMcpRows),
   }

@@ -1,6 +1,8 @@
 import Box from '@mui/material/Box'
 import type { Theme } from '@mui/material/styles'
 
+import { radius } from '@/lib/look'
+
 import { paletteOf } from './billing-surface'
 
 /**
@@ -19,9 +21,9 @@ function fillOf(theme: Theme, tone: MeterTone): string {
       // Gone without a charge: neither spent nor left.
       return palette.text.disabled
     case 'held':
-      return 'var(--raditi-accent)'
+      return 'var(--mui-palette-brand-accent)'
     case 'left':
-      return `color-mix(in srgb, var(--raditi-accent) 16%, ${palette.background.paper})`
+      return `color-mix(in srgb, var(--mui-palette-brand-accent) 16%, ${palette.background.paper})`
     case 'out':
       return palette.error.main
   }
@@ -61,7 +63,7 @@ export function Meter({
         gap: '2px',
         height,
         overflow: 'hidden',
-        borderRadius: '4px', // impeccable-disable-line design-system-radius: the track of a meter
+        borderRadius: radius(4), // impeccable-disable-line design-system-radius: the track of a meter
         bgcolor: 'background.paper',
         ...outlined(theme),
       })}
@@ -93,7 +95,7 @@ export function Swatch({ tone }: { tone: MeterTone }) {
         flexShrink: 0,
         width: 10,
         height: 10,
-        borderRadius: '2px', // impeccable-disable-line design-system-radius: the square of a legend entry
+        borderRadius: radius(2), // impeccable-disable-line design-system-radius: the square of a legend entry
         bgcolor: fillOf(theme, tone),
         ...outlined(theme),
       })}
@@ -113,7 +115,7 @@ export function Bar({ share }: { share: number }) {
           // A credit or two beside a busy site is still a bar, not a hairline.
           minWidth: 6,
           height: 8,
-          borderRadius: '0 4px 4px 0', // impeccable-disable-line design-system-radius: the end of a chart bar
+          borderRadius: `0 ${radius(4)} ${radius(4)} 0`, // impeccable-disable-line design-system-radius: the end of a chart bar
           bgcolor: fillOf(theme, 'spent'),
         })}
       />

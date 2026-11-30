@@ -890,3 +890,130 @@ describe('the precise refusal of the arguments of artifact_* (plan 101, С3, О�
     expect(mcpArgumentsRefusal(body('artifact_list'), ['artifacts'])).toBeNull()
   })
 })
+
+describe('the look of the cabinet of the chat’s author (plan 109, §C.1)', () => {
+  const userId = '01960000-0000-7000-8000-0000000000e1'
+  const access: McpTurnAccess = {
+    keyId: '01960000-0000-7000-8000-000000000001',
+    taskId: '01960000-0000-7000-8000-000000000002',
+    workspaceId: '01960000-0000-7000-8000-000000000003',
+    sessionId: 'synthetic',
+    turn: 1,
+    firstEpoch: 1,
+    epoch: 1,
+    requirements: { repository: false, browser: false },
+    appearance: { userId, agentMayChange: true },
+  }
+  const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
+  const security: McpSecurity = { ...base, appearanceTools: true }
+  const both = ['appearance', 'appearance_changes'] as const
+  const call = (name: string, args?: unknown) => ({
+    jsonrpc: '2.0',
+    id: 5,
+    method: 'tools/call',
+    params: { name, ...(args === undefined ? {} : { arguments: args }) },
+  })
+
+  it('is offered with an author who allows it and a client who watches, and not otherwise', () => {
+    expect(mcpSecurityOf(testMcpConfig()).appearanceTools).toBe(true)
+    expect(mcpToolFamiliesOf(access, security)).toEqual([...both])
+    expect(mcpToolFamiliesOf({ ...access, unattended: false }, security)).toEqual([...both])
+    // No author, the author turned it off, a pass without its client: neither family (К12).
+    expect(mcpToolFamiliesOf({ ...access, appearance: null }, security)).toEqual([])
+    expect(mcpToolFamiliesOf({ ...access, appearance: undefined }, security)).toEqual([])
+    expect(
+      mcpToolFamiliesOf({ ...access, appearance: { userId, agentMayChange: false } }, security),
+    ).toEqual([])
+    expect(mcpToolFamiliesOf({ ...access, unattended: true }, security)).toEqual([])
+    expect(mcpToolFamiliesOf(access, base)).toEqual([])
+    // The memory has nothing to do with it.
+    expect(mcpToolFamiliesOf({ ...access, memory: null }, security)).toEqual([...both])
+  })
+
+  it('admits the reads to appearance and the changes to appearance_changes alone', () => {
+    const reads = [
+      call('appearance_get'),
+      call('appearance_get', {}),
+      call('appearance_get', { include: ['presets', 'catalog', 'images'] }),
+      call('appearance_check', { changes: { scheme: 'dark' } }),
+    ]
+    const changes = [
+      call('appearance_set', { changes: { colors: { accent: '#2F6FEB' } } }),
+      call('appearance_set', {
+        changes: { colorsFrom: { colours: [{ hex: '#112233', weight: 0.6 }] } },
+      }),
+      call('appearance_set', { changes: { background: { kind: 'motion', preset: 'aurora' } } }),
+      call('appearance_reset'),
+      call('appearance_reset', {}),
+      call('appearance_reset', { parts: ['colors', 'background'] }),
+    ]
+    for (const body of reads) {
+      expect(mcpBodyAllowed(body, ['appearance']), JSON.stringify(body)).toBe(true)
+      expect(mcpBodyAllowed(body, ['appearance_changes']), JSON.stringify(body)).toBe(false)
+    }
+    for (const body of changes) {
+      expect(mcpBodyAllowed(body, ['appearance_changes']), JSON.stringify(body)).toBe(true)
+      expect(mcpBodyAllowed(body, ['appearance']), JSON.stringify(body)).toBe(false)
+    }
+    for (const body of [
+      call('appearance_set', { changes: {} }),
+      call('appearance_set', { changes: { roles: { light: { accent: '#000000' } } } }),
+      call('appearance_set', { changes: { colors: { accent: 'red' } } }),
+      call('appearance_set', { changes: { scheme: 'dark' }, userId }),
+      call('appearance_reset', { parts: ['everything'] }),
+      call('appearance_get', { include: ['secrets'] }),
+    ])
+      expect(mcpBodyAllowed(body, [...both]), JSON.stringify(body)).toBe(false)
+  })
+
+  it('answers a stale change of a pass without its client as SCHEDULE_FORBIDDEN, not a bare 400', () => {
+    for (const body of [
+      call('appearance_set', { changes: { scheme: 'dark' } }),
+      call('appearance_set', {}),
+      call('appearance_reset'),
+    ])
+      expect(mcpCallNeedsClient(body), JSON.stringify(body)).toBe(true)
+    // The reads need nobody's word.
+    expect(mcpCallNeedsClient(call('appearance_get', {}))).toBe(false)
+    expect(mcpCallNeedsClient(call('appearance_check', { changes: { scheme: 'dark' } }))).toBe(
+      false,
+    )
+  })
+
+  it('refuses wrong arguments as APPEARANCE_INVALID: the path and what it takes, never the value', () => {
+    const secret = 'expression(alert(1))'
+    const refusalOf = (name: string, args: unknown) => {
+      const body = call(name, args)
+      expect(mcpBodyAllowed(body, [...both])).toBe(false)
+      return mcpArgumentsRefusal(body, [...both])
+    }
+    const accent = refusalOf('appearance_set', { changes: { colors: { accent: secret } } })
+    expect(accent?.code).toBe('APPEARANCE_INVALID')
+    expect(accent?.message).toContain('changes.colors.accent')
+    expect(accent?.message).not.toContain(secret)
+    const scheme = refusalOf('appearance_check', { changes: { scheme: secret } })
+    expect(scheme).toMatchObject({ code: 'APPEARANCE_INVALID' })
+    expect(scheme?.message).toContain('changes.scheme')
+    expect(scheme?.message).toContain('"dark"')
+    expect(scheme?.message).not.toContain(secret)
+    const unknown = refusalOf('appearance_set', { changes: { scheme: 'dark', [secret]: 1 } })
+    expect(unknown?.code).toBe('APPEARANCE_INVALID')
+    expect(unknown?.message).not.toContain(secret)
+    const parts = refusalOf('appearance_reset', { parts: [secret] })
+    expect(parts?.code).toBe('APPEARANCE_INVALID')
+    expect(parts?.message).toContain('parts[0]')
+    expect(parts?.message).not.toContain(secret)
+    expect(refusalOf('appearance_set', { changes: {} })?.message).toContain('nothing to change')
+    // Not offered, or arguments that fit: no refusal of the tool here.
+    expect(
+      mcpArgumentsRefusal(call('appearance_set', { changes: { scheme: secret } }), []),
+    ).toBeNull()
+    expect(
+      mcpArgumentsRefusal(call('appearance_set', { changes: { scheme: 'dark' } }), [...both]),
+    ).toBeNull()
+    // The artifacts keep their own code.
+    expect(
+      mcpArgumentsRefusal(call('artifact_read', { artifactId: 'x' }), ['artifacts'])?.code,
+    ).toBe('ARTIFACT_OP_INVALID')
+  })
+})

@@ -18,7 +18,7 @@ export default async function SettingsPage() {
         component="h1"
         sx={{
           fontFamily: 'inherit',
-          fontSize: { xs: 28, md: 32 },
+          fontSize: { xs: '1.75rem', md: '2rem' },
           fontWeight: 600,
           lineHeight: 1.2,
           letterSpacing: '-0.025em',

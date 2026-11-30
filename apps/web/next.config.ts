@@ -42,6 +42,7 @@ const contentSecurityPolicy = [
   "base-uri 'self'",
   "form-action 'self'",
   "img-src 'self' data: blob: https://smartcaptcha.cloud.yandex.ru",
+  "font-src 'self'",
   "frame-src 'self' https://smartcaptcha.cloud.yandex.ru",
 ].join('; ')
 

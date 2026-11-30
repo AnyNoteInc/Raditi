@@ -24,7 +24,7 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Skeleton from '@mui/material/Skeleton'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
+import { useTheme, type SxProps, type Theme } from '@mui/material/styles'
 import useMediaQuery from '@mui/material/useMediaQuery'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
@@ -39,6 +39,11 @@ import {
   type ReactNode,
 } from 'react'
 
+import { useOptionalAppearance } from '@/components/appearance/backdrop/backdrop-context'
+import {
+  CHAT_WALLPAPER_ATTRIBUTE,
+  useChatWallpaper,
+} from '@/components/appearance/backdrop/chat-wallpaper'
 import { AppIcon } from '@/components/application/app-icon'
 import { PanelToggle } from '@/components/application/cabinet-panel'
 import { ConfirmDialog } from '@/components/billing/confirm-dialog'
@@ -58,6 +63,7 @@ import { newChatHref } from './chat-address'
 import { useChatChoiceMadeHere, useChatDetails, useChatThinking } from './chat-details'
 import { rememberEffort } from './chat-effort'
 import type { ChatInfo, ChatScheduleLabel, DialogFeed, ScheduledTaskItem } from './chat-types'
+import { CHAT_WIDTH } from './chat-width'
 import {
   cancelText,
   clientCommandText,
@@ -98,7 +104,13 @@ import {
   type ToolOpener,
 } from './dialog-tools'
 import { EffortMenu, type EffortMenuHandle } from './effort-menu'
-import { FeedList, LiveBlock, type FeedActions } from './feed-list'
+import {
+  FeedList,
+  LiveBlock,
+  wallpaperCardSx,
+  wallpaperPlateSx,
+  type FeedActions,
+} from './feed-list'
 import {
   liveSteps,
   openQuestion,
@@ -150,6 +162,7 @@ import { useWaitingTitle } from './use-waiting-title'
 import { useDialogFeed } from './use-dialog-feed'
 import { uuidv7 } from './uuid'
 import { UsageWindowHint } from '@/components/billing/usage-window-hint'
+import { radius } from '@/lib/look'
 
 /**
  * How long the changed words of «Изменить» wait for core to take the turn back in a chat with the
@@ -282,7 +295,13 @@ function DialogHead({
               {project !== null ? (
                 <Box
                   component="span"
-                  sx={{ flex: '0 1 auto', minWidth: 0, display: 'flex', gap: 1, fontSize: 15 }}
+                  sx={{
+                    flex: '0 1 auto',
+                    minWidth: 0,
+                    display: 'flex',
+                    gap: 1,
+                    fontSize: '0.9375rem',
+                  }}
                 >
                   <Box
                     component={Link}
@@ -297,7 +316,7 @@ function DialogHead({
                       whiteSpace: 'nowrap',
                       color: 'text.secondary',
                       textDecoration: 'none',
-                      borderRadius: '6px',
+                      borderRadius: radius(6),
                       '&:hover': { color: 'text.primary', textDecoration: 'underline' },
                       '&:focus-visible': {
                         outline: '2px solid',
@@ -318,7 +337,7 @@ function DialogHead({
                 title={title}
                 sx={{
                   minWidth: 0,
-                  fontSize: 15,
+                  fontSize: '0.9375rem',
                   fontWeight: 500,
                   lineHeight: 1.4,
                   whiteSpace: 'nowrap',
@@ -463,6 +482,11 @@ export function DialogView({
   // From `lg` the tools stand beside the dialog; below, an open one takes its place (И14).
   const theme = useTheme()
   const wide = useMediaQuery(theme.breakpoints.up('lg'))
+  // «Фон в чате» (docs/plan/109-appearance.md, §B.4 item 5): the card of the shell turns
+  // transparent while it holds this chat's marked root; everything of the chat is on a surface.
+  const wallpaper = useChatWallpaper()
+  // «Ответы агента» (plan 109, §A.6): on a card or as plain text; the platform's look outside UiProvider.
+  const agentBubble = useOptionalAppearance()?.tokens.chat.agentBubble ?? 'plain'
   // Said to a screen reader: the server took a new level, the file of the chat was saved.
   const [note, setNote] = useState('')
   /** The window of a scheduled task the cards of the feed open (Зп35); null — closed. */
@@ -664,6 +688,16 @@ export function DialogView({
     if (agentDocKey === '') return
     void queryClient.invalidateQueries({ queryKey: trpc.artifact.ofChat.queryKey({ taskId }) })
   }, [agentDocKey, queryClient, trpc, taskId])
+  // A change of the look the agent made in this chat (docs/plan/109-appearance.md, §C.5): the
+  // cabinet reads the account's look and the cards their changes again, and repaints at once.
+  const appearanceChangeKey = rows
+    .flatMap((row) => (row.type === 'feed.appearance_change' ? [row.changeId] : []))
+    .join(',')
+  useEffect(() => {
+    if (appearanceChangeKey === '') return
+    void queryClient.invalidateQueries({ queryKey: trpc.appearance.current.queryKey() })
+    void queryClient.invalidateQueries({ queryKey: trpc.appearance.changes.pathKey() })
+  }, [appearanceChangeKey, queryClient, trpc])
   const artifactItems = useMemo<ChatArtifactItem[]>(() => {
     const listed = chatArtifacts.data ?? []
     const items: ChatArtifactItem[] = listed.map((artifact) => ({
@@ -1526,6 +1560,7 @@ export function DialogView({
   return (
     <Box
       ref={root}
+      {...(wallpaper ? { [CHAT_WALLPAPER_ATTRIBUTE]: '' } : {})}
       sx={{
         flex: { xs: '1 0 auto', lg: '1 1 0' },
         minHeight: { lg: 0 },
@@ -1666,8 +1701,9 @@ export function DialogView({
             gap: { xs: 3, md: 4 },
             minWidth: 0,
             width: '100%',
-            // The feed and the field on one axis, a comfortable measure (owner's brief, 26.10.2026).
-            maxWidth: 780,
+            // The feed and the field on one axis, a comfortable measure (owner's brief, 26.10.2026);
+            // «Ширина ленты» of the look sets it (plan 109, §A.6).
+            maxWidth: CHAT_WIDTH,
             mx: 'auto',
             // Whatever of the feed takes the focus — a link of an answer, a button of a card —, or
             // is shown by the browser, keeps clear of what sticks over the feed: the head at the
@@ -1684,9 +1720,9 @@ export function DialogView({
               <Skeleton
                 variant="rounded"
                 height={64}
-                sx={{ borderRadius: '14px', width: '70%', justifySelf: 'end' }}
+                sx={{ borderRadius: radius(14), width: '70%', justifySelf: 'end' }}
               />
-              <Skeleton variant="rounded" height={120} sx={{ borderRadius: '14px' }} />
+              <Skeleton variant="rounded" height={120} sx={{ borderRadius: radius(14) }} />
             </Box>
           ) : (
             <FeedList
@@ -1697,53 +1733,65 @@ export function DialogView({
               filesOf={sentFilesOf}
               details={choiceMadeHere && (details || thinking)}
               activityOf={activityOf}
+              wallpaper={wallpaper}
+              agentBubble={agentBubble}
             />
           )}
           {head ? (
-            <LiveBlock
-              head={head}
-              steps={liveSteps(rows, head)}
-              stopping={stopping}
-              activity={
-                head.task.status === 'running' && head.task.turnNo > 0 ? (
-                  <TurnActivity
-                    key={`${head.task.id}:${head.task.turnNo}`}
-                    taskId={taskId}
-                    turn={head.task.turnNo}
-                    live
-                  />
-                ) : undefined
-              }
-              browser={
-                withBrowser
-                  ? {
-                      controlling: head.browser?.controller === 'user' && browserLive,
-                      onResume: resumeWork,
-                      busy,
-                    }
-                  : undefined
-              }
-            />
+            <WallpaperSurface on={wallpaper} sx={{ ...wallpaperPlateSx, alignSelf: 'flex-start' }}>
+              <LiveBlock
+                head={head}
+                steps={liveSteps(rows, head)}
+                stopping={stopping}
+                activity={
+                  head.task.status === 'running' && head.task.turnNo > 0 ? (
+                    <TurnActivity
+                      key={`${head.task.id}:${head.task.turnNo}`}
+                      taskId={taskId}
+                      turn={head.task.turnNo}
+                      live
+                    />
+                  ) : undefined
+                }
+                browser={
+                  withBrowser
+                    ? {
+                        controlling: head.browser?.controller === 'user' && browserLive,
+                        onResume: resumeWork,
+                        busy,
+                      }
+                    : undefined
+                }
+              />
+            </WallpaperSurface>
           ) : null}
           {head ? (
-            <QueueCards
-              taskId={taskId}
-              items={queued}
-              canInterrupt={
-                (head.task.status === 'preparing' || head.task.status === 'running') && !stopping
-              }
-              waiting={
-                !agentWorks &&
-                (head.task.status === 'awaiting_user' || head.task.status === 'awaiting_approval')
-              }
-              onSendAll={(text, files) => send(text, files)}
-              onChanged={refresh}
-            />
+            <WallpaperSurface on={wallpaper} sx={wallpaperCardSx}>
+              <QueueCards
+                taskId={taskId}
+                items={queued}
+                canInterrupt={
+                  (head.task.status === 'preparing' || head.task.status === 'running') && !stopping
+                }
+                waiting={
+                  !agentWorks &&
+                  (head.task.status === 'awaiting_user' || head.task.status === 'awaiting_approval')
+                }
+                onSendAll={(text, files) => send(text, files)}
+                onChanged={refresh}
+              />
+            </WallpaperSurface>
           ) : null}
           {state.failures > 0 ? (
             <Box
               role="status"
-              sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}
+              sx={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: 1.5,
+                ...(wallpaper ? wallpaperCardSx : {}),
+              }}
             >
               <Typography variant="body2" color="text.secondary">
                 {feedStateText.pollFailed}
@@ -1768,6 +1816,20 @@ export function DialogView({
               pb: { xs: 'max(12px, env(safe-area-inset-bottom))', sm: 2 },
               // The field stands on the page itself: what scrolls under it is hidden, never faded.
               bgcolor: 'var(--mui-palette-background-paper)',
+              // Over «Фон в чате» an opaque band from edge to edge of the chat, as the head: a
+              // layer under the field whose shadow reaches past the column, cut to the field's
+              // height. A shadow makes no overflow, and the field's own lists are not cut.
+              ...(wallpaper && {
+                '&::before': {
+                  content: '""',
+                  position: 'absolute',
+                  inset: 0,
+                  zIndex: -1,
+                  pointerEvents: 'none',
+                  boxShadow: '0 0 0 100vmax var(--mui-palette-background-paper)',
+                  clipPath: 'inset(0 -100vmax)',
+                },
+              }),
             }}
           >
             {/* Where the column beside the chat does not fit, the plan of the work stands over
@@ -1833,6 +1895,27 @@ export function DialogView({
           {nbsp(cancelText.body({ changes: false, onSite: false }))}
         </Typography>
       </ConfirmDialog>
+    </Box>
+  )
+}
+
+/**
+ * A part of the chat under the feed over «Фон в чате» (plan 109, §B.4 item 5, И3): on a surface of
+ * its own; as it was without the background. Shows nothing when what it holds shows nothing.
+ */
+function WallpaperSurface({
+  on,
+  sx,
+  children,
+}: {
+  on: boolean
+  sx: SxProps<Theme>
+  children: ReactNode
+}) {
+  if (!on) return <>{children}</>
+  return (
+    <Box data-feed-surface="" sx={sx}>
+      {children}
     </Box>
   )
 }

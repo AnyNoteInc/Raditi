@@ -16,6 +16,11 @@ vi.mock('@/server/speech', () => ({ recognizeSpeech: reached }))
 vi.mock('@/server/speech-runtime', () => ({ speechDependencies: {} }))
 vi.mock('@/server/skill-upload', () => ({ uploadSkill: reached }))
 vi.mock('@/server/skill-upload-runtime', () => ({ skillUploadDependencies: {} }))
+vi.mock('@/server/appearance-images', () => ({
+  uploadAppearanceImage: reached,
+  getAppearanceImage: reached,
+}))
+vi.mock('@/server/appearance-images-runtime', () => ({ appearanceImageDependencies: {} }))
 
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const
 type Handler = (request: Request, context: { params: Promise<{ id: string }> }) => Promise<Response>
@@ -26,6 +31,12 @@ const routes: [string, () => Promise<Record<string, unknown>>, string[]][] = [
   ['/api/profile/avatar', () => import('@/app/api/profile/avatar/route'), ['POST', 'DELETE']],
   ['/api/speech', () => import('@/app/api/speech/route'), ['POST']],
   ['/api/skills/upload', () => import('@/app/api/skills/upload/route'), ['POST']],
+  ['/api/appearance/images', () => import('@/app/api/appearance/images/route'), ['POST']],
+  [
+    '/api/appearance/images/1/1.webp',
+    () => import('@/app/api/appearance/images/[userId]/[file]/route'),
+    ['GET'],
+  ],
 ]
 
 beforeEach(() => {

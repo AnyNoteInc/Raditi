@@ -19,6 +19,7 @@ import { useId, useRef, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { AttachmentChips } from './attachment-chips'
 import { callErrorText } from './call-error'
@@ -62,7 +63,7 @@ export function PageDialog({
               borderLeft: 3,
               borderColor: 'divider',
               bgcolor: 'action.hover',
-              borderRadius: '0 8px 8px 0',
+              borderRadius: `0 ${radius(8)} ${radius(8)} 0`,
               whiteSpace: 'pre-wrap',
               overflowWrap: 'anywhere',
             }}
@@ -192,7 +193,7 @@ export function FileChooserDialog({
       <DialogTitle id={titleId}>{chooserWords.title}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         <Typography color="text.secondary">{chooserWords.note}</Typography>
-        <Typography component="h3" sx={{ fontSize: 15, fontWeight: 600 }}>
+        <Typography component="h3" sx={{ fontSize: '0.9375rem', fontWeight: 600 }}>
           {chooserWords.files}
         </Typography>
         {files.isPending ? (
@@ -224,7 +225,7 @@ export function FileChooserDialog({
                       gap: 1,
                       minHeight: 48,
                       px: 1,
-                      borderRadius: '10px',
+                      borderRadius: radius(10),
                       cursor: allowed ? 'pointer' : 'not-allowed',
                       color: allowed ? 'text.primary' : 'text.disabled',
                       '&:hover': { bgcolor: allowed ? 'action.hover' : undefined },
@@ -244,7 +245,7 @@ export function FileChooserDialog({
                       >
                         {file.name}
                       </Box>
-                      <Box component="span" sx={{ fontSize: 13, color: 'text.secondary' }}>
+                      <Box component="span" sx={{ fontSize: '0.8125rem', color: 'text.secondary' }}>
                         {chooserWords.meta(
                           attachmentTypeLabel(file.type),
                           attachmentSizeText(file.size),

@@ -37,11 +37,14 @@ export function ProjectArtifacts({ projectId }: { projectId: string }) {
       aria-label={projectArtifactsText.title}
       sx={{ display: 'grid', gap: 0.75 }}
     >
-      <Typography component="h3" sx={{ fontSize: 13.5, fontWeight: 600, color: 'text.secondary' }}>
+      <Typography
+        component="h3"
+        sx={{ fontSize: '0.84375rem', fontWeight: 600, color: 'text.secondary' }}
+      >
         {projectArtifactsText.title}
       </Typography>
       {rows.length === 0 ? (
-        <Typography sx={{ color: 'text.secondary', fontSize: 14 }}>
+        <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
           {projectArtifactsText.empty}
         </Typography>
       ) : (
@@ -61,7 +64,7 @@ export function ProjectArtifacts({ projectId }: { projectId: string }) {
                 underline="hover"
                 color="inherit"
                 sx={{
-                  fontSize: 14,
+                  fontSize: '0.875rem',
                   minWidth: 0,
                   overflow: 'hidden',
                   textOverflow: 'ellipsis',
@@ -75,7 +78,11 @@ export function ProjectArtifacts({ projectId }: { projectId: string }) {
         </Box>
       )}
       {rows.length > PROJECT_ARTIFACT_ROWS ? (
-        <Link component={NextLink} href={`/artifacts?project=${projectId}`} sx={{ fontSize: 13 }}>
+        <Link
+          component={NextLink}
+          href={`/artifacts?project=${projectId}`}
+          sx={{ fontSize: '0.8125rem' }}
+        >
           {projectArtifactsText.all(rows.length)}
         </Link>
       ) : null}

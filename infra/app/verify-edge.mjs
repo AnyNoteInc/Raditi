@@ -1337,7 +1337,7 @@ try {
     },
   )
   await check(
-    '25. a body within the edge limit reaches web, and so does a 5 MiB avatar upload',
+    '25. a body within the edge limit reaches web, and so do a 5 MiB avatar and a 10 MiB background upload',
     async () => {
       // No session and no captcha answer: each answer below is web's own.
       const signIn = await post(
@@ -1380,10 +1380,30 @@ try {
         assert.match(JSON.parse(avatar.body).message, /^Войдите в аккаунт/)
         assert.equal(avatar.headers['x-content-type-options'], 'nosniff')
       }
+      // A background picture of the cabinet (docs/plan/109-appearance.md, §E.8): up to 10 MiB.
+      const picture = Buffer.concat([
+        Buffer.from(
+          `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="photo.png"\r\nContent-Type: image/png\r\n\r\n`,
+        ),
+        Buffer.alloc(10 * 1024 * 1024, 0x61),
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+      ])
+      for (const chunked of [false, true]) {
+        const background = await post('/api/appearance/images', picture, {
+          chunked,
+          headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+        })
+        assert.equal(
+          background.status,
+          401,
+          `background upload, chunked: ${chunked}: ${background.status} ${background.body.slice(0, 80)}`,
+        )
+        assert.match(JSON.parse(background.body).message, /^Войдите в аккаунт/)
+      }
     },
   )
   await check(
-    '25b. a GET to the API and the avatar upload never take the buffered router',
+    '25b. a GET to the API and the avatar and background uploads never take the buffered router',
     async () => {
       // The buffer holds the whole answer back, and the task's SSE stream is a GET to the API.
       await edge(DOMAIN, '/api/health')
@@ -1404,6 +1424,7 @@ try {
       ]
       assert.deepEqual(routers('GET', '/api/health'), ['web@file'])
       assert.deepEqual(routers('POST', '/api/profile/avatar'), ['web@file'])
+      assert.deepEqual(routers('POST', '/api/appearance/images'), ['web@file'])
       assert.deepEqual(routers('POST', '/api/auth/sign-in/email'), ['web-api-body@file'])
     },
   )

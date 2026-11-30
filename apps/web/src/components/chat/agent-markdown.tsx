@@ -6,6 +6,8 @@ import { isValidElement, memo, useEffect, useMemo, useState, type ReactNode } fr
 import Markdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
+import { radius } from '@/lib/look'
+
 // The agent's words as the chat of ChatGPT or Claude draws them (owner's request of 26.10.2026):
 // its Markdown — paragraphs, emphasis, lists, code, tables, links — as React elements. Raw HTML of
 // the text is dropped, never parsed (`skipHtml`); an image is not loaded — its address is the
@@ -220,7 +222,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text }: { text: strin
   return (
     <Box
       sx={{
-        fontSize: 16,
+        fontSize: '1rem',
         lineHeight: 1.65,
         overflowWrap: 'anywhere',
         minWidth: 0,
@@ -234,17 +236,17 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text }: { text: strin
         '& code': {
           px: 0.5,
           py: '1px',
-          borderRadius: '6px',
+          borderRadius: radius(6),
           bgcolor: 'var(--mui-palette-action-hover)',
-          fontFamily: 'var(--raditi-font-mono, ui-monospace, monospace)',
+          fontFamily: 'var(--look-font-mono, ui-monospace, monospace)',
           fontSize: '0.9em',
         },
         '& pre': {
           p: 1.5,
-          borderRadius: '12px',
+          borderRadius: radius(12),
           overflowX: 'auto',
           bgcolor: 'var(--mui-palette-action-hover)',
-          fontSize: 14,
+          fontSize: '0.875rem',
           lineHeight: 1.55,
           ...TOKENS,
         },
@@ -256,7 +258,7 @@ export const AgentMarkdown = memo(function AgentMarkdown({ text }: { text: strin
           borderColor: 'divider',
           color: 'text.secondary',
         },
-        '& table': { borderCollapse: 'collapse', fontSize: 14 },
+        '& table': { borderCollapse: 'collapse', fontSize: '0.875rem' },
         '& th, & td': { border: 1, borderColor: 'divider', px: 1.25, py: 0.75, textAlign: 'left' },
         '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 2 },
       }}

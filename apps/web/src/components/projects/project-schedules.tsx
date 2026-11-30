@@ -37,6 +37,7 @@ import { ScheduleRow } from '@/components/scheduled/schedule-row'
 import { projectScheduleTexts, scheduleDialogTexts } from '@/components/scheduled/schedule-texts'
 import { useNow } from '@/components/scheduled/use-now'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import type { ProjectDetails } from './project-types'
 
@@ -94,7 +95,7 @@ export function ProjectSchedulesRow({
         <Typography
           id={titleId}
           component="h2"
-          sx={{ flex: '1 1 auto', fontSize: 15, fontWeight: 600 }}
+          sx={{ flex: '1 1 auto', fontSize: '0.9375rem', fontWeight: 600 }}
         >
           <ButtonBase
             aria-haspopup="dialog"
@@ -102,7 +103,7 @@ export function ProjectSchedulesRow({
             onClick={() => setListOpen(true)}
             sx={{
               font: 'inherit',
-              borderRadius: '6px',
+              borderRadius: radius(6),
               '&:hover': { textDecoration: 'underline' },
               '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
             }}
@@ -143,7 +144,7 @@ export function ProjectSchedulesRow({
       ) : list.isPending ? (
         <CircularProgress size={18} aria-label={projectScheduleTexts.loading} />
       ) : items.length === 0 ? (
-        <Typography sx={{ color: 'text.secondary', fontSize: 14 }}>
+        <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
           {projectScheduleTexts.empty}
         </Typography>
       ) : (
@@ -155,7 +156,7 @@ export function ProjectSchedulesRow({
             <Typography
               key={item.id}
               component="li"
-              sx={{ fontSize: 14, color: 'text.secondary', overflowWrap: 'anywhere' }}
+              sx={{ fontSize: '0.875rem', color: 'text.secondary', overflowWrap: 'anywhere' }}
             >
               <Link
                 component={NextLink}
@@ -169,7 +170,7 @@ export function ProjectSchedulesRow({
             </Typography>
           ))}
           {items.length > LINES ? (
-            <Typography component="li" sx={{ fontSize: 14, color: 'text.secondary' }}>
+            <Typography component="li" sx={{ fontSize: '0.875rem', color: 'text.secondary' }}>
               {projectScheduleTexts.more(items.length - LINES)}
             </Typography>
           ) : null}
@@ -248,7 +249,7 @@ export function ProjectSchedulesDialog({
             m: { sm: 2 },
             border: { sm: 1 },
             borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: '14px' },
+            borderRadius: { xs: 0, sm: radius(14) },
           },
         },
       }}
@@ -258,7 +259,7 @@ export function ProjectSchedulesDialog({
           <Typography
             id={titleId}
             component="h2"
-            sx={{ flex: '1 1 auto', fontSize: 20, fontWeight: 600 }}
+            sx={{ flex: '1 1 auto', fontSize: '1.25rem', fontWeight: 600 }}
           >
             {projectScheduleTexts.title}
           </Typography>
@@ -275,7 +276,7 @@ export function ProjectSchedulesDialog({
             <AppIcon name="close" size={20} />
           </IconButton>
         </Box>
-        <Typography sx={{ color: 'text.secondary', fontSize: 14 }}>
+        <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
           {projectScheduleTexts.lead}
         </Typography>
         {project.archived ? <Alert severity="info">{projectScheduleTexts.archived}</Alert> : null}
@@ -286,7 +287,7 @@ export function ProjectSchedulesDialog({
         ) : list.isError ? (
           <Alert severity="error">{projectScheduleTexts.failed}</Alert>
         ) : items.length === 0 ? (
-          <Typography sx={{ fontSize: 15 }}>{projectScheduleTexts.none}</Typography>
+          <Typography sx={{ fontSize: '0.9375rem' }}>{projectScheduleTexts.none}</Typography>
         ) : (
           <Box
             component="ul"
@@ -297,7 +298,7 @@ export function ProjectSchedulesDialog({
               p: 0,
               border: 1,
               borderColor: 'divider',
-              borderRadius: '14px',
+              borderRadius: radius(14),
               overflow: 'hidden',
             }}
           >
@@ -313,7 +314,7 @@ export function ProjectSchedulesDialog({
             ))}
           </Box>
         )}
-        <Typography sx={{ color: 'text.secondary', fontSize: 14 }}>
+        <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
           {`${projectScheduleTexts.allIn} `}
           <Link component={NextLink} href="/scheduled">
             {projectScheduleTexts.allLink}

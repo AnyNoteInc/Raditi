@@ -4,6 +4,8 @@ import Box from '@mui/material/Box'
 import { ARTIFACT_EDIT_SANDBOX } from '@repo/domain/artifacts'
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 
+import { radius } from '@/lib/look'
+
 // The edit frame of a screen (docs/plan/88-artifacts.md, Ар9, Ар29; spike 1): the copy of the
 // screen the server stamped with ids, on the cabinet's own origin, `sandbox="allow-same-origin"`
 // without scripts and `script-src 'none'` — nothing of the artifact runs. The cabinet never relies
@@ -336,7 +338,7 @@ export function EditFrame({
             height: outline.h * scale + 4,
             border: 2,
             borderColor: 'primary.main',
-            borderRadius: '4px',
+            borderRadius: radius(4),
             pointerEvents: 'none',
           }}
         />

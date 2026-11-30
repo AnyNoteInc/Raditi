@@ -22,6 +22,7 @@ import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import type { ArtifactBodyProps } from '../artifact-body-props'
 import {
@@ -311,7 +312,7 @@ export function ArtifactFrame({
         alignItems: 'center',
         px: 1.5,
         py: 1,
-        borderRadius: '10px',
+        borderRadius: radius(10),
         bgcolor: 'action.hover',
       }}
     >
@@ -405,7 +406,7 @@ export function ArtifactFrame({
           ref={area}
           sx={{
             minWidth: 0,
-            borderRadius: '12px',
+            borderRadius: radius(12),
             p: bare ? { xs: 1, md: 3 } : { xs: 0.5, sm: 1 },
             bgcolor: 'action.hover',
           }}
@@ -453,7 +454,7 @@ export function ArtifactFrame({
           aria-label={frameTexts.settings}
           sx={{
             flex: place === 'pane' ? '1 1 100%' : { xs: '1 1 100%', md: '0 0 300px' },
-            borderRadius: '12px',
+            borderRadius: radius(12),
             border: 1,
             borderColor: 'divider',
             p: 2,

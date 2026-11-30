@@ -14,6 +14,8 @@ import type { MemoryAuthor, MemoryStatus } from './schemas.ts'
 
 const letter = String.raw`\p{L}`
 const word = (body: string) => new RegExp(`(?<![${letter}])(?:${body})(?![${letter}])`, 'iu')
+/** A pattern whose ends are word ends: no letter before or after it (plan 109 reuses it). */
+export { word as letterBoundedWord }
 
 /** «запомни», «запомните», «прошу запомнить», «запиши в память», «сохраните в памяти», «remember». */
 const asks = [

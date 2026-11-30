@@ -16,6 +16,7 @@ import { formatMoscowDay } from '@/lib/moscow-date'
 import { nbsp } from '@/lib/nbsp'
 import { plural } from '@/lib/plural'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import type { BillingUsage } from './billing-types'
 import { canBuyPack } from './pack-dialog'
@@ -293,7 +294,7 @@ export function CreditRing({ placement }: { placement: 'sidebar' | 'toolbar' }) 
   const subscription = data.subscription
   const sidebar = placement === 'sidebar'
   // The pressing area of 44px in the window too (DESIGN.md).
-  const row = { minHeight: 44, px: 1.5, borderRadius: '10px' } as const
+  const row = { minHeight: 44, px: 1.5, borderRadius: radius(10) } as const
   return (
     <>
       <ButtonBase
@@ -306,7 +307,7 @@ export function CreditRing({ placement }: { placement: 'sidebar' | 'toolbar' }) 
         sx={{
           width: 44,
           height: 44,
-          borderRadius: '12px',
+          borderRadius: radius(12),
           bgcolor: open ? 'action.selected' : 'transparent',
           '&:hover': { bgcolor: 'action.hover' },
           '&.Mui-focusVisible': {
@@ -338,7 +339,7 @@ export function CreditRing({ placement }: { placement: 'sidebar' | 'toolbar' }) 
             sx: {
               width: 300,
               maxWidth: 'calc(100vw - 24px)',
-              borderRadius: '16px',
+              borderRadius: radius(16),
               p: 0.75,
               ml: sidebar ? 1 : 0,
             },
@@ -349,7 +350,7 @@ export function CreditRing({ placement }: { placement: 'sidebar' | 'toolbar' }) 
           id={titleId}
           component="h2"
           color="text.secondary"
-          sx={{ px: 1.5, pt: 1, pb: 1, fontSize: 13 }}
+          sx={{ px: 1.5, pt: 1, pb: 1, fontSize: '0.8125rem' }}
         >
           {nbsp(
             subscription === null
@@ -371,7 +372,7 @@ export function CreditRing({ placement }: { placement: 'sidebar' | 'toolbar' }) 
             gap: '8px 16px',
             borderTop: 1,
             borderColor: 'divider',
-            fontSize: 14,
+            fontSize: '0.875rem',
           }}
         >
           {creditRows(data).map((line) => (
@@ -420,7 +421,7 @@ export function CreditRing({ placement }: { placement: 'sidebar' | 'toolbar' }) 
               justifyContent: 'space-between',
               color: 'text.primary',
               textDecoration: 'none',
-              fontSize: 14,
+              fontSize: '0.875rem',
               '&:hover': { bgcolor: 'action.hover' },
             }}
           >

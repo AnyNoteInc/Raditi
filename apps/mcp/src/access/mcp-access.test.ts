@@ -72,6 +72,7 @@ describe('MCP token access', () => {
       ...base,
       requirements: { repository: false, browser: false },
       memory: null,
+      appearance: null,
       repository: null,
       builtinMcp: ['mail'],
       unattended: false,
@@ -90,6 +91,7 @@ describe('MCP token access', () => {
       ...base,
       requirements: { repository: false, browser: true },
       memory: null,
+      appearance: null,
       repository: null,
       builtinMcp: ['mail'],
       unattended: false,
@@ -142,6 +144,46 @@ describe('MCP token access', () => {
       $queryRaw.mockResolvedValueOnce([memoryRow(off)])
       expect((await store.authenticate(token))?.memory, JSON.stringify(off)).toBeNull()
     }
+  })
+
+  it("carries the look of the author's cabinet and whether the agent may change it, apart from the memory (plan 109, §C.1)", async () => {
+    const base = scope()
+    const userId = randomUUID()
+    const authored = (extra: Record<string, unknown>) => ({
+      ...row(base),
+      authorId: userId,
+      agentMemory: false,
+      projectId: null,
+      projectGone: false,
+      appearanceAgent: true,
+      ...extra,
+    })
+    const $queryRaw = vi.fn()
+    const store = new PostgresMcpAccess(dbOf($queryRaw))
+    // The memory off does not turn the look off: the look is of the author, not of the memory.
+    $queryRaw.mockResolvedValueOnce([authored({})])
+    const access = await store.authenticate(token)
+    expect(access?.appearance).toEqual({ userId, agentMayChange: true })
+    expect(access?.memory).toBeNull()
+    $queryRaw.mockResolvedValueOnce([authored({ appearanceAgent: false })])
+    expect((await store.authenticate(token))?.appearance).toEqual({
+      userId,
+      agentMayChange: false,
+    })
+    // No author — no look to change.
+    $queryRaw.mockResolvedValueOnce([authored({ authorId: null })])
+    expect((await store.authenticate(token))?.appearance).toBeNull()
+    // The query reads the switch of the author, true while there is no row.
+    const sql = ($queryRaw.mock.calls[0]![0] as string[]).join('$').replace(/\s+/g, ' ')
+    expect(sql).toContain('LEFT JOIN user_appearance ua ON ua.user_id = t.created_by_id')
+    expect(sql).toContain('COALESCE(ua.agent_may_change, true) AS "appearanceAgent"')
+    expect(
+      mcpTurnAccessSchema.safeParse({
+        ...base,
+        requirements: { repository: false, browser: false },
+        appearance: { userId: 'someone', agentMayChange: true },
+      }).success,
+    ).toBe(false)
   })
 
   it('carries the repository the plan of the turn names, and nothing of a broken one (plan 84, 84.19)', async () => {

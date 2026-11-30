@@ -26,6 +26,7 @@ import {
   feedDocText,
   feedPageChangeText,
   feedMemoryChangeText,
+  feedAppearanceChangeText,
   feedMemoryLeftText,
   feedRepoChangesText,
   feedRepoLeftText,
@@ -338,6 +339,9 @@ function rowBlock(row: FeedItem, withSite: boolean, h: Heading = heading): strin
       return block([h(feedExportText.agent, row.at), `✉️ ${feedMailSentText(row)}`])
     case 'feed.mail_left':
       return block([h(feedExportText.agent, row.at), feedMailLeftText(row)])
+    // A change of the cabinet's look (plan 109, §C.4): words of the platform only.
+    case 'feed.appearance_change':
+      return block([h(feedExportText.agent, row.at), feedAppearanceChangeText(row)])
     case 'feed.rewind':
       return feedRewindText(row)
     case 'feed.redo':

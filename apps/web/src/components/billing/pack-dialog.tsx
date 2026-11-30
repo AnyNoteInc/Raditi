@@ -63,7 +63,7 @@ export function PackDialog({
       <Box sx={{ borderBottom: 1, borderColor: 'divider' }}>
         <DetailRows mt={2.5}>
           <DetailRow label="К оплате сегодня">
-            <Box component="span" sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3 }}>
+            <Box component="span" sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3 }}>
               {formatRubles(pack.price)}&nbsp;₽
             </Box>
           </DetailRow>

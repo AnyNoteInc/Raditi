@@ -2,7 +2,7 @@
 
 import Box from '@mui/material/Box'
 
-import { fontFamilies } from '../theme/tokens.ts'
+import { FONT_STACKS } from '../theme/font-stacks.ts'
 import { AnimatedBrandSymbol } from './animated-brand-symbol.tsx'
 
 export type BrandMarkProps = {
@@ -33,7 +33,8 @@ export function BrandMark({ size = 32, withWordmark = true }: BrandMarkProps) {
           component="span"
           aria-hidden="true"
           sx={{
-            fontFamily: fontFamilies.heading,
+            // The Raditi sign keeps its own face under any appearance (plan 109, §A.11).
+            fontFamily: FONT_STACKS.unbounded,
             fontWeight: 700,
             fontSize: `${Math.round(size * 0.5625)}px`,
             letterSpacing: '-0.02em',

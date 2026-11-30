@@ -331,6 +331,34 @@ const samples: Record<FeedEventType, Record<string, unknown>[]> = {
     },
   ],
   'feed.memory_left': [{ v: 1, action: 'save', reason: 'secret' }],
+  'feed.appearance_change': [
+    {
+      v: 1,
+      changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de1',
+      outcome: 'applied',
+      areas: ['colors', 'background'],
+      preset: null,
+      scheme: null,
+      background: { kind: 'motion', preset: 'aurora' },
+      swatches: {
+        light: ['#fff8ec', '#fffcf5', '#2fd4a3', '#241710'],
+        dark: ['#241710', '#352217', '#2fd4a3', '#fff1de'],
+      },
+      adjusted: 0,
+    },
+    {
+      v: 1,
+      changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de1',
+      outcome: 'left',
+      reason: 'failed',
+      areas: [],
+      preset: null,
+      scheme: null,
+      background: null,
+      swatches: null,
+      adjusted: 0,
+    },
+  ],
   'feed.repo_changes': [
     {
       v: 1,
@@ -527,6 +555,7 @@ describe('feed vocabulary', () => {
       'feed.vk_action',
       'feed.mail_sent',
       'feed.mail_left',
+      'feed.appearance_change',
       'feed.facts',
     ])
     expect(Object.keys(feedPayloadSchemas)).toEqual([...feedEventTypes])
@@ -1520,6 +1549,20 @@ describe('reading stored rows', () => {
         },
       ],
       'feed.memory_left': [{ v: 1, action: 'save' }],
+      'feed.appearance_change': [
+        { v: 1, changeId: 'нет', outcome: 'applied', areas: [], adjusted: 0 },
+        {
+          v: 1,
+          changeId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7de1',
+          outcome: 'applied',
+          preset: null,
+          scheme: null,
+          background: null,
+          swatches: null,
+          adjusted: 0,
+          areas: 'colors',
+        },
+      ],
       'feed.repo_changes': [{ v: 1, branch: 'b', headSha: 'нет', files: 1 }],
       'feed.repo_left': [{ v: 1 }],
       'feed.repo_proposal': [{ v: 1, reservedId: 'нет', title: 'а' }],

@@ -5,6 +5,7 @@ import IconButton from '@mui/material/IconButton'
 import InputBase from '@mui/material/InputBase'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { listText } from './chat-texts'
 
@@ -33,7 +34,7 @@ export function ChatSearchField({
         minHeight: 44,
         pl: 1.25,
         pr: 0.5,
-        borderRadius: '10px',
+        borderRadius: radius(10),
         bgcolor: 'action.hover',
         color: 'text.secondary',
         '&:focus-within': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
@@ -48,7 +49,7 @@ export function ChatSearchField({
         inputProps={{ 'aria-label': label, type: 'search' }}
         sx={{
           flex: 1,
-          fontSize: 14,
+          fontSize: '0.875rem',
           color: 'text.primary',
           '& input::-webkit-search-cancel-button, & input::-webkit-search-decoration': {
             WebkitAppearance: 'none',

@@ -19,6 +19,7 @@ import { useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { documentSx, SectionText } from './artifact-document-text'
 import { formatDateTime } from './artifact-texts'
@@ -158,7 +159,7 @@ function ArtifactHistory({
         }}
       >
         <Box sx={{ display: 'flex', alignItems: 'center', px: 2, pt: 1.5 }}>
-          <Typography component="h2" sx={{ fontSize: 18, fontWeight: 650, flex: 1 }}>
+          <Typography component="h2" sx={{ fontSize: '1.125rem', fontWeight: 650, flex: 1 }}>
             {historyTexts.title}
           </Typography>
           <IconButton aria-label={historyTexts.close} onClick={onClose}>
@@ -191,19 +192,21 @@ function ArtifactHistory({
                     display: 'block',
                     px: 1.25,
                     py: 1,
-                    borderRadius: '10px',
+                    borderRadius: radius(10),
                     bgcolor: row.no === chosen ? 'action.selected' : 'transparent',
                     '&:hover': { bgcolor: 'action.hover' },
                   }}
                 >
-                  <Typography sx={{ fontWeight: 600, fontSize: 14 }}>
+                  <Typography sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
                     {historyTexts.version(row.no)}
                     <Box component="span" sx={{ fontWeight: 400, color: 'text.secondary' }}>
                       {' · '}
                       {row.current ? historyTexts.now : formatDateTime(row.createdAt)}
                     </Box>
                   </Typography>
-                  {row.label && <Typography sx={{ fontSize: 14 }}>«{row.label}»</Typography>}
+                  {row.label && (
+                    <Typography sx={{ fontSize: '0.875rem' }}>«{row.label}»</Typography>
+                  )}
                   <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                     {authorOf(row)}
                   </Typography>
@@ -230,7 +233,7 @@ function ArtifactHistory({
                             {block.heading && (
                               <Typography sx={{ fontWeight: 650 }}>{block.heading}</Typography>
                             )}
-                            <Box sx={{ ...documentSx, fontSize: 14 }}>
+                            <Box sx={{ ...documentSx, fontSize: '0.875rem' }}>
                               <SectionText text={block.content ?? ''} />
                             </Box>
                           </Box>

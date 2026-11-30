@@ -26,6 +26,7 @@ import { useRememberedEffort } from './chat-effort'
 import { useGreeting } from './chat-greeting'
 import { riseIn } from './chat-motion'
 import { composerText, taskWayText } from './chat-texts'
+import { CHAT_WIDTH } from './chat-width'
 import { isPageCommand, useClientCommands } from './client-commands'
 import { Composer } from './composer'
 import { EffortMenu, type EffortMenuHandle } from './effort-menu'
@@ -123,7 +124,7 @@ export function NewChat({
       sx={{
         flex: '1 0 auto',
         width: '100%',
-        maxWidth: 780,
+        maxWidth: CHAT_WIDTH,
         mx: 'auto',
         display: 'flex',
         flexDirection: 'column',
@@ -139,7 +140,7 @@ export function NewChat({
         <Typography
           component={beside ? 'h2' : 'h1'}
           sx={{
-            fontSize: { xs: 24, sm: 28 },
+            fontSize: { xs: '1.5rem', sm: '1.75rem' },
             fontWeight: 500,
             letterSpacing: '-0.01em',
             lineHeight: 1.25,
@@ -153,7 +154,7 @@ export function NewChat({
               : projectPickerText.heading(project.name)}
         </Typography>
         {project?.goal ? (
-          <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: 15 }}>
+          <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: '0.9375rem' }}>
             {project.goal}
           </Typography>
         ) : null}

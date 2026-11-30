@@ -2,6 +2,7 @@ import Box from '@mui/material/Box'
 import Link from 'next/link'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { scheduledTaskHref } from './chat-address'
 import { scheduleChatText } from './chat-texts'
@@ -45,7 +46,7 @@ export function ScheduleMark({
     gap: 0.75,
     maxWidth: '100%',
     minWidth: 0,
-    fontSize: 13,
+    fontSize: '0.8125rem',
     lineHeight: 1.4,
     color: 'text.secondary',
   } as const
@@ -74,7 +75,7 @@ export function ScheduleMark({
         ...common,
         whiteSpace: 'nowrap',
         textDecoration: 'none',
-        borderRadius: '6px',
+        borderRadius: radius(6),
         '&:hover': { color: 'text.primary', textDecoration: 'underline' },
         '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
       }}

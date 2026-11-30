@@ -40,6 +40,7 @@ import {
 import { AppIcon } from '@/components/application/app-icon'
 import { DictationButton, withDictatedWords } from '@/components/chat/dictation-button'
 import { useTRPC, useTRPCClient } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import {
   artifactAccessLost,
@@ -378,7 +379,7 @@ export function ArtifactComments({
             px: { xs: 1.5, sm: 2 },
             py: 1.5,
             mb: 2,
-            borderRadius: '14px',
+            borderRadius: radius(14),
             bgcolor: 'action.hover',
           }}
         >

@@ -45,9 +45,12 @@ import Button from '@mui/material/Button'
 import MuiLink from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
 import { BrandProgress } from '@repo/ui/brand-progress'
+import { LockedSurface } from '@repo/ui/components'
 import Link from 'next/link'
 import {
+  createContext,
   memo,
+  use,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -60,6 +63,7 @@ import {
 import { ArtifactTurnUndo } from '@/components/artifacts/artifact-turn-undo'
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
 import { nbsp } from '@/lib/nbsp'
+import { motionMs, radius } from '@/lib/look'
 
 import { AgentMarkdown } from './agent-markdown'
 import { SentFiles, type SentFile } from './attachment-chips'
@@ -79,6 +83,7 @@ import { feedEntries, type FeedEntry, type QuestionRow, type StepRow } from './f
 import { CopyButton } from './copy-button'
 import { FeedDocuments } from './feed-document'
 import { workingPhraseOf } from './working-phrases'
+import { AppearanceChangeIds, appearanceChangeIdsOf, FeedAppearanceChange } from './feed-appearance'
 import { FeedArtifact } from './feed-artifact'
 import { DocRevisions, docRevisionsOf, FeedDoc } from './feed-doc'
 import { FeedFile } from './feed-file'
@@ -146,12 +151,77 @@ export interface FeedActions {
 
 const PLANS_PATH = '/settings/plans'
 
+/**
+ * «Фон в чате» (docs/plan/109-appearance.md, §B.4 item 5, И3): the rows lie on the background of
+ * the look, each on a surface of its own — no text of the chat stands on the layer itself.
+ */
+const FeedWallpaper = createContext(false)
+
+/** A row of the feed on the background: the surface of the cards, rounded. */
+export const wallpaperCardSx = {
+  bgcolor: 'background.paper',
+  borderRadius: radius(18),
+  px: { xs: 2, md: 2.5 },
+  py: { xs: 1.75, md: 2 },
+  // A row that shows nothing leaves no empty surface.
+  '&:empty': { display: 'none' },
+} as const
+
+/** A quiet line on the background — a press, «Агент работал…», «Работает…»: a plate as wide as it. */
+export const wallpaperPlateSx = {
+  bgcolor: 'background.paper',
+  borderRadius: radius(14),
+  px: 1.5,
+  py: 0.5,
+  maxWidth: '100%',
+  '&:empty': { display: 'none' },
+} as const
+
+/**
+ * The surface a row of the feed takes over the background: `card` — the agent's answers (its
+ * `agentBubble` is `card` whatever the look says) and every card; `plate` — a quiet line at the
+ * left; `own` — the client's words and presses, which draw their opaque bubble or plate themselves.
+ */
+export function wallpaperSurfaceOf(entry: FeedEntry): 'card' | 'plate' | 'own' {
+  if (entry.kind === 'worked') return 'plate'
+  if (entry.kind === 'row' && entry.row.type === 'feed.request') return 'own'
+  return 'card'
+}
+
+/**
+ * The surface of a row without «Фон в чате»: «Ответы агента» → «Карточкой» (`chat.agentBubble`,
+ * plan 109, §A.6) puts the agent's answers on a card; every other row stays as it was.
+ */
+export function plainSurfaceOf(
+  entry: FeedEntry,
+  agentBubble: 'plain' | 'card',
+): 'card' | undefined {
+  return agentBubble === 'card' && entry.kind === 'row' && entry.row.type === 'feed.result'
+    ? 'card'
+    : undefined
+}
+
+const surfaceOf = (entry: FeedEntry, wallpaper: boolean, agentBubble: 'plain' | 'card') =>
+  wallpaper ? wallpaperSurfaceOf(entry) : plainSurfaceOf(entry, agentBubble)
+
+const surfaceSx = (surface: 'card' | 'plate' | 'own' | undefined) => {
+  switch (surface) {
+    case 'card':
+      return wallpaperCardSx
+    case 'plate':
+      return { ...wallpaperPlateSx, alignSelf: 'flex-start' }
+    case 'own':
+    case undefined:
+      return {}
+  }
+}
+
 function Paragraph({ children }: { children: ReactNode }) {
   return (
     <Typography
       sx={{
         m: 0,
-        fontSize: 16,
+        fontSize: '1rem',
         whiteSpace: 'pre-wrap',
         overflowWrap: 'anywhere',
         lineHeight: 1.65,
@@ -168,15 +238,19 @@ function AgentMessage({
   children,
   actions,
   copy,
+  locked = false,
 }: {
   title: string
   children?: ReactNode
   actions?: ReactNode
   /** The words «Скопировать текст» copies (owner's request of 14.11.2026). */
   copy?: string
+  /** In the platform's look under any appearance (plan 109, §E.4): what asks for a confirmation. */
+  locked?: boolean
 }) {
+  const Root = locked ? LockedSurface : Box
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }}>
+    <Root sx={{ display: 'flex', flexDirection: 'column', gap: 1.5, minWidth: 0 }}>
       {/* Read by a screen reader, not shown: the answer of the agent stands as plain text. */}
       <Typography component="h2" sx={offScreen}>
         {title}
@@ -191,7 +265,7 @@ function AgentMessage({
           <CopyButton text={copy} />
         </Box>
       ) : null}
-    </Box>
+    </Root>
   )
 }
 
@@ -202,22 +276,26 @@ function Card({
   tone = 'text.primary',
   children,
   actions,
+  locked = false,
 }: {
   icon: AppIconName
   title: string
   tone?: 'text.primary' | 'error.main' | 'primary.main'
   children?: ReactNode
   actions?: ReactNode
+  /** In the platform's look under any appearance (plan 109, §E.4): credits and confirmations. */
+  locked?: boolean
 }) {
+  const Root = locked ? LockedSurface : Box
   return (
-    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0 }}>
+    <Root sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0 }}>
       <Typography
         component="h2"
         sx={{
           display: 'flex',
           alignItems: 'center',
           gap: 1,
-          fontSize: 16,
+          fontSize: '1rem',
           lineHeight: 1.5,
           fontWeight: 600,
           color: tone,
@@ -230,9 +308,20 @@ function Card({
       {actions ? (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, mt: 0.5 }}>{actions}</Box>
       ) : null}
-    </Box>
+    </Root>
   )
 }
+
+/**
+ * The fill of the client's own words: the theme's bubble roles (plan 109, §A.6). In the platform's
+ * look the selection tint over the surface, the text colour and no border. The border is an inset
+ * shadow, so a bubble with one keeps its size.
+ */
+const userBubbleSx = {
+  bgcolor: 'var(--mui-palette-brand-bubble)',
+  color: 'var(--mui-palette-brand-onBubble)',
+  boxShadow: 'inset 0 0 0 1px var(--mui-palette-brand-bubbleBorder)',
+} as const
 
 /** The client's own words on the right, as wide as they are, with the files they sent. */
 function Bubble({
@@ -273,6 +362,7 @@ function EditableBubble({
 }) {
   const [draft, setDraft] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
+  const wallpaper = use(FeedWallpaper)
   if (draft === null)
     return <BubbleView text={text} at={at} now={now} files={files} onEdit={() => setDraft(text)} />
   const changed = draft.trim() !== '' && draft.trim() !== text.trim()
@@ -293,8 +383,9 @@ function EditableBubble({
         gap: 1,
         px: 2.5,
         py: 1.25,
-        borderRadius: '24px',
-        bgcolor: 'var(--mui-palette-action-selected)',
+        borderRadius: radius(24),
+        ...userBubbleSx,
+        ...(wallpaper ? opaqueBubbleSx : {}),
       }}
     >
       <Box
@@ -314,9 +405,9 @@ function EditableBubble({
         }}
         sx={{
           font: 'inherit',
-          fontSize: 16,
+          fontSize: '1rem',
           lineHeight: 1.65,
-          color: 'text.primary',
+          color: 'inherit',
           bgcolor: 'transparent',
           border: 0,
           outline: 'none',
@@ -352,6 +443,16 @@ function EditableBubble({
   )
 }
 
+/**
+ * The bubble over the background (§B.4 item 5): the platform's bubble is a tint of the surface,
+ * so it is laid over the surface itself — never the layer.
+ */
+const opaqueBubbleSx = {
+  bgcolor: 'background.paper',
+  backgroundImage:
+    'linear-gradient(var(--mui-palette-brand-bubble), var(--mui-palette-brand-bubble))',
+} as const
+
 function BubbleView({
   text,
   at,
@@ -365,6 +466,7 @@ function BubbleView({
   files: readonly SentFile[]
   onEdit?: () => void
 }) {
+  const wallpaper = use(FeedWallpaper)
   return (
     <Box
       sx={{
@@ -383,21 +485,30 @@ function BubbleView({
           maxWidth: '100%',
           px: 2.5,
           py: 1.25,
-          borderRadius: '24px',
-          bgcolor: 'var(--mui-palette-action-selected)',
-          color: 'text.primary',
+          borderRadius: radius(24),
+          ...userBubbleSx,
+          ...(wallpaper ? opaqueBubbleSx : {}),
         }}
       >
         <ClampedWords text={text} />
       </Box>
       {/* Its buttons are 44 px for a finger: the row moves up by the half of what they grew. */}
-      <Box sx={{ display: 'flex', alignItems: 'center', gap: 0.5, mt: -1 }}>
+      <Box
+        data-feed-plate={wallpaper ? '' : undefined}
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 0.5,
+          mt: -1,
+          ...(wallpaper ? { ...wallpaperPlateSx, py: 0, mt: 0 } : {}),
+        }}
+      >
         <Typography
           component="time"
           dateTime={at}
           variant="caption"
           color="text.secondary"
-          sx={{ fontSize: 12, mr: 0.5 }}
+          sx={{ fontSize: '0.75rem', mr: 0.5 }}
         >
           {feedTime(new Date(at), now)}
         </Typography>
@@ -407,7 +518,7 @@ function BubbleView({
             size="small"
             onClick={onEdit}
             startIcon={<AppIcon name="pencil" size={16} />}
-            sx={{ minHeight: 44, color: 'text.secondary', fontSize: 13 }}
+            sx={{ minHeight: 44, color: 'text.secondary', fontSize: '0.8125rem' }}
           >
             {messageEditText.edit}
           </Button>
@@ -450,7 +561,7 @@ function ClampedWords({ text }: { text: string }) {
         data-message-words=""
         sx={{
           m: 0,
-          fontSize: 16,
+          fontSize: '1rem',
           whiteSpace: 'pre-wrap',
           overflowWrap: 'anywhere',
           lineHeight: 1.65,
@@ -479,7 +590,7 @@ function ClampedWords({ text }: { text: string }) {
               <AppIcon name="down" size={16} />
             </Box>
           }
-          sx={{ minHeight: 44, ml: -1, mb: -1, color: 'text.secondary', fontSize: 13 }}
+          sx={{ minHeight: 44, ml: -1, mb: -1, color: 'text.secondary', fontSize: '0.8125rem' }}
         >
           {open ? messageClampText.less : messageClampText.more}
         </Button>
@@ -490,16 +601,19 @@ function ClampedWords({ text }: { text: string }) {
 
 /** A press of the client — a command, «Продолжить», a decision: a quiet line on the right. */
 function Press({ text, icon = 'slash' }: { text: string; icon?: AppIconName }) {
+  const wallpaper = use(FeedWallpaper)
   return (
     <Typography
+      data-feed-plate={wallpaper ? '' : undefined}
       sx={{
+        ...(wallpaper ? wallpaperPlateSx : {}),
         alignSelf: 'flex-end',
         display: 'inline-flex',
         alignItems: 'center',
         gap: 0.75,
         maxWidth: '80%',
         color: 'text.secondary',
-        fontSize: 14,
+        fontSize: '0.875rem',
         textAlign: 'right',
       }}
     >
@@ -546,7 +660,7 @@ function Disclosure({
       }}
       sx={{
         color: 'text.secondary',
-        fontSize: 14,
+        fontSize: '0.875rem',
         '& > summary': {
           display: 'inline-flex',
           alignItems: 'center',
@@ -554,7 +668,7 @@ function Disclosure({
           minHeight: 44,
           cursor: 'pointer',
           listStyle: 'none',
-          borderRadius: '8px',
+          borderRadius: radius(8),
         },
         '& > summary::-webkit-details-marker': { display: 'none' },
         '& > summary:hover': { color: 'text.primary' },
@@ -671,6 +785,7 @@ function QuestionCard({
         title={taskStatusLabel.awaiting_user}
         tone={open ? 'primary.main' : 'text.primary'}
         actions={open ? ceilingButtons(row, actions) : undefined}
+        locked
       >
         <Paragraph>{nbsp(feedCeilingText(row))}</Paragraph>
       </Card>
@@ -797,7 +912,10 @@ function SiteObjects({ objects, heading }: { objects: readonly ShownObject[]; he
   } as const
   return (
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
-      <Typography component="h3" sx={{ fontSize: 14, fontWeight: 600, color: 'text.secondary' }}>
+      <Typography
+        component="h3"
+        sx={{ fontSize: '0.875rem', fontWeight: 600, color: 'text.secondary' }}
+      >
         {heading}
       </Typography>
       <Box component="ul" sx={{ m: 0, p: 0, listStyle: 'none', display: 'grid', gap: 1 }}>
@@ -857,7 +975,7 @@ function LegacyRowView({ row }: { row: LegacyRow }) {
       <Typography
         component="h2"
         sx={{
-          fontSize: 14,
+          fontSize: '0.875rem',
           fontWeight: 600,
           lineHeight: 1.5,
           color: failed ? 'error.main' : 'text.secondary',
@@ -954,6 +1072,7 @@ const RowView = memo(function RowView({
           title={
             approval ? feedCardTitle.approval : open ? feedCardTitle.answer : feedCardTitle.result
           }
+          locked={approval}
         >
           <AgentMarkdown text={row.message} />
           <Sentences
@@ -1078,6 +1197,10 @@ const RowView = memo(function RowView({
       return <FeedMemoryChange entryId={row.entryId} action={row.action} text={row.text} />
     case 'feed.memory_left':
       return <Note text={feedMemoryLeftText(row)} />
+    // What the end of a pass did with the agent's change of the cabinet's look
+    // (docs/plan/109-appearance.md, §C.4): a locked card with «Вернуть как было».
+    case 'feed.appearance_change':
+      return <FeedAppearanceChange row={row} />
     // What a turn left in the chat's branch, and changes it did not keep (docs/plan/84-projects.md,
     // ПР12, ПР26): the card «Изменения в ветке» with its buttons (ПР13).
     case 'feed.repo_changes':
@@ -1134,6 +1257,8 @@ export const FeedList = memo(function FeedList({
   filesOf = noFiles,
   details = false,
   activityOf,
+  wallpaper = false,
+  agentBubble = 'plain',
 }: {
   head: FeedHeadState | null
   rows: readonly FeedRow[]
@@ -1150,6 +1275,10 @@ export const FeedList = memo(function FeedList({
   details?: boolean
   /** «Ход работы» of a finished turn (owner's decision of 26.10.2026). */
   activityOf?: (turn: number) => ReactNode
+  /** «Фон в чате» (plan 109, §B.4 item 5): every row on a surface of its own over the background. */
+  wallpaper?: boolean
+  /** «Ответы агента» (`chat.agentBubble`, plan 109, §A.6): `card` puts the agent's answers on a card. */
+  agentBubble?: 'plain' | 'card'
 }) {
   // One time for every row, which turns with the minute (P33.3).
   const now = useMinuteNow()
@@ -1176,91 +1305,102 @@ export const FeedList = memo(function FeedList({
     () => vkPressedOf(rows as readonly { type: string; reservedId?: unknown }[]),
     [rows],
   )
+  // The changes of the look the chat names: their cards read them in one request (§C.4).
+  const appearanceChanges = useMemo(
+    () => appearanceChangeIdsOf(rows as readonly { type: string; changeId?: unknown }[]),
+    [rows],
+  )
   return (
-    <VkPressed.Provider value={vkPressed}>
-      <DocRevisions.Provider value={revisions}>
-        <Box
-          component="ol"
-          aria-label="Сообщения чата"
-          sx={{
-            m: 0,
-            p: 0,
-            listStyle: 'none',
-            display: 'flex',
-            flexDirection: 'column',
-            gap: { xs: 3, md: 4 },
-          }}
-        >
-          {entries.map((entry) => (
+    <FeedWallpaper.Provider value={wallpaper}>
+      <AppearanceChangeIds.Provider value={appearanceChanges}>
+        <VkPressed.Provider value={vkPressed}>
+          <DocRevisions.Provider value={revisions}>
             <Box
-              component="li"
-              key={entry.key}
-              // Where the dialog keeps its place when the area around the rows changes (docs/plan/59,
-              // И19): the row at the top of the screen stays there.
-              data-feed-row=""
+              component="ol"
+              aria-label="Сообщения чата"
               sx={{
+                m: 0,
+                p: 0,
+                listStyle: 'none',
                 display: 'flex',
                 flexDirection: 'column',
-                minWidth: 0,
-                ...(initial.has(entry.key) ? {} : riseIn),
+                gap: { xs: 3, md: 4 },
               }}
             >
-              {entry.kind === 'documents' ? (
-                <FeedDocuments
-                  fileIds={entry.fileIds}
-                  documents={documents}
-                  {...(actions.onOpenDocument ? { onOpen: actions.onOpenDocument } : {})}
-                />
-              ) : entry.kind === 'agentDocs' ? (
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
-                  {entry.docIds.map((docId) => (
-                    <FeedDoc
-                      key={docId}
-                      docId={docId}
-                      open={actions.shownAgentDocument === docId}
-                      {...(actions.onOpenAgentDocument
-                        ? { onOpen: actions.onOpenAgentDocument }
-                        : {})}
+              {entries.map((entry) => (
+                <Box
+                  component="li"
+                  key={entry.key}
+                  // Where the dialog keeps its place when the area around the rows changes (docs/plan/59,
+                  // И19): the row at the top of the screen stays there.
+                  data-feed-row=""
+                  data-feed-surface={surfaceOf(entry, wallpaper, agentBubble)}
+                  sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    minWidth: 0,
+                    ...surfaceSx(surfaceOf(entry, wallpaper, agentBubble)),
+                    ...(initial.has(entry.key) ? {} : riseIn),
+                  }}
+                >
+                  {entry.kind === 'documents' ? (
+                    <FeedDocuments
+                      fileIds={entry.fileIds}
+                      documents={documents}
+                      {...(actions.onOpenDocument ? { onOpen: actions.onOpenDocument } : {})}
                     />
-                  ))}
-                </Box>
-              ) : entry.kind === 'agentArtifacts' ? (
-                <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
-                  {entry.artifacts.map((artifact) => (
-                    <FeedArtifact
-                      key={artifact.id}
-                      artifactId={artifact.id}
-                      kind={artifact.kind}
-                      open={actions.shownAgentDocument === artifact.id}
-                      {...(actions.taskId ? { taskId: actions.taskId } : {})}
-                      {...(actions.onOpenAgentDocument
-                        ? { onOpen: actions.onOpenAgentDocument }
-                        : {})}
+                  ) : entry.kind === 'agentDocs' ? (
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+                      {entry.docIds.map((docId) => (
+                        <FeedDoc
+                          key={docId}
+                          docId={docId}
+                          open={actions.shownAgentDocument === docId}
+                          {...(actions.onOpenAgentDocument
+                            ? { onOpen: actions.onOpenAgentDocument }
+                            : {})}
+                        />
+                      ))}
+                    </Box>
+                  ) : entry.kind === 'agentArtifacts' ? (
+                    <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1, minWidth: 0 }}>
+                      {entry.artifacts.map((artifact) => (
+                        <FeedArtifact
+                          key={artifact.id}
+                          artifactId={artifact.id}
+                          kind={artifact.kind}
+                          open={actions.shownAgentDocument === artifact.id}
+                          {...(actions.taskId ? { taskId: actions.taskId } : {})}
+                          {...(actions.onOpenAgentDocument
+                            ? { onOpen: actions.onOpenAgentDocument }
+                            : {})}
+                        />
+                      ))}
+                    </Box>
+                  ) : entry.kind === 'worked' ? (
+                    <Worked
+                      seconds={entry.seconds}
+                      activity={activityOf ? () => activityOf(entry.turn) : undefined}
+                      details={details}
                     />
-                  ))}
+                  ) : (
+                    <RowView
+                      row={entry.row}
+                      now={now}
+                      openQuestionId={openQuestionId}
+                      actions={actions}
+                      filesOf={filesOf}
+                      editable={entry.row.id === editableId}
+                      pushHere={entry.row.id === pushRowId}
+                    />
+                  )}
                 </Box>
-              ) : entry.kind === 'worked' ? (
-                <Worked
-                  seconds={entry.seconds}
-                  activity={activityOf ? () => activityOf(entry.turn) : undefined}
-                  details={details}
-                />
-              ) : (
-                <RowView
-                  row={entry.row}
-                  now={now}
-                  openQuestionId={openQuestionId}
-                  actions={actions}
-                  filesOf={filesOf}
-                  editable={entry.row.id === editableId}
-                  pushHere={entry.row.id === pushRowId}
-                />
-              )}
+              ))}
             </Box>
-          ))}
-        </Box>
-      </DocRevisions.Provider>
-    </VkPressed.Provider>
+          </DocRevisions.Provider>
+        </VkPressed.Provider>
+      </AppearanceChangeIds.Provider>
+    </FeedWallpaper.Provider>
   )
 })
 
@@ -1317,7 +1457,7 @@ function WorkingLine({ turn, seconds, label }: { turn: number; seconds: number; 
         component="span"
         aria-hidden="true"
         sx={{
-          fontSize: 15,
+          fontSize: '0.9375rem',
           fontWeight: 500,
           lineHeight: 1.5,
           color: 'text.secondary',
@@ -1328,7 +1468,7 @@ function WorkingLine({ turn, seconds, label }: { turn: number; seconds: number; 
             backgroundClip: 'text',
             WebkitBackgroundClip: 'text',
             color: 'transparent',
-            animation: 'raditi-working-shimmer 2.4s linear infinite',
+            animation: `raditi-working-shimmer ${motionMs(2400)} linear infinite`,
             '@keyframes raditi-working-shimmer': {
               from: { backgroundPosition: '100% 0' },
               to: { backgroundPosition: '-150% 0' },
@@ -1341,7 +1481,7 @@ function WorkingLine({ turn, seconds, label }: { turn: number; seconds: number; 
       <Typography
         component="span"
         aria-hidden="true"
-        sx={{ color: 'text.secondary', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}
+        sx={{ color: 'text.secondary', fontSize: '0.8125rem', fontVariantNumeric: 'tabular-nums' }}
       >
         {feedDurationText(seconds)}
       </Typography>
@@ -1443,7 +1583,7 @@ export function LiveBlock({
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0, ...riseIn }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
         {working ? <BrandProgress size={22} variant={motion} /> : null}
-        <Typography component="h2" sx={{ fontSize: 16, fontWeight: 600, lineHeight: 1.5 }}>
+        <Typography component="h2" sx={{ fontSize: '1rem', fontWeight: 600, lineHeight: 1.5 }}>
           {title}
         </Typography>
         {running && !task.held && task.runningSince !== null ? (
@@ -1451,14 +1591,18 @@ export function LiveBlock({
           <Typography
             component="span"
             aria-hidden="true"
-            sx={{ color: 'text.secondary', fontSize: 13, fontVariantNumeric: 'tabular-nums' }}
+            sx={{
+              color: 'text.secondary',
+              fontSize: '0.8125rem',
+              fontVariantNumeric: 'tabular-nums',
+            }}
           >
             {feedDurationText(seconds)}
           </Typography>
         ) : null}
       </Box>
       {text ? (
-        <Typography color="text.secondary" sx={{ fontSize: 15, lineHeight: 1.6 }}>
+        <Typography color="text.secondary" sx={{ fontSize: '0.9375rem', lineHeight: 1.6 }}>
           {nbsp(text)}
         </Typography>
       ) : null}

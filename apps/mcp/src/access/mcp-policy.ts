@@ -24,6 +24,11 @@ import {
   type ArtifactToolName,
 } from '@repo/domain/artifacts'
 import {
+  appearanceCheckArgumentsSchema,
+  appearanceGetArgumentsSchema,
+  appearanceResetArgumentsSchema,
+  appearanceSetArgumentsSchema,
+  appearanceToolsOffered,
   browserToolArgumentSchemas,
   browserToolNames,
   docCreateArgumentsSchema,
@@ -189,6 +194,16 @@ const memoryCall = z.discriminatedUnion('name', [
   call('memory_update', memoryUpdateArgumentsSchema),
   call('memory_forget', memoryForgetArgumentsSchema),
 ])
+// The look of the cabinet of the chat's author (docs/plan/109-appearance.md, §C.1): the reads, and
+// the changes reserved for the end of the turn — only for a turn its client watches (Оф17).
+const appearanceCall = z.discriminatedUnion('name', [
+  call('appearance_get', appearanceGetArgumentsSchema.optional()),
+  call('appearance_check', appearanceCheckArgumentsSchema),
+])
+const appearanceChangesCall = z.discriminatedUnion('name', [
+  call('appearance_set', appearanceSetArgumentsSchema),
+  call('appearance_reset', appearanceResetArgumentsSchema.optional()),
+])
 // The repository of a chat's project (docs/plan/84-projects.md, §4.4): each tool its own branch.
 const repoCall = z.discriminatedUnion('name', [
   call('repo_status', repoStatusArgumentsSchema.optional()),
@@ -209,8 +224,8 @@ const scheduleChangeCall = z.discriminatedUnion('name', [
 ])
 /** The names of the tools a pass without its client is not offered (`mcpToolFamiliesOf`). */
 const unattendedWithheldTools: ReadonlySet<string> = new Set(
-  [pagesChangeCall, scheduleChangeCall, artifactChangesCall].flatMap((union) =>
-    union.options.map((option) => option.shape.name.value),
+  [pagesChangeCall, scheduleChangeCall, artifactChangesCall, appearanceChangesCall].flatMap(
+    (union) => union.options.map((option) => option.shape.name.value),
   ),
 )
 const envelope = z.strictObject({
@@ -290,6 +305,12 @@ export interface McpSecurity {
    * workspace has it on (on by default).
    */
   mailTools?: boolean
+  /**
+   * The look of the cabinet of the chat's author (docs/plan/109-appearance.md, §C.1, Оф17): every
+   * composition, a turn whose chat has an author who lets the agent change it and whose client
+   * watches (`appearanceToolsOffered`).
+   */
+  appearanceTools?: boolean
 }
 
 /** The security of the role's MCP endpoint, as the profiles of its configuration make it. */
@@ -308,6 +329,7 @@ export function mcpSecurityOf(config: McpConfig): McpSecurity {
     scheduleTools: true,
     vkTools: true,
     mailTools: true,
+    appearanceTools: true,
   }
 }
 
@@ -326,7 +348,10 @@ export function mcpSecurityOf(config: McpConfig): McpSecurity {
  * run without its client sees the lists alone (Зп31, Зп32). `vk` — the VK community of the
  * workspace, while its built-in server is on (docs/plan/99-vk-community.md, ВК15). `mail` — the
  * letters of the agent to the chat's author, while its built-in server is on, a pass without its
- * client too (docs/plan/107-agent-mail.md, Пч1, Пч6).
+ * client too (docs/plan/107-agent-mail.md, Пч1, Пч6). `appearance` —
+ * the look of the cabinet of the chat's author, read and tried; `appearance_changes` — its changes,
+ * reserved for the end of the turn; both only while the author lets the agent change it and the
+ * client watches (docs/plan/109-appearance.md, §C.1, Оф17).
  */
 export const mcpToolFamilies = [
   'web',
@@ -345,6 +370,8 @@ export const mcpToolFamilies = [
   'schedule_changes',
   'vk',
   'mail',
+  'appearance',
+  'appearance_changes',
 ] as const
 export type McpToolFamily = (typeof mcpToolFamilies)[number]
 
@@ -391,6 +418,17 @@ function chatFamiliesOf(access: McpTurnAccess, security: McpSecurity): McpToolFa
   if (security.vkTools && access.builtinMcp?.includes('vk')) families.push('vk')
   // A letter goes only to the author's verified email: a scheduled run may send one too (Пч6).
   if (security.mailTools && access.builtinMcp?.includes('mail')) families.push('mail')
+  // The look of the author's cabinet (docs/plan/109-appearance.md, §C.1): one predicate with the
+  // section of the instructions core writes (К12) — an author, their permission, the client there.
+  if (
+    security.appearanceTools &&
+    appearanceToolsOffered({
+      authorId: access.appearance?.userId ?? null,
+      agentMayChange: access.appearance?.agentMayChange ?? false,
+      unattended: access.unattended === true,
+    })
+  )
+    families.push('appearance', 'appearance_changes')
   return families
 }
 
@@ -470,17 +508,45 @@ export function mcpBodyAllowed(body: unknown, families: readonly McpToolFamily[]
       (families.includes('schedule_changes') &&
         scheduleChangeCall.safeParse(request.params).success) ||
       (families.includes('vk') && vkCall.safeParse(request.params).success) ||
-      (families.includes('mail') && mailCall.safeParse(request.params).success)
+      (families.includes('mail') && mailCall.safeParse(request.params).success) ||
+      (families.includes('appearance') && appearanceCall.safeParse(request.params).success) ||
+      (families.includes('appearance_changes') &&
+        appearanceChangesCall.safeParse(request.params).success)
     )
   return true
 }
 
-/** The tools of each family whose wrong arguments the tool's own refusal answers (С3, ОН15). */
-const refusedByFields: Partial<Record<McpToolFamily, readonly ArtifactToolName[]>> = {
-  artifacts: artifactsCall.options.map((option) => option.shape.name.value),
-  artifact_changes: artifactChangesCall.options.map((option) => option.shape.name.value),
-  artifact_layout: [artifactLayoutCall.shape.name.value],
-  artifact_vision: [artifactVisionCall.shape.name.value],
+/** The code of the tool's own refusal of wrong arguments. */
+export type McpArgumentsRefusalCode = 'ARTIFACT_OP_INVALID' | 'APPEARANCE_INVALID'
+type FieldRefusal = { schema: z.ZodType; code: McpArgumentsRefusalCode }
+
+const artifactRefusals = (names: readonly ArtifactToolName[]) =>
+  Object.fromEntries(
+    names.map((name) => [
+      name,
+      { schema: artifactToolArgumentSchemas[name], code: 'ARTIFACT_OP_INVALID' as const },
+    ]),
+  )
+const namesOf = (union: { options: readonly { shape: { name: { value: string } } }[] }) =>
+  union.options.map((option) => option.shape.name.value)
+
+/**
+ * The tools of each family whose wrong arguments the tool's own refusal answers (С3, ОН15), each
+ * with its schema and code: the artifacts — ARTIFACT_OP_INVALID; the look of the cabinet — its
+ * check, set and reset — APPEARANCE_INVALID (docs/plan/109-appearance.md, §C.1).
+ */
+const refusedByFields: Partial<Record<McpToolFamily, Readonly<Record<string, FieldRefusal>>>> = {
+  artifacts: artifactRefusals(namesOf(artifactsCall) as ArtifactToolName[]),
+  artifact_changes: artifactRefusals(namesOf(artifactChangesCall) as ArtifactToolName[]),
+  artifact_layout: artifactRefusals([artifactLayoutCall.shape.name.value]),
+  artifact_vision: artifactRefusals([artifactVisionCall.shape.name.value]),
+  appearance: {
+    appearance_check: { schema: appearanceCheckArgumentsSchema, code: 'APPEARANCE_INVALID' },
+  },
+  appearance_changes: {
+    appearance_set: { schema: appearanceSetArgumentsSchema, code: 'APPEARANCE_INVALID' },
+    appearance_reset: { schema: appearanceResetArgumentsSchema, code: 'APPEARANCE_INVALID' },
+  },
 }
 const namedCall = z.strictObject({
   name: z.string(),
@@ -498,7 +564,7 @@ const namedCall = z.strictObject({
 export function mcpArgumentsRefusal(
   body: unknown,
   families: readonly McpToolFamily[],
-): { code: 'ARTIFACT_OP_INVALID'; message: string } | null {
+): { code: McpArgumentsRefusalCode; message: string } | null {
   if (!bounded(body)) return null
   const parsed = envelope.safeParse(body)
   if (!parsed.success || parsed.data.method !== 'tools/call' || parsed.data.id === undefined)
@@ -506,18 +572,20 @@ export function mcpArgumentsRefusal(
   if (!CallToolRequestSchema.safeParse(body).success) return null
   const params = namedCall.safeParse(parsed.data.params)
   if (!params.success) return null
-  const name = params.data.name as ArtifactToolName
-  if (!families.some((family) => refusedByFields[family]?.includes(name))) return null
-  const schema = artifactToolArgumentSchemas[name]
+  const { name } = params.data
+  const refusal = families
+    .map((family) => refusedByFields[family])
+    .find((tools) => tools !== undefined && Object.hasOwn(tools, name))?.[name]
+  if (!refusal) return null
   const args = params.data.arguments ?? {}
-  const result = schema.safeParse(args)
+  const result = refusal.schema.safeParse(args)
   if (result.success) return null
   // The walk over the schema reads untrusted input: any surprise there fails closed into the bare
   // 400 of the policy, never a 500 of the guard.
   try {
     return {
-      code: 'ARTIFACT_OP_INVALID',
-      message: argumentsRefusal(name, schema, args, result.error.issues),
+      code: refusal.code,
+      message: argumentsRefusal(name, refusal.schema, args, result.error.issues),
     }
   } catch {
     return null
@@ -534,7 +602,7 @@ export function mcpArgumentsRefusal(
 export const MCP_UNATTENDED_REFUSAL = Object.freeze({
   code: 'SCHEDULE_FORBIDDEN',
   message:
-    'This pass runs on a schedule without the client: nobody can confirm a change now. Change no scheduled task, publish or change no page, call no tool of the MCP servers of the workspace and delete nothing; prepare it and ask the client once at the end of your answer.',
+    'This pass runs on a schedule without the client: nobody can confirm a change now. Change no scheduled task, publish or change no page, leave the look of the cabinet as it is, call no tool of the MCP servers of the workspace and delete nothing; prepare it and ask the client once at the end of your answer.',
 })
 
 const confirmingCall = z.object({

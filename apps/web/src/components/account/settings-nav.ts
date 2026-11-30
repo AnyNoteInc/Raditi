@@ -11,6 +11,8 @@ export type SettingsNavEntry = {
 /** The sections of `/settings` in sidebar order. */
 export const settingsNav: readonly SettingsNavEntry[] = [
   { href: '/settings', label: 'Общее', icon: 'settings', enabled: true },
+  // The look of the cabinet of the account (docs/plan/109-appearance.md, §E.7).
+  { href: '/settings/appearance', label: 'Оформление', icon: 'palette', enabled: true },
   { href: '/settings/plans', label: 'Тарифы', icon: 'plans', enabled: true },
   { href: '/settings/billing', label: 'Оплата', icon: 'payment', enabled: true },
   { href: '/settings/usage', label: 'Использование', icon: 'usage', enabled: true },

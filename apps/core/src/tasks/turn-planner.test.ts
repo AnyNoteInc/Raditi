@@ -1,5 +1,7 @@
 import type { AttemptCreditBudget } from '@repo/billing'
 import {
+  appearanceSection,
+  appearanceToolsOffered,
   BROWSER_ONLY,
   CLIENT_INSTRUCTIONS_LIMIT,
   memorySection,
@@ -41,6 +43,8 @@ import {
   REPO_RULES,
 } from './turn-instructions.ts'
 import {
+  appearanceOffered,
+  passAuthoredByChatAuthor,
   planTurn,
   promptOf,
   turnInboxOf,
@@ -1024,5 +1028,105 @@ describe('a pass of a run of a scheduled task (docs/plan/82-scheduled-tasks.md, 
     // An ordinary chat of the project is not told any of it.
     const live = await planned(facts({ requests: words, project, repository: REPO }))
     expect(live.request.context.instructions).not.toContain('Send no branch')
+  })
+})
+
+describe('the look of the cabinet in a pass (docs/plan/109-appearance.md, §C.3, §C.7)', () => {
+  const AUTHOR = '01960000-0000-7000-8000-0000000000a1'
+  const OTHER = '01960000-0000-7000-8000-0000000000a2'
+  const said = (text: string, authorId: string | null = AUTHOR, id = 10, minute = 0) => ({
+    ...request(id, 'first', text, minute),
+    authorId,
+  })
+  const of = (patch: Partial<PassFacts> = {}) =>
+    facts({
+      task: { ...facts().task, createdBy: { id: AUTHOR } },
+      requests: [said('Сделайте кабинет тёмным с зелёным акцентом')],
+      ...patch,
+    })
+  const heading = "## The look of the client's cabinet («Оформление»)"
+
+  it('has the section exactly when the tools are offered (К12)', async () => {
+    const cases: { given: PassFacts; offered: boolean }[] = [
+      { given: of(), offered: true },
+      { given: of({ appearanceAgent: true }), offered: true },
+      { given: of({ appearanceAgent: false }), offered: false },
+      { given: of({ unattended: { name: 'Курс валют' } }), offered: false },
+      { given: of({ task: { ...facts().task, createdBy: null } }), offered: false },
+      { given: facts(), offered: false },
+    ]
+    for (const { given, offered } of cases) {
+      const predicate = appearanceToolsOffered({
+        authorId: given.task.createdBy?.id ?? null,
+        agentMayChange: given.appearanceAgent ?? true,
+        unattended: Boolean(given.unattended),
+      })
+      expect(appearanceOffered(given)).toBe(predicate)
+      expect(predicate).toBe(offered)
+      const { instructions } = (await planned(given)).request.context
+      expect(instructions.includes(heading)).toBe(offered)
+      if (offered) expect(instructions).toContain(appearanceSection())
+    }
+  })
+
+  it('puts the section right after the memory', async () => {
+    const memory = [
+      {
+        id: '01960000-0000-7000-8000-0000000000e1',
+        kind: 'fact' as const,
+        text: 'Цены — только из прайса',
+        updatedAt: at(5),
+      },
+    ]
+    const { instructions } = (await planned(of({ memory }))).request.context
+    expect(instructions).toContain(`${memorySection(memory)}${appearanceSection()}`)
+  })
+
+  it('reads the author’s own words of this pass about the look', async () => {
+    expect((await planned(of())).appearanceAsked).toBe(true)
+    expect((await planned(of({ requests: [said('Посчитайте смету')] }))).appearanceAsked).toBe(
+      false,
+    )
+    // «телефон», «фонд»: not the look.
+    expect((await planned(of({ requests: [said('Найдите телефон фонда')] }))).appearanceAsked).toBe(
+      false,
+    )
+    // Words of someone else than the author of the chat are not the author's.
+    const other = of({ requests: [said('Поменяйте фон кабинета', OTHER)] })
+    expect(passAuthoredByChatAuthor(other)).toBe(false)
+    expect((await planned(other)).appearanceAsked).toBe(false)
+    // A request whose author is not known is not the author's either.
+    expect((await planned(of({ requests: [said('Поменяйте фон', null)] }))).appearanceAsked).toBe(
+      false,
+    )
+    // A pass without its client never applies a look at once (И7).
+    expect((await planned(of({ unattended: { name: 'Курс валют' } }))).appearanceAsked).toBe(false)
+    // A chat without an author: nobody's words change a look at once.
+    expect(
+      (await planned(of({ task: { ...facts().task, createdBy: null } }))).appearanceAsked,
+    ).toBe(false)
+  })
+
+  it('reads only the words written after the last turn started', async () => {
+    const later = of({
+      task: { ...facts().task, turnNo: 1, createdBy: { id: AUTHOR } },
+      requests: [
+        said('Сделайте фон потемнее', AUTHOR, 10, 0),
+        said('Теперь посчитайте смету', AUTHOR, 11, 20),
+      ],
+      turns: new Map([[1, finished(1, 'completed')]]),
+    })
+    expect((await planned(later)).appearanceAsked).toBe(false)
+    const asked = {
+      ...later,
+      requests: [...later.requests, said('И шрифт покрупнее', AUTHOR, 12, 30)],
+    }
+    expect((await planned(asked)).appearanceAsked).toBe(true)
+    // Another person's words in the same pass make it a proposal.
+    const mixed = {
+      ...asked,
+      requests: [...asked.requests, said('Согласен', OTHER, 13, 31)],
+    }
+    expect((await planned(mixed)).appearanceAsked).toBe(false)
   })
 })

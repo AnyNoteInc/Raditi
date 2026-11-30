@@ -33,6 +33,7 @@ import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { callErrorText } from '@/components/chat/call-error'
 import { SectionHeading } from '@/components/application/section-heading'
 import { useTRPC } from '@/trpc/client'
+import { motionMs, radius } from '@/lib/look'
 
 import { ArtifactCreateDialog } from './artifact-create-dialog'
 import { ArtifactInvites } from './artifact-invites'
@@ -95,7 +96,7 @@ function ArtifactsEmpty({
         sx={{
           width: 64,
           height: 64,
-          borderRadius: '18px',
+          borderRadius: radius(18),
           display: 'grid',
           placeItems: 'center',
           bgcolor: 'action.hover',
@@ -107,12 +108,22 @@ function ArtifactsEmpty({
       <Typography
         id="artifacts-empty-title"
         component="h2"
-        sx={{ mt: 2.5, fontSize: { xs: 22, md: 26 }, fontWeight: 600, lineHeight: 1.3 }}
+        sx={{
+          mt: 2.5,
+          fontSize: { xs: '1.375rem', md: '1.625rem' },
+          fontWeight: 600,
+          lineHeight: 1.3,
+        }}
       >
         {emptyTexts.title}
       </Typography>
       <Typography
-        sx={{ mt: 1, maxWidth: 520, color: 'text.secondary', fontSize: { xs: 15, md: 16 } }}
+        sx={{
+          mt: 1,
+          maxWidth: 520,
+          color: 'text.secondary',
+          fontSize: { xs: '0.9375rem', md: '1rem' },
+        }}
       >
         {emptyTexts.lead}
       </Typography>
@@ -153,7 +164,7 @@ function ArtifactsEmpty({
                 gap: 1.5,
                 p: 2,
                 textAlign: 'left',
-                borderRadius: '14px',
+                borderRadius: radius(14),
                 border: 1,
                 borderColor: 'divider',
                 bgcolor: 'background.paper',
@@ -219,7 +230,7 @@ function FilterTabs({
               minHeight: 32,
               px: 1.5,
               borderRadius: 999,
-              fontSize: 14,
+              fontSize: '0.875rem',
               fontWeight: on ? 600 : 500,
               whiteSpace: 'nowrap',
               color: on ? 'text.primary' : 'text.secondary',
@@ -690,7 +701,7 @@ function Cover({ row, trash }: { row: Row; trash: boolean }) {
         pt: 1.75,
         bgcolor: 'action.hover',
         color: 'text.secondary',
-        fontSize: 12.5,
+        fontSize: '0.78125rem',
         lineHeight: 1.55,
         overflow: 'hidden',
         overflowWrap: 'anywhere',
@@ -733,12 +744,12 @@ function GalleryItem({
         position: 'relative',
         display: 'flex',
         flexDirection: 'column',
-        borderRadius: '14px',
+        borderRadius: radius(14),
         border: 1,
         borderColor: 'divider',
         bgcolor: 'background.paper',
         overflow: 'hidden',
-        transition: 'border-color 120ms ease',
+        transition: `border-color ${motionMs(120)} ease`,
         '&:hover': { borderColor: 'text.secondary' },
         '&:focus-within': { outline: '2px solid', outlineColor: 'primary.main' },
         '@media (prefers-reduced-motion: reduce)': { transition: 'none' },

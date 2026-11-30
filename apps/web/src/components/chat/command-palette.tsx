@@ -14,6 +14,7 @@ import Typography from '@mui/material/Typography'
 import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { paletteText } from './chat-texts'
 import type { CommandVerdict } from './chat-types'
@@ -239,7 +240,7 @@ export function CommandList({
         bgcolor: 'background.paper',
         border: 1,
         borderColor: 'divider',
-        borderRadius: '16px',
+        borderRadius: radius(16),
         // A list over the dialog: one soft shadow lifts it, no more.
         boxShadow: '0 8px 24px -12px rgba(0, 0, 0, 0.18)',
         outline: 'none',
@@ -256,7 +257,7 @@ export function CommandList({
               px: 1.25,
               pt: 1,
               pb: 0.25,
-              fontSize: 12,
+              fontSize: '0.75rem',
               fontWeight: 500,
               color: 'text.secondary',
             }}
@@ -296,7 +297,7 @@ export function CommandList({
                   // A row of a fractional height: the scroll stops on a whole pixel, and without
                   // this margin a part of a pixel of the last row stays outside the list.
                   scrollMarginBlock: '2px',
-                  borderRadius: '10px',
+                  borderRadius: radius(10),
                   cursor: option.available ? 'pointer' : 'not-allowed',
                   bgcolor: selected ? 'action.selected' : 'transparent',
                   color: option.available ? 'text.primary' : 'text.secondary',
@@ -306,7 +307,7 @@ export function CommandList({
                   component="span"
                   aria-hidden="true"
                   sx={{
-                    fontSize: 14,
+                    fontSize: '0.875rem',
                     fontWeight: 500,
                     display: 'flex',
                     gap: 0.5,
@@ -327,7 +328,7 @@ export function CommandList({
                     component="span"
                     sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '0 8px' }}
                   >
-                    <Typography component="span" sx={{ fontSize: 14 }}>
+                    <Typography component="span" sx={{ fontSize: '0.875rem' }}>
                       {command.label}
                     </Typography>
                     {option.available ? null : (
@@ -340,7 +341,7 @@ export function CommandList({
                     component="span"
                     sx={{
                       display: 'block',
-                      fontSize: 13,
+                      fontSize: '0.8125rem',
                       color: 'text.secondary',
                       lineHeight: 1.4,
                     }}

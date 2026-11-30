@@ -12,6 +12,7 @@ import {
 import { useParams } from 'next/navigation'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { documentText } from './chat-texts'
 import { documentWindowHref } from './document-target'
@@ -30,7 +31,7 @@ const cardSx = {
   py: 1.5,
   border: 1,
   borderColor: 'divider',
-  borderRadius: '18px',
+  borderRadius: radius(18),
   bgcolor: 'background.paper',
   minWidth: 0,
 } as const
@@ -54,7 +55,12 @@ function DocumentLine({
       </Box>
       <Box sx={{ minWidth: 0, flex: 1 }}>
         <Typography
-          sx={{ fontSize: 15, fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.35 }}
+          sx={{
+            fontSize: '0.9375rem',
+            fontWeight: 600,
+            overflowWrap: 'anywhere',
+            lineHeight: 1.35,
+          }}
         >
           {document.title}
         </Typography>

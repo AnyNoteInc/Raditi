@@ -30,8 +30,9 @@ function rowBelow(rows: NodeListOf<Element>, top: number): Element | null {
 /**
  * A dialog keeps to its latest words, as a chat does: it opens at its end and follows what
  * arrives — new rows, the live block, an answer drawn — while the client is at the end, not after
- * they scrolled up to read. From `lg` the feed scrolls in its own `area`; below it the page
- * scrolls. `content` is what grows: every change of its height, or of the area's, brings the end
+ * they scrolled up to read. From `lg` the feed scrolls in its own `area`; below it the nearest
+ * scrolling ancestor does — the content card over a background of the look (plan 109, §B.4) —,
+ * else the page. `content` is what grows: every change of its height, or of the area's, brings the end
  * into view again. A move up leaves the end at once, however small; coming back near the end
  * follows again.
  *
@@ -50,10 +51,23 @@ export function useFeedFollow(
     const grown = content.current
     if (box === null || grown === null || typeof ResizeObserver === 'undefined') return
     // The breakpoint may move while the dialog is open: the scroller is asked for every time.
-    const scroller = () => {
+    const scroller = (): Element | null => {
       const style = getComputedStyle(box)
       if (style.display === 'none') return null
-      return style.overflowY === 'auto' ? box : document.scrollingElement
+      if (style.overflowY === 'auto') return box
+      // The layered look (plan 109, Оф9): the content card scrolls itself from `md`.
+      for (
+        let node = box.parentElement;
+        node && node !== document.body;
+        node = node.parentElement
+      ) {
+        const { overflowX, overflowY } = getComputedStyle(node)
+        // A box that only clips across (`overflow-x: hidden`) computes `overflow-y: auto` without
+        // scrolling: it is passed by, as the window mode found the page past it before.
+        if (overflowX === 'hidden' || overflowX === 'clip') continue
+        if (overflowY === 'auto' || overflowY === 'scroll') return node
+      }
+      return document.scrollingElement
     }
     let following = true
     // Where the scroller stood after the last scroll, the hook's own included, and which one it was.
@@ -69,9 +83,14 @@ export function useFeedFollow(
       const row = rowBelow(grown.querySelectorAll('[data-feed-row]'), top)
       return row === null ? null : { row, offset: row.getBoundingClientRect().top - top }
     }
-    const onScroll = () => {
+    const onScroll = (event: Event) => {
       const element = scroller()
       if (!element) return
+      // Every scroll of the document is heard: only the feed's own scroller counts. The window's
+      // scroll is fired at the document.
+      const target = event.target
+      const page = element === document.scrollingElement
+      if (target !== element && !(page && (target === document || target === window))) return
       const top = element.scrollTop
       const gap = element.scrollHeight - top - element.clientHeight
       // A content that shrank pulls the end up with it: that is no move of the client's.
@@ -105,13 +124,12 @@ export function useFeedFollow(
     const observer = new ResizeObserver(settle)
     observer.observe(grown)
     observer.observe(box)
-    box.addEventListener('scroll', onScroll, { passive: true })
-    window.addEventListener('scroll', onScroll, { passive: true })
+    // Scroll events do not bubble: one capture listener hears the window, the area and the card.
+    document.addEventListener('scroll', onScroll, { passive: true, capture: true })
     settle()
     return () => {
       observer.disconnect()
-      box.removeEventListener('scroll', onScroll)
-      window.removeEventListener('scroll', onScroll)
+      document.removeEventListener('scroll', onScroll, { capture: true })
     }
   }, [area, content])
 }
