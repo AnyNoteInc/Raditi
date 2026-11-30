@@ -1,6 +1,7 @@
 import { Counter, type Registry } from '@prometheus-io/client'
 import { Logger, type Provider } from '@nestjs/common'
 import type { AgentDriverRegistry } from '@repo/agent-drivers'
+import { createBrowserWorkerClient } from '@repo/browser-link'
 import type { PrismaClient } from '@repo/db'
 import type {
   JobQueue,
@@ -46,6 +47,8 @@ import { PassRunner } from './pass-runner.ts'
 import { PassSettlement } from './pass-settlement.ts'
 import { QueueDrain } from './queue-drain.ts'
 import { ArtifactNotify } from './artifact-notify.ts'
+import { ChatDiagram } from './chat-diagram.ts'
+import type { DiagramDraw } from './diagram-draw.ts'
 import { ChatNotify } from './chat-notify.ts'
 import { NotificationDelivery, notificationDeliveryOf } from './notification-delivery.ts'
 import { ScheduleChanges } from './schedule-changes.ts'
@@ -82,6 +85,16 @@ function turnFactsOf(prisma: PrismaClient, config: CoreConfig): TurnFacts {
  * The passes of chats, the worker of `agent-turns` and the sweep of chats, over the turn engine
  * (TurnsModule).
  */
+/** The browser worker drawing the diagrams of chat answers (plan 91, Д5); null — it is not configured. */
+function diagramDrawOf(config: CoreConfig): DiagramDraw | null {
+  if (!config.browser) return null
+  const client = createBrowserWorkerClient({
+    baseUrl: config.browser.url,
+    token: config.browser.token,
+  })
+  return (request) => client.diagram(request)
+}
+
 export const taskProviders: Provider[] = [
   LivePasses,
   {
@@ -255,6 +268,13 @@ export const taskProviders: Provider[] = [
     useFactory: (prisma: PrismaClient, delivery: NotificationDelivery) =>
       new ArtifactNotify({ db: prisma, delivery }),
     inject: [PRISMA, NotificationDelivery],
+  },
+  {
+    // A diagram of an answer in the chat (docs/plan/91-chat-diagrams.md, Д5).
+    provide: ChatDiagram,
+    useFactory: (prisma: PrismaClient, config: CoreConfig) =>
+      new ChatDiagram({ db: prisma, draw: diagramDrawOf(config) }),
+    inject: [PRISMA, CORE_CONFIG],
   },
   {
     // The queue of a chat after its pass ended (docs/plan/75-chat-input-output.md, ВВ2).

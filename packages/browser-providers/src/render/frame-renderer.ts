@@ -3,7 +3,11 @@ import { Buffer } from 'node:buffer'
 import { artifactRenderLimits } from '@repo/domain/artifacts'
 import { chromium, type Browser, type CDPSession, type Route } from 'playwright-core'
 
-import { createDiagramRenderer, type DiagramRawResult } from './diagram-renderer.ts'
+import {
+  createDiagramRenderer,
+  type DiagramJob,
+  type DiagramRawResult,
+} from './diagram-renderer.ts'
 import { renderFontFaces } from './fonts.ts'
 import { LAYOUT_PROBE_SOURCE } from './probe-source.ts'
 
@@ -106,8 +110,11 @@ export interface FrameRenderResult {
 
 export interface FrameRenderer {
   render(job: FrameRenderJob): Promise<FrameRenderResult>
-  /** A diagram of a chat answer (plan 91) on the page of its workspace: the SVG drawn, uncleaned. */
-  diagram(job: { workspaceId: string; source: string }): Promise<DiagramRawResult>
+  /**
+   * A diagram of a chat answer (plan 91, Д2) on the page of its workspace and engine: the SVG
+   * Mermaid or PlantUML drew, uncleaned.
+   */
+  diagram(job: DiagramJob): Promise<DiagramRawResult>
   /** False after the browser went away: the pool replaces it. */
   connected(): boolean
   close(): Promise<void>

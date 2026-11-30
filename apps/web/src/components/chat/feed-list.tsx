@@ -1090,7 +1090,10 @@ const RowView = memo(function RowView({
           }
           locked={approval}
         >
-          <AgentMarkdown text={row.message} />
+          <AgentMarkdown
+            text={row.message}
+            place={actions.taskId ? { taskId: actions.taskId, row: row.id } : undefined}
+          />
           <Sentences
             parts={[
               site,

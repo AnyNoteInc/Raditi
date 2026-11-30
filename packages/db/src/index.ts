@@ -707,3 +707,10 @@ export {
   type SettledAppearanceChange,
   type UserAppearanceState,
 } from './appearance.ts'
+export {
+  chatDiagramOf,
+  chatDiagramSource,
+  readChatDiagram,
+  saveChatDiagram,
+  type ChatDiagramView,
+} from './chat-diagrams.ts'

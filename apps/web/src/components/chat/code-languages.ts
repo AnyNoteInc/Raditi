@@ -1,0 +1,65 @@
+// The names of the languages of a block of code in an answer (docs/plan/76-agent-instructions.md,
+// И5; docs/plan/91-chat-diagrams.md, Д6): the name people know a language by, shown in the head of
+// a block. The grammars that colour a block are in `agent-markdown-highlight.ts`, a chunk loaded
+// only once an answer has a block of code (docs/plan/96-review-fixes.md, P33.6). Diagrams have a
+// name and no grammar: the server draws them.
+
+const LANGUAGE_NAMES: Readonly<Record<string, string>> = {
+  bash: 'Bash',
+  sh: 'Shell',
+  shell: 'Shell',
+  zsh: 'Shell',
+  powershell: 'PowerShell',
+  ps1: 'PowerShell',
+  javascript: 'JavaScript',
+  js: 'JavaScript',
+  jsx: 'JSX',
+  typescript: 'TypeScript',
+  ts: 'TypeScript',
+  tsx: 'TSX',
+  json: 'JSON',
+  html: 'HTML',
+  xml: 'XML',
+  svg: 'SVG',
+  css: 'CSS',
+  scss: 'SCSS',
+  less: 'Less',
+  php: 'PHP',
+  python: 'Python',
+  py: 'Python',
+  sql: 'SQL',
+  yaml: 'YAML',
+  yml: 'YAML',
+  ini: 'INI',
+  toml: 'TOML',
+  go: 'Go',
+  java: 'Java',
+  kotlin: 'Kotlin',
+  kt: 'Kotlin',
+  c: 'C',
+  cpp: 'C++',
+  csharp: 'C#',
+  cs: 'C#',
+  rust: 'Rust',
+  rs: 'Rust',
+  ruby: 'Ruby',
+  rb: 'Ruby',
+  swift: 'Swift',
+  diff: 'Diff',
+  patch: 'Diff',
+  dockerfile: 'Dockerfile',
+  docker: 'Dockerfile',
+  nginx: 'nginx',
+  markdown: 'Markdown',
+  md: 'Markdown',
+  graphql: 'GraphQL',
+  mermaid: 'Mermaid',
+  plantuml: 'PlantUML',
+  puml: 'PlantUML',
+  uml: 'PlantUML',
+}
+
+/** The name people know a language by; another is shown as its block names it. */
+export function languageName(language: string): string {
+  return LANGUAGE_NAMES[language.toLowerCase()] ?? language
+}

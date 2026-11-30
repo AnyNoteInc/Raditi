@@ -2,11 +2,25 @@
 
 import Box from '@mui/material/Box'
 import MuiLink from '@mui/material/Link'
-import { isValidElement, memo, useEffect, useMemo, useState, type ReactNode } from 'react'
+import type { ChatDiagramJob } from '@repo/domain'
+import { diagramEngineOf, messageDiagrams, type MessageDiagram } from '@repo/domain/artifacts'
+import {
+  createContext,
+  isValidElement,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+  type ReactNode,
+} from 'react'
 import Markdown, { type Components, type Options } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
 import { radius } from '@/lib/look'
+
+import { ChatDiagram } from './chat-diagram'
+import { CodeBlock } from './code-block'
 
 // The agent's words as the chat of ChatGPT or Claude draws them (owner's request of 26.10.2026):
 // its Markdown — paragraphs, emphasis, lists, code, tables, links — as React elements. Raw HTML of
@@ -48,7 +62,49 @@ const Heading = ({ children }: { children?: ReactNode }) => (
   </Box>
 )
 
+/** Where the answer stands in the chat: its diagrams are drawn by the server (plan 91, Д4). */
+export type AnswerPlace = Omit<ChatDiagramJob, 'index'>
+
+const DiagramsContext = createContext<{ place: AnswerPlace; diagrams: MessageDiagram[] } | null>(
+  null,
+)
+
+/** The props of the `<code>` inside a `<pre>`, as Markdown made it. */
+function codeOf(children: ReactNode): { language: string; content: ReactNode } {
+  const code = Array.isArray(children) ? children[0] : children
+  if (!isValidElement<{ className?: string; children?: ReactNode }>(code))
+    return { language: '', content: children }
+  const language = /(?:^|\s)language-(\S+)/.exec(code.props.className ?? '')?.[1] ?? ''
+  return { language, content: code }
+}
+
+/**
+ * A block of code (plan 91, Д1, Д6): a diagram of Mermaid or PlantUML is a picture the server draws
+ * when the answer has its place in the chat; other code has a head with its language and «Скопировать
+ * код».
+ */
+function Pre({ children }: { children?: ReactNode }) {
+  const answer = useContext(DiagramsContext)
+  const { language, content } = codeOf(children)
+  const text = wordsOf(children)
+  const engine = diagramEngineOf(language)
+  if (engine && answer) {
+    const body = text.trimEnd()
+    const index = answer.diagrams.findIndex(
+      (diagram) => diagram.engine === engine && diagram.source.trimEnd() === body,
+    )
+    if (index >= 0)
+      return <ChatDiagram place={{ ...answer.place, index }} language={language} text={text} />
+  }
+  return (
+    <CodeBlock language={language} text={text}>
+      {content}
+    </CodeBlock>
+  )
+}
+
 const components: Components = {
+  pre: Pre,
   a: ({ href, children }) => {
     if (!href) return <span>{children}</span>
     const host = hiddenHost(href, wordsOf(children))
@@ -191,87 +247,86 @@ function useHighlight(needed: boolean): RehypePlugins {
   return needed && plugins !== null ? plugins : NO_PLUGINS
 }
 
-/** The colours of the tokens: of the palette of the scheme, so both schemes keep their contrast. */
-const TOKENS = {
-  '& .hljs-keyword, & .hljs-selector-tag, & .hljs-built_in, & .hljs-meta': {
-    color: 'var(--mui-palette-primary-main)',
-  },
-  '& .hljs-string, & .hljs-attr, & .hljs-template-variable': {
-    color: 'var(--mui-palette-success-main)',
-  },
-  '& .hljs-number, & .hljs-literal, & .hljs-variable, & .hljs-symbol': {
-    color: 'var(--mui-palette-warning-main)',
-  },
-  '& .hljs-title, & .hljs-name, & .hljs-selector-class, & .hljs-selector-id': {
-    color: 'var(--mui-palette-secondary-main)',
-  },
-  '& .hljs-comment, & .hljs-quote': {
-    color: 'var(--mui-palette-text-secondary)',
-    fontStyle: 'italic',
-  },
-  '& .hljs-deletion': { color: 'var(--mui-palette-error-main)' },
-} as const
-
 /**
- * The agent's answer. Drawn again only when its words change (P33.3): the dialog is drawn again on
- * every read of its feed, and parsing a long answer each time costs.
+ * The agent's answer. Drawn again only when its words or its place change (P33.3): the dialog is
+ * drawn again on every read of its feed, and parsing a long answer each time costs. With its place
+ * in the chat its diagrams are pictures the server draws (plan 91, Д4).
  */
-export const AgentMarkdown = memo(function AgentMarkdown({ text }: { text: string }) {
-  const fenced = useMemo(() => fenceTextTrees(text), [text])
-  const rehypePlugins = useHighlight(hasNamedCode(fenced))
-  return (
-    <Box
-      sx={{
-        fontSize: '1rem',
-        lineHeight: 1.65,
-        overflowWrap: 'anywhere',
-        minWidth: 0,
-        '& > :first-of-type': { mt: 0 },
-        '& > :last-child': { mb: 0 },
-        '& p, & ul, & ol, & pre, & blockquote, & table': { my: 1.5 },
-        '& ul, & ol': { pl: 3 },
-        '& li + li': { mt: 0.5 },
-        '& li > p': { my: 0.5 },
-        '& strong': { fontWeight: 600 },
-        '& code': {
-          px: 0.5,
-          py: '1px',
-          borderRadius: radius(6),
-          bgcolor: 'var(--mui-palette-action-hover)',
-          fontFamily: 'var(--look-font-mono, ui-monospace, monospace)',
-          fontSize: '0.9em',
-        },
-        '& pre': {
-          p: 1.5,
-          borderRadius: radius(12),
-          overflowX: 'auto',
-          bgcolor: 'var(--mui-palette-action-hover)',
-          fontSize: '0.875rem',
-          lineHeight: 1.55,
-          ...TOKENS,
-        },
-        '& pre code': { p: 0, bgcolor: 'transparent', fontSize: 'inherit' },
-        '& blockquote': {
-          mx: 0,
-          pl: 2,
-          borderLeft: 3,
-          borderColor: 'divider',
-          color: 'text.secondary',
-        },
-        '& table': { borderCollapse: 'collapse', fontSize: '0.875rem' },
-        '& th, & td': { border: 1, borderColor: 'divider', px: 1.25, py: 0.75, textAlign: 'left' },
-        '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 2 },
-      }}
-    >
-      <Markdown
-        remarkPlugins={[remarkGfm, remarkSoftBreaks]}
-        rehypePlugins={rehypePlugins}
-        components={components}
-        urlTransform={linkUrl}
-        skipHtml
-      >
-        {fenced}
-      </Markdown>
-    </Box>
-  )
-})
+export const AgentMarkdown = memo(
+  function AgentMarkdown({ text, place }: { text: string; place?: AnswerPlace }) {
+    const fenced = useMemo(() => fenceTextTrees(text), [text])
+    const rehypePlugins = useHighlight(hasNamedCode(fenced))
+    const taskId = place?.taskId
+    const row = place?.row
+    const answer = useMemo(
+      () => (taskId && row ? { place: { taskId, row }, diagrams: messageDiagrams(text) } : null),
+      [taskId, row, text],
+    )
+    return (
+      <DiagramsContext.Provider value={answer}>
+        <Box
+          sx={{
+            fontSize: '1rem',
+            lineHeight: 1.65,
+            overflowWrap: 'anywhere',
+            minWidth: 0,
+            '& > :first-of-type': { mt: 0 },
+            '& > :last-child': { mb: 0 },
+            '& p, & ul, & ol, & blockquote, & table': { my: 1.5 },
+            '& ul, & ol': { pl: 3 },
+            '& li + li': { mt: 0.5 },
+            '& li > p': { my: 0.5 },
+            '& strong': { fontWeight: 600 },
+            // Code inside a sentence; a block of code is `CodeBlock`'s.
+            '& :not(pre) > code': {
+              px: 0.5,
+              py: '1px',
+              borderRadius: radius(6),
+              bgcolor: 'var(--mui-palette-action-hover)',
+              fontFamily: 'var(--look-font-mono, ui-monospace, monospace)',
+              fontSize: '0.9em',
+            },
+            '& blockquote': {
+              mx: 0,
+              pl: 2,
+              borderLeft: 3,
+              borderColor: 'divider',
+              color: 'text.secondary',
+            },
+            '& table': { borderCollapse: 'collapse', fontSize: '0.875rem' },
+            '& th, & td': {
+              border: 1,
+              borderColor: 'divider',
+              px: 1.25,
+              py: 0.75,
+              textAlign: 'left',
+              verticalAlign: 'top',
+            },
+            '& th': { bgcolor: 'var(--mui-palette-action-hover)', fontWeight: 600 },
+            // GFM alignment comes as an inline `text-align`: a right column is numbers.
+            '& td[style*="right"], & th[style*="right"]': {
+              whiteSpace: 'nowrap',
+              fontVariantNumeric: 'tabular-nums',
+            },
+            '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 2 },
+          }}
+        >
+          <Markdown
+            remarkPlugins={[remarkGfm, remarkSoftBreaks]}
+            rehypePlugins={rehypePlugins}
+            components={components}
+            urlTransform={linkUrl}
+            skipHtml
+          >
+            {fenced}
+          </Markdown>
+        </Box>
+      </DiagramsContext.Provider>
+    )
+  },
+  // The feed makes its place anew on every draw: the same words at the same place are the same.
+  (before, after) =>
+    before.text === after.text &&
+    before.place?.taskId === after.place?.taskId &&
+    before.place?.row === after.place?.row,
+)
