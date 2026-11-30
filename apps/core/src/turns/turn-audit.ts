@@ -9,6 +9,9 @@ import { z } from 'zod'
 // tool_call events of turn.output. An operator's event (`turn.audit`, never client-visible: the
 // check of task_events lets only feed.* through) and histograms of core with no id in a label.
 // Read by the common events alone, so every driver gives the same answer (CLAUDE.md, rule 8).
+// The gateway writes token_usage with the key of the turn and no turn_id (packages/turn-keys,
+// call-ledger.ts): the rows of a turn are those of its keys, `llm_keys.turn_no` of the task —
+// every epoch of the turn has a key of its own — as harness-metrics.ts reads them.
 
 /**
  * The platform's tools that bring facts of the web. A call of the driver's own page fetching is
@@ -241,11 +244,13 @@ export class TurnAudits {
       }>
     >`
       SELECT count(*)::int AS steps,
-        max(cache_read_tokens + input_uncached_tokens)::int AS max_context,
-        sum(output_tokens)::int AS output_tokens,
-        sum(reasoning_tokens)::int AS reasoning_tokens,
-        sum(cost_rub)::text AS cost_rub
-      FROM token_usage WHERE turn_id = ${target.turnId}::uuid`
+        max(u.cache_read_tokens + u.input_uncached_tokens)::int AS max_context,
+        sum(u.output_tokens)::int AS output_tokens,
+        sum(u.reasoning_tokens)::int AS reasoning_tokens,
+        sum(u.cost_rub)::text AS cost_rub
+      FROM token_usage u LEFT JOIN llm_keys k ON k.id = u.key_id
+      WHERE u.task_id = ${target.taskId}::uuid
+        AND (u.turn_id = ${target.turnId}::uuid OR k.turn_no = ${target.turn})`
     // Only the fields the audit reads: no draft, no text and no host leaves the database.
     const rows = await this.#db.$queryRaw<Array<{ call: unknown }>>`
       SELECT jsonb_build_object('tool', o.ev->'tool', 'ok', o.ev->'ok', 'code', o.ev->'code',
