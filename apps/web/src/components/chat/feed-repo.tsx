@@ -20,6 +20,7 @@ import DialogTitle from '@mui/material/DialogTitle'
 import Link from '@mui/material/Link'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
+import { LockedSurface, lockedSlotProps } from '@repo/ui/components'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import NextLink from 'next/link'
 import { useState } from 'react'
@@ -225,7 +226,13 @@ function PushButton({ taskId, label }: { taskId: string; label: string }) {
           {error}
         </Typography>
       ) : null}
-      <Dialog open={shown !== null} onClose={() => setShown(null)} fullWidth maxWidth="sm">
+      <Dialog
+        open={shown !== null}
+        onClose={() => setShown(null)}
+        fullWidth
+        maxWidth="sm"
+        slotProps={lockedSlotProps}
+      >
         {shown ? (
           <>
             <DialogTitle>
@@ -234,7 +241,7 @@ function PushButton({ taskId, label }: { taskId: string; label: string }) {
                 : repoCardText.confirmTitlePush}
             </DialogTitle>
             <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-              <Typography variant="body2" sx={{ fontFamily: 'var(--font-mono, monospace)' }}>
+              <Typography variant="body2" sx={{ fontFamily: 'var(--look-font-mono, monospace)' }}>
                 {shown.branch}
               </Typography>
               <Typography variant="body2">{statLine(shown.stat)}</Typography>
@@ -296,7 +303,13 @@ function DiffButton({ taskId, headSha }: { taskId: string; headSha: string }) {
       <Button size="small" color="inherit" onClick={() => setOpen(true)} sx={{ minHeight: 44 }}>
         {repoCardText.view}
       </Button>
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="md">
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        fullWidth
+        maxWidth="md"
+        slotProps={lockedSlotProps}
+      >
         <DialogTitle>{repoCardText.diffTitle}</DialogTitle>
         <DialogContent>
           {diff.isPending ? (
@@ -307,9 +320,9 @@ function DiffButton({ taskId, headSha }: { taskId: string; headSha: string }) {
               data-repo-diff=""
               sx={{
                 m: 0,
-                fontSize: 12,
+                fontSize: '0.75rem',
                 lineHeight: '18px',
-                fontFamily: 'var(--font-mono, monospace)',
+                fontFamily: 'var(--look-font-mono, monospace)',
                 whiteSpace: 'pre',
                 overflowX: 'auto',
               }}
@@ -355,7 +368,7 @@ export function FeedRepoChanges({
   const pressing = view?.lastAction?.state === 'queued' || view?.lastAction?.state === 'running'
   const files = row.list.slice(0, CARD_FILES)
   return (
-    <Box
+    <LockedSurface
       data-feed-repo-changes=""
       sx={{
         border: '1px solid',
@@ -374,7 +387,7 @@ export function FeedRepoChanges({
       </Box>
       <Typography
         variant="body2"
-        sx={{ fontFamily: 'var(--font-mono, monospace)', overflowWrap: 'anywhere' }}
+        sx={{ fontFamily: 'var(--look-font-mono, monospace)', overflowWrap: 'anywhere' }}
       >
         {view?.branch ?? row.branch}
       </Typography>
@@ -390,7 +403,7 @@ export function FeedRepoChanges({
           >
             <Typography
               variant="body2"
-              sx={{ fontFamily: 'var(--font-mono, monospace)', overflowWrap: 'anywhere' }}
+              sx={{ fontFamily: 'var(--look-font-mono, monospace)', overflowWrap: 'anywhere' }}
             >
               {file.path}
             </Typography>
@@ -489,7 +502,7 @@ export function FeedRepoChanges({
           <CiChangeNote state={view.ciChange} />
         ) : null
       ) : null}
-    </Box>
+    </LockedSurface>
   )
 }
 
@@ -507,7 +520,10 @@ export function FeedRepoProposal({
   const view = taskId ? branch.data : null
   const pressing = view?.lastAction?.state === 'queued' || view?.lastAction?.state === 'running'
   return (
-    <Box data-feed-repo-proposal="" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
+    <LockedSurface
+      data-feed-repo-proposal=""
+      sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}
+    >
       <Typography variant="body2">
         {repoCardText.proposal}: «{title}»
       </Typography>
@@ -526,7 +542,7 @@ export function FeedRepoProposal({
           <PushButton taskId={taskId} label={repoCardText.openMergeRequest} />
         </Box>
       ) : null}
-    </Box>
+    </LockedSurface>
   )
 }
 
@@ -545,13 +561,16 @@ export function FeedRepoAction({
   const text =
     state === 'failed' ? repoErrorText(error) : `${repoActionText({ kind, state }, null)}.`
   return (
-    <Box data-feed-repo-action={state} sx={{ display: 'flex', gap: 1, color: 'text.secondary' }}>
+    <LockedSurface
+      data-feed-repo-action={state}
+      sx={{ display: 'flex', gap: 1, color: 'text.secondary' }}
+    >
       <Typography variant="body2">{text}</Typography>
       {url && state === 'done' ? (
         <Link href={url} target="_blank" rel="noreferrer" variant="body2">
           {repoCardText.mergeRequest}
         </Link>
       ) : null}
-    </Box>
+    </LockedSurface>
   )
 }

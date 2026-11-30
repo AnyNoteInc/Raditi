@@ -24,7 +24,7 @@ const summary = {
   gap: 1,
   minHeight: 44,
   cursor: 'pointer',
-  fontSize: 15,
+  fontSize: '0.9375rem',
   fontWeight: 500,
   lineHeight: 1.4,
   listStyle: 'none',
@@ -105,7 +105,12 @@ export function CreditsExplainer({
         <Scrollable label="Сколько обычно стоит задача">
           <Box
             component="table"
-            sx={{ width: '100%', maxWidth: '68ch', borderCollapse: 'collapse', fontSize: 14 }}
+            sx={{
+              width: '100%',
+              maxWidth: '68ch',
+              borderCollapse: 'collapse',
+              fontSize: '0.875rem',
+            }}
           >
             <thead>
               <tr>
@@ -140,7 +145,7 @@ export function CreditsExplainer({
           </Box>
         </Scrollable>
 
-        <Box component="ul" sx={{ ...paragraph, m: 0, mt: 2, pl: 2.5, fontSize: 14 }}>
+        <Box component="ul" sx={{ ...paragraph, m: 0, mt: 2, pl: 2.5, fontSize: '0.875rem' }}>
           {creditPromises().map((promise) => (
             <Box component="li" key={promise} sx={{ mt: 0.5 }}>
               {nbsp(promise)}
@@ -161,7 +166,12 @@ export function CreditsExplainer({
               <Scrollable label={exact.table.label}>
                 <Box
                   component="table"
-                  sx={{ width: '100%', maxWidth: '68ch', borderCollapse: 'collapse', fontSize: 14 }}
+                  sx={{
+                    width: '100%',
+                    maxWidth: '68ch',
+                    borderCollapse: 'collapse',
+                    fontSize: '0.875rem',
+                  }}
                 >
                   <thead>
                     <tr>

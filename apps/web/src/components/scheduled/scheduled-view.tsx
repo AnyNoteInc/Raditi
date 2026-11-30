@@ -24,6 +24,7 @@ import { newChatHref } from '@/components/chat/chat-address'
 import { keepChatDraft } from '@/components/chat/chat-draft'
 import { SectionTabs } from '@/components/application/section-tabs'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { ScheduleNoticeBar, useScheduleActions, type ScheduleNotice } from './schedule-actions'
 import { ScheduleDialog, type ScheduleDialogOpening } from './schedule-dialog'
@@ -66,7 +67,7 @@ const tabs = [
 const iconButtonSx = {
   width: 44,
   height: 44,
-  borderRadius: '12px',
+  borderRadius: radius(12),
   color: 'text.secondary',
   '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
   '&[aria-pressed="true"]': { color: 'text.primary', bgcolor: 'action.selected' },
@@ -132,7 +133,7 @@ function NewTaskButton({
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{
-          paper: { sx: { borderRadius: '14px', minWidth: 240, mt: 0.5 } },
+          paper: { sx: { borderRadius: radius(14), minWidth: 240, mt: 0.5 } },
           list: { 'aria-label': scheduledTexts.newTaskMenu },
         }}
       >
@@ -141,7 +142,7 @@ function NewTaskButton({
             setAnchor(null)
             onByHand(button.current)
           }}
-          sx={{ minHeight: 44, fontSize: 14 }}
+          sx={{ minHeight: 44, fontSize: '0.875rem' }}
         >
           <ListItemIcon>
             <AppIcon name="pencil" size={18} />
@@ -153,7 +154,7 @@ function NewTaskButton({
             setAnchor(null)
             onInChat()
           }}
-          sx={{ minHeight: 44, fontSize: 14 }}
+          sx={{ minHeight: 44, fontSize: '0.875rem' }}
         >
           <ListItemIcon>
             <AppIcon name="chat" size={18} />
@@ -192,7 +193,7 @@ function SortButton({
         anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'right' }}
         slotProps={{
-          paper: { sx: { borderRadius: '14px', minWidth: 240 } },
+          paper: { sx: { borderRadius: radius(14), minWidth: 240 } },
           list: { 'aria-label': scheduledTexts.sort },
         }}
       >
@@ -206,7 +207,7 @@ function SortButton({
               onChange(key)
               setAnchor(null)
             }}
-            sx={{ minHeight: 44, fontSize: 14, justifyContent: 'space-between', gap: 2 }}
+            sx={{ minHeight: 44, fontSize: '0.875rem', justifyContent: 'space-between', gap: 2 }}
           >
             {scheduleSortLabels[key]}
             <Box
@@ -537,7 +538,7 @@ export function ScheduledView({ userId, tab }: { userId: string; tab: 'yours' | 
             sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}
           >
             {[0, 1, 2].map((row) => (
-              <Skeleton key={row} variant="rounded" height={96} sx={{ borderRadius: '14px' }} />
+              <Skeleton key={row} variant="rounded" height={96} sx={{ borderRadius: radius(14) }} />
             ))}
           </Box>
         ) : list.isError && list.data === undefined ? (
@@ -579,7 +580,7 @@ export function ScheduledView({ userId, tab }: { userId: string; tab: 'yours' | 
               p: 0,
               border: 1,
               borderColor: 'divider',
-              borderRadius: '14px',
+              borderRadius: radius(14),
               bgcolor: 'background.paper',
               overflow: 'hidden',
             }}

@@ -28,6 +28,7 @@ import {
 
 import { AppIcon } from '@/components/application/app-icon'
 import { plural } from '@/lib/plural'
+import { motionMs, radius } from '@/lib/look'
 
 import { AttachmentChips } from './attachment-chips'
 import { dictationText, useDictation } from './dictation'
@@ -748,11 +749,11 @@ export function Composer({
           gap: 0.5,
           p: 1.25,
           // A soft fill and no frame (owner's brief of 26.10.2026).
-          borderRadius: '28px',
+          borderRadius: radius(28),
           bgcolor: 'var(--mui-palette-action-hover)',
           transition: 'box-shadow var(--raditi-motion-fast) var(--raditi-ease-out)',
           '&[data-dragging="true"]': {
-            boxShadow: 'inset 0 0 0 2px var(--raditi-accent)',
+            boxShadow: 'inset 0 0 0 2px var(--mui-palette-brand-accent)',
           },
           // One calm ring for the whole field while it is written in, none around the text.
           '&:has(textarea:focus-visible)': {
@@ -783,10 +784,10 @@ export function Composer({
                     key={index}
                     sx={{
                       width: 3,
-                      borderRadius: '2px',
+                      borderRadius: radius(2),
                       bgcolor: 'error.main',
                       height: `${Math.max(3, Math.round(level * 26))}px`,
-                      transition: 'height 80ms linear',
+                      transition: `height ${motionMs(80)} linear`,
                     }}
                   />
                 ))}
@@ -825,7 +826,7 @@ export function Composer({
               borderRadius: 'inherit',
               bgcolor: 'rgba(var(--mui-palette-background-paperChannel) / 0.86)',
               color: 'text.primary',
-              fontSize: 15,
+              fontSize: '0.9375rem',
               fontWeight: 500,
               pointerEvents: 'none',
             }}
@@ -892,7 +893,7 @@ export function Composer({
             bgcolor: 'transparent',
             color: 'text.primary',
             font: 'inherit',
-            fontSize: 16,
+            fontSize: '1rem',
             lineHeight: 1.65,
             outline: 'none',
             // Stronger than the ring of the page: the field above draws the only one.
@@ -927,7 +928,7 @@ export function Composer({
                   anchorOrigin={{ vertical: 'top', horizontal: 'left' }}
                   transformOrigin={{ vertical: 'bottom', horizontal: 'left' }}
                   slotProps={{
-                    paper: { sx: { borderRadius: '14px', minWidth: 240, mt: -1 } },
+                    paper: { sx: { borderRadius: radius(14), minWidth: 240, mt: -1 } },
                     list: { 'aria-label': composerText.attach },
                   }}
                 >
@@ -945,8 +946,8 @@ export function Composer({
                       primary={attachmentText.upload}
                       secondary={attachmentText.pasteHint(pasteKeys())}
                       slotProps={{
-                        primary: { sx: { fontSize: 14, fontWeight: 500 } },
-                        secondary: { sx: { fontSize: 13 } },
+                        primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } },
+                        secondary: { sx: { fontSize: '0.8125rem' } },
                       }}
                     />
                   </MenuItem>
@@ -973,8 +974,8 @@ export function Composer({
                         primary={mentionText.addArtifact}
                         secondary={mentionText.addArtifactHint}
                         slotProps={{
-                          primary: { sx: { fontSize: 14, fontWeight: 500 } },
-                          secondary: { sx: { fontSize: 13 } },
+                          primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } },
+                          secondary: { sx: { fontSize: '0.8125rem' } },
                         }}
                       />
                     </MenuItem>
@@ -1018,7 +1019,7 @@ export function Composer({
               id={filesWaitId}
               variant="body2"
               color="text.secondary"
-              sx={{ ml: 'auto', textAlign: 'right', fontSize: 13 }}
+              sx={{ ml: 'auto', textAlign: 'right', fontSize: '0.8125rem' }}
             >
               {filesWait}
             </Typography>
@@ -1036,14 +1037,14 @@ export function Composer({
             onClick={() => (stopping ? stopping.onStop() : void send())}
             sx={{
               // The cabinet's main action: the accent fill, the arrow in its ink.
-              ...fieldControl('var(--raditi-accent)', ROUND),
+              ...fieldControl('var(--mui-palette-brand-accent)', ROUND),
               width: 44,
               p: 0,
               border: 0,
-              color: 'var(--raditi-on-accent)',
+              color: 'var(--mui-palette-brand-onAccent)',
               transition:
                 'opacity var(--raditi-motion-fast) var(--raditi-ease-out), transform var(--raditi-motion-press) var(--raditi-ease-out)',
-              '&:hover::before': { bgcolor: 'var(--raditi-accent-hover)' },
+              '&:hover::before': { bgcolor: 'var(--mui-palette-brand-accentHover)' },
               '&.Mui-disabled': { color: 'var(--mui-palette-action-disabled)', opacity: 0.22 },
               '&.Mui-disabled::before': {
                 bgcolor: 'var(--mui-palette-action-disabledBackground)',
@@ -1103,7 +1104,9 @@ export function Composer({
         role="status"
         aria-live="polite"
         data-command-said={said > 0 ? '' : undefined}
-        sx={said > 0 ? { color: 'text.secondary', fontSize: 14, lineHeight: 1.43 } : offScreen}
+        sx={
+          said > 0 ? { color: 'text.secondary', fontSize: '0.875rem', lineHeight: 1.43 } : offScreen
+        }
       >
         {announcement}
       </Box>

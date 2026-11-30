@@ -10,6 +10,7 @@ import { FEATURED_PLAN_LABEL, featuredPlan } from '@/lib/featured-plan'
 import { nbsp } from '@/lib/nbsp'
 import { planDescription } from '@/lib/plan-description'
 import { formatRubles } from '@/lib/rubles'
+import { radius } from '@/lib/look'
 
 import { paletteOf } from './billing-surface'
 import type { PlanOffer, Subscription } from './billing-types'
@@ -77,7 +78,7 @@ export function PlanGrid({
         overflow: 'hidden',
         border: 1,
         borderColor: 'divider',
-        borderRadius: '12px',
+        borderRadius: radius(12),
         bgcolor: 'background.paper',
         [`@container (max-width: ${ONE_COLUMN_BELOW}px)`]: {
           gridTemplateColumns: 'minmax(0, 1fr)',
@@ -123,7 +124,7 @@ export function PlanGrid({
               py: 3,
               boxShadow: `0 0 0 1px ${paletteOf(theme).divider}`,
               bgcolor: marked
-                ? `color-mix(in srgb, var(--raditi-accent) 16%, ${paletteOf(theme).background.paper})`
+                ? `color-mix(in srgb, var(--mui-palette-brand-accent) 16%, ${paletteOf(theme).background.paper})`
                 : 'background.paper',
             })}
           >
@@ -138,7 +139,12 @@ export function PlanGrid({
             >
               <Typography
                 component="h3"
-                sx={{ fontSize: 17, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}
+                sx={{
+                  fontSize: '1.0625rem',
+                  fontWeight: 600,
+                  lineHeight: 1.3,
+                  overflowWrap: 'anywhere',
+                }}
               >
                 {plan.name}
               </Typography>
@@ -148,10 +154,10 @@ export function PlanGrid({
                   sx={{
                     px: '9px',
                     py: '5px',
-                    borderRadius: '3px', // impeccable-disable-line design-system-radius: the amber label of the landing's tariff
-                    bgcolor: 'var(--raditi-marker)',
-                    color: 'var(--raditi-ink)',
-                    fontSize: 12,
+                    borderRadius: radius(3), // impeccable-disable-line design-system-radius: the amber label of the landing's tariff
+                    bgcolor: 'var(--mui-palette-brand-highlight)',
+                    color: 'var(--mui-palette-brand-onHighlight)',
+                    fontSize: '0.75rem',
                     fontWeight: 600,
                     lineHeight: 1.2,
                   }}
@@ -173,7 +179,7 @@ export function PlanGrid({
               <Box
                 component="span"
                 sx={{
-                  fontSize: 26,
+                  fontSize: '1.625rem',
                   fontWeight: 500,
                   lineHeight: 1.2,
                   letterSpacing: '-0.04em',
@@ -182,7 +188,7 @@ export function PlanGrid({
               >
                 {formatRubles(plan.price)}&nbsp;₽
               </Box>
-              <Box component="span" sx={{ color: 'text.secondary', fontSize: 13 }}>
+              <Box component="span" sx={{ color: 'text.secondary', fontSize: '0.8125rem' }}>
                 / месяц
               </Box>
             </Typography>
@@ -200,7 +206,7 @@ export function PlanGrid({
                 borderColor: marked
                   ? `color-mix(in srgb, ${paletteOf(theme).primary.main} 50%, transparent)`
                   : 'divider',
-                fontSize: 14,
+                fontSize: '0.875rem',
                 lineHeight: 1.45,
               })}
             >

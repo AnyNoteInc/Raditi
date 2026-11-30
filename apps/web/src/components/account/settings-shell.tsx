@@ -13,6 +13,7 @@ import { CabinetPanel, CabinetShell } from '@/components/application/cabinet-she
 import { PanelDrawer } from '@/components/application/panel-drawer'
 import type { ApplicationUser } from '@/components/application/user-avatar'
 import type { CabinetPanelState } from '@/lib/cabinet-panel'
+import { radius } from '@/lib/look'
 
 import {
   activeSettingsEntry,
@@ -51,8 +52,8 @@ function SettingsLinks({
                   gap: 1.5,
                   minHeight: 44,
                   px: 1.5,
-                  borderRadius: '10px',
-                  fontSize: 14,
+                  borderRadius: radius(10),
+                  fontSize: '0.875rem',
                   textDecoration: 'none',
                   color: current ? 'text.primary' : 'text.secondary',
                   fontWeight: current ? 600 : 500,
@@ -105,7 +106,7 @@ export function SettingsShell({
       panel={
         <CabinetPanel label="Настройки">
           <Box sx={{ display: 'flex', alignItems: 'center', minHeight: 60, pl: 2.5, pr: 1.25 }}>
-            <Typography component="h2" sx={{ flex: '1 1 auto', fontSize: 16, fontWeight: 600 }}>
+            <Typography component="h2" sx={{ flex: '1 1 auto', fontSize: '1rem', fontWeight: 600 }}>
               Настройки
             </Typography>
             <PanelToggle place="panel" />

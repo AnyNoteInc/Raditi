@@ -166,6 +166,9 @@ describe('API routes', () => {
     leads: /withBodyLimit\(MAX_LEAD_BODY_BYTES,/,
     // avatar.ts reads the file after the session, the origin and the upload limit: 5 MiB.
     'profile/avatar': /uploadAvatar\(request, avatarDependencies\)/,
+    // appearance-images.ts reads a background picture after the session, the origin, the
+    // consents and the rate: 10 MiB at most (docs/plan/109-appearance.md, §E.8).
+    'appearance/images': /uploadAppearanceImage\(request, appearanceImageDependencies\)/,
     'webhooks/yookassa': /handleYookassaWebhook\(request,/,
     // An update of the bot of the chat, posted by core: telegram-intake.ts reads at most 256 KiB
     // after the secret (docs/plan/80-telegram.md).

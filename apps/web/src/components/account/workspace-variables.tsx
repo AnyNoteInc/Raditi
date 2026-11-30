@@ -117,7 +117,7 @@ function VariableForm({
       aria-labelledby={titleId}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, mt: 3 }}
     >
-      <Typography id={titleId} component="h3" sx={{ fontWeight: 600, fontSize: 16 }}>
+      <Typography id={titleId} component="h3" sx={{ fontWeight: 600, fontSize: '1rem' }}>
         {draft.editing === null ? variablesText.formTitle : variablesText.editTitle(draft.editing)}
       </Typography>
       <TextField
@@ -309,7 +309,7 @@ export function WorkspaceVariables() {
               >
                 <Box sx={{ flex: '1 1 240px', minWidth: 0 }}>
                   <Typography
-                    sx={{ fontFamily: 'monospace', fontSize: 15, wordBreak: 'break-all' }}
+                    sx={{ fontFamily: 'monospace', fontSize: '0.9375rem', wordBreak: 'break-all' }}
                   >
                     {variable.name}
                   </Typography>

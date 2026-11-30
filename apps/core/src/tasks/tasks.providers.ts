@@ -28,6 +28,7 @@ import { turnRuntimeOf } from '../turns/turn-runtime.ts'
 import { TurnSupervisor } from '../turns/turn-supervisor.ts'
 import { TURN_EXECUTOR } from '../turns/turns.tokens.ts'
 import { ChatFiles } from './chat-files.ts'
+import { AppearanceChanges } from './appearance-changes.ts'
 import { MemoryChanges } from './memory-changes.ts'
 import { RepoChanges, RepoTurnPreparer } from './repo-turns.ts'
 import { VkChanges } from './vk-turns.ts'
@@ -183,6 +184,11 @@ export const taskProviders: Provider[] = [
         pageChanges: new PageChanges({ db: prisma, logger: new Logger('PageChanges') }),
         // What a turn asked of the memory of its chat (docs/plan/84-projects.md, ПР18).
         memoryChanges: new MemoryChanges({ db: prisma, logger: new Logger('MemoryChanges') }),
+        // What a turn asked of the look of its author's cabinet (docs/plan/109-appearance.md, §C.3).
+        appearanceChanges: new AppearanceChanges({
+          db: prisma,
+          logger: new Logger('AppearanceChanges'),
+        }),
         // The repository of the chat's project (docs/plan/84-projects.md, ПР12, ПР26).
         ...(gitJobs && workspace
           ? {
@@ -288,6 +294,7 @@ export const taskProviders: Provider[] = [
         pageMetrics,
         projects: new ProjectTrash({ db: prisma, storage: inbox }),
         memory: new MemoryChanges({ db: prisma, logger: new Logger('MemoryChanges') }),
+        appearance: new AppearanceChanges({ db: prisma, logger: new Logger('AppearanceChanges') }),
         schedules: new ScheduleChanges({ db: prisma, logger: new Logger('ScheduleChanges') }),
         // The changes of a turn whose end recovery reached (docs/plan/84-projects.md, §10).
         pageChanges: new PageChanges({ db: prisma, logger: new Logger('PageChanges') }),

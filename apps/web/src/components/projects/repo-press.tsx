@@ -2,13 +2,13 @@
 
 import { repoPressRefusalText, repoRunTexts } from '@repo/domain/repo'
 import type { RepoProviderKind } from '@repo/domain'
-import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
 import Typography from '@mui/material/Typography'
+import { LOCKED_ATTRIBUTE, LockedSurface, lockedSlotProps } from '@repo/ui/components'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
 
@@ -47,6 +47,9 @@ export const pressText = Object.freeze({
   revertDone: 'Запрос на слияние, который отменяет изменения, открыт.',
   openRequest: 'Открыть запрос',
 })
+
+/** The press itself keeps the platform's look under any appearance (plan 109, §E.4). */
+const LOCKED = { [LOCKED_ATTRIBUTE]: '' }
 
 /**
  * The words of the refusal of a press, or a plain «не получилось»; a sign-in to renew names the
@@ -153,15 +156,27 @@ function PressButton({
 
   return (
     <>
-      <Button size="small" variant="outlined" onClick={() => void show()} sx={{ minHeight: 44 }}>
+      <Button
+        {...LOCKED}
+        size="small"
+        variant="outlined"
+        onClick={() => void show()}
+        sx={{ minHeight: 44 }}
+      >
         {label}
       </Button>
       {actionId ? (
-        <Box sx={{ flexBasis: '100%' }}>
+        <LockedSurface sx={{ flexBasis: '100%' }}>
           <PressState projectId={projectId} actionId={actionId} done={done} />
-        </Box>
+        </LockedSurface>
       ) : null}
-      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
+      <Dialog
+        open={open}
+        onClose={() => setOpen(false)}
+        fullWidth
+        maxWidth="sm"
+        slotProps={lockedSlotProps}
+      >
         <DialogTitle>{card?.title ?? label}</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
           {card === null && error === null ? (

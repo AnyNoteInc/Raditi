@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { callErrorText } from './call-error'
 import { queueText } from './chat-texts'
@@ -132,7 +133,7 @@ export function QueueCards({
               maxWidth: '80%',
               px: 2,
               py: 1,
-              borderRadius: '20px',
+              borderRadius: radius(20),
               border: '1px dashed',
               borderColor: 'divider',
               color: 'text.secondary',
@@ -148,7 +149,7 @@ export function QueueCards({
                   onChange={(event) => setEditing({ id: item.id, text: event.target.value })}
                   sx={{
                     font: 'inherit',
-                    fontSize: 15,
+                    fontSize: '0.9375rem',
                     color: 'text.primary',
                     bgcolor: 'transparent',
                     border: 0,
@@ -182,7 +183,12 @@ export function QueueCards({
               <>
                 <Typography
                   component="p"
-                  sx={{ m: 0, fontSize: 15, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
+                  sx={{
+                    m: 0,
+                    fontSize: '0.9375rem',
+                    whiteSpace: 'pre-wrap',
+                    overflowWrap: 'anywhere',
+                  }}
                 >
                   {item.text}
                 </Typography>

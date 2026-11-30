@@ -4,7 +4,7 @@ import Box from '@mui/material/Box'
 import { useSelectedLayoutSegment } from 'next/navigation'
 import type { CSSProperties, ReactNode } from 'react'
 
-import { CABINET_GAP, CabinetShell } from '@/components/application/cabinet-shell'
+import { CABINET_GAP_VAR, CabinetShell } from '@/components/application/cabinet-shell'
 import type { ApplicationUser } from '@/components/application/user-avatar'
 import type { CabinetPanelState } from '@/lib/cabinet-panel'
 
@@ -13,7 +13,7 @@ import { PANE_DRAWN, paneWidthCss, SITE_PANE_WIDTH, SITE_PANE_WIDTH_VAR } from '
 
 /** The page draws the card of the tools beside a chat. */
 /** The room the card of the tools takes at the right edge from `lg`, with the gaps around it. */
-const PANE_ROOM = `calc(${SITE_PANE_WIDTH} + ${2 * CABINET_GAP}px)`
+const PANE_ROOM = `calc(${SITE_PANE_WIDTH} + 2 * ${CABINET_GAP_VAR})`
 
 /**
  * «Чаты», the first section of the cabinet (docs/plan/61-chats-first.md, §5.11; the frame —
@@ -51,6 +51,9 @@ export function ChatsShell({
       panelWidth={panelWidth}
       skipTarget="chats-content"
       railHiddenOnPhone={item}
+      // «Фон в чате» (docs/plan/109-appearance.md, §B.4 item 5): an open chat only; a new one
+      // keeps its card.
+      wallpaper={chat}
       marks={{ 'data-chat-shell': '' }}
       // The panel beside a chat and the room the content leaves it read the same width.
       style={

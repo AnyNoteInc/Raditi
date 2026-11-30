@@ -21,6 +21,7 @@ import { effortText } from '@/components/chat/chat-texts'
 import { BrowserPushControl } from '@/components/notifications/browser-push-control'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { ScheduleArtifacts, scheduleArtifactTexts } from './schedule-artifacts'
 import {
@@ -77,7 +78,7 @@ function Fact({ term, children }: { term: string; children: ReactNode }) {
       <Typography component="dt" variant="body2" sx={{ color: 'text.secondary', pt: '1px' }}>
         {term}
       </Typography>
-      <Box component="dd" sx={{ m: 0, minWidth: 0, fontSize: 15, lineHeight: 1.5 }}>
+      <Box component="dd" sx={{ m: 0, minWidth: 0, fontSize: '0.9375rem', lineHeight: 1.5 }}>
         {children}
       </Box>
     </Box>
@@ -107,7 +108,7 @@ function RunRow({ line, task, now }: { line: RunLine; task: ScheduleDetail; now:
         rowGap: 0.5,
         px: { xs: 1.75, sm: 2.5 },
         py: 1.5,
-        fontSize: 14,
+        fontSize: '0.875rem',
         '& + &': { borderTop: 1, borderColor: 'divider' },
       }}
     >
@@ -205,7 +206,7 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
         alignItems: 'center',
         gap: 0.75,
         minHeight: 44,
-        fontSize: 14,
+        fontSize: '0.875rem',
         fontWeight: 500,
         alignSelf: 'flex-start',
       }}
@@ -221,15 +222,15 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
       <Box role="status" aria-label={schedulePageTexts.loading} sx={{ mt: 1 }}>
         <Skeleton variant="text" width="50%" height={44} />
         <Skeleton variant="text" width="30%" />
-        <Skeleton variant="rounded" height={220} sx={{ mt: 3, borderRadius: '14px' }} />
-        <Skeleton variant="rounded" height={140} sx={{ mt: 3, borderRadius: '14px' }} />
+        <Skeleton variant="rounded" height={220} sx={{ mt: 3, borderRadius: radius(14) }} />
+        <Skeleton variant="rounded" height={140} sx={{ mt: 3, borderRadius: radius(14) }} />
       </Box>
     )
   // A task gone while its window is open stays under the window: the window says so on «Сохранить».
   else if (gone && (task.data === undefined || opening === null))
     content = (
       <Box sx={{ py: 6, textAlign: 'center' }}>
-        <Typography component="h1" sx={{ fontSize: 22, fontWeight: 600 }}>
+        <Typography component="h1" sx={{ fontSize: '1.375rem', fontWeight: 600 }}>
           {schedulePageTexts.notFound}
         </Typography>
         <Typography sx={{ mt: 1, color: 'text.secondary' }}>
@@ -289,7 +290,11 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
             <Typography
               variant="h2"
               component="h1"
-              sx={{ fontSize: { xs: 26, md: 30 }, lineHeight: 1.2, overflowWrap: 'anywhere' }}
+              sx={{
+                fontSize: { xs: '1.625rem', md: '1.875rem' },
+                lineHeight: 1.2,
+                overflowWrap: 'anywhere',
+              }}
             >
               {data.name}
             </Typography>
@@ -318,7 +323,10 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
                 sx={{
                   ml: -1,
                   mr: 0,
-                  '& .MuiFormControlLabel-label': { fontSize: 15, color: 'text.secondary' },
+                  '& .MuiFormControlLabel-label': {
+                    fontSize: '0.9375rem',
+                    color: 'text.secondary',
+                  },
                 }}
               />
             </Box>
@@ -381,7 +389,7 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
             px: { xs: 1.75, sm: 2.5 },
             border: 1,
             borderColor: 'divider',
-            borderRadius: '14px',
+            borderRadius: radius(14),
             bgcolor: 'background.paper',
           }}
         >
@@ -393,7 +401,7 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
             {timezoneSuffix(data.timezone) === '' ? null : (
               <Box
                 component="span"
-                sx={{ display: 'block', color: 'text.secondary', fontSize: 14 }}
+                sx={{ display: 'block', color: 'text.secondary', fontSize: '0.875rem' }}
               >
                 {`${scheduleDialogTexts.timezone}: ${timezoneLabel(data.timezone)}`}
               </Box>
@@ -433,7 +441,11 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
 
         <Box component="section" aria-labelledby="schedule-runs" sx={{ mt: 4 }}>
           <Box sx={{ display: 'flex', alignItems: 'baseline', gap: 1.25, flexWrap: 'wrap' }}>
-            <Typography id="schedule-runs" component="h2" sx={{ fontSize: 18, fontWeight: 600 }}>
+            <Typography
+              id="schedule-runs"
+              component="h2"
+              sx={{ fontSize: '1.125rem', fontWeight: 600 }}
+            >
               {schedulePageTexts.runs}
             </Typography>
             {data.runs.length >= RUNS_KEPT ? (
@@ -457,7 +469,7 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
                 p: 0,
                 border: 1,
                 borderColor: 'divider',
-                borderRadius: '14px',
+                borderRadius: radius(14),
                 bgcolor: 'background.paper',
                 overflow: 'hidden',
                 // The columns of every line from `md`: each line is a subgrid of them (RunRow).

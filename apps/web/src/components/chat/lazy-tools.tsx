@@ -4,6 +4,8 @@ import Box from '@mui/material/Box'
 import Skeleton from '@mui/material/Skeleton'
 import dynamic from 'next/dynamic'
 
+import { radius } from '@/lib/look'
+
 import { dialogText } from './chat-texts'
 
 // What a chat shows only sometimes comes in its own chunk, loaded as it is first opened
@@ -15,8 +17,8 @@ import { dialogText } from './chat-texts'
 export function PaneLoading() {
   return (
     <Box role="status" aria-label={dialogText.loading} sx={{ display: 'grid', gap: 1.5, p: 2 }}>
-      <Skeleton variant="rounded" height={40} sx={{ borderRadius: '10px' }} />
-      <Skeleton variant="rounded" height={240} sx={{ borderRadius: '14px' }} />
+      <Skeleton variant="rounded" height={40} sx={{ borderRadius: radius(10) }} />
+      <Skeleton variant="rounded" height={240} sx={{ borderRadius: radius(14) }} />
     </Box>
   )
 }

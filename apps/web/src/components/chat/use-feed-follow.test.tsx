@@ -64,7 +64,7 @@ function layRows(area: HTMLElement, rows: number, height: { row: number }) {
 }
 
 /** The client scrolls to `top`. */
-function scrollTo(element: Element, top: number, target: Element | Window = element) {
+function scrollTo(element: Element, top: number, target: Element | Document = element) {
   element.scrollTop = top
   fireEvent.scroll(target)
 }
@@ -153,7 +153,7 @@ describe('the dialog keeps to its latest words', () => {
     render(<Feed scrolls={false} />)
     grow()
     expect(page.scrollTop).toBe(3000)
-    scrollTo(page, 500, window)
+    scrollTo(page, 500, document)
     sizes.scrollHeight = 3400
     grow()
     expect(page.scrollTop).toBe(500)
@@ -216,11 +216,11 @@ describe('the place of the reader while the tools open and close (docs/plan/59, 
     measure(page, sizes)
     const view = render(<Feed scrolls={false} />)
     grow()
-    scrollTo(page, 900, window)
+    scrollTo(page, 900, document)
     // A tool takes the place of the feed: the page is short, the browser pulls its scroll up.
     view.rerender(<Feed scrolls={false} hidden />)
     sizes.scrollHeight = 900
-    scrollTo(page, 100, window)
+    scrollTo(page, 100, document)
     grow()
     expect(page.scrollTop).toBe(100)
     // «К чату»: the feed is drawn again, and the page with it where the client left it.
@@ -242,12 +242,75 @@ describe('the place of the reader while the tools open and close (docs/plan/59, 
     expect(page.scrollTop).toBe(3000)
     view.rerender(<Feed scrolls={false} hidden />)
     sizes.scrollHeight = 900
-    scrollTo(page, 100, window)
+    scrollTo(page, 100, document)
     grow()
     // Rows came meanwhile: the end is further down now.
     view.rerender(<Feed scrolls={false} />)
     sizes.scrollHeight = 3300
     grow()
     expect(page.scrollTop).toBe(3300)
+  })
+})
+
+describe('the layered look: the content card scrolls itself (plan 109, §B.4)', () => {
+  /** The cabinet's content card over a background: it scrolls, the feed in it does not. */
+  function InCard() {
+    return (
+      <div data-testid="card" style={{ overflowY: 'auto' }}>
+        <div data-testid="other" style={{ overflowY: 'auto' }} />
+        <Feed scrolls={false} />
+      </div>
+    )
+  }
+
+  it('follows what arrives inside the card, not the page', () => {
+    page.scrollTop = 0
+    measure(page, { scrollHeight: 900, clientHeight: 900 })
+    const sizes = { scrollHeight: 2400, clientHeight: 700 }
+    const view = render(<InCard />)
+    const card = view.getByTestId('card')
+    measure(card, sizes)
+    grow()
+    expect(card.scrollTop).toBe(2400)
+    expect(page.scrollTop).toBe(0)
+    sizes.scrollHeight = 2800
+    grow()
+    expect(card.scrollTop).toBe(2800)
+  })
+
+  it('keeps the reader in the card after a move up, and ignores other scrollers', () => {
+    const sizes = { scrollHeight: 2400, clientHeight: 700 }
+    const view = render(<InCard />)
+    const card = view.getByTestId('card')
+    measure(card, sizes)
+    grow()
+    scrollTo(card, 600)
+    sizes.scrollHeight = 3000
+    grow()
+    expect(card.scrollTop).toBe(600)
+    // A list scrolled elsewhere in the card says nothing of the reader.
+    const other = view.getByTestId('other')
+    other.scrollTop = 0
+    fireEvent.scroll(other)
+    scrollTo(card, 3000 - 700 - FEED_FOLLOW_SLACK + 1)
+    sizes.scrollHeight = 3500
+    grow()
+    expect(card.scrollTop).toBe(3500)
+  })
+
+  it('passes a box that only clips across, and follows the page in the window mode', () => {
+    // `overflow-x: hidden` computes `overflow-y: auto` in a browser without making the box scroll.
+    const sizes = { scrollHeight: 3000, clientHeight: 800 }
+    measure(page, sizes)
+    const view = render(
+      <div data-testid="clip" style={{ overflowX: 'hidden', overflowY: 'auto' }}>
+        <Feed scrolls={false} />
+      </div>,
+    )
+    const clip = view.getByTestId('clip')
+    clip.scrollTop = 0
+    grow()
+    expect(page.scrollTop).toBe(3000)
+    expect(clip.scrollTop).toBe(0)
   })
 })

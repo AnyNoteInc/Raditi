@@ -5,11 +5,13 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import Typography from '@mui/material/Typography'
+import { lockedSlotProps } from '@repo/ui/components'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { PaymentTile, sectionHeading, sectionPadding } from './billing-surface'
 import type { BillingOverview, RenewalCharge, Subscription } from './billing-types'
@@ -18,7 +20,7 @@ import { usePaymentStart } from './payment-dialog'
 import { methodNote, noMethodNote, unlinkedText, unlinkWarning } from './payment-format'
 import { giftTakesTasks } from './plan-format'
 
-const subHeading = { fontSize: 15, fontWeight: 500, lineHeight: 1.4 } as const
+const subHeading = { fontSize: '0.9375rem', fontWeight: 500, lineHeight: 1.4 } as const
 
 /** Why a binding could not be started, for the customer. */
 function bindingFailure(error: BillingCallError): string {
@@ -75,6 +77,7 @@ function UnlinkDialog({
       aria-describedby={descriptionId}
       maxWidth={false}
       slotProps={{
+        ...lockedSlotProps,
         paper: {
           sx: {
             width: '100%',
@@ -83,7 +86,7 @@ function UnlinkDialog({
             p: 3,
             border: 1,
             borderColor: 'divider',
-            borderRadius: '14px',
+            borderRadius: radius(14),
           },
         },
       }}
@@ -91,7 +94,7 @@ function UnlinkDialog({
       <Typography
         component="h2"
         id={titleId}
-        sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3 }}
+        sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3 }}
       >
         Отвязать способ оплаты?
       </Typography>

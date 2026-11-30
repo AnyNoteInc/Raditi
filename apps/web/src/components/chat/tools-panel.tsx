@@ -21,7 +21,8 @@ import {
   type ToolsState,
 } from './dialog-tools'
 import { PANE_OPEN_MARK, SITE_PANE_WIDTH } from './pane-layout'
-import { CABINET_GAP, CABINET_RADIUS } from '@/components/application/cabinet-shell'
+import { CABINET_GAP_VAR, CABINET_RADIUS } from '@/components/application/cabinet-shell'
+import { radius } from '@/lib/look'
 import { PaneResizer } from './pane-resizer'
 
 // The panel of the tools beside a dialog (docs/plan/59-dialog-tools-panel.md, И7, И8, И14, И20):
@@ -46,8 +47,8 @@ const tabSx = {
   py: 0,
   pl: 1.5,
   pr: 0,
-  borderRadius: '12px',
-  fontSize: 14,
+  borderRadius: radius(12),
+  fontSize: '0.875rem',
   fontWeight: 400,
   whiteSpace: 'nowrap',
   color: 'text.secondary',
@@ -141,13 +142,13 @@ export function ToolsPanel({
         // From `lg` a card at the right edge, like the panel beside the rail
         // (docs/plan/64-cabinet-navigation.md, Н1).
         position: { lg: 'fixed' },
-        top: { lg: CABINET_GAP },
-        bottom: { lg: CABINET_GAP },
-        right: { lg: `calc(${CABINET_GAP}px + env(safe-area-inset-right))` },
+        top: { lg: CABINET_GAP_VAR },
+        bottom: { lg: CABINET_GAP_VAR },
+        right: { lg: `calc(${CABINET_GAP_VAR} + env(safe-area-inset-right))` },
         width: { lg: SITE_PANE_WIDTH },
         border: 1,
         borderColor: 'divider',
-        borderRadius: { xs: '14px', lg: CABINET_RADIUS },
+        borderRadius: { xs: radius(14), lg: CABINET_RADIUS },
         zIndex: { lg: 1100 },
         // The panel holds its edge outside itself: the edge is not cut off.
         overflow: { xs: 'hidden', lg: 'visible' },
@@ -202,9 +203,9 @@ export function ToolsPanel({
                 minHeight: 44,
                 minWidth: 0,
                 px: 1.5,
-                borderRadius: '12px',
+                borderRadius: radius(12),
                 color: 'text.primary',
-                fontSize: 15,
+                fontSize: '0.9375rem',
                 fontWeight: 500,
                 '& .MuiButton-startIcon': { mr: 0.75 },
               }}
@@ -371,7 +372,7 @@ export function ToolsPanel({
                   flex: 'none',
                   width: 44,
                   height: 44,
-                  borderRadius: '12px',
+                  borderRadius: radius(12),
                   color: 'text.secondary',
                   '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
                 }}

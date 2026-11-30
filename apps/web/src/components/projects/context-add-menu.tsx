@@ -15,6 +15,7 @@ import useMediaQuery from '@mui/material/useMediaQuery'
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { contextText } from './project-texts'
 import { chosenFiles, type ChosenFile } from './use-context-uploads'
@@ -188,7 +189,7 @@ export function ContextAddMenu({
   ]
 
   const limits = (
-    <Typography sx={{ px: 2, pt: 1, pb: 1.5, fontSize: 12.5, color: 'text.secondary' }}>
+    <Typography sx={{ px: 2, pt: 1, pb: 1.5, fontSize: '0.78125rem', color: 'text.secondary' }}>
       {contextText.limits}
     </Typography>
   )
@@ -260,7 +261,7 @@ export function ContextAddMenu({
         anchorOrigin={{ vertical: 'bottom', horizontal: 'left' }}
         transformOrigin={{ vertical: 'top', horizontal: 'left' }}
         slotProps={{
-          paper: { sx: { width: 340, maxWidth: 'calc(100vw - 32px)', borderRadius: '14px' } },
+          paper: { sx: { width: 340, maxWidth: 'calc(100vw - 32px)', borderRadius: radius(14) } },
           list: { 'aria-label': contextText.addTitle },
         }}
       >
@@ -300,7 +301,7 @@ export function ContextAddMenu({
         anchorOrigin={{ vertical: 'top', horizontal: 'right' }}
         transformOrigin={{ vertical: 'top', horizontal: 'left' }}
         slotProps={{
-          paper: { sx: { minWidth: 180, borderRadius: '14px' } },
+          paper: { sx: { minWidth: 180, borderRadius: radius(14) } },
           list: { 'aria-label': contextText.device },
         }}
         onKeyDown={(event) => {
@@ -339,7 +340,7 @@ function Row({
       <ListItemText
         primary={title}
         secondary={hint}
-        slotProps={{ secondary: { sx: { fontSize: 12.5 } } }}
+        slotProps={{ secondary: { sx: { fontSize: '0.78125rem' } } }}
       />
       {soon ? (
         <Box
@@ -349,7 +350,7 @@ function Row({
             px: 1,
             py: 0.25,
             borderRadius: '999px',
-            fontSize: 12,
+            fontSize: '0.75rem',
             bgcolor: 'action.selected',
             color: 'text.secondary',
           }}

@@ -6,6 +6,8 @@ import { chatDocumentsOf, documentOfFile } from '@repo/domain/tasks/chat-documen
 import { BrandProgress } from '@repo/ui/brand-progress'
 import { useMemo } from 'react'
 
+import { radius } from '@/lib/look'
+
 import { documentText } from './chat-texts'
 import { DocumentsPane } from './documents-pane'
 import { useDialogFeed } from './use-dialog-feed'
@@ -40,7 +42,7 @@ export function DocumentWindow({ taskId, fileId }: { taskId: string; fileId: str
         height: { xs: 'calc(100dvh - 32px)', lg: 'calc(100dvh - 24px)' },
         border: 1,
         borderColor: 'divider',
-        borderRadius: '14px',
+        borderRadius: radius(14),
         bgcolor: 'background.paper',
         overflow: 'hidden',
         display: 'flex',

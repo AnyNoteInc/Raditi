@@ -27,6 +27,15 @@ describe('the message of the work of the agent', () => {
     expect(activityLine({ type: 'tool_call', tool: 'raditi_web_open', ok: true })).toBe(
       'Открывает страницу',
     )
+    // The look of the cabinet (docs/plan/109-appearance.md, §C.6).
+    for (const tool of ['raditi_appearance_get', 'raditi_appearance_check'])
+      expect(activityLine({ type: 'tool_call', tool, ok: true })).toBe(
+        'Смотрит оформление кабинета',
+      )
+    for (const tool of ['raditi_appearance_set', 'raditi_appearance_reset'])
+      expect(activityLine({ type: 'tool_call', tool, ok: true })).toBe(
+        'Готовит оформление кабинета',
+      )
     expect(
       activityLine({ type: 'command', command: 'grep -rn  "price"   .', exitCode: null }),
     ).toBe('Выполняет команду: grep -rn "price" .')

@@ -7,6 +7,7 @@ import IconButton from '@mui/material/IconButton'
 import { useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { attachmentText } from './chat-texts'
 import type { AttachmentItem } from './use-attachments'
@@ -24,7 +25,7 @@ const chipSx = {
   pl: 0.75,
   border: 1,
   borderColor: 'divider',
-  borderRadius: '12px',
+  borderRadius: radius(12),
   bgcolor: 'background.paper',
   minWidth: 0,
 } as const
@@ -37,7 +38,7 @@ function Tile({ kind, failed }: { kind: 'image' | 'document'; failed?: boolean }
         width: 40,
         height: 40,
         flex: 'none',
-        borderRadius: '8px',
+        borderRadius: radius(8),
         display: 'flex',
         alignItems: 'center',
         justifyContent: 'center',
@@ -67,7 +68,7 @@ function PhotoTile({ name, src, onOpen }: { name: string; src: string; onOpen: (
         flex: 'none',
         p: 0,
         border: 0,
-        borderRadius: '8px',
+        borderRadius: radius(8),
         overflow: 'hidden',
         cursor: 'zoom-in',
         bgcolor: 'action.selected',
@@ -100,7 +101,7 @@ function PhotoViewer({
       slotProps={{
         paper: {
           'aria-label': photo?.name,
-          sx: { m: 2, bgcolor: 'background.paper', borderRadius: '12px', overflow: 'hidden' },
+          sx: { m: 2, bgcolor: 'background.paper', borderRadius: radius(12), overflow: 'hidden' },
         },
       }}
     >
@@ -139,14 +140,14 @@ function PhotoViewer({
 }
 
 const nameSx = {
-  fontSize: 14,
+  fontSize: '0.875rem',
   fontWeight: 500,
   whiteSpace: 'nowrap',
   overflow: 'hidden',
   textOverflow: 'ellipsis',
   maxWidth: { xs: 140, sm: 180 },
 } as const
-const metaSx = { fontSize: 12.5, color: 'text.secondary', whiteSpace: 'nowrap' } as const
+const metaSx = { fontSize: '0.78125rem', color: 'text.secondary', whiteSpace: 'nowrap' } as const
 
 /** The files of the message being written. */
 export function AttachmentChips({
@@ -249,7 +250,7 @@ export function AttachmentChips({
                         display: 'block',
                         width: `${percent}%`,
                         height: '100%',
-                        bgcolor: 'var(--raditi-accent)',
+                        bgcolor: 'var(--mui-palette-brand-accent)',
                       }}
                     />
                   </Box>

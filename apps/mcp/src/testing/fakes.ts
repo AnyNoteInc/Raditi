@@ -17,9 +17,13 @@ export function testMcpConfig(): McpConfig {
 
 /**
  * A tool of another family than those every turn is offered — the artifacts (docs/plan/88-
- * artifacts.md, Ар22), the scheduled tasks (docs/plan/82-scheduled-tasks.md, Зп31) and the page
- * reader (docs/plan/101-harness-reliability.md, К1): a test of another family's list leaves
- * `artifact_*`, `schedule_*` and `read_page` out; those families test their own.
+ * artifacts.md, Ар22), the scheduled tasks (docs/plan/82-scheduled-tasks.md, Зп31), the page
+ * reader (docs/plan/101-harness-reliability.md, К1) and the look of the cabinet of the chat's
+ * author (docs/plan/109-appearance.md, §C.1): a test of another family's list leaves `artifact_*`,
+ * `schedule_*`, `read_page` and `appearance_*` out; those families test their own.
  */
 export const notDocTool = (name: string): boolean =>
-  !name.startsWith('artifact_') && !name.startsWith('schedule_') && name !== 'read_page'
+  !name.startsWith('artifact_') &&
+  !name.startsWith('schedule_') &&
+  !name.startsWith('appearance_') &&
+  name !== 'read_page'

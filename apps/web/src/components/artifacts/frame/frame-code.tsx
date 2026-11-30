@@ -3,6 +3,8 @@
 import Box from '@mui/material/Box'
 import Typography from '@mui/material/Typography'
 
+import { radius } from '@/lib/look'
+
 import type { CabinetArtifact } from '../use-artifact'
 import { frameTexts } from './frame-texts'
 
@@ -36,7 +38,7 @@ export function FrameCode({
         if (blocks.length === 0) return null
         return (
           <Box key={group.kind} component="section" aria-label={group.label}>
-            <Typography component="h3" sx={{ fontSize: 14, fontWeight: 650, mb: 0.5 }}>
+            <Typography component="h3" sx={{ fontSize: '0.875rem', fontWeight: 650, mb: 0.5 }}>
               {group.label}
             </Typography>
             {blocks.map((block) => (
@@ -50,10 +52,10 @@ export function FrameCode({
                   p: 1.5,
                   maxHeight: 420,
                   overflow: 'auto',
-                  borderRadius: '8px',
+                  borderRadius: radius(8),
                   bgcolor: 'background.paper',
                   fontFamily: '"JetBrains Mono Variable", monospace',
-                  fontSize: 12,
+                  fontSize: '0.75rem',
                   whiteSpace: 'pre-wrap',
                   wordBreak: 'break-word',
                 }}

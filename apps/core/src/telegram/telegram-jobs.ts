@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { PrismaClient } from '@repo/db'
 import {
   agentEventSchema,
+  feedAppearanceChangeText,
   feedArtifactTelegramText,
   feedRowMarkdown,
   readFeedRow,
@@ -141,7 +142,24 @@ const TOLD: ReadonlySet<string> = new Set([
   'feed.repo_action',
   // What the platform found unchecked in the turn (plan 101, С2): its line below the answer.
   'feed.facts',
+  // What the end of a pass did with the look of the cabinet (docs/plan/109-appearance.md, §C.6):
+  // the card and its buttons are in the cabinet, the button «Открыть в кабинете» leads there.
+  'feed.appearance_change',
 ])
+
+/**
+ * The line of a change of the cabinet's look in Telegram (§C.6): words of the platform only, and
+ * where to undo or apply it — the cabinet.
+ */
+export function feedAppearanceTelegramText(
+  row: Extract<FeedItem, { type: 'feed.appearance_change' }>,
+): string {
+  if (row.outcome === 'applied')
+    return `${feedAppearanceChangeText(row)} Вернуть как было можно в кабинете.`
+  if (row.outcome === 'proposed')
+    return 'Агент предлагает новое оформление кабинета. Посмотреть и применить можно в кабинете.'
+  return feedAppearanceChangeText(row)
+}
 
 export const telegramJobText = {
   open: 'Открыть в кабинете',
@@ -385,7 +403,13 @@ export class TelegramJobs {
     const artifactLines = await this.#artifactLines(job.taskId, rows)
     const markdown = rows
       // A chat has no site (docs/plan/83-remove-projects.md).
-      .map((row) => artifactLines.get(row.id) ?? feedRowMarkdown(row, false))
+      .map(
+        (row) =>
+          artifactLines.get(row.id) ??
+          (row.type === 'feed.appearance_change'
+            ? feedAppearanceTelegramText(row)
+            : feedRowMarkdown(row, false)),
+      )
       .filter((block): block is string => block !== null)
       .join('\n\n')
     await this.#clearProgress(job.taskId)

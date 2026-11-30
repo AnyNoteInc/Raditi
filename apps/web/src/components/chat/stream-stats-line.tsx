@@ -72,7 +72,7 @@ export function StreamStatsLine({ read }: { read: () => LiveStreamStats | null }
         borderRadius: 0.5,
         width: 'fit-content',
         maxWidth: 'calc(100% - 8px)',
-        fontSize: 11,
+        fontSize: '0.6875rem',
         lineHeight: 1.4,
         fontVariantNumeric: 'tabular-nums',
         color: '#fff',

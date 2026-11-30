@@ -31,6 +31,16 @@ import {
   type RepoActionState,
 } from '../repo/feed.ts'
 import { vkRefusalText } from '../vk/errors.ts'
+import type { AppearanceArea } from '../appearance/feed.ts'
+import { backgroundKindNames, motionPresetNames, patternNames } from '../appearance/catalog.ts'
+import { appearancePresets } from '../appearance/presets.ts'
+import type {
+  AppearancePresetId,
+  AppearanceScheme,
+  BackgroundKind,
+  MotionPresetId,
+  PatternId,
+} from '../appearance/schema.ts'
 import type { VkActionKind, VkActionState } from '../vk/feed.ts'
 import type { MailLeftReason } from '../agent-mail/feed.ts'
 
@@ -1195,3 +1205,98 @@ export const feedObjectText = Object.freeze({
   open: 'Открыть на сайте',
   edit: 'Открыть в редакторе',
 })
+
+/**
+ * What a change of the cabinet's look touched, in words (`feed.appearance_change`,
+ * docs/plan/109-appearance.md, §C.4): «оформление «Море», тёмная схема и фон «Сияние»». Built from
+ * the enums of the row alone — never from the agent's words. Empty — nothing to name.
+ */
+export function appearanceChangeLabel(row: {
+  areas: readonly AppearanceArea[]
+  preset: AppearancePresetId | null
+  scheme: AppearanceScheme | null
+  background: {
+    kind: BackgroundKind
+    preset?: MotionPresetId | undefined
+    pattern?: PatternId | undefined
+  } | null
+}): string {
+  const parts: string[] = []
+  for (const area of row.areas) {
+    switch (area) {
+      case 'reset':
+        parts.push('оформление Радити')
+        break
+      case 'preset':
+        if (row.preset !== null && !row.areas.includes('reset'))
+          parts.push(`готовое оформление «${appearancePresets[row.preset].name}»`)
+        break
+      case 'scheme':
+        parts.push(
+          row.scheme === 'dark'
+            ? 'тёмная схема'
+            : row.scheme === 'light'
+              ? 'светлая схема'
+              : row.scheme === 'system'
+                ? 'схема как в системе'
+                : 'схема как выбрано на устройстве',
+        )
+        break
+      case 'background': {
+        const bg = row.background
+        if (bg === null) parts.push('фон')
+        else if (bg.kind === 'motion' && bg.preset)
+          parts.push(`фон «${motionPresetNames[bg.preset]}»`)
+        else if (bg.kind === 'pattern' && bg.pattern)
+          parts.push(`фон «${patternNames[bg.pattern]}»`)
+        else parts.push(`фон «${backgroundKindNames[bg.kind]}»`)
+        break
+      }
+      default:
+        parts.push(appearanceAreaWords[area])
+    }
+  }
+  if (parts.length <= 1) return parts[0] ?? ''
+  return `${parts.slice(0, -1).join(', ')} и ${parts[parts.length - 1]}`
+}
+
+const appearanceAreaWords = {
+  colors: 'цвета',
+  text: 'шрифты',
+  shape: 'форма карточек и кнопок',
+  focus: 'рамка фокуса',
+  motion: 'движение интерфейса',
+  chat: 'вид сообщений',
+  frame: 'поля вокруг карточек',
+} as const
+
+/** The line of a change of the look in an export and in Telegram (§C.4, §C.6). */
+export function feedAppearanceChangeText(row: {
+  outcome: 'applied' | 'proposed' | 'left'
+  reason?: 'not_asked' | 'other_person' | 'failed' | 'invalid' | 'image_gone' | 'off' | undefined
+  areas: readonly AppearanceArea[]
+  preset: AppearancePresetId | null
+  scheme: AppearanceScheme | null
+  background: {
+    kind: BackgroundKind
+    preset?: MotionPresetId | undefined
+    pattern?: PatternId | undefined
+  } | null
+}): string {
+  const what = appearanceChangeLabel(row)
+  const tail = what === '' ? '.' : `: ${what}.`
+  if (row.outcome === 'applied') return `Оформление кабинета изменено${tail}`
+  if (row.outcome === 'proposed') return `Агент предлагает новое оформление кабинета${tail}`
+  switch (row.reason) {
+    case 'invalid':
+      return 'Оформление не изменено: настройки не прошли проверку.'
+    case 'image_gone':
+      return 'Оформление не изменено: картинку фона удалили.'
+    case 'off':
+      return 'Оформление не изменено: вы запретили агенту его менять.'
+    case 'other_person':
+      return 'Оформление не изменено: менять его может только автор чата.'
+    default:
+      return 'Оформление не изменено: ответ агента оборвался.'
+  }
+}

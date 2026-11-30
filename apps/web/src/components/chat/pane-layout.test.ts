@@ -16,6 +16,8 @@ describe('the width of the panel beside a chat', () => {
     expect(clampPaneWidth(2000, 1440)).toBe(914)
     expect(clampPaneWidth(100, 1440)).toBe(SITE_PANE_MIN)
     expect(clampPaneWidth(700, 900)).toBe(SITE_PANE_MIN)
-    expect(paneWidthCss(700)).toBe('clamp(440px, 700px, max(440px, calc(100vw - 526px)))')
+    expect(paneWidthCss(700)).toBe(
+      'clamp(440px, 700px, max(440px, calc(100vw - 496px - 3 * var(--cabinet-gap))))',
+    )
   })
 })

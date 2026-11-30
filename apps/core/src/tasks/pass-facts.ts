@@ -141,7 +141,15 @@ export async function readPassFacts(
         },
       },
       // The author's own instructions to the agent (docs/plan/76-agent-instructions.md, И2).
-      createdBy: { select: { id: true, agentInstructions: { select: { text: true } } } },
+      // And whether the agent may change the look of their cabinet (docs/plan/109-appearance.md,
+      // §C.7): no row — allowed.
+      createdBy: {
+        select: {
+          id: true,
+          agentInstructions: { select: { text: true } },
+          appearance: { select: { agentMayChange: true } },
+        },
+      },
       // The project of the chat (docs/plan/84-projects.md, ПР7): its goal and instructions.
       project: {
         select: {
@@ -224,6 +232,11 @@ export async function readPassFacts(
       command,
       attachments:
         event.type === 'feed.request' && 'attachments' in event ? (event.attachments ?? []) : [],
+      // Who wrote it: a change of the look applies at once only on the author's own words (§C.3).
+      authorId:
+        event.type === 'feed.request' && 'authorId' in event && typeof event.authorId === 'string'
+          ? event.authorId
+          : null,
       createdAt: row.createdAt,
     }
   })
@@ -348,7 +361,9 @@ export async function readPassFacts(
       attempt: input.attempt,
       turnNo: input.turnNo,
       modelClass: modelClass.data,
+      createdBy: task.createdBy ? { id: task.createdBy.id } : null,
     },
+    appearanceAgent: task.createdBy?.appearance?.agentMayChange ?? true,
     requirements,
     clientInstructions: task.createdBy?.agentInstructions?.text ?? null,
     project: projectFactsOf(task.project),

@@ -30,6 +30,7 @@ describe('security headers', () => {
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",
+        "font-src 'self'",
       ]),
     )
   })

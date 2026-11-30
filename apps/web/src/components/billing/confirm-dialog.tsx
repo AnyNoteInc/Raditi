@@ -5,7 +5,10 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import Typography from '@mui/material/Typography'
+import { lockedSlotProps } from '@repo/ui/components'
 import { useId, type ReactNode } from 'react'
+
+import { radius } from '@/lib/look'
 
 /**
  * The frame of a confirmation that changes the tariff without a payment page: a question, what
@@ -50,6 +53,7 @@ export function ConfirmDialog({
       aria-describedby={descriptionId}
       maxWidth={false}
       slotProps={{
+        ...lockedSlotProps,
         paper: {
           sx: {
             width: '100%',
@@ -58,7 +62,7 @@ export function ConfirmDialog({
             p: 3,
             border: 1,
             borderColor: 'divider',
-            borderRadius: '14px',
+            borderRadius: radius(14),
           },
         },
       }}
@@ -66,7 +70,7 @@ export function ConfirmDialog({
       <Typography
         component="h2"
         id={titleId}
-        sx={{ fontSize: 20, fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}
+        sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}
       >
         {title}
       </Typography>

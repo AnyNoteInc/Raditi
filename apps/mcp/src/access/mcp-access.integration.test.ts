@@ -217,6 +217,8 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
           epoch: 1,
           requirements: { repository: false, browser },
           memory: null,
+          // A chat without an author has no look to change (docs/plan/109-appearance.md, §C.1).
+          appearance: null,
           repository: null,
           vision: false,
           // No switch in the workspace: the servers on by default alone — «Почта»
@@ -329,6 +331,17 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
       })
       await db.user.update({ where: { id: user.id }, data: { agentMemory: false } })
       expect((await store.authenticate(turn.token))?.memory).toBeNull()
+      // The look of the author's cabinet (plan 109, §C.1): allowed without a row, apart from the
+      // memory, and off when the author turns it off.
+      expect((await store.authenticate(turn.token))?.appearance).toEqual({
+        userId: user.id,
+        agentMayChange: true,
+      })
+      await db.userAppearance.create({ data: { userId: user.id, agentMayChange: false } })
+      expect((await store.authenticate(turn.token))?.appearance).toEqual({
+        userId: user.id,
+        agentMayChange: false,
+      })
     } finally {
       await turn.cleanup()
       await db.user.delete({ where: { id: user.id } })

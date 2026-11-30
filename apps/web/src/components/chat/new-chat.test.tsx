@@ -177,6 +177,17 @@ describe('new chat', () => {
     expect(field().getAttribute('placeholder')).toBe('Что нужно сделать?')
   })
 
+  it('keeps the measure «Ширина ленты» of the look sets (plan 109, §A.6)', () => {
+    showChat({})
+    const heading = screen.getByRole('heading', { level: 1 })
+    const measured = [...document.querySelectorAll<HTMLElement>('*')].filter((element) =>
+      getComputedStyle(element).maxWidth.includes('--look-chat-width'),
+    )
+    expect(measured).toHaveLength(1)
+    expect(measured[0]?.contains(heading)).toBe(true)
+    expect(getComputedStyle(measured[0]!).maxWidth).toBe('var(--look-chat-width, 780px)')
+  })
+
   it('takes the level below beside a list that heads the page', () => {
     showChat({ beside: true })
     expect(screen.getByRole('heading', { level: 2 })).toBeTruthy()

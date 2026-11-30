@@ -12,6 +12,7 @@ import Typography from '@mui/material/Typography'
 import { useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { radius } from '@/lib/look'
 
 import { useChatThinking } from './chat-details'
 import { effortText } from './chat-texts'
@@ -84,7 +85,7 @@ export function EffortMenu({
           pl: 0.875,
           pr: 1,
           borderRadius: '999px',
-          fontSize: 13,
+          fontSize: '0.8125rem',
           color: 'text.secondary',
           whiteSpace: 'nowrap',
           '&:hover': { bgcolor: 'transparent', color: 'text.primary' },
@@ -104,7 +105,7 @@ export function EffortMenu({
         anchorOrigin={{ vertical: down ? 'bottom' : 'top', horizontal: 'left' }}
         transformOrigin={{ vertical: down ? 'top' : 'bottom', horizontal: 'left' }}
         slotProps={{
-          paper: { sx: { borderRadius: '14px', minWidth: 260, mt: down ? 1 : -1 } },
+          paper: { sx: { borderRadius: radius(14), minWidth: 260, mt: down ? 1 : -1 } },
           list: { 'aria-label': effortText.label },
         }}
       >
@@ -112,7 +113,7 @@ export function EffortMenu({
           <Typography
             component="li"
             role="presentation"
-            sx={{ px: 2, py: 0.75, maxWidth: 300, fontSize: 13, color: 'text.secondary' }}
+            sx={{ px: 2, py: 0.75, maxWidth: 300, fontSize: '0.8125rem', color: 'text.secondary' }}
           >
             {lockedText}
           </Typography>
@@ -134,8 +135,8 @@ export function EffortMenu({
               primary={effortText[effort]}
               secondary={hintOf[effort]}
               slotProps={{
-                primary: { sx: { fontSize: 14, fontWeight: 500 } },
-                secondary: { sx: { fontSize: 13 } },
+                primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } },
+                secondary: { sx: { fontSize: '0.8125rem' } },
               }}
             />
             <Box
@@ -159,8 +160,8 @@ export function EffortMenu({
               primary={effortText.showThinking}
               secondary={effortText.showThinkingHint}
               slotProps={{
-                primary: { sx: { fontSize: 14, fontWeight: 500 } },
-                secondary: { sx: { fontSize: 13 } },
+                primary: { sx: { fontSize: '0.875rem', fontWeight: 500 } },
+                secondary: { sx: { fontSize: '0.8125rem' } },
               }}
             />
             <Switch

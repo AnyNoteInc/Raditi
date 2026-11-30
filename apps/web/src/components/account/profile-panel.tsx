@@ -21,6 +21,7 @@ import { z } from 'zod'
 import { UserAvatar, type ApplicationUser } from '@/components/application/user-avatar'
 import { useTRPC } from '@/trpc/client'
 import { redirectToConsents } from '@/trpc/consent-redirect'
+import { radius } from '@/lib/look'
 
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024
 const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp']
@@ -148,7 +149,7 @@ export function ProfilePanel({ user }: { user: ApplicationUser }) {
         bgcolor: 'background.paper',
         border: 1,
         borderColor: 'divider',
-        borderRadius: '14px',
+        borderRadius: radius(14),
       }}
     >
       <Box sx={{ p: { xs: 2.5, sm: 4 } }}>
@@ -179,7 +180,7 @@ export function ProfilePanel({ user }: { user: ApplicationUser }) {
             )}
           </Box>
           <Box sx={{ minWidth: 0 }}>
-            <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600 }}>
+            <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 600 }}>
               Фото профиля
             </Typography>
             <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
@@ -248,7 +249,7 @@ export function ProfilePanel({ user }: { user: ApplicationUser }) {
         )}
       </Box>
       <Box component="form" onSubmit={submitProfile} sx={{ p: { xs: 2.5, sm: 4 } }}>
-        <Typography component="h2" sx={{ fontSize: 17, fontWeight: 600, mb: 2.5 }}>
+        <Typography component="h2" sx={{ fontSize: '1.0625rem', fontWeight: 600, mb: 2.5 }}>
           Личные данные
         </Typography>
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: '1fr 1fr' }, gap: 2 }}>

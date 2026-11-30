@@ -21,6 +21,7 @@ import { useId, useState } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { keepChatDraft } from '@/components/chat/chat-draft'
 import { useTRPC } from '@/trpc/client'
+import { motionMs, radius } from '@/lib/look'
 
 import { ArtifactKindIcon } from './artifact-kind-icon'
 import { createTexts } from './artifact-texts'
@@ -93,7 +94,7 @@ export function ArtifactCreateDialog({
       fullWidth
       maxWidth="sm"
       aria-labelledby={`${formId}-t`}
-      slotProps={{ paper: { sx: { borderRadius: { xs: '16px', sm: '20px' } } } }}
+      slotProps={{ paper: { sx: { borderRadius: { xs: radius(16), sm: radius(20) } } } }}
     >
       <DialogTitle
         id={`${formId}-t`}
@@ -143,11 +144,11 @@ export function ArtifactCreateDialog({
                     textAlign: 'left',
                     gap: 0.5,
                     p: 1.25,
-                    borderRadius: '12px',
+                    borderRadius: radius(12),
                     border: 1,
                     borderColor: chosen ? 'primary.main' : 'divider',
                     bgcolor: chosen ? 'action.selected' : 'transparent',
-                    transition: 'border-color 120ms ease, background-color 120ms ease',
+                    transition: `border-color ${motionMs(120)} ease, background-color ${motionMs(120)} ease`,
                     '&:hover': { bgcolor: chosen ? 'action.selected' : 'action.hover' },
                     '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
                     '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
@@ -159,7 +160,7 @@ export function ArtifactCreateDialog({
                   >
                     <ArtifactKindIcon kind={each} size={20} />
                   </Box>
-                  <Typography component="span" sx={{ fontWeight: 600, fontSize: 14 }}>
+                  <Typography component="span" sx={{ fontWeight: 600, fontSize: '0.875rem' }}>
                     {artifactKindSpecs[each].label}
                   </Typography>
                   <Typography

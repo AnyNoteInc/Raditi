@@ -14,6 +14,8 @@ const webServers = servers === undefined ? [] : Array.isArray(servers) ? servers
 export default defineConfig({
   ...billing,
   testDir: './tests/site',
+  // The shots of И8 are a local tool of their own (playwright.appearance-baseline.config.ts).
+  testIgnore: /appearance-baseline\.spec\.ts$/,
   outputDir: './test-results/site',
   // The edit frame of a screen of a canvas runs in WebKit too (docs/plan/88-artifacts.md, §7.9):
   // WebKit calls no handler on the nodes of a frame without scripts, the cabinet's own layer must do.

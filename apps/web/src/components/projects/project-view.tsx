@@ -24,6 +24,7 @@ import { useAttachments } from '@/components/chat/use-attachments'
 import { useStartChat } from '@/components/chat/use-start-chat'
 import { useSlashSkills } from '@/components/chat/use-slash-skills'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { ProjectMenuButton, ProjectStarButton, useProjectActions } from './project-actions'
 import { ProjectContext } from './project-context'
@@ -101,8 +102,8 @@ export function ProjectView({
           minHeight: 44,
           color: 'text.secondary',
           textDecoration: 'none',
-          fontSize: 14,
-          borderRadius: '8px',
+          fontSize: '0.875rem',
+          borderRadius: radius(8),
           '&:hover': { color: 'text.primary' },
           '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
         }}
@@ -134,12 +135,17 @@ export function ProjectView({
             <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
               <Typography
                 component="h1"
-                sx={{ fontSize: 28, fontWeight: 600, lineHeight: 1.25, overflowWrap: 'anywhere' }}
+                sx={{
+                  fontSize: '1.75rem',
+                  fontWeight: 600,
+                  lineHeight: 1.25,
+                  overflowWrap: 'anywhere',
+                }}
               >
                 {project.name}
               </Typography>
               {project.goal ? (
-                <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: 16 }}>
+                <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: '1rem' }}>
                   {project.goal}
                 </Typography>
               ) : null}
@@ -211,7 +217,11 @@ export function ProjectView({
           </Box>
 
           <Box component="section" aria-labelledby={chatsId} sx={{ order: { xs: 2, lg: 0 } }}>
-            <Typography id={chatsId} component="h2" sx={{ fontSize: 16, fontWeight: 600, mb: 1.5 }}>
+            <Typography
+              id={chatsId}
+              component="h2"
+              sx={{ fontSize: '1rem', fontWeight: 600, mb: 1.5 }}
+            >
               {projectPageText.chats}
               {project.chats > 0 ? (
                 <Box component="span" sx={{ ml: 1, color: 'text.secondary', fontWeight: 400 }}>
@@ -230,7 +240,7 @@ export function ProjectView({
             order: { xs: 1, lg: 0 },
             border: 1,
             borderColor: 'divider',
-            borderRadius: '14px',
+            borderRadius: radius(14),
             bgcolor: 'background.paper',
             display: 'flex',
             flexDirection: 'column',
@@ -241,7 +251,10 @@ export function ProjectView({
               <Box sx={{ display: 'flex', color: 'text.secondary' }} aria-hidden>
                 <AppIcon name="instructions" size={18} />
               </Box>
-              <Typography component="h2" sx={{ flex: '1 1 auto', fontSize: 15, fontWeight: 600 }}>
+              <Typography
+                component="h2"
+                sx={{ flex: '1 1 auto', fontSize: '0.9375rem', fontWeight: 600 }}
+              >
                 {projectPageText.instructions}
               </Typography>
               <Button
@@ -263,7 +276,7 @@ export function ProjectView({
             <Typography
               sx={{
                 color: 'text.secondary',
-                fontSize: 14,
+                fontSize: '0.875rem',
                 display: '-webkit-box',
                 WebkitLineClamp: 4,
                 WebkitBoxOrient: 'vertical',
@@ -294,7 +307,7 @@ export function ProjectView({
               alignItems: 'center',
               gap: 1,
               color: 'text.secondary',
-              fontSize: 13,
+              fontSize: '0.8125rem',
             }}
           >
             <AppIcon name="lock" size={16} />
@@ -333,15 +346,15 @@ function NoChats() {
         border: 1,
         borderStyle: 'dashed',
         borderColor: 'divider',
-        borderRadius: '14px',
+        borderRadius: radius(14),
         p: 2.5,
         display: 'flex',
         flexDirection: 'column',
         gap: 1,
       }}
     >
-      <Typography sx={{ fontSize: 15 }}>{projectPageText.noChats}</Typography>
-      <Box component="ul" sx={{ m: 0, pl: 2.5, color: 'text.secondary', fontSize: 14 }}>
+      <Typography sx={{ fontSize: '0.9375rem' }}>{projectPageText.noChats}</Typography>
+      <Box component="ul" sx={{ m: 0, pl: 2.5, color: 'text.secondary', fontSize: '0.875rem' }}>
         {projectPageText.hints.map((hint) => (
           <li key={hint}>{hint}</li>
         ))}

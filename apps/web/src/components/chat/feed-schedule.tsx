@@ -10,6 +10,7 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import MuiLink from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
+import { LockedSurface } from '@repo/ui/components'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
@@ -21,6 +22,7 @@ import { scheduleStateText } from '@/components/scheduled/schedule-model'
 import { scheduleConfirmTexts } from '@/components/scheduled/schedule-texts'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { radius } from '@/lib/look'
 
 import { callErrorCode, callErrorText } from './call-error'
 import { chatHref, SCHEDULED_HREF, scheduledTaskHref } from './chat-address'
@@ -154,7 +156,7 @@ function ConfirmTask({ scheduleId }: { scheduleId: string }) {
         gap: 1,
         mt: 0.5,
         p: 1.5,
-        borderRadius: '14px',
+        borderRadius: radius(14),
         bgcolor: 'action.hover',
       }}
     >
@@ -270,7 +272,7 @@ export function FeedScheduleChange({
   ]
 
   return (
-    <Box
+    <LockedSurface
       component="article"
       aria-label={scheduleChatText.card(row.name)}
       sx={{
@@ -282,7 +284,7 @@ export function FeedScheduleChange({
         py: 1.5,
         border: 1,
         borderColor: 'divider',
-        borderRadius: '18px',
+        borderRadius: radius(18),
         bgcolor: 'background.paper',
         minWidth: 0,
       }}
@@ -303,7 +305,13 @@ export function FeedScheduleChange({
           </Typography>
           <Typography
             component="p"
-            sx={{ m: 0, fontSize: 15, fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.35 }}
+            sx={{
+              m: 0,
+              fontSize: '0.9375rem',
+              fontWeight: 600,
+              overflowWrap: 'anywhere',
+              lineHeight: 1.35,
+            }}
           >
             {task !== null ? (
               <MuiLink
@@ -393,7 +401,7 @@ export function FeedScheduleChange({
         ) : null}
         {push ? <BrowserPushControl sx={{ mt: 0.5 }} /> : null}
       </Box>
-    </Box>
+    </LockedSurface>
   )
 }
 
@@ -411,7 +419,7 @@ export function FeedScheduleLeft({
   onSetUp?: () => void
 }) {
   return (
-    <Box
+    <LockedSurface
       sx={{
         display: 'flex',
         flexWrap: 'wrap',
@@ -441,6 +449,6 @@ export function FeedScheduleLeft({
           {scheduleChatText.setUpByHand}
         </Button>
       )}
-    </Box>
+    </LockedSurface>
   )
 }

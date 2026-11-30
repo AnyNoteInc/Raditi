@@ -1,7 +1,13 @@
 import { AxeBuilder } from '@axe-core/playwright'
 import type { Locator, Page } from '@playwright/test'
+import { createPrismaClient, saveUserAppearance } from '@repo/db'
+import {
+  appearancePresets,
+  resolveAppearance,
+  type AppearancePresetId,
+} from '@repo/domain/appearance'
 
-import { baseURL } from '../../fixtures/billing-stand.ts'
+import { baseURL, databaseUrl } from '../../fixtures/billing-stand.ts'
 import { expect, test } from '../../fixtures/signed-in.ts'
 
 import { acceptUploads, addBrowserTask, addLongChat, hideDevIndicator } from './site.ts'
@@ -119,5 +125,69 @@ for (const scheme of ['light', 'dark'] as const) {
         await expectClean()
       })
     })
+  }
+}
+
+// The same rules under a ready look of the account (docs/plan/109-appearance.md, §E.9). «Радити»
+// above keeps its check of <0,2 / >0,8; a ready look has its own polarity bounds, so its page body
+// is compared with the background the resolver gives for the scheme in force. Three looks on every
+// run; the nightly matrix of all 13 is not wired yet.
+const lookPresets: readonly AppearancePresetId[] = ['graphite', 'contrast', 'midnight']
+
+/** The page's background as `#rrggbb`. */
+const backgroundHex = (page: Page) =>
+  page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const context = canvas.getContext('2d')
+    if (!context) throw new Error('No 2d context')
+    context.fillStyle = getComputedStyle(document.body).backgroundColor
+    context.fillRect(0, 0, 1, 1)
+    const [red = 0, green = 0, blue = 0] = context.getImageData(0, 0, 1, 1).data
+    return `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, '0')).join('')}`
+  })
+
+for (const preset of lookPresets) {
+  for (const scheme of ['light', 'dark'] as const) {
+    for (const [width, height] of [
+      [390, 844],
+      [1280, 900],
+    ] as const) {
+      test(`«${preset}» on the ${scheme} cookie at ${width}px: «Чаты» and «Оформление»`, async ({
+        page,
+        context,
+        signedInUser,
+      }) => {
+        const prisma = createPrismaClient({ databaseUrl: databaseUrl() })
+        try {
+          await saveUserAppearance(prisma, {
+            userId: signedInUser.id,
+            spec: { v: 1, preset },
+            expectedVersion: 0,
+            by: 'user',
+          })
+        } finally {
+          await prisma.$disconnect()
+        }
+        await context.addCookies([{ name: 'theme', value: scheme, url: baseURL }])
+        await hideDevIndicator(page)
+        await page.setViewportSize({ width, height })
+        // A ready look that pins the dark scheme wins over the cookie (Оф6).
+        const inForce = appearancePresets[preset].scheme === 'dark' ? 'dark' : scheme
+        const expected = resolveAppearance({ v: 1, preset })[inForce].background
+        for (const [path, heading] of [
+          ['/chats', /^Чаты$/],
+          ['/settings/appearance', /^Оформление$/],
+        ] as const) {
+          await test.step(path, async () => {
+            await page.goto(path)
+            await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible()
+            expect(await backgroundHex(page)).toBe(expected)
+            expect(await violations(page)).toEqual([])
+            expect(await lowTargets(page.getByRole('main'))).toEqual([])
+          })
+        }
+      })
+    }
   }
 }

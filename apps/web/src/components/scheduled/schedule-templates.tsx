@@ -13,6 +13,7 @@ import { useId } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { nbsp } from '@/lib/nbsp'
+import { motionMs, radius } from '@/lib/look'
 
 import { scheduleTemplateTexts } from './schedule-texts'
 
@@ -45,9 +46,9 @@ function TemplateCard({
           textAlign: 'left',
           border: 1,
           borderColor: 'divider',
-          borderRadius: '14px',
+          borderRadius: radius(14),
           bgcolor: 'background.paper',
-          transition: 'border-color 150ms ease, background-color 150ms ease',
+          transition: `border-color ${motionMs(150)} ease, background-color ${motionMs(150)} ease`,
           '&:hover': { borderColor: 'text.secondary' },
           '&.Mui-focusVisible': {
             outline: '2px solid',
@@ -65,7 +66,7 @@ function TemplateCard({
             height: 40,
             display: 'grid',
             placeItems: 'center',
-            borderRadius: '12px',
+            borderRadius: radius(12),
             bgcolor: 'action.hover',
             color: 'text.primary',
           }}
@@ -76,7 +77,7 @@ function TemplateCard({
           <Typography
             id={nameId}
             component="span"
-            sx={{ display: 'block', fontSize: 15, fontWeight: 600, lineHeight: 1.35 }}
+            sx={{ display: 'block', fontSize: '0.9375rem', fontWeight: 600, lineHeight: 1.35 }}
           >
             {template.name}
           </Typography>
@@ -99,7 +100,7 @@ function TemplateCard({
                     px: 1,
                     py: 0.25,
                     borderRadius: 999,
-                    fontSize: 12,
+                    fontSize: '0.75rem',
                     fontWeight: 600,
                     color: 'success.main',
                     bgcolor: 'action.hover',

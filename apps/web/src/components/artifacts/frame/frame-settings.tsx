@@ -93,7 +93,7 @@ export function FrameSettings({
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
       <Box>
-        <Typography component="h2" sx={{ fontSize: 16, fontWeight: 650 }}>
+        <Typography component="h2" sx={{ fontSize: '1rem', fontWeight: 650 }}>
           {frameTexts.settings}
         </Typography>
         <Typography variant="body2" sx={{ color: 'text.secondary' }}>
