@@ -1,12 +1,13 @@
 'use client'
 
 import {
+  appearanceLookOf,
   appearanceRefusalCodes,
   appearanceRefusalTexts,
   type AppearanceRefusalCode,
   type AppearanceSpec,
 } from '@repo/domain/appearance'
-import { useAppearance } from '@repo/ui/providers'
+import { useAppearance, useThemePreference } from '@repo/ui/providers'
 import { useQueryClient } from '@tanstack/react-query'
 
 import { announceAppearanceVersion } from '@/lib/appearance/appearance-channel'
@@ -53,6 +54,7 @@ export function useCommitAppearance(userId?: string) {
   const trpc = useTRPC()
   const queryClient = useQueryClient()
   const { setAppearance } = useAppearance()
+  const { preference, setPreference } = useThemePreference()
 
   return (version: number, spec: AppearanceSpec, themeId: string | null = null) => {
     const key = trpc.appearance.current.queryKey()
@@ -70,6 +72,10 @@ export function useCommitAppearance(userId?: string) {
       const images: Images = new Map((rows ?? []).map((image) => [image.id, image]))
       const tokens = appearanceTokensOf(spec, userId, images)
       if (tokens) setAppearance({ version, tokens })
+      // The bridge skips a version painted here, so the scheme the look keeps is set here too
+      // (Оф6): a saved «Полночь» turns the cabinet dark without a reload.
+      const scheme = appearanceLookOf(spec).scheme
+      if (scheme !== 'device' && scheme !== preference) setPreference(scheme)
     }
     announceAppearanceVersion(version)
     void queryClient.invalidateQueries({ queryKey: key })

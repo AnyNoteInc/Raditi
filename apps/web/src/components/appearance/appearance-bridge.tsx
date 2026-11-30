@@ -52,7 +52,8 @@ export function AppearanceBridge({ userId, safe = false }: { userId: string; saf
   const queryClient = useQueryClient()
   const { version: painted, setAppearance, previewing } = useAppearance()
   const { preference, setPreference } = useThemePreference()
-  const applied = useRef(painted)
+  // The version this bridge painted, and whether its picture was known then.
+  const applied = useRef({ version: painted, imageKnown: true })
 
   const current = useQuery({
     ...trpc.appearance.current.queryOptions(),
@@ -74,17 +75,32 @@ export function AppearanceBridge({ userId, safe = false }: { userId: string; saf
     if (!channel) return
     channel.onmessage = (event: MessageEvent) => {
       const version = appearanceVersionOf(event.data)
-      if (version === null || version <= Math.max(applied.current, painted)) return
+      if (version === null || version <= Math.max(applied.current.version, painted)) return
       void queryClient.invalidateQueries({ queryKey: trpc.appearance.current.queryKey() })
     }
     return () => channel.close()
   }, [safe, painted, queryClient, trpc])
 
   const version = current.data?.version ?? 0
-  const imagesReady = !wantsImages || images.isSuccess || images.isError
+  const imageId = spec?.background?.kind === 'image' ? spec.background.imageId : null
+  const imageKnown =
+    imageId === null || (images.data?.some((image) => image.id === imageId) ?? false)
+  // A picture uploaded in another tab is not in this tab's list yet: read the list once more
+  // before the look is painted, or the background would fall back to a solid one.
+  const stale =
+    wantsImages && images.isSuccess && !imageKnown && images.dataUpdatedAt < current.dataUpdatedAt
+  const { refetch: refetchImages, isFetching: imagesFetching } = images
+  useEffect(() => {
+    if (stale && !imagesFetching) void refetchImages()
+  }, [stale, imagesFetching, refetchImages])
+  const imagesReady =
+    !wantsImages || images.isError || (images.isSuccess && !imagesFetching && !stale)
   useEffect(() => {
     if (safe || previewing || !spec || !imagesReady) return
-    if (version <= Math.max(applied.current, painted)) return
+    const last = Math.max(applied.current.version, painted)
+    // The same version is painted again only when its picture, missing then, has arrived.
+    const repaint = version === applied.current.version && !applied.current.imageKnown && imageKnown
+    if (version < last || (version === last && !repaint)) return
     const map: Images = images.data
       ? new Map(images.data.map((image) => [image.id, image]))
       : noImages
@@ -93,7 +109,7 @@ export function AppearanceBridge({ userId, safe = false }: { userId: string; saf
       console.error('[appearance] appearance_resolve_rejected')
       return
     }
-    applied.current = version
+    applied.current = { version, imageKnown }
     setAppearance({ version, tokens })
     // The scheme of the look, a ready look's included («Полночь» keeps the dark one).
     const scheme = appearanceLookOf(spec).scheme
@@ -107,6 +123,7 @@ export function AppearanceBridge({ userId, safe = false }: { userId: string; saf
     version,
     painted,
     imagesReady,
+    imageKnown,
     images.data,
     userId,
     preference,

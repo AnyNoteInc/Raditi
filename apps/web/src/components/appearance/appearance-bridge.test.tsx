@@ -175,4 +175,23 @@ describe('AppearanceBridge (docs/plan/109, §C.5)', () => {
     )
     expect(foreign?.backdrop.kind).toBe('solid')
   })
+
+  it('reads the pictures again when the look names one uploaded in another tab', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    // This tab read its pictures before the other tab uploaded one.
+    client.setQueryData(['appearance', 'images'], [], { updatedAt: 1 })
+    state.current.mockResolvedValue(row(1, { v: 1, background: { kind: 'image', imageId: IMAGE } }))
+    state.images.mockResolvedValue([{ id: IMAGE, swatches: ['#335577'], average: '#556677' }])
+    render(
+      <QueryClientProvider client={client}>
+        <AppearanceBridge userId={USER} />
+      </QueryClientProvider>,
+    )
+    await waitFor(() => expect(state.setAppearance).toHaveBeenCalledOnce())
+    expect(state.images).toHaveBeenCalled()
+    expect(state.setAppearance.mock.calls[0]?.[0].tokens.backdrop).toMatchObject({
+      kind: 'image',
+      src: `/api/appearance/images/${USER}/${IMAGE}.webp`,
+    })
+  })
 })
