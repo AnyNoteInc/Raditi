@@ -949,8 +949,9 @@ function backdropColours(
 }
 
 /**
- * The farthest a living field moves from its first colour, as the renderers of `@repo/ui` mix it:
- * «Сияние» — a ribbon of the second colour at 0,7k and a glow of the third at 0,52k; «Волны» — four
+ * The farthest a living field moves from its first colour, as the renderers of `@repo/ui` and the
+ * still poster in their place (`poster.ts`) mix it: «Сияние» — a ribbon of the second colour at
+ * 0,7k and a glow of the third at 0,52k, a poster of spots at 0,45 + 0,4k; «Волны» — four
  * bands, each at (0,16 + 0,06i)k over the last; «Пятна» — spots at 0,35 + 0,5k; «Снегопад» — a
  * glow of the second at 0,25k (its flakes, of at most 5 px, are left out like in the bound of
  * flashes).
@@ -966,11 +967,23 @@ function motionExtremes(
   switch (preset) {
     case 'aurora': {
       const ribbon = toward(second, 0.7 * k)
-      return [first, ribbon, toward(third, 0.52 * k), toward(third, 0.52 * k, ribbon)]
+      // The still poster (`poster.ts`): spots of the second at 0,45 + 0,4k over one of the third.
+      const spot = 0.45 + 0.4 * k
+      const under = toward(third, 0.8 * spot)
+      return [
+        first,
+        ribbon,
+        toward(third, 0.52 * k),
+        toward(third, 0.52 * k, ribbon),
+        toward(second, spot),
+        under,
+        toward(second, spot, under),
+      ]
     }
     case 'waves': {
       const kept = [0, 1, 2, 3].reduce((left, band) => left * (1 - (0.16 + 0.06 * band) * k), 1)
-      return [first, toward(second, 1 - kept), toward(third, 1 - kept)]
+      // The poster stays within it: the second at 0,3k, the third at 0,45k.
+      return [first, toward(second, 1 - kept), toward(third, 1 - kept), toward(third, 0.45 * k)]
     }
     case 'drift': {
       const share = 0.35 + 0.5 * k
@@ -992,10 +1005,13 @@ function readableBackground(
   background: ResolvedBackground,
   schemes: SchemePair<ResolvedScheme>,
   mode: ContrastMode,
+  pinned: AppearanceLook['scheme'],
   log: AdjustmentLog,
   context: ResolveContext,
 ): ResolvedBackground {
   if (background.kind === 'solid') return background
+  // A look that keeps one scheme never shows the other (Оф6): only what can be on screen counts.
+  const shownSchemes = pinned === 'light' || pinned === 'dark' ? [pinned] : schemeIds
   const t = contrastThresholds[mode]
   const overlay = background.overlay
   const readable = (scheme: ResolvedScheme, under: string, dim: number, vignette: number) => {
@@ -1009,7 +1025,7 @@ function readableBackground(
     )
   }
   const fits = (dim: number, vignette: number) =>
-    schemeIds.every((id) => {
+    shownSchemes.every((id) => {
       const scheme = schemes[id]
       const tint = overlay.tint?.[id]
       return backdropColours(background, id, context).every((raw) => {
@@ -1083,6 +1099,7 @@ export function resolveLook(
     backgroundOf(look.background, schemes, log, context),
     schemes,
     look.colors.contrast,
+    look.scheme,
     log,
     context,
   )

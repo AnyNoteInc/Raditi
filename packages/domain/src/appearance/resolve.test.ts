@@ -465,3 +465,33 @@ describe('the text over the background (plan 109, §J, Оф33)', () => {
       expect(resolveAppearance({ v: 1, preset }).adjustments).toEqual([])
   })
 })
+
+describe('the still poster of a living background (plan 109, §J, Оф33)', () => {
+  it('dims «Сияние» for its poster too, whose spots are brighter than the ribbon', () => {
+    // Codex's case on PR #205: white in the light scheme, a white spot in the dark one.
+    const spec: AppearanceSpec = {
+      v: 1,
+      background: {
+        kind: 'motion',
+        preset: 'aurora',
+        intensity: 0.6,
+        colors: [
+          { light: '#ffffff', dark: '#000000' },
+          { light: '#ffffff', dark: '#ffffff' },
+          { light: '#ffffff', dark: '#000000' },
+        ],
+      },
+    }
+    const resolved = resolveAppearance(spec)
+    const background = resolved.background
+    expect(background.kind).toBe('motion')
+    if (background.kind !== 'motion') return
+    const k = background.intensity
+    const dark = resolved.dark
+    // The poster's spot of the second colour, then the dim of the scheme's background over it.
+    const spot = mixSrgb('#ffffff', 0.45 + 0.4 * k, '#000000')
+    const shown = mixSrgb(dark.background, background.overlay.dim, spot)
+    expect(contrastRatio(dark.textMuted, shown)).toBeGreaterThanOrEqual(4.45)
+    expect(contrastRatio(dark.accentText, shown)).toBeGreaterThanOrEqual(4.45)
+  })
+})
