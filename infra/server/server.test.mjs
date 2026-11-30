@@ -358,6 +358,7 @@ test('the five business dashboards read analytics_* views alone, in the data sou
             'quota',
             'seen',
             'payers',
+            'search',
             'spent',
             'price',
             's',

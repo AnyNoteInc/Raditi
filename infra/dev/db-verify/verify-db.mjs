@@ -188,6 +188,7 @@ const analyticsViews = [
   'analytics_operating_costs_monthly',
   'analytics_pnl_monthly',
   'analytics_revenue_daily',
+  'analytics_search_daily',
   'analytics_unbilled_work_daily',
   'analytics_workspaces',
 ]

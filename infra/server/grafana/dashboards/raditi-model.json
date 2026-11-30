@@ -259,6 +259,166 @@
       }
     },
     {
+      "type": "stat",
+      "title": "Вызовов поиска",
+      "description": "Вызовы search_web, чей запрос ушёл поставщику (ok, failed, timeout); отказы поставщика и платформы не считаются.",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COALESCE(SUM(calls), 0) FROM analytics_search_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "none",
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 5,
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Поиск, ₽",
+      "description": "0,50 ₽ за вызов search_web (решение владельца 01.12.2026).",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "table",
+          "rawSql": "SELECT COALESCE(SUM(search_rub), 0) FROM analytics_search_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw})"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed",
+            "fixedColor": "text"
+          },
+          "unit": "suffix: ₽",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto"
+      },
+      "id": 6,
+      "gridPos": {
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Поиск по дням",
+      "description": "",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-postgresql-datasource",
+            "uid": "raditi-analytics"
+          },
+          "editorMode": "code",
+          "rawQuery": true,
+          "format": "time_series",
+          "rawSql": "SELECT (day::timestamp AT TIME ZONE 'Europe/Moscow') AS time, 'Поиск' AS metric, SUM(search_rub) AS value FROM analytics_search_daily WHERE day BETWEEN (($__timeFrom())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (($__timeTo())::timestamptz AT TIME ZONE 'Europe/Moscow')::date AND (NOT internal OR ${internal:raw}) GROUP BY 1, 2 ORDER BY 1"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "bars",
+            "fillOpacity": 70,
+            "lineWidth": 1,
+            "stacking": {
+              "mode": "normal",
+              "group": "A"
+            },
+            "showPoints": "never",
+            "barAlignment": 0
+          },
+          "unit": "suffix: ₽",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 7,
+      "gridPos": {
+        "x": 12,
+        "y": 5,
+        "w": 12,
+        "h": 6
+      },
+      "datasource": {
+        "type": "grafana-postgresql-datasource",
+        "uid": "raditi-analytics"
+      }
+    },
+    {
       "type": "timeseries",
       "title": "Учётная стоимость по дням: план и API",
       "description": "",
@@ -304,10 +464,10 @@
           "sort": "desc"
         }
       },
-      "id": 5,
+      "id": 8,
       "gridPos": {
         "x": 0,
-        "y": 5,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -362,10 +522,10 @@
           "sort": "desc"
         }
       },
-      "id": 6,
+      "id": 9,
       "gridPos": {
         "x": 12,
-        "y": 5,
+        "y": 11,
         "w": 12,
         "h": 8
       },
@@ -420,10 +580,10 @@
           "sort": "desc"
         }
       },
-      "id": 7,
+      "id": 10,
       "gridPos": {
         "x": 0,
-        "y": 13,
+        "y": 19,
         "w": 12,
         "h": 8
       },
@@ -504,10 +664,10 @@
         "showHeader": true,
         "cellHeight": "sm"
       },
-      "id": 8,
+      "id": 11,
       "gridPos": {
         "x": 12,
-        "y": 13,
+        "y": 19,
         "w": 12,
         "h": 8
       },
