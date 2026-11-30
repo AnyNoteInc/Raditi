@@ -17,6 +17,8 @@ import { encodeJson } from '../shared.ts'
  * plan 102, 28.11.2026), so the ceiling is twice that. The reserve of a profile stays what it is
  * (packages/db/prisma/seed/data.ts, `reserveOutputTokens`): a longer output is the platform's
  * overrun (spec §16), and a call of core's own is still capped at its reserve (bodyContext).
+ * The driver tells the pinned CLI the same number as the model's output (`MODEL_LIMIT` in
+ * agent-drivers/src/opencode.ts): OpenCode 2.4.2 asks for all of it.
  */
 export const zaiMaxOutputTokens = 65_536
 /** The levels of the plan's models; a profile of a turn names one of them. */
@@ -31,6 +33,9 @@ const tool = z.strictObject({
     name: functionName,
     description: z.string().optional(),
     parameters: z.record(z.string(), z.unknown()).optional(),
+    // OpenCode 2 sends `strict: false` with every tool and has no switch against it
+    // (docs/plan/105-opencode-v2-spike.md, point 2). Read and dropped: Z.ai never gets it.
+    strict: z.boolean().optional(),
   }),
 })
 const textPart = z.strictObject({ type: z.literal('text'), text: z.string() })
@@ -123,6 +128,7 @@ export const zaiPolicyFields = [
   'tools',
   'description',
   'parameters',
+  'strict',
   'tool_choice',
   'stream',
   'stream_options',
@@ -206,7 +212,14 @@ export function createZaiBodyPolicy(
         ? {}
         : { thinking: { type: 'enabled', clear_thinking: false }, reasoning_effort: effort }),
       messages: request.messages as JsonObject[],
-      ...(request.tools === undefined ? {} : { tools: request.tools as JsonObject[] }),
+      ...(request.tools === undefined
+        ? {}
+        : {
+            tools: request.tools.map(({ function: { strict: _strict, ...declared }, ...rest }) => ({
+              ...rest,
+              function: declared,
+            })) as JsonObject[],
+          }),
       ...(request.tool_choice === undefined ? {} : { tool_choice: request.tool_choice }),
       stream: true,
       stream_options: { include_usage: true },

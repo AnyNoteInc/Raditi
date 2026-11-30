@@ -54,7 +54,7 @@ const makeCall = (estimatedInputTokens = 10, estimatedCacheReadTokens = 0): Gate
 const noUsage = { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0 }
 const event = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`
 const zaiCredential = { v: '1', kind: 'zai_api_key', apiKey: 'synthetic-zai-plan-key' }
-const zaiUserAgent = 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14'
+const zaiUserAgent = 'opencode/latest/2.4.2/cli'
 const zaiBody = {
   model: 'glm-5.3',
   max_tokens: 32_000,

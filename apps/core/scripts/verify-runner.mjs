@@ -92,7 +92,7 @@ const scripts = dirname(fileURLToPath(import.meta.url))
 const repository = resolve(scripts, '../../..')
 const DIGEST = /^[^\s@]+@sha256:[a-f0-9]{64}$/
 const GATE = '/tmp/raditi-verify-go'
-const driverVersion = realCli ? '1.18.34' : '0.0.0-verify'
+const driverVersion = realCli ? '2.4.2' : '0.0.0-verify'
 /**
  * The session state of the OpenCode driver: the database and its WAL, nothing else. The
  * synthetic agent writes the same two files.
@@ -692,8 +692,9 @@ const homeFiles = async (reference) => [...(await homeEntries(reference)).keys()
 
 /**
  * The agent's to-do list in the session of a checkpoint (docs/plan/89-agent-todos.md, §2): the
- * rows of the CLI's own table and the calls of its tool the history keeps, read from a private
- * copy of the session database and its WAL.
+ * calls of the CLI's tool the history keeps, read from a private copy of the session database and
+ * its WAL. OpenCode 2.4.2 has no table of the list: it keeps it in the history alone, in the parts
+ * of a turn (`session_part`) or, after an import, in the rows of `session_message`.
  */
 async function todoState(reference) {
   const entries = await homeEntries(reference)
@@ -704,11 +705,12 @@ async function todoState(reference) {
         await writeFile(join(directory, basename(file)), entries.get(file), { mode: 0o600 })
     const database = new DatabaseSync(join(directory, 'opencode.db'))
     try {
+      const count = (sql) => database.prepare(sql).get().n
       return {
-        rows: database.prepare('select count(*) as n from todo').get().n,
-        calls: database
-          .prepare("select count(*) as n from part where json_extract(data, '$.tool') = ?")
-          .get('todowrite').n,
+        table: count("select count(*) as n from sqlite_master where name = 'todo'"),
+        calls:
+          count('select count(*) as n from session_part where data like \'%"todowrite"%\'') ||
+          count('select count(*) as n from session_message where data like \'%"todowrite"%\''),
       }
     } finally {
       database.close()
@@ -1127,13 +1129,13 @@ try {
     const undone = [words[1], answers[1]]
     // The agent's to-do list (docs/plan/89-agent-todos.md, 89.6): the first turn writes one with
     // the CLI's `todowrite` before it answers. What the runner parsed of that row reaches the
-    // journal of core as one `todo_list` and no `tool_call`; the turns after it start with the
-    // CLI's table empty and find the call only in the history of the session.
+    // journal of core as one `todo_list` and no `tool_call`; the turns after it find the call only
+    // in the history of the session (OpenCode 2.4.2 has no table of the list).
     const todoWord = 'raditi-todo-list-words'
     const todos = [
-      { content: `Прочитать запрос ${todoWord}`, status: 'completed', priority: 'high' },
-      { content: 'Подготовить ответ', status: 'in_progress', priority: 'medium' },
-      { content: 'Проверить ответ', status: 'pending', priority: 'low' },
+      { content: `Прочитать запрос ${todoWord}`, status: 'completed' },
+      { content: 'Подготовить ответ', status: 'in_progress' },
+      { content: 'Проверить ответ', status: 'pending' },
     ]
     const first = await chatTurn(1, { todos })
     assert.equal(first.result.client_message, answers[0], 'The turn with a list ends as before')
@@ -1174,12 +1176,12 @@ try {
     })
     assert.equal(third.result.client_message, answers[2])
     fixture.assertRewindComplete()
-    // The checkpoint of the turn that wrote the list holds its rows — the control of the reading;
+    // The checkpoint of the turn that wrote the list holds its call — the control of the reading;
     // the turns that went on from it wrote none, so what their sessions hold at the end they held
-    // at the start: no row, and the call in the history.
+    // at the start: the call in the history, and no table of the CLI that could carry the list.
     assert.deepEqual(
       await todoState(firstCheckpoint),
-      { rows: todos.length, calls: 1 },
+      { table: 0, calls: 1 },
       'The session of the turn that wrote the list holds it',
     )
     for (const [turn, { manifest }] of [
@@ -1188,8 +1190,8 @@ try {
     ])
       assert.deepEqual(
         await todoState(reference(task, turn, manifest)),
-        { rows: 0, calls: 1 },
-        `Turn ${turn} started with the to-do table of the CLI empty`,
+        { table: 0, calls: 1 },
+        `Turn ${turn} started with the call of the list in its history alone`,
       )
 
     // `/compact` on the runner (docs/plan/61-chats-first.md, §5.14): the session of the first three
@@ -1204,7 +1206,8 @@ try {
         withoutRepository: {
           prompt: words[3],
           action: 'compact',
-          fixture: { summary, remembered: kept },
+          // OpenCode 2.4.2 takes a summary only in its template (docs/plan/104-opencode-v2.md).
+          fixture: { summary: `## Objective\n- ${summary}`, remembered: kept },
         },
       }),
     })
@@ -1273,7 +1276,7 @@ try {
     assert.equal((await leaseOf(task.taskId)).holderTaskId, null, 'The chat let its lease go')
     assert.deepEqual(await turnContainers('io.raditi.sandbox.taskId', task.taskId), [])
     verified.push(
-      `real ${driverName} chat without a project: under the lease of its own id, turn 3 after an undone turn 2 restored the snapshot of turn 1 through the runner's links, the session and the provider know nothing of turn 2; the to-do list of turn 1 (todowrite, 3 items) reached the journal of core through the runner as one todo_list and no tool_call, and turns 2 and 3 started with the CLI's table empty and the call in the history; turn 4 compacted the session on the runner and turn 5 went on from its summary (${Math.round((Date.now() - started) / 1000)} s)`,
+      `real ${driverName} chat without a project: under the lease of its own id, turn 3 after an undone turn 2 restored the snapshot of turn 1 through the runner's links, the session and the provider know nothing of turn 2; the to-do list of turn 1 (todowrite, 3 items) reached the journal of core through the runner as one todo_list and no tool_call, and turns 2 and 3 found the call in the history alone; turn 4 compacted the session on the runner and turn 5 went on from its summary (${Math.round((Date.now() - started) / 1000)} s)`,
     )
   }
 

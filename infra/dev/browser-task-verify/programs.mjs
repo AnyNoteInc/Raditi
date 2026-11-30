@@ -219,7 +219,7 @@ export function* plainAnswer() {
 export function* readClientFile(ctx, facts) {
   const path = /"(\/workspace\/inbox\/[^"]+)"/.exec(ctx.prompt ?? '')?.[1]
   if (!path) throw new ScriptBroken('the turn names no file of the client')
-  const answer = yield call('read', { filePath: path })
+  const answer = yield call('read', { path })
   const word = /raditi-chat-file-[0-9a-f]+/.exec(answer?.text ?? '')?.[0]
   facts.word = word ?? null
   if (!word) throw new ScriptBroken('the file of the client was not read')
@@ -307,7 +307,7 @@ const sitePage = (title, body) =>
  * site the first one made; each page links to the others from the root.
  */
 export function* publishSite(ctx, facts) {
-  yield call('bash', { command: 'mkdir -p /workspace/out', description: 'Make the outbox' })
+  yield call('shell', { command: 'mkdir -p /workspace/out', description: 'Make the outbox' })
   const pages = [
     { file: 'glavnaya.html', title: 'Главная', path: null, body: ctx.word },
     { file: 'uslugi.html', title: 'Услуги', path: '/uslugi', body: 'Что мы делаем.' },
@@ -315,7 +315,7 @@ export function* publishSite(ctx, facts) {
   ]
   for (const page of pages)
     yield call('write', {
-      filePath: `/workspace/out/${page.file}`,
+      path: `/workspace/out/${page.file}`,
       content: sitePage(page.title, page.body),
     })
   facts.published = []
@@ -418,7 +418,7 @@ export const STAND_DOC = Object.freeze({
 /** Scenario Q: a page of the outbox, published by its file — its address comes at once. */
 export function* publishPage(ctx, facts) {
   // The file of the outbox, by the CLI's own shell: the one tool of files every turn declares.
-  yield call('bash', {
+  yield call('shell', {
     command: `cat > /workspace/out/${STAND_PAGE.file} <<'RADITI_PAGE'\n${STAND_PAGE.html}\nRADITI_PAGE`,
     description: 'Write the page',
   })

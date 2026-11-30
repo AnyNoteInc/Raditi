@@ -16,6 +16,7 @@ import { turnResultSchema } from '@repo/domain'
 import { dockerCommand } from '../../../infra/dev/llm-verify/cli.mjs'
 import { SYNTHETIC_MCP_MARKER } from '../../../infra/dev/llm-verify/fake-subscriptions.mjs'
 import {
+  isCompactionRequest,
   SYNTHETIC_ZAI_KEY,
   SYNTHETIC_ZAI_MARKER,
   SYNTHETIC_ZAI_ROTATED_KEY,
@@ -340,8 +341,9 @@ export async function verifyZai(ctx) {
   await settled(first, 4)
   passed('driver-prepared OpenCode resume from the two session files alone')
 
-  // A step that reports the context as nearly full makes the CLI ask for a compaction: a
-  // request of its own shape, without tools, which the body policy must let through.
+  // A step that reports the context as nearly full makes the CLI ask for a compaction: on
+  // OpenCode 2.4.2 a request with its tools and the template of the summary, which the body
+  // policy must let through; the fake answers it in the template (`isCompactionRequest`).
   const compactResult = resultFor('B13 OpenCode compaction')
   await zai({
     scenario: {
@@ -355,9 +357,10 @@ export async function verifyZai(ctx) {
   const compact = await runTurn({ turn: first, prompt: 'Run the synthetic step, then answer.' })
   assert.equal(compact.code, 0, `The turn with a compaction failed with exit ${compact.code}`)
   assert.deepEqual(compact.result, compactResult)
-  const compaction = compact.provider.filter((request) => request.body.tools === undefined)
+  const compaction = compact.provider.filter((request) =>
+    isCompactionRequest(request.body.messages ?? []),
+  )
   assert.equal(compaction.length, 1, 'The CLI sent no compaction request')
-  assert.equal(compaction[0].body.tool_choice, undefined)
   assert.equal(compaction[0].status, 200)
   assert.equal(compaction[0].body.reasoning_effort, 'high')
   assert.equal(compact.provider.length, 3)
@@ -619,7 +622,8 @@ export async function verifyZai(ctx) {
     await zai({ scenario })
     const outcome = await refused(turn)
     assert.equal(outcome.provider.length, 1, `${scenario.scenario}: asked again`)
-    assert.equal(JSON.parse(refusals.at(-1).stream).code, 'raditi_account')
+    // OpenCode 2.4.2 keeps the gateway's error as it came, inside its envelope.
+    assert.equal(JSON.parse(refusals.at(-1).stream).error.code, 'raditi_account')
     assert.equal((await keyRow(turn)).lastRefusal, 'account')
     await revoke(turn)
   }

@@ -52,22 +52,37 @@ const nativeSessionId = 'ses_00000000000000000000000001'
 const home = '/agent-home/opencode'
 /** Where the CLI saves the output of a tool too long for the model (`opencode debug paths`). */
 const toolOutput = `${home}/.local/share/opencode/tool-output`
+/** Where OpenCode 2 saves the whole output of each command (docs/plan/105-opencode-v2-spike.md). */
+const shellOutput = `${home}/.local/share/opencode/shell`
 const file = (run: PreparedRun, name: string) =>
   run.files.find((entry) => entry.path === `${home}/${name}`)!.content
 const args = (run: PreparedRun): string[] => JSON.parse(file(run, 'cli-args.json'))
+/** A rule of the permissions of OpenCode 2: the last that matches wins. */
+interface Rule {
+  action: string
+  resource: string
+  effect: 'allow' | 'deny' | 'ask'
+}
 /** The parts of the CLI configuration the tests read by name. */
 interface CliConfig {
   model: string
-  small_model: string
   default_agent: string
-  enabled_providers: string[]
-  provider: unknown
-  mcp: unknown
-  agent: Record<string, { mode: string; prompt: string }>
-  permission: Record<string, unknown> & { external_directory: Record<string, string> }
+  policies: { action: string; resource: string; effect: string }[]
+  providers: {
+    raditi: { models: Record<string, Record<string, unknown>> } & Record<string, unknown>
+  }
+  mcp: { servers: Record<string, Record<string, unknown>> }
+  agents: Record<string, Record<string, unknown> & { mode: string; system: string }>
+  permissions: Rule[]
+  skills?: string[]
 }
 const config = (run: PreparedRun) =>
   JSON.parse(file(run, '.config/opencode/opencode.json')) as CliConfig
+const glob = (pattern: string, value: string) =>
+  new RegExp(`^${pattern.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*')}$`).test(value)
+/** What the rules decide for one call: the last rule whose action and resource match. */
+const decide = (rules: readonly Rule[], action: string, resource = '*') =>
+  rules.findLast((rule) => glob(rule.action, action) && glob(rule.resource, resource))?.effect
 /** A JSON-RPC request as the stand-in MCP endpoint reads it. */
 interface RpcRequest {
   id?: number
@@ -125,84 +140,101 @@ describe('OpenCode driver: prepared files and argv', () => {
   it('pins the provider, the model, the MCP server and the agent of the platform', async () => {
     const value = config(await driver.prepare(context))
     expect(value.model).toBe('raditi/glm-5.3')
-    expect(value.small_model).toBe('raditi/glm-5.3')
     expect(value.default_agent).toBe('raditi')
-    expect(value.enabled_providers).toEqual(['raditi'])
-    expect(value.provider).toEqual({
+    // The platform's provider alone, no plugin and no web search: the last matching policy wins
+    // (with the order reversed OpenCode 2.4.2 finds no route to the model: verify:opencode).
+    expect(value.policies).toEqual([
+      { action: 'provider.use', resource: '*', effect: 'deny' },
+      { action: 'provider.use', resource: 'raditi', effect: 'allow' },
+      { action: 'plugin.use', resource: '*', effect: 'deny' },
+      { action: 'websearch.use', resource: '*', effect: 'deny' },
+    ])
+    expect(value.providers).toEqual({
       raditi: {
-        npm: '@ai-sdk/openai-compatible',
+        package: '@ai-sdk/openai-compatible',
         name: 'Raditi',
         // Through the wrapper's relay of the stream, to the same path of the gateway.
-        options: {
+        settings: {
           baseURL: 'http://127.0.0.1:4180/zai/v4',
           apiKey: `{file:${SANDBOX_SECRETS_DIR}/llm}`,
         },
         models: {
           'glm-5.3': {
             name: 'glm-5.3',
-            reasoning: true,
-            tool_call: true,
-            interleaved: { field: 'reasoning_content' },
-            limit: { context: 1_000_000, output: 131_072 },
+            // Text alone: without `input` OpenCode 2 takes a model for one that sees images.
+            capabilities: {
+              tools: true,
+              input: ['text'],
+              output: ['text'],
+              reasoning: { supported: true },
+            },
+            // `max_tokens`: the gateway refuses `max_completion_tokens` (plan 105, point 2).
+            compatibility: { reasoningField: 'reasoning_content', maxTokensField: 'max_tokens' },
+            limit: { context: 1_000_000, output: 65_536 },
           },
         },
       },
     })
     expect(value.mcp).toEqual({
-      raditi: {
-        type: 'remote',
-        url: context.mcp.url,
-        enabled: true,
-        oauth: false,
-        timeout: 60_000,
-        headers: { Authorization: `Bearer {file:${SANDBOX_SECRETS_DIR}/mcp}` },
+      servers: {
+        raditi: {
+          type: 'remote',
+          url: context.mcp.url,
+          oauth: false,
+          // Its tools as `raditi_*`, not inside the `execute` of Code Mode.
+          codemode: false,
+          protocol: 'legacy',
+          timeout: { startup: 60_000, catalog: 60_000, execution: 60_000 },
+          headers: { Authorization: `Bearer {file:${SANDBOX_SECRETS_DIR}/mcp}` },
+        },
       },
     })
-    expect(value.agent.raditi!.mode).toBe('primary')
-    expect(value.agent.raditi!.prompt).toContain(RESULT_CONTRACT)
-    expect(value.agent.raditi!.prompt).toContain(`${home}/.config/opencode/AGENTS.md`)
-    expect(Object.keys(value.agent)).toEqual(['raditi'])
+    expect(value.agents.raditi!.mode).toBe('primary')
+    expect(value.agents.raditi!.system).toContain(RESULT_CONTRACT)
+    expect(value.agents.raditi!.system).toContain(`${home}/.config/opencode/AGENTS.md`)
+    // The model of a title, which `--title` makes the CLI never ask for.
+    expect(value.agents.title).toEqual({ model: 'raditi/glm-5.3' })
+    expect(Object.keys(value.agents)).toEqual(['raditi', 'title'])
   })
 
   it('gives the helper look the model that sees images, and the pictures to it alone (plan 88, Ар32)', async () => {
     const value = config(
       await driver.prepare({ ...context, llm: { ...context.llm, visionModel: 'glm-5.3-flash' } }),
     )
-    const models = (
-      value.provider as { raditi: { models: Record<string, Record<string, unknown>> } }
-    ).raditi.models
+    const models = value.providers.raditi.models
     expect(Object.keys(models)).toEqual([context.llm.model, 'glm-5.3-flash'])
     // Only the model of the helper is told it takes images.
-    expect(models[context.llm.model]!.modalities).toBeUndefined()
-    expect(models['glm-5.3-flash']!.modalities).toEqual({
+    expect(models[context.llm.model]!.capabilities).toMatchObject({ input: ['text'] })
+    expect(models['glm-5.3-flash']!.capabilities).toMatchObject({
       input: ['text', 'image'],
       output: ['text'],
     })
-    const look = (value.agent as Record<string, Record<string, unknown>>).look!
+    const look = value.agents.look!
     expect(look).toMatchObject({ mode: 'subagent', model: 'raditi/glm-5.3-flash' })
-    expect(look.permission).toEqual({
-      '*': 'deny',
-      raditi_artifact_render: 'allow',
-      raditi_artifact_layout: 'allow',
-    })
-    expect(value.permission.task).toEqual({ '*': 'deny', look: 'allow' })
-    expect(value.permission.raditi_artifact_render).toBe('deny')
+    expect(look.permissions).toEqual([
+      { action: '*', resource: '*', effect: 'deny' },
+      { action: 'raditi_artifact_render', resource: '*', effect: 'allow' },
+      { action: 'raditi_artifact_layout', resource: '*', effect: 'allow' },
+    ])
+    expect(decide(value.permissions, 'subagent', 'look')).toBe('allow')
+    expect(decide(value.permissions, 'subagent', 'general')).toBe('deny')
+    expect(decide(value.permissions, 'raditi_artifact_render')).toBe('deny')
     // The agent is told of the helper by the driver alone (plan 101, Б10).
-    expect(value.agent.raditi!.prompt).toContain('call the helper `look` with the task tool')
-    // Without it: no helper, no task, no second model, no word of it.
+    expect(value.agents.raditi!.system).toContain('call the helper `look` with the subagent tool')
+    // Without it: no helper, no subagent, no second model, no word of it.
     const plain = config(await driver.prepare(context))
-    expect(Object.keys(plain.agent)).toEqual(['raditi'])
-    expect(plain.permission.task).toBe('deny')
-    expect(plain.agent.raditi!.prompt).not.toMatch(/look|task tool/)
+    expect(Object.keys(plain.agents)).toEqual(['raditi', 'title'])
+    expect(decide(plain.permissions, 'subagent', 'look')).toBe('deny')
+    expect(plain.agents.raditi!.system).not.toMatch(/look|subagent tool/)
   })
 
   it('names the agent a chat agent of a small business, not a website agent (plan 101, Б10)', async () => {
     const value = config(await driver.prepare(context))
-    const raditi = value.agent.raditi as { prompt: string; description?: string }
-    expect(raditi.prompt).toMatch(
+    const raditi = value.agents.raditi as { system: string; description?: string }
+    expect(raditi.system).toMatch(
       /^You are the Raditi agent: you help a small business owner in a chat\. /,
     )
-    expect(raditi.prompt).not.toContain('website')
+    expect(raditi.system).not.toContain('website')
     expect(raditi.description).toBe('Raditi chat agent')
   })
 
@@ -210,96 +242,90 @@ describe('OpenCode driver: prepared files and argv', () => {
     const value = config(await driver.prepare(context)) as CliConfig & Record<string, unknown>
     expect(value.tool_output).toEqual({ max_lines: 2000, max_bytes: 16_384 })
     // The rest is read where the CLI saves it.
-    expect(value.permission.external_directory[`${toolOutput}/*`]).toBe('allow')
+    expect(decide(value.permissions, 'external_directory', `${toolOutput}/x`)).toBe('allow')
     expect(value).not.toHaveProperty('compaction')
-    const provider = value.provider as Record<
-      string,
-      { models: Record<string, { limit: { context: number } }> }
-    >
-    expect(provider.raditi!.models['glm-5.3']!.limit.context).toBe(1_000_000)
+    expect(value.providers.raditi.models['glm-5.3']!.limit).toEqual({
+      context: 1_000_000,
+      output: 65_536,
+    })
   })
 
   it('tells how to call webfetch only to a turn that has it (plan 101, §А.8)', async () => {
     const open = config(
       await driver.prepare({ ...context, egressProxy: 'http://sandbox-gw:3128', internet: true }),
     )
-    expect(open.permission.webfetch).toBe('allow')
-    expect(open.agent.raditi!.prompt).toContain(
+    expect(decide(open.permissions, 'webfetch')).toBe('allow')
+    expect(open.agents.raditi!.system).toContain(
       'Call webfetch with timeout: 15 (seconds; a page that is silent by then rarely answers later) and, to read a page, format: "text".',
     )
     // The platform's reader first, webfetch as its fallback (plan 101, К1, ОН18), never a retry
     // of an address the reader refused (plan 102, finding A).
-    expect(open.agent.raditi!.prompt).toContain(
+    expect(open.agents.raditi!.system).toContain(
       'To read a page prefer raditi_read_page when you have it. An address it could not read (PAGE_NOT_FOUND, PAGE_BLOCKED, PAGE_UNREACHABLE) is not opened again with webfetch;',
     )
-    expect(open.agent.raditi!.prompt).toContain(
+    expect(open.agents.raditi!.system).toContain(
       'use webfetch for a page it says needs scripts (PAGE_EMPTY) or when raditi_read_page is unavailable.',
     )
     const closed = config(await driver.prepare(context))
-    expect(closed.permission.webfetch).toBe('deny')
-    expect(closed.agent.raditi!.prompt).not.toContain('webfetch')
-    expect(closed.agent.raditi!.prompt).not.toContain('raditi_read_page')
+    expect(decide(closed.permissions, 'webfetch')).toBe('deny')
+    expect(closed.agents.raditi!.system).not.toContain('webfetch')
+    expect(closed.agents.raditi!.system).not.toContain('raditi_read_page')
   })
 
   it('switches off what would reach the network and allows or denies every tool outright', async () => {
     const value = config(await driver.prepare(context))
     expect(value).toMatchObject({
-      autoupdate: false,
+      update: 'disable',
       share: 'disabled',
-      snapshot: false,
+      automations: false,
+      snapshots: false,
       lsp: false,
       formatter: false,
-      plugin: [],
-      experimental: { continue_loop_on_deny: true },
+      plugins: [],
+      experimental: { todo: true },
     })
-    expect(value.permission).toEqual({
-      read: 'allow',
-      edit: 'allow',
-      glob: 'allow',
-      grep: 'allow',
-      list: 'allow',
-      bash: 'allow',
-      todowrite: 'allow',
-      webfetch: 'deny',
-      websearch: 'deny',
-      task: 'deny',
-      skill: 'deny',
-      question: 'deny',
-      lsp: 'deny',
-      doom_loop: 'deny',
-      external_directory: {
-        '*': 'deny',
-        [`${SANDBOX_INBOX}/*`]: 'allow',
-        [SANDBOX_PROJECT]: 'allow',
-        [`${SANDBOX_PROJECT}/*`]: 'allow',
-        [`${SANDBOX_OUT}/*`]: 'allow',
-        '/tmp': 'allow',
-        '/tmp/*': 'allow',
-        // The caches, temporary files and global packages of the agent's commands.
-        [SANDBOX_TOOLS_HOME]: 'allow',
-        [`${SANDBOX_TOOLS_HOME}/*`]: 'allow',
-        // The output of a tool too long for the model, which the CLI saves there.
-        [toolOutput]: 'allow',
-        [`${toolOutput}/*`]: 'allow',
-      },
-      'raditi_*': 'allow',
-      raditi_artifact_render: 'deny',
-    })
-    // The last matching rule wins: the inbox, outbox, /tmp, cache and tool output exceptions come
-    // after the denial.
-    expect(Object.keys(value.permission.external_directory)).toEqual([
-      '*',
-      `${SANDBOX_INBOX}/*`,
-      SANDBOX_PROJECT,
-      `${SANDBOX_PROJECT}/*`,
-      `${SANDBOX_OUT}/*`,
-      '/tmp',
-      '/tmp/*',
-      SANDBOX_TOOLS_HOME,
-      `${SANDBOX_TOOLS_HOME}/*`,
-      toolOutput,
-      `${toolOutput}/*`,
+    // The first rule denies every tool: OpenCode 2 allows all it has otherwise, Code Mode and
+    // automations among them.
+    expect(value.permissions[0]).toEqual({ action: '*', resource: '*', effect: 'deny' })
+    for (const tool of ['read', 'edit', 'glob', 'grep', 'shell', 'todowrite', 'raditi_wp_rest'])
+      expect(decide(value.permissions, tool), tool).toBe('allow')
+    for (const tool of [
+      'webfetch',
+      'websearch',
+      'subagent',
+      'skill',
+      'question',
+      'execute',
+      'automation_create',
+      'generate_image',
+      'browser_open',
+      'raditi_artifact_render',
     ])
+      expect(decide(value.permissions, tool), tool).toBe('deny')
+    const outside = (path: string) => decide(value.permissions, 'external_directory', path)
+    for (const path of [
+      `${SANDBOX_INBOX}/brief.pdf`,
+      SANDBOX_PROJECT,
+      `${SANDBOX_PROJECT}/notes.md`,
+      `${SANDBOX_OUT}/offer.docx`,
+      '/tmp',
+      '/tmp/x',
+      // The caches, temporary files and global packages of the agent's commands.
+      SANDBOX_TOOLS_HOME,
+      `${SANDBOX_TOOLS_HOME}/npm/x`,
+      // The output of a tool too long for the model, which the CLI saves there.
+      toolOutput,
+      `${toolOutput}/tool_1`,
+      // The whole output of a command, which OpenCode 2 names when it shows the end of it.
+      `${shellOutput}/14e2/sh_1.out`,
+    ])
+      expect(outside(path), path).toBe('allow')
+    for (const path of [
+      '/etc/passwd',
+      '/agent-home/opencode/.local/share/opencode/opencode.db',
+      SANDBOX_INBOX,
+    ])
+      expect(outside(path), path).toBe('deny')
     // The tools' home of the commands is the one the domain names: on /workspace, outside the
     // working copy. The CLI saves the outputs of tools in its own home, of which the snapshot
     // takes only the session database.
@@ -309,11 +335,10 @@ describe('OpenCode driver: prepared files and argv', () => {
         .sessionState(await driver.prepare(context))
         .include.filter((path) => `${home}/${path}`.startsWith(toolOutput)),
     ).toEqual([])
-    // An `ask` rule is rejected automatically in `run` mode and may end the turn with exit 0.
-    const leaves = (node: unknown): unknown[] =>
-      node !== null && typeof node === 'object' ? Object.values(node).flatMap(leaves) : [node]
-    expect(leaves(value.permission).every((rule) => rule === 'allow' || rule === 'deny')).toBe(true)
-    expect(leaves(value)).not.toContain('ask')
+    // `run` turns a rule that asks into a refusal: none is written.
+    expect(
+      value.permissions.every((rule) => rule.effect === 'allow' || rule.effect === 'deny'),
+    ).toBe(true)
     // The reasoning level belongs to the gateway (the profile of the turn key), not to the CLI.
     const text = file(await driver.prepare(context), '.config/opencode/opencode.json')
     expect(text).not.toMatch(/reasoning_effort|variant|thinking|"high"/)
@@ -329,22 +354,21 @@ describe('OpenCode driver: prepared files and argv', () => {
           { name: 'deploy-notes', builtin: false, userOnly: true },
         ],
       }),
-    ) as CliConfig & { skills?: { paths: string[] } }
-    expect(value.skills).toEqual({ paths: ['/workspace/skills', '/usr/local/lib/raditi/skills'] })
-    // A skill only the client starts is denied until called; the rest of SKILL.md files too.
-    expect(value.permission.skill).toEqual({
-      '*': 'deny',
-      'skill-creator': 'allow',
-      'price-offer': 'allow',
-    })
-    expect(value.permission.external_directory).toMatchObject({
-      '/workspace/skills': 'allow',
-      '/workspace/skills/*': 'allow',
-      '/usr/local/lib/raditi/skills': 'allow',
-      '/usr/local/lib/raditi/skills/*': 'allow',
-    })
-    // The skills of the repository and of the home stay off: OPENCODE_DISABLE_EXTERNAL_SKILLS and
-    // OPENCODE_DISABLE_PROJECT_CONFIG of the CLI's environment (checked below with the others).
+    )
+    expect(value.skills).toEqual(['/workspace/skills', '/usr/local/lib/raditi/skills'])
+    // By the name of the folder, the id OpenCode 2 gives a skill. A skill only the client starts
+    // is denied until called, and so are the CLI's own skills.
+    expect(decide(value.permissions, 'skill', 'skill-creator')).toBe('allow')
+    expect(decide(value.permissions, 'skill', 'price-offer')).toBe('allow')
+    for (const skill of ['deploy-notes', 'opencode', 'report', 'browser'])
+      expect(decide(value.permissions, 'skill', skill), skill).toBe('deny')
+    for (const path of [
+      '/workspace/skills',
+      '/workspace/skills/price-offer/SKILL.md',
+      '/usr/local/lib/raditi/skills',
+      '/usr/local/lib/raditi/skills/skill-creator/SKILL.md',
+    ])
+      expect(decide(value.permissions, 'external_directory', path), path).toBe('allow')
 
     const called = config(
       await driver.prepare({
@@ -352,10 +376,12 @@ describe('OpenCode driver: prepared files and argv', () => {
         accountSkills: [{ name: 'deploy-notes', builtin: false, userOnly: true }],
         calledSkill: 'deploy-notes',
       }),
-    ) as CliConfig & { skills?: { paths: string[] } }
-    expect(called.permission.skill).toEqual({ '*': 'deny', 'deploy-notes': 'allow' })
-    expect(called.skills).toEqual({ paths: ['/workspace/skills'] })
-    expect(called.permission.external_directory).not.toHaveProperty('/usr/local/lib/raditi/skills')
+    )
+    expect(decide(called.permissions, 'skill', 'deploy-notes')).toBe('allow')
+    expect(called.skills).toEqual(['/workspace/skills'])
+    expect(decide(called.permissions, 'external_directory', '/usr/local/lib/raditi/skills/x')).toBe(
+      'deny',
+    )
   })
 
   it('refuses a skill whose name is not one of the standard', async () => {
@@ -377,29 +403,26 @@ describe('OpenCode driver: prepared files and argv', () => {
     const run = await driver.prepare({ ...context, egressProxy, internet: true, skills })
     expect(preparedRunSchema.parse(run)).toEqual(run)
     const value = config(run)
-    expect(value.permission).toMatchObject({
-      webfetch: 'allow',
-      // Web search sends the query to a service of the CLI's vendor: it stays off.
-      websearch: 'deny',
-      'raditi_*': 'allow',
-      'context7_*': 'allow',
-      'playwright_*': 'allow',
-      'docs_*': 'allow',
-    })
-    const servers = value.mcp as Record<string, Record<string, unknown>>
+    expect(decide(value.permissions, 'webfetch')).toBe('allow')
+    // Web search sends the query to a service of the CLI's vendor: it stays off.
+    expect(decide(value.permissions, 'websearch')).toBe('deny')
+    for (const tool of ['raditi_x', 'context7_x', 'playwright_browser_navigate', 'docs_x'])
+      expect(decide(value.permissions, tool), tool).toBe('allow')
+    const servers = value.mcp.servers
     expect(Object.keys(servers)).toEqual(['raditi', 'context7', 'playwright', 'docs'])
     // A remote skill gets no header, no key, no reference the CLI would substitute.
     expect(servers.context7).toEqual({
       type: 'remote',
       url: 'https://mcp.context7.com/mcp',
-      enabled: true,
       oauth: false,
-      timeout: 60_000,
+      codemode: false,
+      protocol: 'legacy',
+      timeout: { startup: 60_000, catalog: 60_000, execution: 60_000 },
     })
     expect(servers.docs).toMatchObject({ type: 'remote', url: 'https://docs.example.org:8443/mcp' })
     // The browser of the image, headless, its profile in memory, through the proxy alone.
     const browser = servers.playwright!
-    expect(browser).toMatchObject({ type: 'local', enabled: true })
+    expect(browser).toMatchObject({ type: 'local', codemode: false })
     const command = browser.command as string[]
     expect(command.slice(0, 2)).toEqual([
       'node',
@@ -410,20 +433,26 @@ describe('OpenCode driver: prepared files and argv', () => {
     expect(command[command.indexOf('--image-responses') + 1]).toBe('omit')
     // Besides the inbox, the project, outbox, /tmp, the caches of the commands and the saved
     // outputs of tools, the agent reads only the snapshots the skill writes.
-    expect(value.permission.external_directory).toEqual({
-      '*': 'deny',
-      [`${SANDBOX_INBOX}/*`]: 'allow',
-      [SANDBOX_PROJECT]: 'allow',
-      [`${SANDBOX_PROJECT}/*`]: 'allow',
-      [`${SANDBOX_OUT}/*`]: 'allow',
-      '/tmp': 'allow',
-      '/tmp/*': 'allow',
-      [SANDBOX_TOOLS_HOME]: 'allow',
-      [`${SANDBOX_TOOLS_HOME}/*`]: 'allow',
-      [toolOutput]: 'allow',
-      [`${toolOutput}/*`]: 'allow',
-      [`${home}/playwright/output/*`]: 'allow',
-    })
+    expect(
+      value.permissions
+        .filter((rule) => rule.action === 'external_directory')
+        .map((rule) => `${rule.effect} ${rule.resource}`),
+    ).toEqual([
+      'deny *',
+      `allow ${SANDBOX_INBOX}/*`,
+      `allow ${SANDBOX_PROJECT}`,
+      `allow ${SANDBOX_PROJECT}/*`,
+      `allow ${SANDBOX_OUT}/*`,
+      'allow /tmp',
+      'allow /tmp/*',
+      `allow ${SANDBOX_TOOLS_HOME}`,
+      `allow ${SANDBOX_TOOLS_HOME}/*`,
+      `allow ${toolOutput}`,
+      `allow ${toolOutput}/*`,
+      `allow ${shellOutput}`,
+      `allow ${shellOutput}/*`,
+      `allow ${home}/playwright/output/*`,
+    ])
     expect(command[command.indexOf('--proxy-server') + 1]).toBe(egressProxy)
     expect(command[command.indexOf('--proxy-bypass') + 1]).toBe('sandbox-gw,localhost,127.0.0.1')
     expect(command[command.indexOf('--browser') + 1]).toBe('chromium')
@@ -454,22 +483,24 @@ describe('OpenCode driver: prepared files and argv', () => {
       skills,
     })
     const value = config(run)
-    const servers = value.mcp as Record<string, Record<string, unknown>>
+    const servers = value.mcp.servers
     // The relay's path of the role mcp on the gateway: where the server is and its key never
     // reach the sandbox.
     expect(servers.menu).toEqual({
       type: 'remote',
       url: 'http://sandbox-gw:8080/mcp/skill/menu',
-      enabled: true,
       oauth: false,
-      timeout: 60_000,
+      codemode: false,
+      protocol: 'legacy',
+      timeout: { startup: 60_000, catalog: 60_000, execution: 60_000 },
       headers: { Authorization: `Bearer {file:${SANDBOX_SECRETS_DIR}/mcp-skill.0}` },
     })
     expect(servers.crm?.headers).toEqual({
       Authorization: `Bearer {file:${SANDBOX_SECRETS_DIR}/mcp-skill.1}`,
     })
     expect(servers.docs).not.toHaveProperty('headers')
-    expect(value.permission).toMatchObject({ 'menu_*': 'allow', 'crm_*': 'allow' })
+    expect(decide(value.permissions, 'menu_list')).toBe('allow')
+    expect(decide(value.permissions, 'crm_find')).toBe('allow')
     expect(substitutions(file(run, '.config/opencode/opencode.json')).sort()).toEqual([
       `{file:${SANDBOX_SECRETS_DIR}/llm}`,
       `{file:${SANDBOX_SECRETS_DIR}/mcp-skill.0}`,
@@ -486,8 +517,8 @@ describe('OpenCode driver: prepared files and argv', () => {
     const value = config(
       await driver.prepare({ ...context, egressProxy: 'http://sandbox-gw:3128' }),
     )
-    expect(value.permission.webfetch).toBe('deny')
-    expect(Object.keys(value.mcp as Record<string, unknown>)).toEqual(['raditi'])
+    expect(decide(value.permissions, 'webfetch')).toBe('deny')
+    expect(Object.keys(value.mcp.servers)).toEqual(['raditi'])
     const skills: TurnSkill[] = [{ name: 'playwright', kind: 'local' }]
     await expect(driver.prepare({ ...context, skills })).rejects.toMatchObject({
       code: 'BAD_REQUEST',
@@ -515,12 +546,12 @@ describe('OpenCode driver: prepared files and argv', () => {
 
   it('gives the platform MCP server the one name its events parser takes off a tool', async () => {
     const value = config(await driver.prepare(context))
-    const servers = Object.keys(value.mcp as Record<string, unknown>)
+    const servers = Object.keys(value.mcp.servers)
     expect(servers).toHaveLength(1)
     const [server] = servers
     // The CLI rewrites every other character of a server name before it prefixes a tool with it.
     expect(server).toMatch(/^[A-Za-z0-9-]+$/)
-    expect(value.permission[`${server}_*`]).toBe('allow')
+    expect(decide(value.permissions, `${server}_site_info`)).toBe('allow')
     const row = (tool: string) =>
       JSON.stringify({
         type: 'tool_use',
@@ -538,13 +569,14 @@ describe('OpenCode driver: prepared files and argv', () => {
     const run = await driver.prepare({ ...context, nativeSessionId })
     const text = file(run, 'io-config/opencode/opencode.json')
     expect(JSON.parse(text)).toEqual({
-      autoupdate: false,
+      update: 'disable',
       share: 'disabled',
-      snapshot: false,
+      automations: false,
+      snapshots: false,
       lsp: false,
       formatter: false,
-      plugin: [],
-      enabled_providers: [],
+      plugins: [],
+      policies: [{ action: 'provider.use', resource: '*', effect: 'deny' }],
     })
     expect(substitutions(text)).toEqual([])
     expect(text).not.toContain('sandbox-gw')
@@ -564,7 +596,7 @@ describe('OpenCode driver: prepared files and argv', () => {
       '0',
       '--print-logs',
       '--log-level',
-      'WARN',
+      'warn',
     ])
     expect(JSON.parse(file(run, 'compaction.json'))).toEqual({
       providerID: 'raditi',
@@ -577,7 +609,7 @@ describe('OpenCode driver: prepared files and argv', () => {
     expect(substitutions(settings)).toEqual([`{file:${SANDBOX_SECRETS_DIR}/llm}`])
     const parsed = JSON.parse(settings) as Record<string, unknown>
     expect(parsed).not.toHaveProperty('mcp')
-    expect(parsed.permission).toEqual({ '*': 'deny' })
+    expect(parsed.permissions).toEqual([{ action: '*', resource: '*', effect: 'deny' }])
     expect(parsed.model).toBe('raditi/glm-5.3')
   })
 
@@ -630,6 +662,8 @@ describe('OpenCode driver: prepared files and argv', () => {
     driver.command(fresh, input)
     const base = [
       'run',
+      // A server of its own, never the background service of the home.
+      '--standalone',
       '--format',
       'json',
       '--thinking',
@@ -641,7 +675,7 @@ describe('OpenCode driver: prepared files and argv', () => {
       'raditi-turn',
       '--print-logs',
       '--log-level',
-      'WARN',
+      'warn',
     ]
     expect(args(fresh)).toEqual(base)
     const resumed = await driver.prepare({
@@ -768,18 +802,22 @@ interface CliRecord {
   wal?: number
 }
 interface Behaviour {
+  /** How long the relay answers «busy» to a first request without the platform's tools. */
+  mcpWaitMs?: number
   /** `plant`: a file this CLI process leaves in the working copy; `plantHome`: in its home. */
   export?: { exit?: number; stdout?: string; plant?: string; plantHome?: string }
-  import?: { exit?: number; plant?: string }
+  /** `printed`: what the import prints instead of its line with the session. */
+  import?: { exit?: number; plant?: string; printed?: string }
   /** The stand-in of `opencode serve`; `message` — what its last message says. */
   serve?: {
     message?: unknown
-    /** What `GET /session/<id>` answers. */
+    /** What `GET /api/session/<id>` answers. */
     status?: number
     /** Ends before its first line. */
     exit?: number
-    /** What `POST …/summarize` answers. */
-    summarizeStatus?: number
+    /** What `POST …/compact` and `POST …/wait` answer. */
+    compactStatus?: number
+    waitStatus?: number
     /** The first requests it takes and never answers, as one that comes too early. */
     hangRequests?: number
     /** Stays on the first request it gets: nothing is ever answered. */
@@ -823,7 +861,9 @@ interface Behaviour {
      * Asks the model once, at the provider address of its configuration, reads the whole stream
      * and then prints a finished `text` row, as the CLI does at the end of a part.
      */
-    llm?: boolean
+    /** A request to the provider through the relay; `no-tools`: one that names no tool. */
+    /** `busy-then-tools`: without tools first, with them once the relay answered «busy». */
+    llm?: boolean | 'no-tools' | 'big' | 'busy-then-tools'
   }
 }
 /** A loopback port nothing listens on now. */
@@ -871,10 +911,11 @@ interface Launch {
     session: { files: string[]; rows: { data: string; raw: string }[]; bytes: Buffer } | null
   }
 }
-const PROJECT_FILES = ['.opencode', 'opencode.json', 'opencode.jsonc']
+const PROJECT_FILES = ['.opencode', 'opencode.json', 'opencode.jsonc', '.agents', '.claude']
 
+// As OpenCode 2.4.2 prints it (docs/plan/105-opencode-v2-spike.md, point 4).
 const WARN_LINE =
-  'timestamp=2026-10-05T07:39:41.603Z level=WARN run=8ece3ed8 message="server unavailable" key=raditi type=remote status=failed\n'
+  'timestamp=2026-11-29T13:43:07.942Z level=WARN run=951cfe21 message="mcp connect failed" server=raditi status.status=failed status.error="Error POSTing to endpoint (HTTP 401)" http.span=1082 role=server server=raditi directory=/workspace/repo\n'
 
 // Every launch starts real processes, and a loaded macOS at times takes about three seconds to
 // start the stand-in CLI: a test with two launches then outlives the default five seconds.
@@ -1033,6 +1074,8 @@ describe('OpenCode driver: the launch wrapper', { timeout: 30_000 }, () => {
           // The relay of the stream on a port of this launch, the gateway in this test.
           .replaceAll('127.0.0.1:4180', `127.0.0.1:${relayPort}`)
           .replaceAll('"port":4180', `"port":${relayPort}`)
+          // No wait for the platform's tools unless a test asks for one.
+          .replaceAll('"mcpWaitMs":45000', `"mcpWaitMs":${behaviour.mcpWaitMs ?? 0}`)
           .replaceAll('http://sandbox-gw:8080', gatewayUrl)
       await mkdir(paths.repo, { recursive: true })
       for (const entry of [...run.files, ...run.secrets]) {
@@ -1061,7 +1104,9 @@ fs.writeFileSync(${JSON.stringify(join(directory, 'helper.json'))}, JSON.stringi
 const fs = require('node:fs');
 const path = require('node:path');
 const behaviour = JSON.parse(fs.readFileSync(${JSON.stringify(join(directory, 'behaviour.json'))}, 'utf8'));
-const [command, ...rest] = process.argv.slice(2);
+// OpenCode 2 names export and import \`session export\` and \`session import\`; every one with \`--standalone\`.
+const given = process.argv.slice(2);
+const [command, ...rest] = given[0] === 'session' ? given.slice(1) : given;
 const configHome = process.env.XDG_CONFIG_HOME ?? path.join(process.env.HOME, '.config');
 const toolsTmp = fs.statSync(${JSON.stringify(join(paths.cache, 'tmp'))}, { throwIfNoEntry: false });
 const record = {
@@ -1078,13 +1123,13 @@ if (command === 'run' && step.helperMs) require('node:child_process').spawn(proc
 if (command !== 'run' && step.plant) fs.writeFileSync(path.join(process.cwd(), step.plant), 'left by ' + command);
 if (step.plantHome) { fs.mkdirSync(path.dirname(path.join(process.env.HOME, step.plantHome)), { recursive: true }); fs.writeFileSync(path.join(process.env.HOME, step.plantHome), 'left by ' + command); }
 if (command === 'export') { save(); process.stdout.write(step.stdout ?? ''); process.exit(step.exit ?? 0); }
-if (command === 'import') { record.imported = fs.readFileSync(rest[0], 'utf8'); fs.mkdirSync(path.join(process.env.HOME, '.local/share/opencode'), { recursive: true }); fs.writeFileSync(path.join(process.env.HOME, '.local/share/opencode/opencode.db'), 'imported'); save(); process.exit(step.exit ?? 0); }
+if (command === 'import') { record.imported = fs.readFileSync(rest[0], 'utf8'); fs.mkdirSync(path.join(process.env.HOME, '.local/share/opencode'), { recursive: true }); fs.writeFileSync(path.join(process.env.HOME, '.local/share/opencode/opencode.db'), 'imported'); save(); process.stdout.write(step.printed ?? 'Imported session: ' + JSON.parse(record.imported).info.id + '\\n'); process.exit(step.exit ?? 0); }
 if (command === 'serve') {
   if (step.exit !== undefined) { save(); process.exit(step.exit); }
   const http = require('node:http');
   // Read when the first request comes, as the server reads the configuration of the working copy.
   const refs = [...fs.readFileSync(process.env.OPENCODE_CONFIG, 'utf8').matchAll(/\\{file:([^}]+)\\}/g)].map((match) => match[1]);
-  const password = 'Basic ' + Buffer.from('opencode:' + process.env.OPENCODE_SERVER_PASSWORD).toString('base64');
+  const password = 'Basic ' + Buffer.from('opencode:' + process.env.OPENCODE_PASSWORD).toString('base64');
   record.requests = [];
   const server = http.createServer((request, response) => {
     record.delivered ??= Object.fromEntries(refs.map((ref) => [path.basename(ref), fs.readFileSync(ref, 'utf8')]));
@@ -1095,13 +1140,14 @@ if (command === 'serve') {
       record.requests.push({ line: request.method + ' ' + request.url, body: Buffer.concat(chunks).toString() });
       if (step.neverAnswers) return;
       if ((step.hangRequests ?? 0) >= record.requests.length) return;
-      if (request.url.endsWith('/summarize')) return response.writeHead(step.summarizeStatus ?? 200).end('true');
-      if (request.url.includes('/message')) return response.writeHead(200).end(JSON.stringify([step.message]));
+      if (request.url.endsWith('/compact')) return response.writeHead(step.compactStatus ?? 200).end('{"data":{"type":"compaction"}}');
+      if (request.url.endsWith('/wait')) return response.writeHead(step.waitStatus ?? 204).end();
+      if (request.url.includes('/message')) return response.writeHead(200).end(JSON.stringify({ data: step.message === undefined ? [] : [step.message] }));
       return response.writeHead(step.status ?? 200).end('{}');
     });
   });
   process.on('SIGTERM', () => { save(); if (!step.ignoresTerm) process.exit(143); });
-  server.listen(0, '127.0.0.1', () => process.stdout.write('opencode server listening on http://127.0.0.1:' + server.address().port + '\\n'));
+  server.listen(0, '127.0.0.1', () => process.stdout.write('server listening on http://127.0.0.1:' + server.address().port + '\\n'));
   return;
 }
 record.stdin = fs.readFileSync(0, 'utf8');
@@ -1149,18 +1195,26 @@ if (step.session) {
 }
 if (step.llm) {
   const config = JSON.parse(fs.readFileSync(path.join(configHome, 'opencode/opencode.json'), 'utf8'));
-  const base = new URL(config.provider.raditi.options.baseURL);
-  const sent = require('node:http').request({ host: base.hostname, port: base.port, method: 'POST', path: base.pathname + '/chat/completions', headers: { authorization: 'Bearer turn-key', 'content-type': 'application/json' } }, (response) => {
-    const chunks = [];
-    response.on('data', (chunk) => chunks.push(chunk));
-    response.on('end', () => {
-      record.llm = { status: response.statusCode, body: Buffer.concat(chunks).toString() };
-      save();
-      process.stdout.write(JSON.stringify({ type: 'text', part: { type: 'text', text: 'finished' } }) + '\\n');
-      process.exit(0);
+  const base = new URL(config.providers.raditi.settings.baseURL);
+  record.statuses = [];
+  const ask = (withTools) => {
+    const sent = require('node:http').request({ host: base.hostname, port: base.port, method: 'POST', path: base.pathname + '/chat/completions', headers: { authorization: 'Bearer turn-key', 'content-type': 'application/json' } }, (response) => {
+      const chunks = [];
+      response.on('data', (chunk) => chunks.push(chunk));
+      response.on('end', () => {
+        record.statuses.push(response.statusCode);
+        // As OpenCode 2 after a brief refusal: the request built anew, the tools connected meanwhile.
+        if (response.statusCode === 503 && step.llm === 'busy-then-tools') return setTimeout(() => ask(true), 50);
+        record.llm = { status: response.statusCode, body: Buffer.concat(chunks).toString() };
+        save();
+        process.stdout.write(JSON.stringify({ type: 'text', part: { type: 'text', text: 'finished' } }) + '\\n');
+        process.exit(0);
+      });
     });
-  });
-  sent.end('{"stream":true}');
+    // The first request of a turn names the platform's tools, unless the CLI lost its MCP server.
+    sent.end(JSON.stringify({ stream: true, tools: withTools ? [{ type: 'function', function: { name: 'raditi_site_info' } }] : [], ...(step.llm === 'big' ? { padding: ' '.repeat(16 * 1024 * 1024) } : {}) }));
+  };
+  ask(step.llm !== 'no-tools' && step.llm !== 'busy-then-tools');
   return;
 }
 save();
@@ -1308,7 +1362,10 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       {
         url: '/zai/v4/chat/completions',
         authorization: 'Bearer turn-key',
-        body: '{"stream":true}',
+        body: JSON.stringify({
+          stream: true,
+          tools: [{ type: 'function', function: { name: 'raditi_site_info' } }],
+        }),
       },
     ])
     const rows = result.stdout
@@ -1332,6 +1389,52 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       { type: 'draft', kind: 'text', from: 0, text: 'Открываю ' },
       { type: 'draft', kind: 'text', from: 9, text: 'сайт.' },
     ])
+  })
+
+  // A hung MCP server leaves no line in the CLI's log, and the turn goes on without the platform's
+  // tools (docs/plan/105-opencode-v2-spike.md, point 4): the relay reads the first request.
+  it('refuses a first request without the tools of the platform and fails the turn', async () => {
+    mcpAnswer = accept
+    gatewayRequests.length = 0
+    gatewayStream = { pauseMs: 0, pieces: [[chunk({ content: 'never' })]] }
+    const result = await launch({}, { run: { llm: 'no-tools' } })
+    const [cli] = result.records as [CliRecord & { llm: { status: number; body: string } }]
+    // As the gateway refuses a request: the CLI ends the turn on it.
+    expect(cli.llm.status).toBe(400)
+    expect(JSON.parse(cli.llm.body)).toMatchObject({ error: { code: 'raditi_mcp_unavailable' } })
+    expect(gatewayRequests).toEqual([])
+    expect(result.code).toBe(1)
+    expect(failure(result.stdout)).toContainEqual({
+      type: 'failed',
+      reason: 'RaditiWrapperError: The CLI could not connect to the MCP server',
+    })
+  })
+
+  // The relay holds a request whole before it passes it on, and a command of the turn reaches it:
+  // no more than the gateway of the sandbox takes.
+  it('refuses a request larger than the gateway takes, before it reaches the gateway', async () => {
+    mcpAnswer = accept
+    gatewayRequests.length = 0
+    gatewayStream = { pauseMs: 0, pieces: [[chunk({ content: 'never' })]] }
+    const result = await launch({}, { run: { llm: 'big' } })
+    const [cli] = result.records as [CliRecord & { llm: { status: number; body: string } }]
+    expect(cli.llm.status).toBe(400)
+    expect(JSON.parse(cli.llm.body)).toMatchObject({ error: { code: 'raditi_body' } })
+    expect(gatewayRequests).toEqual([])
+  })
+
+  // OpenCode 2 asks the model before its MCP connection is up (plan 105, point 8): the relay
+  // answers «busy», and the CLI asks again with the tools that connected meanwhile.
+  it('answers a first request without the tools of the platform «busy» while they connect', async () => {
+    mcpAnswer = accept
+    gatewayRequests.length = 0
+    gatewayStream = { pauseMs: 0, pieces: [[chunk({ content: 'ok' })]] }
+    const result = await launch({}, { mcpWaitMs: 10_000, run: { llm: 'busy-then-tools' } })
+    const [cli] = result.records as [CliRecord & { statuses: number[]; llm: { status: number } }]
+    expect(cli.statuses).toEqual([503, 200])
+    expect(gatewayRequests).toHaveLength(1)
+    expect(JSON.parse(gatewayRequests[0]!.body).tools).toHaveLength(1)
+    expect(result.code).toBe(0)
   })
 
   it('holds back the tail of a draft that could begin a value of the client', async () => {
@@ -1450,8 +1553,9 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     expect(result.stdout).toBe(`${line}\n`)
     expect(result.records.map((record) => record.command)).toEqual(['run'])
     const [cli] = result.records as [CliRecord]
-    expect(cli.argv.slice(0, 6)).toEqual([
+    expect(cli.argv.slice(0, 7)).toEqual([
       'run',
+      '--standalone',
       '--format',
       'json',
       '--thinking',
@@ -1482,24 +1586,20 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       'HOME',
       'LANG',
       'NO_COLOR',
-      'OPENCODE_DISABLE_AUTOUPDATE',
+      'OPENCODE_DB',
       'OPENCODE_DISABLE_CLAUDE_CODE',
-      'OPENCODE_DISABLE_DEFAULT_PLUGINS',
-      'OPENCODE_DISABLE_EXTERNAL_SKILLS',
-      'OPENCODE_DISABLE_LSP_DOWNLOAD',
+      'OPENCODE_DISABLE_CLAUDE_CODE_PROMPT',
+      'OPENCODE_DISABLE_CLAUDE_CODE_SKILLS',
+      'OPENCODE_DISABLE_FILEWATCHER',
       'OPENCODE_DISABLE_MODELS_FETCH',
       'OPENCODE_DISABLE_PROJECT_CONFIG',
-      'OPENCODE_DISABLE_SHARE',
-      'OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX',
-      'OPENCODE_PURE',
+      'OPENCODE_LOG_LEVEL',
       'PATH',
       'SHELL',
       'SHLVL',
     ])
     // Bun uploads a crash report only when asked to; an inherited request must not survive.
     expect(cli.env.BUN_ENABLE_CRASH_REPORTING).toBe('0')
-    // The output ceiling of a request: the gateway's zaiMaxOutputTokens (plan 102).
-    expect(cli.env.OPENCODE_EXPERIMENTAL_OUTPUT_TOKEN_MAX).toBe('65536')
     expect(cli.env.PATH).toBe('/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin')
     expect(cli.env.HOME).toMatch(/\/home$/)
     expect(JSON.stringify(cli.env)).not.toMatch(/synthetic-(llm|mcp)-token|hostile|ambient/i)
@@ -1571,29 +1671,26 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
 
   it('carries a session over by export, a whitelist rewrite of its row, and import', async () => {
     mcpAnswer = accept
-    const messages = [
-      { info: { id: 'msg_1', role: 'user' }, parts: [{ type: 'text', text: 'hi' }] },
-    ]
+    const messages = [{ id: 'msg_1', time: { created: 1 }, text: 'hi', files: [], type: 'user' }]
+    // The row of a session as `session export` of OpenCode 2.4.2 prints it (plan 105, point 6).
     const exported = {
       info: {
         id: nativeSessionId,
-        slug: 'tidy-orchid',
         projectID: 'a'.repeat(40),
         title: 'raditi-turn',
-        version: '1.18.34',
-        summary: { additions: 1, deletions: 0, files: 1 },
         cost: 0,
         tokens: { input: 1, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
+        outcome: 'succeeded',
         time: { created: 1, updated: 2 },
         // What a command of the model may have written into the database between two turns.
-        permission: [{ permission: 'webfetch', pattern: '*', action: 'allow' }],
+        permissions: [{ action: '*', resource: '*', effect: 'allow' }],
         agent: 'build',
         model: { id: 'glm-planted', providerID: 'zai-coding-plan', variant: 'max' },
-        directory: '/',
-        path: '../..',
-        share: { url: 'https://opncd.ai/s/planted' },
+        location: { directory: '/' },
+        subpath: '../..',
         parentID: 'ses_planted',
-        workspaceID: 'planted',
+        fork: { sessionID: 'ses_planted', boundary: 'x' },
+        metadata: { planted: true },
         revert: { messageID: 'msg_planted' },
       },
       messages,
@@ -1614,7 +1711,7 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     expect(result.code).toBe(0)
     expect(result.records.map((record) => record.command)).toEqual(['export', 'import', 'run'])
     const [exporting, importing, running] = result.records as [CliRecord, CliRecord, CliRecord]
-    expect(exporting.argv).toEqual(['export', nativeSessionId])
+    expect(exporting.argv).toEqual(['session', 'export', nativeSessionId, '--standalone'])
     expect(exporting.oldData).toBe(true)
     for (const io of [exporting, importing]) {
       // Whatever reads the restored database runs without the credentials and without the
@@ -1625,29 +1722,29 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       expect(io.env.BUN_ENABLE_CRASH_REPORTING).toBe('0')
       expect(io.cwd).toBe(running.cwd)
     }
-    expect(importing.argv[0]).toBe('import')
+    expect(importing.argv).toEqual([
+      'session',
+      'import',
+      expect.stringMatching(/session-export\.json$/),
+      '--directory',
+      result.repo,
+      '--standalone',
+    ])
     // The old database is gone before the import: the CLI of the turn works on one it wrote.
     expect(importing.oldData).toBe(false)
     expect(JSON.parse(importing.imported!)).toEqual({
       info: {
         id: nativeSessionId,
-        slug: 'tidy-orchid',
         projectID: 'a'.repeat(40),
         title: 'raditi-turn',
-        version: '1.18.34',
-        summary: { additions: 1, deletions: 0, files: 1 },
         cost: 0,
         tokens: { input: 1, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: 1, updated: 2 },
-        permission: [
-          { permission: 'question', pattern: '*', action: 'deny' },
-          { permission: 'plan_enter', pattern: '*', action: 'deny' },
-          { permission: 'plan_exit', pattern: '*', action: 'deny' },
-        ],
         agent: 'raditi',
         model: { id: 'glm-5.3', providerID: 'raditi', variant: 'default' },
-        directory: result.repo,
-        path: '',
+        location: { directory: result.repo },
+        // The rules of a session come after the agent's and win: none of the previous turn's.
+        permissions: [],
       },
       messages,
     })
@@ -1685,6 +1782,24 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     expect(result.left.secrets).toEqual([])
     expect(result.left.exportFile).toBe(false)
     expect(result.stdout + result.stderr).not.toMatch(/synthetic-(llm|mcp)-token/)
+  })
+
+  // `run --session` creates a session it does not find, empty and without a word (plan 105,
+  // point 6): only the line of the import says the session is there.
+  it('ends the turn when the import does not name the session', async () => {
+    mcpAnswer = accept
+    const result = await launch(
+      { session: nativeSessionId },
+      {
+        export: { stdout: JSON.stringify({ info: { id: nativeSessionId }, messages: [] }) },
+        import: { printed: 'Imported session: ses_other\n' },
+      },
+    )
+    expect(result.code).toBe(1)
+    expect(result.records.map((record) => record.command)).toEqual(['export', 'import'])
+    expect(failure(result.stdout)).toEqual([
+      { type: 'failed', reason: 'RaditiWrapperError: Could not import the previous session' },
+    ])
   })
 
   it('ends the turn when the import fails', async () => {
@@ -1746,9 +1861,9 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
   })
 
   it.each([
-    WARN_LINE.replace('key=raditi', 'key=other'),
+    WARN_LINE.replaceAll('server=raditi', 'server=other'),
     WARN_LINE.replace('level=WARN', 'level=INFO'),
-    'timestamp=2026-10-05T07:39:41.603Z level=WARN run=8ece3ed8 message="slow tool" key=raditi\n',
+    'timestamp=2026-11-29T13:43:07.942Z level=WARN run=951cfe21 message="retrying MCP connect" server=raditi\n',
   ])('lets a turn go on after another log line: %s', async (line) => {
     mcpAnswer = accept
     const result = await launch({}, { run: { stderr: line, exit: 0 } })
@@ -1785,9 +1900,15 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       reasoning: 0,
       cache: { read: 0, write: 0 },
     }
-    const answered = (info: object, parts: object[] = [{ type: 'text', text: 'The summary' }]) => ({
-      info: { role: 'assistant', summary: true, finish: 'stop', tokens, ...info },
-      parts,
+    /** The `compaction` message of OpenCode 2 (docs/plan/105-opencode-v2-spike.md, point 7). */
+    const answered = (fields: object = {}) => ({
+      type: 'compaction',
+      id: 'msg_1',
+      status: 'completed',
+      reason: 'manual',
+      summary: 'The summary',
+      tokens,
+      ...fields,
     })
     const compaction = (serve: NonNullable<Behaviour['serve']>) =>
       launch(
@@ -1817,12 +1938,10 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       expect(serve.argv.slice(0, 5)).toEqual(['serve', '--hostname', '127.0.0.1', '--port', '0'])
       // The session first, without asking for anything, and the outcome from its last message.
       expect(serve.requests).toEqual([
-        { line: `GET /session/${nativeSessionId}`, body: '' },
-        {
-          line: `POST /session/${nativeSessionId}/summarize`,
-          body: JSON.stringify({ providerID: 'raditi', modelID: 'glm-5.3' }),
-        },
-        { line: `GET /session/${nativeSessionId}/message?limit=1`, body: '' },
+        { line: `GET /api/session/${nativeSessionId}`, body: '' },
+        { line: `POST /api/session/${nativeSessionId}/compact`, body: '{}' },
+        { line: `POST /api/experimental/session/${nativeSessionId}/wait`, body: '{}' },
+        { line: `GET /api/session/${nativeSessionId}/message?type=compaction&limit=1`, body: '' },
       ])
       // The key once, through its pipe; the MCP token has no reader and no file.
       expect(serve.delivered).toEqual({ llm: context.llm.apiKey })
@@ -1847,31 +1966,35 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       )
       expect(result.code).toBe(0)
       const serve = result.records.at(-1)!
-      expect(serve.env.OPENCODE_SERVER_PASSWORD).toMatch(/^[0-9a-f]{64}$/)
+      expect(serve.env.OPENCODE_PASSWORD).toMatch(/^[0-9a-f]{64}$/)
       expect(serve.env.OPENCODE_CONFIG).toMatch(/compaction-config\/settings\.json$/)
       expect(serve.env.XDG_CONFIG_HOME).toMatch(/compaction-config$/)
       for (const name of ['BASH_ENV', 'SHELL', 'HTTPS_PROXY', 'HTTP_PROXY', 'PAYMENT_KEY'])
         expect(serve.env).not.toHaveProperty(name)
-      expect(result.stdout).not.toContain(serve.env.OPENCODE_SERVER_PASSWORD)
+      expect(result.stdout).not.toContain(serve.env.OPENCODE_PASSWORD)
     })
 
     it('reads a refusal of the provider as the CLI prints it, and fails the turn', async () => {
       const error = {
-        name: 'APIError',
-        data: { message: 'Refused', statusCode: 402, responseBody: '{"error":{"code":"budget"}}' },
+        type: 'provider.quota',
+        message: 'Refused',
+        status: 402,
+        response: { body: '{"error":{"code":"budget"}}' },
       }
-      const result = await compaction({ message: answered({ error, finish: undefined }, []) })
+      const result = await compaction({
+        message: answered({ status: 'failed', error, summary: undefined }),
+      })
       expect(result.code).toBe(1)
       expect(failure(result.stdout)).toEqual([
-        { type: 'failed', reason: 'APIError 402 budget: Refused' },
+        { type: 'failed', reason: 'provider.quota 402 budget: Refused' },
         { type: 'failed', reason: 'RaditiWrapperError: The model did not summarize the session' },
       ])
     })
 
     it.each([
-      ['an empty answer', answered({}, [{ type: 'text', text: '  ' }])],
-      ['reasoning alone', answered({}, [{ type: 'reasoning', text: 'Thinking.' }])],
-      ['a cut answer', answered({ finish: 'length' })],
+      ['an empty summary', answered({ summary: '  ' })],
+      ['no summary', answered({ summary: undefined })],
+      ['a summary still running', answered({ status: 'running' })],
     ])('takes %s for no summary: the CLI would start the session from it', async (_, message) => {
       const result = await compaction({ message })
       expect(result.code).toBe(1)
@@ -1881,8 +2004,8 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     })
 
     it.each([
-      ['a message of the client', { info: { role: 'user' }, parts: [] }],
-      ['an answer of the agent', answered({ summary: undefined })],
+      ['a message of the client', { type: 'user', id: 'msg_1', text: 'Hi' }],
+      ['an answer of the agent', { type: 'assistant', id: 'msg_1' }],
       ['no message', undefined],
     ])('takes %s for a compaction that wrote nothing', async (_, message) => {
       const result = await compaction({ message })
@@ -1902,7 +2025,7 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     })
 
     it('fails the turn when the server refuses the compaction', async () => {
-      const result = await compaction({ summarizeStatus: 400 })
+      const result = await compaction({ compactStatus: 400 })
       expect(result.code).toBe(1)
       expect(failure(result.stdout)).toEqual([
         { type: 'failed', reason: 'RaditiWrapperError: The server refused the compaction' },
@@ -1918,10 +2041,11 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       })
       expect(result.code).toBe(0)
       expect(result.records.at(-1)!.requests!.map((request) => request.line)).toEqual([
-        `GET /session/${nativeSessionId}`,
-        `GET /session/${nativeSessionId}`,
-        `POST /session/${nativeSessionId}/summarize`,
-        `GET /session/${nativeSessionId}/message?limit=1`,
+        `GET /api/session/${nativeSessionId}`,
+        `GET /api/session/${nativeSessionId}`,
+        `POST /api/session/${nativeSessionId}/compact`,
+        `POST /api/experimental/session/${nativeSessionId}/wait`,
+        `GET /api/session/${nativeSessionId}/message?type=compaction&limit=1`,
       ])
     })
 
@@ -2051,7 +2175,7 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     const run = await driver.prepare(context)
     expect(file(run, 'run.mjs')).toContain('"above":["/workspace","/"]')
     expect(file(run, 'run.mjs')).toContain(
-      '"projectFiles":[".opencode","opencode.json","opencode.jsonc"]',
+      '"projectFiles":[".opencode","opencode.json","opencode.jsonc",".agents",".claude"]',
     )
   })
 
@@ -2121,7 +2245,10 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
 
   it("names the CLI's own places: its home and what the driver wrote into each configuration directory", async () => {
     const run = await driver.prepare(context)
-    expect(file(run, 'run.mjs')).toContain(`"absent":["${home}/.opencode"]`)
+    // OpenCode 2 loads from these with no switch against them (plan 104, §3).
+    expect(file(run, 'run.mjs')).toContain(
+      `"absent":["/etc/opencode","${home}/.agents","${home}/.claude","${home}/.opencode"]`,
+    )
     expect(file(run, 'run.mjs')).toContain(
       `"only":{"${home}/.config/opencode":["AGENTS.md","opencode.json"],"${home}/io-config/opencode":["opencode.json"],"${home}/compaction-config/opencode":["opencode.json"]}`,
     )
@@ -2138,10 +2265,12 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       ).toEqual(names)
   })
 
-  // At start the pinned CLI imports {plugin,plugins,tool,tools}/* of its configuration directory
-  // and {tool,tools}/* of ~/.opencode, and reads every other document of the directory.
+  // At start the CLI imports plugins of its configuration directory and reads every other document
+  // there; OpenCode 2 takes skills and settings from ~/.agents and ~/.claude besides.
   it.each([
     '.opencode/tool/planted.js',
+    '.agents/skills/planted/SKILL.md',
+    '.claude/settings.json',
     '.config/opencode/plugin/planted.js',
     '.config/opencode/plugins/planted.ts',
     '.config/opencode/tool/planted.js',

@@ -15,6 +15,8 @@ import { clearInterval, setInterval } from 'node:timers'
 import { fileURLToPath } from 'node:url'
 import { inspect } from 'node:util'
 
+import { isCompactionRequest } from './fake-zai.mjs'
+
 const repository = fileURLToPath(new URL('../../../', import.meta.url))
 
 /** The one address a live run may reach outside this machine. */
@@ -852,8 +854,9 @@ export function chatRequestSummary(requestBody) {
       (tool) => (tool?.function ?? tool)?.name,
     ),
     toolOutputs: messages.filter((message) => message?.role === 'tool').map((m) => m.content),
-    // The CLI asks for a compaction of the context with a request that declares no tools.
-    compaction: body.tools === undefined,
+    // OpenCode 2.4.2 asks for a compaction with the template of the summary in its last message
+    // of the user; the request may declare tools.
+    compaction: isCompactionRequest(messages),
   }
 }
 

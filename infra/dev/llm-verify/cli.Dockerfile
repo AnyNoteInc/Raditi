@@ -7,7 +7,7 @@ FROM ${RUNTIME_IMAGE}
 USER root
 # The build fails unless the runtime holds exactly the CLI version the harness verifies.
 RUN cd /usr/local/lib/raditi/agent-clis \
-    && npm ls opencode-ai@1.18.34 \
+    && npm ls @opencode/cli@2.4.2 \
     && mkdir -p /workspace/repo /workspace/inbox \
     && chown 10001:10001 /workspace/repo /workspace/inbox
 COPY cli.mjs /usr/local/lib/raditi/cli.mjs

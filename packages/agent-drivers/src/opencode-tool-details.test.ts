@@ -304,4 +304,24 @@ describe('the code of a call', () => {
       'code',
     )
   })
+
+  it('names a tool OpenCode 2.4.2 does not have, from its failed part under that name', () => {
+    expect(
+      only('webfetch', {
+        status: 'error',
+        error:
+          'No tool named "webfetch" is currently available. Please use a tool from the available tool list.',
+        time,
+      }),
+    ).toEqual({
+      type: 'tool_call',
+      tool: 'webfetch',
+      ok: false,
+      code: 'unknown_tool',
+      durationMs: 250,
+    })
+    expect(
+      only('shell', { status: 'error', error: 'Permission denied: external_directory' }),
+    ).not.toHaveProperty('code')
+  })
 })

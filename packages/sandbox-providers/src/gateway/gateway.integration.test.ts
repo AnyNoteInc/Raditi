@@ -30,7 +30,7 @@ const UPLOADS = `(async () => {
         headers: {
           authorization: 'Bearer synthetic-turn-key',
           'content-type': 'application/json',
-          'user-agent': 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
+          'user-agent': 'opencode/latest/2.4.2/cli',
         },
         body: '{"messages":"' + 'x'.repeat(bytes - 15) + '"}',
       })
@@ -162,7 +162,7 @@ describe.skipIf(!image || !gatewayImage || !guardImage)('real isolated sandbox n
         {
           path: '/zai/v4/chat/completions',
           headers: {
-            'user-agent': 'opencode/1.18.34 ai-sdk/provider-utils/4.0.23 runtime/bun/1.3.14',
+            'user-agent': 'opencode/latest/2.4.2/cli',
           },
         },
         {

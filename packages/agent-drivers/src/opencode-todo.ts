@@ -10,9 +10,9 @@ import {
 import { events, object, text, type JsonObject } from './jsonl.ts'
 
 // What OpenCode's `todowrite` wrote, as the common event `todo_list` (docs/plan/89-agent-todos.md,
-// §5.2, ТД3). Every call sends the agent's whole list, `{ todos: [{ content, status, priority }] }`;
-// `status` is free text on the wire (the model is told four words, its schema has no enum), and
-// an item has no id: its place in the list is what it is. This file knows the shape of the tool;
+// §5.2, ТД3). Every call sends the agent's whole list, `{ todos: [{ content, status }] }`
+// (OpenCode 2.4.2 has no `priority`); `status` is free text on the wire (the model is told four
+// words, its schema has no enum), and an item has no id: its place in the list is what it is. This file knows the shape of the tool;
 // its name stands here, at the branch of opencode-events.ts and in the permissions of opencode.ts.
 
 const statusWords = new Map<string, AgentTodoStatus>([
@@ -82,13 +82,16 @@ function bounded(items: AgentTodoItem[]) {
 
 /**
  * The event of a completed `todowrite` call: the list of its input, or of its metadata (the
- * CLI's copy) when the input holds none. [] when neither holds a list: the call is then read
- * as any other tool.
+ * CLI's copy — OpenCode 2 nests it one level deeper) when the input holds none. [] when neither
+ * holds a list: the call is then read as any other tool.
  */
 export function todoListEvents(state: JsonObject): AgentEvent[] {
-  const todos = [object(state.input)?.todos, object(state.metadata)?.todos].find((value) =>
-    Array.isArray(value),
-  )
+  const metadata = object(state.metadata)
+  const todos = [
+    object(state.input)?.todos,
+    object(metadata?.metadata)?.todos,
+    metadata?.todos,
+  ].find((value) => Array.isArray(value))
   if (!Array.isArray(todos)) return []
   return events({ type: 'todo_list', ...bounded(itemsOf(todos)) })
 }

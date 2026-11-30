@@ -161,7 +161,7 @@ export function resultTurns(marker) {
         [
           {
             name: 'write',
-            arguments: { filePath: `${SANDBOX_WORKDIR}/${file(2)}`, content: `${line(2)}\n` },
+            arguments: { path: `${SANDBOX_WORKDIR}/${file(2)}`, content: `${line(2)}\n` },
           },
         ],
       ],

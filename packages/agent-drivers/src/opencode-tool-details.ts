@@ -10,7 +10,7 @@ import { count, object, parseJsonObject, type JsonObject } from './jsonl.ts'
 import { mcpToolPrefix } from './opencode-mcp.ts'
 
 /**
- * Operator-only details of a finished tool part of the pinned 1.18.34
+ * Operator-only details of a finished tool part of the pinned CLI
  * (docs/plan/101-harness-reliability.md, С1, ОН12): why it went wrong, how long it ran, the host
  * a page was fetched from. The JSONL comes from the sandbox and is untrusted: every value is read
  * through a closed dictionary or a strict pattern, and nothing else of the text is kept.
@@ -28,6 +28,10 @@ import { mcpToolPrefix } from './opencode-mcp.ts'
  * - a tool the model named and the CLI does not have, or arguments the tool's schema refused —
  *   the CLI's own `invalid` tool, `completed`, with the model's tool name and the error in `input`;
  * - `time.start` and `time.end` in milliseconds.
+ *
+ * OpenCode 2.4.2 prints the same `state` (`error` as text, `time`), but a tool the model named and
+ * the CLI does not have is a failed part under that name: «No tool named "…" is currently
+ * available» (docs/plan/105-opencode-v2-spike.md, point 2).
  *
  * The host is read only for webfetch and the platform's page reader `read_page` (plan 101, К1):
  * both fetch a public page, and the host alone tells the facts of the turn which links were opened.
@@ -55,8 +59,10 @@ const HTTP_STATUS = [
 const TIMEOUT = /\btimed? ?out\b|\btimeout\b|\bMCP error -32001\b/i
 /** The platform's answer to a malformed MCP request, and the JSON-RPC codes of invalid input. */
 const MCP_INVALID = /\bInvalid MCP request\b|\bMCP error -326(?:00|02)\b/
-/** What the CLI's `invalid` tool says of a tool it does not have. */
+/** What the CLI's `invalid` tool says of a tool it does not have (1.18.34). */
 const UNKNOWN_TOOL = /^Model tried to call unavailable tool\b/
+/** What OpenCode 2.4.2 answers a call of a tool it does not have. */
+const NO_TOOL = /^No tool named "[^"\n]{1,256}" is currently available\b/
 /** Marks of an anti-bot page, not words an article about one would carry in its text. */
 const CHALLENGE =
   /Just a moment\.\.\.|Attention Required! \| Cloudflare|cf-chl-|challenge-platform|Checking your browser before accessing|DDoS-Guard|showcaptcha|smartcaptcha|g-recaptcha|h-captcha|Are you a robot\?|Подтвердите, что запросы отправляли вы/i
@@ -134,6 +140,7 @@ function codeOf(tool: string, state: JsonObject): string | undefined {
   const mcp = tool.startsWith(mcpToolPrefix)
   if (state.status === 'error') {
     if (typeof state.error !== 'string') return undefined
+    if (NO_TOOL.test(state.error)) return 'unknown_tool'
     return (mcp ? refusalCode(state.error, true) : undefined) ?? failedCallCode(state.error, mcp)
   }
   if (mcp) return refusalCode(state.output, false)

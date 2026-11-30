@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest'
 
 import { parseOpencodeEvent } from './opencode-events.ts'
 
-// A `tool_use` row of `todowrite` as OpenCode 1.18.34 prints it (docs/plan/89-agent-todos.md, §2).
+// A `tool_use` row of `todowrite` (docs/plan/89-agent-todos.md, §2); OpenCode 2.4.2 prints the
+// list in its input as well (docs/plan/105-opencode-v2-spike.md, point 2).
 const todowrite = (state: Record<string, unknown>) =>
   parseOpencodeEvent(
     JSON.stringify({
@@ -70,6 +71,16 @@ describe("the agent's to-do list (docs/plan/89-agent-todos.md, §5.2)", () => {
       expect(texts(todowrite({ status: 'completed', input, ...fromMetadata }))).toEqual([
         'Шаг из метаданных',
       ])
+    // OpenCode 2 nests the tool's own metadata one level deeper.
+    const nested = {
+      metadata: {
+        metadata: { todos: [{ content: 'Шаг из v2', status: 'in_progress' }] },
+        content: [],
+      },
+    }
+    expect(listOf(todowrite({ status: 'completed', input: {}, ...nested })).items).toEqual([
+      { text: 'Шаг из v2', status: 'in_progress' },
+    ])
   })
 
   it.each([
