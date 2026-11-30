@@ -105,7 +105,7 @@ systemctl start raditi-secrets
 ```sh
 cd /opt/raditi/app
 run() { docker compose run --rm --no-deps --entrypoint node core "scripts/$@"; }
-run ops-costs.mjs add --month 2026-11 --category model_plan --amount <₽ списания за 20 $> --account zai-coding-1 --note "Z.ai, API внутри" --operator <имя>
+run ops-costs.mjs add --month 2026-11 --category model_plan --amount 1611.15 --account zai-coding-1 --note "Z.ai 20 $ по курсу ЦБ на 01.11, API внутри" --operator <имя>
 run ops-costs.mjs add --month 2026-11 --category model_api --amount 0 --account zai-api-1 --operator <имя>   # API входит в 20 $: оценки нет
 run ops-costs.mjs add --month 2026-11 --category infra --amount 3200 --note "Selectel" --operator <имя>
 run ops-costs.mjs list --month 2026-11
