@@ -43,7 +43,8 @@ import { z } from 'zod'
 //     Marks a workspace as the platform's own (ЭК9): the dashboards leave its revenue out.
 //
 // Environment, given explicitly: APP_ENV and DATABASE_URL. On the server the commands run in the
-// image of core: docker compose run --rm --no-deps --entrypoint node core scripts/ops-costs.mjs …
+// running core (a second container of core cannot take its pinned address on core-egress):
+//   docker compose exec -T core node --env-file=/run/raditi/app.env scripts/ops-costs.mjs …
 // Every write leaves an audit_log entry with the operator's name (--operator, else the OS user).
 // Refusals are fixed texts: nothing the database wrote reaches the terminal but ids and amounts.
 
