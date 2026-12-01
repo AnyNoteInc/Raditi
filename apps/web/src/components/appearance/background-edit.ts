@@ -199,43 +199,32 @@ export const galleryBackgrounds: readonly GalleryBackground[] = Object.freeze([
     background: { kind: 'gradient', type: 'linear' },
   },
   { id: 'mesh', name: 'Пятна без движения', background: { kind: 'gradient', type: 'mesh' } },
-  { id: 'grid', name: 'Сетка', background: { kind: 'pattern', pattern: 'grid' } },
-  { id: 'dots', name: 'Точки', background: { kind: 'pattern', pattern: 'dots' } },
 ] satisfies GalleryBackground[])
 
-/** «По умолчанию»: no background of the client's own — the ready look's, or the plain ground. */
+/** «По умолчанию»: no background — the plain ground of the page, whatever the ready look has. */
 export const DEFAULT_BACKGROUND_TILE = 'default'
-/** «Без фона»: the plain ground over a ready look that has a background of its own. */
-export const NO_BACKGROUND_TILE = 'none'
 
 const PLAIN: AppearanceBackground = { kind: 'solid' }
 
-/**
- * The tiles of «Готовые фоны» for a spec (plan 109, §J, Оф35): «По умолчанию» first, then «Без
- * фона» when the ready look has a background of its own, then the gallery.
- */
-export function backgroundTilesOf(spec: AppearanceSpec): GalleryBackground[] {
-  const own = appearancePresets[presetOf(spec)].fragment.background
-  const plain = own === undefined || own.kind === 'solid'
+/** The tiles of «Готовые фоны» (plan 109, §J, Оф35): «По умолчанию» first, then the gallery. */
+export function backgroundTilesOf(): GalleryBackground[] {
   return [
-    { id: DEFAULT_BACKGROUND_TILE, name: 'По умолчанию', background: own ?? PLAIN },
-    ...(plain ? [] : [{ id: NO_BACKGROUND_TILE, name: 'Без фона', background: PLAIN }]),
+    { id: DEFAULT_BACKGROUND_TILE, name: 'По умолчанию', background: PLAIN },
     ...galleryBackgrounds,
   ]
 }
 
-/** The tile the spec shows; null — a background of the client's own that no tile is. */
+/** The tile the spec shows; null — a background that no tile is, the ready look's included. */
 export function backgroundTileOf(spec: AppearanceSpec): string | null {
-  if (spec.background === undefined) return DEFAULT_BACKGROUND_TILE
-  if (canonicalJson(spec.background) === canonicalJson(PLAIN)) return NO_BACKGROUND_TILE
+  const background = effectiveBackground(spec)
+  if (background === undefined || canonicalJson(background) === canonicalJson(PLAIN))
+    return DEFAULT_BACKGROUND_TILE
   return galleryBackgroundOf(spec)
 }
 
-/** The spec with a tile taken: «По умолчанию» drops the client's background. */
+/** The spec with a tile taken: «По умолчанию» is the plain ground over any ready look. */
 export function withBackgroundTile(spec: AppearanceSpec, tile: GalleryBackground): AppearanceSpec {
-  if (tile.id === DEFAULT_BACKGROUND_TILE) return withSpecValue(spec, 'background', undefined)
-  if (tile.id === NO_BACKGROUND_TILE) return withSpecValue(spec, 'background', PLAIN)
-  return withBackground(spec, tile.background)
+  return withBackground(spec, tile.id === DEFAULT_BACKGROUND_TILE ? PLAIN : tile.background)
 }
 
 /** The ready background the spec shows, if it is one of the gallery's exactly. */

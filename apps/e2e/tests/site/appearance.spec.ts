@@ -179,15 +179,15 @@ test('a background taken keeps the page where it was, within the content card, a
   await page.goto('/settings/appearance')
   await expect(page.getByRole('heading', { level: 2, name: 'Цвета' })).toBeVisible()
   const gallery = page.getByRole('radiogroup', { name: 'Готовые фоны' })
-  const grid = gallery.getByRole('radio', { name: /Сетка/ })
-  await grid.scrollIntoViewIfNeeded()
+  const tile = gallery.getByRole('radio', { name: /Мягкий градиент/ })
+  await tile.scrollIntoViewIfNeeded()
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0)
   // Where the tile stands on the screen: a note added above it may move the window (the browser
   // anchors the scroll), never the tile under the pointer.
-  const onScreen = async () => (await grid.boundingBox())!.y
+  const onScreen = async () => (await tile.boundingBox())!.y
   const before = await onScreen()
 
-  await grid.check()
+  await tile.check()
   // The cabinet's own layer, not one of the previews of the tiles.
   await expect(page.locator('[data-cabinet-backdrop]')).toHaveCount(1)
   expect(Math.abs((await onScreen()) - before)).toBeLessThanOrEqual(2)
@@ -382,26 +382,27 @@ test.describe('a moving background', () => {
     await hideDevIndicator(page)
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto('/chats')
-    const layer = page.locator('[data-backdrop-layer][data-backdrop-kind="motion"]')
+    // The cabinet's layer, not a preview of «Оформление».
+    const layer = page.locator(
+      '[data-cabinet-backdrop] [data-backdrop-layer][data-backdrop-kind="motion"]',
+    )
     // The engine starts after the load and an idle moment.
     await expect(layer).toHaveAttribute('data-motion-state', 'running', { timeout: 15_000 })
     expect(await framesIn(page, 1500)).toBeGreaterThan(10)
+    // The rail holds no pause: the background always moves there (plan 109, §J, Оф36).
+    await expect(page.getByRole('button', { name: 'Остановить движение фона' })).toHaveCount(0)
 
-    await test.step('the pause, from the keyboard (WCAG 2.2.2)', async () => {
-      const pause = page.getByRole('button', { name: 'Остановить движение фона' })
-      for (
-        let step = 0;
-        step < 80 && !(await pause.evaluate((node) => node === document.activeElement));
-        step++
-      )
-        await page.keyboard.press('Tab')
-      await expect(pause).toBeFocused()
+    await test.step('the pause of «Оформление», from the keyboard (WCAG 2.2.2)', async () => {
+      await page.goto('/settings/appearance')
+      await expect(layer).toHaveAttribute('data-motion-state', 'running', { timeout: 15_000 })
+      const stop = page.getByRole('button', { name: 'Остановить движение фона' })
+      await stop.focus()
       await page.keyboard.press('Enter')
-      await expect(pause).toHaveAttribute('aria-pressed', 'true')
       await expect(layer).toHaveAttribute('data-motion-state', 'paused')
       expect(await framesIn(page, 1500)).toBe(0)
+      const start = page.getByRole('button', { name: 'Запустить движение фона' })
+      await start.focus()
       await page.keyboard.press('Enter')
-      await expect(pause).toHaveAttribute('aria-pressed', 'false')
       await expect(layer).toHaveAttribute('data-motion-state', 'running')
     })
 

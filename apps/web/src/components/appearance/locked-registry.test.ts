@@ -58,7 +58,6 @@ const LATER = [
   'appearance/draft-bar.tsx',
   'appearance/safe-mode-banner.tsx',
   'appearance/reset-button.tsx',
-  'appearance/backdrop/backdrop-pause-button.tsx',
 ] as const
 
 /** The opening tags of a component in the source, braces and arrows inside them included. */
