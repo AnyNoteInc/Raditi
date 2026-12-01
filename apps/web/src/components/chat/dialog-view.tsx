@@ -165,7 +165,7 @@ import { useWaitingTitle } from './use-waiting-title'
 import { useDialogFeed } from './use-dialog-feed'
 import { uuidv7 } from './uuid'
 import { UsageWindowHint } from '@/components/billing/usage-window-hint'
-import { radius } from '@/lib/look'
+import { focusRing, headingType, radius } from '@/lib/look'
 
 /**
  * How long the changed words of «Изменить» wait for core to take the turn back in a chat with the
@@ -322,8 +322,7 @@ function DialogHead({
                       borderRadius: radius(6),
                       '&:hover': { color: 'text.primary', textDecoration: 'underline' },
                       '&:focus-visible': {
-                        outline: '2px solid',
-                        outlineColor: 'primary.main',
+                        ...focusRing,
                         outlineOffset: 2,
                       },
                     }}
@@ -340,6 +339,8 @@ function DialogHead({
                 title={title}
                 sx={{
                   minWidth: 0,
+                  // «Шрифт заголовков» (§K, Оф40); the weight of a bar's label stays its own.
+                  fontFamily: headingType.fontFamily,
                   fontSize: '0.9375rem',
                   fontWeight: 500,
                   lineHeight: 1.4,
@@ -1395,7 +1396,6 @@ export function DialogView({
           href={newChatHref(null)}
           variant="outlined"
           startIcon={<AppIcon name="plus" size={18} />}
-          sx={{ borderRadius: '999px' }}
         >
           {feedInputText.newDialog}
         </Button>
@@ -1425,7 +1425,6 @@ export function DialogView({
           href={newChatHref(head.task.project?.id ?? null)}
           variant="outlined"
           startIcon={<AppIcon name="plus" size={18} />}
-          sx={{ borderRadius: '999px' }}
         >
           {feedInputText.newDialog}
         </Button>

@@ -173,7 +173,10 @@ export class McpAppearanceService {
           motion: look.motion,
           chat: look.chat,
           frame: look.frame,
-          background: backgroundOf(look.background),
+          // Whole, every field of it: `appearance_set` replaces the background, so the agent that
+          // changes one field keeps the others only when it sees them (plan 109, §K). A checked
+          // spec value: ids, hex, numbers and a uuid, no text.
+          background: look.background ?? { kind: 'solid' as const },
           limits: {
             changesPerTurn: appearanceLimits.changesPerTurn,
             changesLeft: Math.max(0, appearanceLimits.changesPerTurn - earlier.length),

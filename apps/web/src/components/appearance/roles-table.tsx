@@ -14,6 +14,8 @@ import {
 } from '@repo/domain/appearance'
 import { useId, useState } from 'react'
 
+import { headingType } from '@/lib/look'
+
 import type { SectionProps } from './appearance-section'
 import { appearanceText } from './appearance-texts'
 import { ColourField } from './colour-field'
@@ -46,7 +48,7 @@ export function RolesTable({
 
   return (
     <Box>
-      <Typography id={id} component="h3" sx={{ fontWeight: 600, fontSize: '1rem' }}>
+      <Typography id={id} component="h3" sx={{ ...headingType, fontSize: '1rem' }}>
         {appearanceText.fineTuning}
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.25 }}>

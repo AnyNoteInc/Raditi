@@ -25,7 +25,7 @@ import { useId, useState, type ReactNode } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { useMoveToProject } from '@/components/projects/use-move-to-project'
 import { useTRPCClient } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, motionMs, radius } from '@/lib/look'
 
 import { chatHref, NEW_CHAT_SEGMENT, newChatHref, projectOfSearch } from './chat-address'
 import { dialogGroups, listTime } from './chat-format'
@@ -178,7 +178,7 @@ function ShowMore({
       variant="outlined"
       onClick={onMore}
       loading={loading}
-      sx={{ alignSelf: 'flex-start', minHeight: 44, borderRadius: '999px', ml: inset }}
+      sx={{ alignSelf: 'flex-start', minHeight: 44, ml: inset }}
     >
       {listText.more}
     </Button>
@@ -223,9 +223,9 @@ function DialogLink({
         textDecoration: 'none',
         color: 'text.primary',
         bgcolor: current ? 'action.selected' : 'transparent',
-        transition: 'background-color var(--raditi-motion-fast) var(--raditi-ease-out)',
+        transition: `background-color ${motionMs(160)} var(--raditi-ease-out)`,
         '&:hover': { bgcolor: current ? 'action.selected' : 'action.hover' },
-        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+        '&:focus-visible': { ...focusRing, outlineOffset: 2 },
       }}
     >
       <Box component="span" sx={{ display: 'flex', alignItems: 'baseline', gap: 1, minWidth: 0 }}>
@@ -599,8 +599,7 @@ function Folder({
             color: 'text.primary',
             '&:hover': { bgcolor: 'action.hover' },
             '&:focus-visible': {
-              outline: '2px solid',
-              outlineColor: 'primary.main',
+              ...focusRing,
               outlineOffset: 2,
             },
           }}
@@ -659,8 +658,7 @@ function Folder({
                 color: 'text.secondary',
                 '&:hover': { bgcolor: 'action.hover', color: 'text.primary' },
                 '&:focus-visible': {
-                  outline: '2px solid',
-                  outlineColor: 'primary.main',
+                  ...focusRing,
                   outlineOffset: 2,
                 },
               }}

@@ -5,6 +5,7 @@ import type { Metadata } from 'next'
 import { ProfilePanel } from '@/components/account/profile-panel'
 import { ServiceUnavailable } from '@/components/layout/service-unavailable'
 import { requireSession, UNAVAILABLE } from '@/lib/access'
+import { headingType } from '@/lib/look'
 
 export const metadata: Metadata = { title: 'Профиль' }
 
@@ -17,9 +18,8 @@ export default async function ProfilePage() {
       <Typography
         component="h1"
         sx={{
-          fontFamily: 'inherit',
           fontSize: { xs: '1.75rem', md: '2rem' },
-          fontWeight: 600,
+          ...headingType,
           lineHeight: 1.2,
           letterSpacing: '-0.025em',
         }}

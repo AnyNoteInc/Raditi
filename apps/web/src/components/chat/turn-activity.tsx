@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
-import { motionMs, radius } from '@/lib/look'
+import { focusRing, motionMs, prefersCalmScroll, radius } from '@/lib/look'
 
 import { useChatThinking, useTurnAtWorkShown } from './chat-details'
 import { CommandBlock } from './command-block'
@@ -48,15 +48,10 @@ const thoughtBox = (open: boolean) =>
     borderRadius: 0.5,
     transition: `max-height ${motionMs(160)} ease`,
     '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
-    '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+    '&:focus-visible': { ...focusRing, outlineOffset: 2 },
   }) as const
 
-const gentle = (): ScrollBehavior =>
-  typeof window !== 'undefined' &&
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    ? 'auto'
-    : 'smooth'
+const gentle = (): ScrollBehavior => (prefersCalmScroll() ? 'auto' : 'smooth')
 
 /**
  * What the model thought: one line that flies on to the newest words as they come, opened by a
@@ -221,8 +216,7 @@ function TodoSnapshot({ event }: { event: TodoListEvent }) {
           '& > svg': { flex: 'none' },
           '&:hover': { color: 'text.primary' },
           '&:focus-visible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
+            ...focusRing,
             outlineOffset: 2,
           },
         }}
@@ -415,7 +409,11 @@ export function TurnActivityView({
         borderColor: 'divider',
         borderRadius: radius(12),
         color: 'text.primary',
-        '&:focus-visible': { outline: '2px solid', outlineColor: 'text.primary', outlineOffset: 2 },
+        '&:focus-visible': {
+          outline: focusRing.outline,
+          outlineColor: 'text.primary',
+          outlineOffset: 2,
+        },
       }}
     >
       {lines}

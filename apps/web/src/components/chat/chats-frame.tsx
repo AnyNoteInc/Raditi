@@ -252,7 +252,6 @@ export function ChatsFrame({
             gridRow: { sm: 1, md: 2 },
             gridColumn: { sm: 2, md: 1 },
             minHeight: { xs: 48, sm: 44 },
-            borderRadius: '999px',
             whiteSpace: 'nowrap',
             // On a phone the action stays within reach under a long list. Elsewhere it keeps the
             // `relative` of a button: the wave of a press is drawn within it, not over the panel.

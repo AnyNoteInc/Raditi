@@ -10,7 +10,7 @@ import {
   type RefObject,
 } from 'react'
 
-import { motionMs } from '@/lib/look'
+import { focusRing, motionMs } from '@/lib/look'
 
 import { toolText } from './chat-texts'
 import {
@@ -146,8 +146,7 @@ export function PaneResizer({
         },
         '&:hover::after, &:focus-visible::after': { bgcolor: 'primary.main' },
         '&:focus-visible': {
-          outline: '2px solid',
-          outlineColor: 'primary.main',
+          ...focusRing,
           outlineOffset: -2,
         },
       }}

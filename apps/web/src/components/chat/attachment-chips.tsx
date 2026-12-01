@@ -7,7 +7,7 @@ import IconButton from '@mui/material/IconButton'
 import { useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { attachmentText } from './chat-texts'
 import type { AttachmentItem } from './use-attachments'
@@ -72,7 +72,7 @@ function PhotoTile({ name, src, onOpen }: { name: string; src: string; onOpen: (
         overflow: 'hidden',
         cursor: 'zoom-in',
         bgcolor: 'action.selected',
-        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+        '&:focus-visible': { ...focusRing, outlineOffset: 2 },
       }}
     >
       <Box

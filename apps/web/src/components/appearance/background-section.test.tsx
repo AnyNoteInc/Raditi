@@ -149,6 +149,28 @@ describe('«Фон» (docs/plan/109, §B.2, §E.7)', () => {
     expect(screen.getByRole('switch', { name: 'Следовать за указателем' })).toBeInTheDocument()
   })
 
+  it('shows only the fields that change the variant on screen', () => {
+    const { unmount } = show({ v: 1, background: { kind: 'gradient', type: 'radial' } })
+    expect(screen.queryAllByText('Угол')).toEqual([])
+    expect(screen.getAllByText('Центр').length).toBeGreaterThan(0)
+    unmount()
+
+    const linear = show({ v: 1, background: { kind: 'gradient', type: 'linear' } })
+    expect(screen.getAllByText('Угол').length).toBeGreaterThan(0)
+    expect(screen.queryAllByText('Центр')).toEqual([])
+    linear.unmount()
+
+    const dots = show({ v: 1, background: { kind: 'pattern', pattern: 'dots' } })
+    expect(screen.queryAllByText('Наклон узора')).toEqual([])
+    expect(screen.getAllByText('Толщина линий').length).toBeGreaterThan(0)
+    dots.unmount()
+
+    show({ v: 1, background: { kind: 'pattern', pattern: 'checks' } })
+    expect(screen.queryAllByText('Наклон узора')).toEqual([])
+    expect(screen.queryAllByText('Толщина линий')).toEqual([])
+    expect(screen.getAllByText('Размер узора').length).toBeGreaterThan(0)
+  })
+
   it('never moves a preview under reduced motion', async () => {
     reducedMotion(true)
     show({ v: 1, background: { kind: 'motion', preset: 'waves' } })

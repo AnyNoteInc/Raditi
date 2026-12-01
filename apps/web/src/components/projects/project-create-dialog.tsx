@@ -18,7 +18,7 @@ import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { uuidv7 } from '@/components/chat/uuid'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { ContextAddMenu } from './context-add-menu'
 import { ContextDropArea, ContextUploadChips } from './context-parts'
@@ -166,7 +166,7 @@ function CreateForm({
       <Typography
         id="project-create-title"
         component="h2"
-        sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3 }}
+        sx={{ fontSize: '1.25rem', ...headingType, lineHeight: 1.3 }}
       >
         {projectCreateText.title}
       </Typography>

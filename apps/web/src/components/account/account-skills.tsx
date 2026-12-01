@@ -31,7 +31,7 @@ import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { callErrorText } from '@/components/chat/call-error'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import {
   HistorySkillDialog,
@@ -650,7 +650,7 @@ function MarketplaceBlock({
         }}
       >
         <Box sx={{ flex: '1 1 200px', minWidth: 0 }}>
-          <Typography component="h3" sx={{ fontWeight: 600, overflowWrap: 'anywhere' }}>
+          <Typography component="h3" sx={{ ...headingType, overflowWrap: 'anywhere' }}>
             {marketplace.name}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>

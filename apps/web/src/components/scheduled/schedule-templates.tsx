@@ -13,7 +13,7 @@ import { useId } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { nbsp } from '@/lib/nbsp'
-import { motionMs, radius } from '@/lib/look'
+import { focusRing, motionMs, radius } from '@/lib/look'
 
 import { scheduleTemplateTexts } from './schedule-texts'
 
@@ -51,8 +51,7 @@ function TemplateCard({
           transition: `border-color ${motionMs(150)} ease, background-color ${motionMs(150)} ease`,
           '&:hover': { borderColor: 'text.secondary' },
           '&.Mui-focusVisible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
+            ...focusRing,
             outlineOffset: 2,
           },
           '@media (prefers-reduced-motion: reduce)': { transition: 'none' },

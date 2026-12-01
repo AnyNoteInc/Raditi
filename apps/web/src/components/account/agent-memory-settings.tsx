@@ -12,6 +12,7 @@ import { callErrorText } from '@/components/chat/call-error'
 import { MemoryPanel } from '@/components/projects/project-memory'
 import { memoryText } from '@/components/projects/project-texts'
 import { useTRPC } from '@/trpc/client'
+import { headingType } from '@/lib/look'
 
 /**
  * «Настройки → Общее → Память агента» (docs/plan/84-projects.md, ПР18, §4.8 — без макета):
@@ -37,7 +38,7 @@ export function AgentMemorySettings() {
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 2 }}>
         <Box sx={{ flex: '1 1 auto', maxWidth: 560 }}>
-          <Typography id={titleId} component="h2" sx={{ fontWeight: 600, fontSize: '1.0625rem' }}>
+          <Typography id={titleId} component="h2" sx={{ ...headingType, fontSize: '1.0625rem' }}>
             {memoryText.settingsTitle}
           </Typography>
           <Typography
@@ -78,7 +79,7 @@ export function AgentMemorySettings() {
           {callErrorText(toggle.error)}
         </Alert>
       ) : null}
-      <Typography component="h3" sx={{ mt: 3, mb: 1.5, fontSize: '0.9375rem', fontWeight: 600 }}>
+      <Typography component="h3" sx={{ mt: 3, mb: 1.5, fontSize: '0.9375rem', ...headingType }}>
         {memoryText.accountTitle}
       </Typography>
       <MemoryPanel projectId={null} offNotice={false} />

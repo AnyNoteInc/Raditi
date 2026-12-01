@@ -127,8 +127,8 @@ export function ContextAddMenu({
         sx={{
           minHeight: 44,
           flex: 'none',
-          borderRadius: '999px',
-          borderColor: 'divider',
+          // A soft rim of today; «Контуры полей и кнопок» once the account sets one (Оф37).
+          borderColor: 'var(--look-control-outline, var(--mui-palette-divider))',
           px: 2,
           fontWeight: 500,
         }}

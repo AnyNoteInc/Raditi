@@ -8,7 +8,7 @@ import { useRouter } from 'next/navigation'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { keepChatDraft } from '@/components/chat/chat-draft'
-import { motionMs, radius } from '@/lib/look'
+import { headingType, motionMs, radius } from '@/lib/look'
 
 import { pageEmptyTexts } from './page-labels'
 
@@ -148,7 +148,7 @@ export function PagesEmpty({ userId }: { userId: string }) {
         sx={{
           mt: 3,
           fontSize: { xs: '1.375rem', md: '1.625rem' },
-          fontWeight: 600,
+          ...headingType,
           lineHeight: 1.3,
         }}
       >

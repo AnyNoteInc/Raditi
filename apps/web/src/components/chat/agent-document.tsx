@@ -25,6 +25,7 @@ import {
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
+import { prefersCalmScroll } from '@/lib/look'
 
 import { publishTexts, usePagePublish } from './page-publish'
 
@@ -243,7 +244,12 @@ function LiveSections({ doc }: { doc: AgentDocument }) {
     before.current = shown
     const nearEnd = element.scrollHeight - element.scrollTop - element.clientHeight < 240
     const last = element.querySelectorAll('[data-doc-section="shown"]')[shown - 1]
-    if (nearEnd) last?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' })
+    if (nearEnd) {
+      last?.scrollIntoView?.({
+        block: 'nearest',
+        behavior: prefersCalmScroll() ? 'auto' : 'smooth',
+      })
+    }
   }, [shown])
   const firstPending = doc.sections.findIndex((section) => section.state === 'pending')
   return (

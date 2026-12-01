@@ -5,7 +5,7 @@ import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
 import { useParams } from 'next/navigation'
 
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 /** The words of a snapshot in the dialog. */
 export const feedScreenshotText = Object.freeze({
@@ -69,8 +69,7 @@ export function FeedScreenshot({
           borderColor: 'divider',
           lineHeight: 0,
           '&:focus-visible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
+            ...focusRing,
             outlineOffset: 2,
           },
         }}

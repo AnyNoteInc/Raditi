@@ -27,7 +27,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, headingType, prefersCalmScroll, radius } from '@/lib/look'
 
 import type { ProjectDetails } from './project-types'
 import { DeployButton } from './repo-deploy'
@@ -193,7 +193,7 @@ function BackLink({ href, children }: { href: string; children: ReactNode }) {
         fontSize: '0.875rem',
         borderRadius: radius(8),
         '&:hover': { color: 'text.primary' },
-        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
+        '&:focus-visible': { ...focusRing },
       }}
     >
       <AppIcon name="back" size={16} />
@@ -235,7 +235,7 @@ function RepositoryCard({
         </Typography>
         <Typography
           component="h1"
-          sx={{ fontSize: '1.375rem', fontWeight: 600, overflowWrap: 'anywhere', lineHeight: 1.3 }}
+          sx={{ fontSize: '1.375rem', ...headingType, overflowWrap: 'anywhere', lineHeight: 1.3 }}
         >
           {repo.path}
         </Typography>
@@ -297,7 +297,7 @@ function Tabs<T extends string>({
             fontWeight: value === item.id ? 600 : 400,
             color: value === item.id ? 'text.primary' : 'text.secondary',
             bgcolor: value === item.id ? 'action.selected' : 'transparent',
-            '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
+            '&:focus-visible': { ...focusRing },
           }}
         >
           {item.label}
@@ -618,7 +618,7 @@ export function RunView({
         <>
           <Box sx={{ ...card, display: 'flex', flexDirection: 'column', gap: 1 }}>
             <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
-              <Typography component="h1" sx={{ fontSize: '1.375rem', fontWeight: 600 }}>
+              <Typography component="h1" sx={{ fontSize: '1.375rem', ...headingType }}>
                 {runText.run(data.run.id)}
               </Typography>
               <CiStatusChip status={data.run.status} refusal={data.run.refusal} />
@@ -744,7 +744,7 @@ function Stages({
                 textAlign: 'left',
                 bgcolor: openId === job.id ? 'action.selected' : 'transparent',
                 '&:hover': { bgcolor: 'action.hover' },
-                '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
+                '&:focus-visible': { ...focusRing },
               }}
             >
               {/* A long name of a matrix job wraps at its spaces, a word is cut only when it alone
@@ -786,10 +786,7 @@ function useInSight(shown: boolean, read: boolean) {
     if (!box || typeof box.scrollIntoView !== 'function') return
     const { top, bottom } = box.getBoundingClientRect()
     if (top >= 0 && bottom <= window.innerHeight) return
-    const calm =
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches
-    box.scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' })
+    box.scrollIntoView({ block: 'start', behavior: prefersCalmScroll() ? 'auto' : 'smooth' })
   }, [shown, read])
   return ref
 }
@@ -829,7 +826,7 @@ export function JobLog({
       sx={{ ...card, scrollMarginTop: 16, display: 'flex', flexDirection: 'column', gap: 1 }}
     >
       <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1 }}>
-        <Typography component="h2" sx={{ fontWeight: 600, fontSize: '0.9375rem' }}>
+        <Typography component="h2" sx={{ ...headingType, fontSize: '0.9375rem' }}>
           {runText.log(job.name)}
         </Typography>
         {job.stage ? (

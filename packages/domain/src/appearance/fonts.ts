@@ -61,7 +61,9 @@ export const appearanceFonts: Readonly<Record<AppearanceFontId, AppearanceFont>>
   unbounded: { id: 'unbounded', name: 'Unbounded', kind: 'display' },
   comfortaa: { id: 'comfortaa', name: 'Comfortaa', kind: 'display' },
   'playfair-display': { id: 'playfair-display', name: 'Playfair Display', kind: 'display' },
-  'jetbrains-mono': { id: 'jetbrains-mono', name: 'JetBrains Mono', kind: 'mono' },
+  // The platform's code font: the code text of the cabinet has always been in the browser's own
+  // monospace, and stays so (И8). The name says what the client sees (plan 109, §K, Оф42).
+  'jetbrains-mono': { id: 'jetbrains-mono', name: 'Системный моноширинный', kind: 'mono' },
   'fira-code': { id: 'fira-code', name: 'Fira Code', kind: 'mono' },
   'roboto-mono': { id: 'roboto-mono', name: 'Roboto Mono', kind: 'mono' },
 })

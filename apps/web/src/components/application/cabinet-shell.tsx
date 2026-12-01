@@ -124,6 +124,7 @@ function Frame({
   marks,
   layered,
   wallpaper,
+  reducedMotion,
   sx,
 }: {
   children: ReactNode
@@ -133,6 +134,8 @@ function Frame({
   layered: boolean
   /** «Фон в чате»: the background is drawn at every width, behind the chat (§B.4 item 5). */
   wallpaper: boolean
+  /** «Движение интерфейса: без анимации» (§A.6): `data-motion="reduce"` for CSS and scripts. */
+  reducedMotion: boolean
   sx?: SxProps<Theme>
 }) {
   const { open, present } = useCabinetPanel()
@@ -142,6 +145,7 @@ function Frame({
       data-cabinet-shell=""
       data-backdrop={layered ? 'layered' : undefined}
       data-wallpaper={wallpaper ? '' : undefined}
+      data-motion={reducedMotion ? 'reduce' : undefined}
       {...marks}
       style={style}
       sx={[
@@ -221,7 +225,8 @@ export function CabinetShell({
   children: ReactNode
 }) {
   const present = panel !== undefined && panel !== false && panel !== null
-  const backdrop = useOptionalAppearance()?.tokens.backdrop
+  const tokens = useOptionalAppearance()?.tokens
+  const backdrop = tokens?.backdrop
   const layered = backdrop !== undefined && backdrop.kind !== 'solid'
   // The look asks for the background behind the chat, and this page is an open chat.
   const chatWallpaper = useChatWallpaper()
@@ -232,6 +237,7 @@ export function CabinetShell({
         <Frame
           layered={layered}
           wallpaper={behindChat}
+          reducedMotion={tokens?.motion.reduced === true}
           style={
             panelWidth === null
               ? style

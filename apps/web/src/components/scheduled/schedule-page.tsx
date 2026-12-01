@@ -21,7 +21,7 @@ import { effortText } from '@/components/chat/chat-texts'
 import { BrowserPushControl } from '@/components/notifications/browser-push-control'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { ScheduleArtifacts, scheduleArtifactTexts } from './schedule-artifacts'
 import {
@@ -230,7 +230,7 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
   else if (gone && (task.data === undefined || opening === null))
     content = (
       <Box sx={{ py: 6, textAlign: 'center' }}>
-        <Typography component="h1" sx={{ fontSize: '1.375rem', fontWeight: 600 }}>
+        <Typography component="h1" sx={{ fontSize: '1.375rem', ...headingType }}>
           {schedulePageTexts.notFound}
         </Typography>
         <Typography sx={{ mt: 1, color: 'text.secondary' }}>
@@ -444,7 +444,7 @@ export function SchedulePage({ scheduleId, userId }: { scheduleId: string; userI
             <Typography
               id="schedule-runs"
               component="h2"
-              sx={{ fontSize: '1.125rem', fontWeight: 600 }}
+              sx={{ fontSize: '1.125rem', ...headingType }}
             >
               {schedulePageTexts.runs}
             </Typography>

@@ -28,7 +28,7 @@ import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'reac
 import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, headingType, radius } from '@/lib/look'
 
 import type { ProjectDetails } from './project-types'
 import { repositoryHref, RepositoryRunsLine } from './repo-runs'
@@ -271,7 +271,7 @@ function LinkForm({
       onSubmit={(event: FormEvent) => void submit(event)}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: { xs: 2.5, sm: 3 } }}
     >
-      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
+      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', ...headingType }}>
         {repoText.linkTitle}
       </Typography>
       <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>
@@ -479,7 +479,7 @@ function ConnectForm({
     >
       <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
         <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-          <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
+          <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', ...headingType }}>
             {repoText.connectTitle}
           </Typography>
           <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: '0.875rem' }}>
@@ -493,7 +493,7 @@ function ConnectForm({
 
       {connections.length > 0 ? (
         <Box component="section" aria-label={repoText.yours}>
-          <Typography component="h3" sx={{ fontSize: '0.875rem', fontWeight: 600, mb: 1 }}>
+          <Typography component="h3" sx={{ fontSize: '0.875rem', ...headingType, mb: 1 }}>
             {repoText.yours}
           </Typography>
           <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
@@ -517,7 +517,7 @@ function ConnectForm({
                   border: 1,
                   borderColor: 'divider',
                   '&:hover': { bgcolor: 'action.hover' },
-                  '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+                  '&.Mui-focusVisible': { ...focusRing },
                 }}
               >
                 <AppIcon
@@ -546,7 +546,7 @@ function ConnectForm({
         aria-label={repoText.where}
         sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}
       >
-        <Typography component="h3" sx={{ fontSize: '0.875rem', fontWeight: 600 }}>
+        <Typography component="h3" sx={{ fontSize: '0.875rem', ...headingType }}>
           {repoText.where}
         </Typography>
         {ways.map((item) => {
@@ -569,7 +569,7 @@ function ConnectForm({
                 border: 1,
                 borderColor: checked ? 'primary.main' : 'divider',
                 opacity: item.soon ? 0.6 : 1,
-                '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+                '&.Mui-focusVisible': { ...focusRing },
               }}
             >
               <AppIcon name={item.icon} size={20} />
@@ -668,7 +668,7 @@ function ConnectForm({
       ) : null}
 
       <Box component="section" aria-label={repoText.can}>
-        <Typography component="h3" sx={{ fontSize: '0.875rem', fontWeight: 600, mb: 1 }}>
+        <Typography component="h3" sx={{ fontSize: '0.875rem', ...headingType, mb: 1 }}>
           {repoText.can}
         </Typography>
         <Box
@@ -823,7 +823,7 @@ function PickForm({
       onSubmit={(event: FormEvent) => void submit(event)}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: { xs: 2.5, sm: 3 } }}
     >
-      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
+      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', ...headingType }}>
         {repoText.pickTitle}
       </Typography>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -905,8 +905,7 @@ function PickForm({
                         bgcolor: checked ? 'action.selected' : 'transparent',
                         '&:hover': { bgcolor: checked ? 'action.selected' : 'action.hover' },
                         '&.Mui-focusVisible': {
-                          outline: '2px solid',
-                          outlineColor: 'primary.main',
+                          ...focusRing,
                         },
                       }}
                     >

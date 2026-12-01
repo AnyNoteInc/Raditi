@@ -2,7 +2,7 @@ import Box from '@mui/material/Box'
 import Link from 'next/link'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { scheduledTaskHref } from './chat-address'
 import { scheduleChatText } from './chat-texts'
@@ -77,7 +77,7 @@ export function ScheduleMark({
         textDecoration: 'none',
         borderRadius: radius(6),
         '&:hover': { color: 'text.primary', textDecoration: 'underline' },
-        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+        '&:focus-visible': { ...focusRing, outlineOffset: 2 },
       }}
     >
       {words}

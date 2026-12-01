@@ -13,7 +13,7 @@ import { AppIcon } from '@/components/application/app-icon'
 import { formatMoscowDate, formatMoscowDay } from '@/lib/moscow-date'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPCClient } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { sectionHeading, sectionPadding } from './billing-surface'
 import type { BillingUsage, UsageEntry } from './billing-types'
@@ -211,8 +211,7 @@ export function UsageHistory({
               overflowX: 'auto',
               opacity: lines.isPlaceholderData ? 0.6 : 1,
               '&:focus-visible': {
-                outline: '2px solid',
-                outlineColor: 'primary.main',
+                ...focusRing,
                 outlineOffset: 3,
               },
             }}

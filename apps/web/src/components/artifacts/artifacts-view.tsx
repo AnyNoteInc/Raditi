@@ -33,7 +33,7 @@ import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { callErrorText } from '@/components/chat/call-error'
 import { SectionHeading } from '@/components/application/section-heading'
 import { useTRPC } from '@/trpc/client'
-import { motionMs, radius } from '@/lib/look'
+import { focusRing, headingType, motionMs, radius } from '@/lib/look'
 
 import { ArtifactCreateDialog } from './artifact-create-dialog'
 import { ArtifactInvites } from './artifact-invites'
@@ -111,7 +111,7 @@ function ArtifactsEmpty({
         sx={{
           mt: 2.5,
           fontSize: { xs: '1.375rem', md: '1.625rem' },
-          fontWeight: 600,
+          ...headingType,
           lineHeight: 1.3,
         }}
       >
@@ -169,7 +169,7 @@ function ArtifactsEmpty({
                 borderColor: 'divider',
                 bgcolor: 'background.paper',
                 '&:hover': { borderColor: 'text.secondary' },
-                '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+                '&.Mui-focusVisible': { ...focusRing },
               }}
             >
               <Box sx={{ display: 'flex', color: 'primary.main', pt: '2px' }} aria-hidden>
@@ -237,7 +237,7 @@ function FilterTabs({
               bgcolor: on ? 'background.paper' : 'transparent',
               boxShadow: on ? 1 : 0,
               '&:hover': { color: 'text.primary' },
-              '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+              '&.Mui-focusVisible': { ...focusRing },
             }}
           >
             {galleryTexts.filters[each]}
@@ -751,7 +751,7 @@ function GalleryItem({
         overflow: 'hidden',
         transition: `border-color ${motionMs(120)} ease`,
         '&:hover': { borderColor: 'text.secondary' },
-        '&:focus-within': { outline: '2px solid', outlineColor: 'primary.main' },
+        '&:focus-within': { ...focusRing },
         '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
       }}
     >

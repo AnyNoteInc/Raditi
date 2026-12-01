@@ -14,7 +14,7 @@ import { useId, useState, type FormEvent } from 'react'
 
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { projectPageText, projectsText } from './project-texts'
 
@@ -106,7 +106,7 @@ function InstructionsForm({
       onSubmit={(event: FormEvent) => void submit(event)}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: { xs: 2.5, sm: 3 } }}
     >
-      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
+      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', ...headingType }}>
         {projectPageText.instructionsTitle}
       </Typography>
       <Typography sx={{ color: 'text.secondary', fontSize: '0.875rem' }}>

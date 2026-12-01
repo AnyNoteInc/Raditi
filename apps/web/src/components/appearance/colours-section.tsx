@@ -7,6 +7,8 @@ import Typography from '@mui/material/Typography'
 import type { ResolvedAppearance } from '@repo/domain/appearance'
 import { useId, useState } from 'react'
 
+import { headingType } from '@/lib/look'
+
 import { adjustmentTexts } from './adjustment-text'
 import { AppearanceSection, SpecField, type SectionProps } from './appearance-section'
 import { appearanceText } from './appearance-texts'
@@ -36,7 +38,7 @@ export function ColoursSection({
 
       {adjustments.length > 0 ? (
         <Box role="status" aria-live="polite">
-          <Typography component="h3" sx={{ fontWeight: 600, fontSize: '1rem' }}>
+          <Typography component="h3" sx={{ ...headingType, fontSize: '1rem' }}>
             {appearanceText.adjustments}
           </Typography>
           <Box component="ul" sx={{ m: 0, mt: 1, pl: 2.5 }}>

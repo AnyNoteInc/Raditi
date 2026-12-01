@@ -5,6 +5,7 @@ import Typography from '@mui/material/Typography'
 import type { ReactNode } from 'react'
 
 import { nbsp } from '@/lib/nbsp'
+import { focusRing } from '@/lib/look'
 
 import type { CreditConversion } from './billing-types'
 import {
@@ -37,7 +38,7 @@ const summary = {
     fontWeight: 400,
   },
   'details[open] > &::before': { content: '"−"' },
-  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+  '&:focus-visible': { ...focusRing, outlineOffset: 2 },
 } as const
 
 const paragraph = { maxWidth: '68ch', lineHeight: 1.55 } as const
@@ -70,7 +71,7 @@ function Scrollable({ label, children }: { label: string; children: ReactNode })
       sx={{
         mt: 1.5,
         overflowX: 'auto',
-        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 3 },
+        '&:focus-visible': { ...focusRing, outlineOffset: 3 },
       }}
     >
       {children}

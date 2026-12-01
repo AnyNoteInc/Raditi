@@ -5,6 +5,7 @@ import { appearanceChangeLabel, feedAppearanceChangeText } from '../tasks/client
 import { appearanceAgentCatalog, appearanceCatalog, appearanceCatalogEntry } from './catalog.ts'
 import { feedAppearanceChangePayloadSchema } from './feed.ts'
 import { bodyFontIds, headingFontIds } from './fonts.ts'
+import { gradientTypes, patternIds } from './ids.ts'
 import { appearanceLimits } from './limits.ts'
 import { appearanceSection } from './section.ts'
 import { APPEARANCE_CODE_PREFIX, decodeAppearanceCode, encodeAppearanceCode } from './share-code.ts'
@@ -155,6 +156,34 @@ describe('the catalog (§A.3–§B.2)', () => {
       name: 'Насыщенность оттенка',
       range: { min: 0, max: 1.5, step: 0.05 },
     })
+  })
+
+  it('names only real variants of the background a field works for', () => {
+    const variants: Record<string, readonly string[]> = {
+      gradient: gradientTypes,
+      pattern: patternIds,
+    }
+    const scoped = appearanceCatalog.filter((entry) => entry.appliesTo !== undefined)
+    expect(scoped.map((entry) => entry.path).sort()).toEqual([
+      'background.gradient.angle',
+      'background.gradient.center',
+      'background.pattern.angle',
+      'background.pattern.weight',
+    ])
+    for (const entry of scoped) {
+      const known = variants[entry.backgroundKind ?? ''] ?? []
+      for (const variant of entry.appliesTo ?? []) expect(known, entry.path).toContain(variant)
+    }
+    // The radial gradient has no angle; the linear one and the mesh no centre.
+    expect(appearanceCatalogEntry('background.gradient.angle')?.appliesTo).not.toContain('radial')
+    expect(appearanceCatalogEntry('background.gradient.center')?.appliesTo).toEqual([
+      'radial',
+      'conic',
+    ])
+    expect(
+      appearanceAgentCatalog().find((entry) => entry.path === 'background.pattern.angle')
+        ?.appliesTo,
+    ).toEqual(['grid', 'lines', 'diagonal', 'cross'])
   })
 
   it('has defaults the schema takes', () => {

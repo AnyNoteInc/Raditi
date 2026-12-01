@@ -21,6 +21,7 @@ import { callErrorCode, callErrorText } from '@/components/chat/call-error'
 import { formatMoscowMoment } from '@/lib/moscow-date'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
+import { headingType } from '@/lib/look'
 
 // «Настройки → Переменные» (docs/plan/83-remove-projects.md, БП4): keys and passwords of services
 // the agent needs. Every chat of the workspace gets them in the commands the agent runs; the value
@@ -117,7 +118,7 @@ function VariableForm({
       aria-labelledby={titleId}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, mt: 3 }}
     >
-      <Typography id={titleId} component="h3" sx={{ fontWeight: 600, fontSize: '1rem' }}>
+      <Typography id={titleId} component="h3" sx={{ ...headingType, fontSize: '1rem' }}>
         {draft.editing === null ? variablesText.formTitle : variablesText.editTitle(draft.editing)}
       </Typography>
       <TextField
