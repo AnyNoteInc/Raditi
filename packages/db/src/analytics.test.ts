@@ -118,7 +118,12 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
     await account('credit_tariff', '100.00')
     await account('credit_pack', '40.00')
     const gift = await account('credit_gift', '0.00')
-    const ledger = (kind: 'grant' | 'charge', amount: string, balanceAfter: string, when: Date) =>
+    const ledger = (
+      kind: 'grant' | 'adjust' | 'charge',
+      amount: string,
+      balanceAfter: string,
+      when: Date,
+    ) =>
       db.creditLedger.create({
         data: {
           accountId: gift.id,
@@ -130,16 +135,21 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
           createdAt: when,
         },
       })
+    // A manual adjustment on top of the gift, as on production: the balance never reaches zero,
+    // yet the 50 credits of the gift are spent on the 12th.
     await ledger('grant', '50.00', '50.00', at('2026-11-05T08:00:00Z'))
-    await ledger('charge', '-50.00', '0.00', at('2026-11-12T08:00:00Z'))
+    await ledger('adjust', '300.00', '350.00', at('2026-11-06T08:00:00Z'))
+    await ledger('charge', '-30.00', '320.00', at('2026-11-10T08:00:00Z'))
+    await ledger('charge', '-20.00', '300.00', at('2026-11-12T08:00:00Z'))
 
     // Two pools of the model: a plan (provider kind subscription) and the API.
     const driver = await db.agentDriver.create({
       data: { id: `t-${randomUUID().slice(0, 8)}`, image: 'raditi/agent-test', capabilities: {} },
     })
-    async function pool(label: string, kind: 'subscription' | 'api') {
+    // Both providers of kind subscription, as on production: the API is told by its slug.
+    async function pool(label: string, slug: 'zai-coding' | 'zai-api') {
       const provider = await db.llmProvider.create({
-        data: { slug: `test-${randomUUID()}`, name: label, kind },
+        data: { slug, name: label, kind: 'subscription' },
       })
       const model = await db.llmModel.create({
         data: { providerId: provider.id, slug: 'glm', name: 'GLM', modelClass: 'standard' },
@@ -163,15 +173,15 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
           driverId: driver.id,
           label: `${label}-${randomUUID()}`,
           credentialRefId: credentialRef.id,
-          plan: kind === 'api' ? 'payg' : 'lite',
+          plan: slug === 'zai-api' ? 'payg' : 'lite',
           maxConcurrentTurns: 1,
           maxConcurrentRequests: 2,
         },
       })
       return { modelId: model.id, priceId: price.id, accountId: subscriptionAccount.id }
     }
-    const plan = await pool('plan', 'subscription')
-    const api = await pool('api', 'api')
+    const plan = await pool('plan', 'zai-coding')
+    const api = await pool('api', 'zai-api')
 
     let epoch = 0
     async function call(
@@ -505,7 +515,9 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
     )
     expect(found).toEqual([
       { day: '2026-11-05', unit: 'credit_gift', kind: 'grant', credits: '50.00', entries: 1 },
-      { day: '2026-11-12', unit: 'credit_gift', kind: 'charge', credits: '-50.00', entries: 1 },
+      { day: '2026-11-06', unit: 'credit_gift', kind: 'adjust', credits: '300.00', entries: 1 },
+      { day: '2026-11-10', unit: 'credit_gift', kind: 'charge', credits: '-30.00', entries: 1 },
+      { day: '2026-11-12', unit: 'credit_gift', kind: 'charge', credits: '-20.00', entries: 1 },
     ])
   })
 
@@ -552,7 +564,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
         internal: false,
         chats: 2,
         first_chat_at: at('2026-11-10T08:00:00Z'),
-        first_charge_at: at('2026-11-12T08:00:00Z'),
+        first_charge_at: at('2026-11-10T08:00:00Z'),
         gift_spent_at: at('2026-11-12T08:00:00Z'),
         first_paid_at: at('2026-11-05T09:00:00Z'),
         paid_orders: 2,
