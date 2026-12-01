@@ -12,6 +12,7 @@ import {
   upsertBrowserCheckpoint,
   type PrismaClient,
 } from '@repo/db'
+import { freeChatModel, freeModelRequestsPerDay } from '@repo/domain'
 import type { BrowserVerifiedObject, TurnResult } from '@repo/domain'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -592,6 +593,17 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
     })
     const code = async (taskId: string) =>
       (await feed(taskId)).map(([type, payload]) => [type, (payload as { code?: string }).code])
+    /** The task's model call ended with a short-lived refusal, the provider's or the gateway's. */
+    const throttledLast = (taskId: string, upstreamStatus: number | null) =>
+      db.llmCall.updateMany({
+        where: { key: { taskId } },
+        data: {
+          state: 'failed',
+          signal: 'transient',
+          signalCode: upstreamStatus === null ? null : `zai_http_${upstreamStatus}`,
+          upstreamStatus,
+        },
+      })
 
     it('tells the client the limits are out, keeps the dialog open and charges the work done', async () => {
       const task = await refusedWith('subscription_limit')
@@ -630,6 +642,27 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
 
     it('does not take another refusal of the gateway for the limits', async () => {
       const task = await refusedWith('transient')
+
+      await settlement().settle(ref(task), execFailed(1))
+
+      expect(await code(task.taskId)).toEqual([['feed.failure', 'technical']])
+    })
+
+    // docs/plan/111-free-model.md: the provider throttled the model of the turn until the agent
+    // gave up — the row says the model is busy, not that the platform broke.
+    it('tells the client the model is busy when the provider throttled its last call', async () => {
+      const task = await refusedWith('transient')
+      await throttledLast(task.taskId, 429)
+
+      await settlement().settle(ref(task), execFailed(1))
+
+      expect(await status(task.taskId)).toBe('awaiting_user')
+      expect(await code(task.taskId)).toEqual([['feed.failure', 'model_busy']])
+    })
+
+    it('keeps a technical failure when the provider never answered the throttled try', async () => {
+      const task = await refusedWith('transient')
+      await throttledLast(task.taskId, null)
 
       await settlement().settle(ref(task), execFailed(1))
 
@@ -1268,6 +1301,35 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
       const drain = new QueueDrain({ db, logger: { log: vi.fn(), warn: vi.fn() }, now: () => NOW })
       expect(await drain.run({ taskId: task.taskId, attempt: 1, turnNo: 1 })).toBe('moved')
       expect(await status(task.taskId)).toBe('queued')
+    })
+
+    it('keeps the words of a free chat queued once its requests of the day are spent (docs/plan/111, БМ5)', async () => {
+      const task = await dialog()
+      await db.task.update({
+        where: { id: task.taskId },
+        data: { billable: false, chatModel: freeChatModel },
+      })
+      // A free chat holds no reserve: the one the fixture placed is not there.
+      await db.creditHold.deleteMany({ where: { taskId: task.taskId } })
+      await queue(task, 'И поменяйте адрес')
+      // The requests of the Moscow day of NOW, written before the pass ended: the limit is reached.
+      await db.taskEvent.createMany({
+        data: Array.from({ length: freeModelRequestsPerDay }, () => ({
+          taskId: task.taskId,
+          type: 'feed.request',
+          payload: { v: 1, kind: 'answer', authorId: task.userId, requestId: randomUUID() },
+          clientVisible: true,
+          createdAt: NOW,
+        })),
+      })
+      expect(await settlement().settle(ref(task), completed({ change_type: 'none' }))).toBe('moved')
+      expect(await drains(task.taskId)).toHaveLength(1)
+      const warn = vi.fn()
+      const drain = new QueueDrain({ db, logger: { log: vi.fn(), warn }, now: () => NOW })
+      expect(await drain.run({ taskId: task.taskId, attempt: 1, turnNo: 1 })).toBe('refused')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('FREE_MODEL_DAILY_LIMIT'))
+      expect(await status(task.taskId)).toBe('awaiting_user')
+      expect(await db.taskQueuedMessage.count({ where: { taskId: task.taskId } })).toBe(1)
     })
 
     it('still lets «Остановить» end the chat, the queue with it', async () => {

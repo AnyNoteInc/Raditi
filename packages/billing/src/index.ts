@@ -308,3 +308,10 @@ export {
   promisedUsage,
   type UsageSummaryInput,
 } from './usage.ts'
+export {
+  freeModelDailyLimit,
+  freeModelRequestsToday,
+  requireFreeModelRequest,
+  type FreeModelDay,
+  type FreeModelDayQuery,
+} from './free-model.ts'

@@ -96,6 +96,7 @@ export interface PostmortemFacts {
     state: string
     upstreamStatus: number | null
     signal: string | null
+    signalCode: string | null
   }[]
   searches: { turnNo: number; createdAt: Date; status: string | null; latencyMs: number | null }[]
   refusals: {
@@ -142,7 +143,8 @@ export async function readPostmortemFacts(
     WHERE u.task_id = ${taskId}::uuid ORDER BY u.occurred_at`
   const calls = await db.$queryRaw<PostmortemFacts['calls']>`
     SELECT k.turn_no AS "turnNo", c.started_at AS "startedAt", c.finished_at AS "finishedAt",
-      c.route, c.state::text, c.upstream_status AS "upstreamStatus", c.signal
+      c.route, c.state::text, c.upstream_status AS "upstreamStatus", c.signal,
+      c.signal_code AS "signalCode"
     FROM llm_keys k JOIN llm_calls c ON c.key_id = k.id
     WHERE k.task_id = ${taskId}::uuid ORDER BY c.started_at`
   const searches = await db.$queryRaw<PostmortemFacts['searches']>`
@@ -291,7 +293,8 @@ export function postmortemText(facts: PostmortemFacts, args: PostmortemArgs): st
           call.startedAt,
           1,
           `gateway ${call.route} ${call.state} upstream=${call.upstreamStatus ?? '—'}` +
-            `${call.signal ? ` signal=${call.signal}` : ''} (${span(call.startedAt, call.finishedAt)})`,
+            `${call.signal ? ` signal=${call.signal}` : ''}` +
+            `${call.signalCode ? ` code=${call.signalCode}` : ''} (${span(call.startedAt, call.finishedAt)})`,
         )
     for (const search of facts.searches.filter((row) => row.turnNo === turn.turnNo))
       push(

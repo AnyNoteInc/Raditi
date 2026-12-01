@@ -4,6 +4,8 @@ import {
   chatModelNames,
   chatModels,
   defaultChatModel,
+  freeChatModel,
+  isFreeChatModel,
   type ChatModel,
 } from '@repo/domain/llm/chat-model'
 import { reasoningEfforts, type ReasoningEffort } from '@repo/domain/llm/model-class'
@@ -40,8 +42,42 @@ function Check({ shown }: { shown: boolean }) {
   )
 }
 
-/** What the server says may run now: a model and the levels it runs at (`task.models`). */
-export type ChatModelChoices = readonly { model: ChatModel; efforts: readonly ReasoningEffort[] }[]
+/**
+ * What the server says may run now: a model, the levels it runs at, whether it is the free one and
+ * whether a new chat on it waits for credits (`task.models`; docs/plan/111-free-model.md).
+ */
+export type ChatModelChoices = readonly {
+  model: ChatModel
+  efforts: readonly ReasoningEffort[]
+  free?: boolean
+  needsCredits?: boolean
+}[]
+
+/**
+ * Which models a menu offers (docs/plan/111-free-model.md, БМ4): `new` — a new chat, any model the
+ * client has credits for; `free` and `paid` — a chat that goes on keeps to the free model or to
+ * the paid ones.
+ */
+export type ModelScope = 'new' | 'free' | 'paid'
+
+/** The scope of a chat that goes on, by its model. */
+export const scopeOfChat = (model: ChatModel): ModelScope =>
+  isFreeChatModel(model) ? 'free' : 'paid'
+
+/** Whether a new chat on the model waits for credits; false while the choices are unknown. */
+export const needsCredits = (choices: ChatModelChoices | null, model: ChatModel): boolean =>
+  choices?.find((choice) => choice.model === model)?.needsCredits === true
+
+/** Why the menu does not offer the model in this scope; null — it does. */
+function closedText(
+  choices: ChatModelChoices | null,
+  scope: ModelScope,
+  model: ChatModel,
+): string | null {
+  if (scope === 'new') return needsCredits(choices, model) ? modelText.needsCredits : null
+  if (scope === 'free') return isFreeChatModel(model) ? null : modelText.paidInNewChat
+  return isFreeChatModel(model) ? modelText.freeInNewChat : null
+}
 
 /**
  * The models that could run now (docs/plan/108-chat-models.md); null while unknown — then the
@@ -65,16 +101,18 @@ export const runsAt = (
 /**
  * The model a new chat starts with: the one this browser remembers, unless it cannot run at the
  * level now and the default model can — a model the operator switched off never refuses chat
- * after chat.
+ * after chat. Without credits a paid model gives way to the free one (docs/plan/111, БМ2).
  */
 export const usableModel = (
   choices: ChatModelChoices | null,
   model: ChatModel,
   effort: ReasoningEffort,
-): ChatModel =>
-  runsAt(choices, model, effort) || !runsAt(choices, defaultChatModel, effort)
+): ChatModel => {
+  if (needsCredits(choices, model)) return freeChatModel
+  return runsAt(choices, model, effort) || !runsAt(choices, defaultChatModel, effort)
     ? model
     : defaultChatModel
+}
 
 /**
  * The model and «Размышление» of a chat (docs/plan/108-chat-models.md, the owner's design of
@@ -91,6 +129,7 @@ export function ModelMenu({
   onEffortChange,
   disabled = false,
   lockedText = modelText.locked,
+  scope = 'new',
   handle,
 }: {
   model: ChatModel
@@ -100,6 +139,8 @@ export function ModelMenu({
   disabled?: boolean
   /** What the menu says when nothing can be changed. */
   lockedText?: string
+  /** Which models it offers: a new chat, or one that goes on (docs/plan/111, БМ4). */
+  scope?: ModelScope
   handle?: Ref<EffortMenuHandle>
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null)
@@ -168,29 +209,63 @@ export function ModelMenu({
             {lockedText}
           </Typography>
         ) : null}
-        {chatModels.map((each) => (
-          <MenuItem
-            key={each}
-            role="menuitemradio"
-            aria-checked={each === model}
-            // Only a pair that could run: the next pass would refuse any other.
-            disabled={disabled || !runsAt(choices, each, effort)}
-            onClick={() => {
-              close()
-              if (each !== model) onModelChange(each)
-            }}
-            sx={{ gap: 1.5, py: 1, px: 2 }}
-          >
-            <ListItemText
-              primary={chatModelNames[each]}
-              secondary={
-                runsAt(choices, each, effort) ? modelText.notes[each] : modelText.unavailable
-              }
-              slotProps={itemText}
-            />
-            <Check shown={each === model} />
-          </MenuItem>
-        ))}
+        {chatModels.map((each) => {
+          const closed = closedText(choices, scope, each)
+          const runs = runsAt(choices, each, effort)
+          return (
+            <MenuItem
+              key={each}
+              role="menuitemradio"
+              aria-checked={each === model}
+              // Only a pair that could run, and a model this chat may take: the server refuses
+              // any other.
+              disabled={disabled || !runs || (closed !== null && each !== model)}
+              onClick={() => {
+                close()
+                if (each !== model) onModelChange(each)
+              }}
+              sx={{ gap: 1.5, py: 1, px: 2 }}
+            >
+              <ListItemText
+                primary={
+                  isFreeChatModel(each) ? (
+                    <>
+                      {chatModelNames[each]}
+                      <Box
+                        component="span"
+                        sx={{
+                          ml: 1,
+                          px: 0.75,
+                          py: 0.125,
+                          borderRadius: '999px',
+                          fontSize: '0.75rem',
+                          fontWeight: 500,
+                          color: 'success.main',
+                          border: 1,
+                          borderColor: 'currentColor',
+                          verticalAlign: 'middle',
+                        }}
+                      >
+                        {modelText.free}
+                      </Box>
+                    </>
+                  ) : (
+                    chatModelNames[each]
+                  )
+                }
+                secondary={
+                  each !== model && closed !== null
+                    ? closed
+                    : runs
+                      ? modelText.notes[each]
+                      : modelText.unavailable
+                }
+                slotProps={itemText}
+              />
+              <Check shown={each === model} />
+            </MenuItem>
+          )
+        })}
         <Divider component="li" role="presentation" sx={{ my: 0.5, mx: 2 }} />
         <MenuItem
           aria-haspopup="menu"

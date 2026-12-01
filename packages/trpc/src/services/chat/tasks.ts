@@ -1,7 +1,9 @@
 import {
   extendTaskHolds,
   modelClassPriced,
+  newTaskCheck,
   placeCreditHold,
+  requireFreeModelRequest,
   releaseTask,
   taskChainAttempts,
 } from '@repo/billing'
@@ -30,7 +32,11 @@ import {
   maxTaskAttempts,
   modelClassOfEffort,
   defaultChatModel,
+  freeChatModel,
+  isFreeChatModel,
+  refusedForCredits,
   type ChatModel,
+  type ModelClass,
   taskHoldExpiry,
   terminalTaskStatuses,
   workspaceTransitKey,
@@ -169,6 +175,34 @@ async function ensureWorkspaceKey(chat: ChatContext, workspaceId: string): Promi
 }
 
 /**
+ * The model a new chat runs on (docs/plan/111-free-model.md): the one the client chose; without a
+ * choice — Telegram, a scheduled task, a comment to an artifact — the default model, or the free
+ * one when the workspace has no credits to start with and the free model runs at the level now
+ * (БМ3). A refusal for anything else (credits held, the day, the windows, no rate) is left to the
+ * reserve to tell, and so is the refusal for credits when the free model could not run either.
+ */
+async function chatModelFor(
+  tx: Tx,
+  input: {
+    workspaceId: string
+    chosen: ChatModel | undefined
+    modelClass: ModelClass
+    now: Date
+  },
+): Promise<ChatModel> {
+  if (input.chosen !== undefined) return input.chosen
+  const verdict = await newTaskCheck(tx, { workspaceId: input.workspaceId, now: input.now })
+  if (!refusedForCredits(verdict.reason)) return defaultChatModel
+  const freeRuns = await modelClassPriced(tx, {
+    modelClass: input.modelClass,
+    chatModel: freeChatModel,
+    backends: llmBackendIds,
+    now: input.now,
+  })
+  return freeRuns ? freeChatModel : defaultChatModel
+}
+
+/**
  * A new chat (docs/plan/53-chat-preview-release.md, Р1, Р8; feed design, «Три писателя»): one
  * transaction writes the task (`queued`, billable), sets credits aside for its first attempt
  * (`placeCreditHold`), binds the files of the first message, writes the client's words as
@@ -222,7 +256,6 @@ export async function createDialog(
   const browser = browserConfigured({ chat })
   await ensureWorkspaceKey(chat, workspaceId)
   const modelClass = modelClassOfEffort(input.effort ?? 'high')
-  const chatModel = input.model ?? defaultChatModel
 
   return db.$transaction(async (tx) => {
     if (binding) {
@@ -233,6 +266,11 @@ export async function createDialog(
     // The task of the run first, as the tick takes it; a run closed meanwhile gets no chat.
     if (input.scheduledRunId !== undefined && !(await lockWaitingRun(tx, input.scheduledRunId)))
       throw scheduledRunClosed()
+    const chatModel = await chatModelFor(tx, { workspaceId, chosen: input.model, modelClass, now })
+    // A chat on the free model takes no reserve and is never charged (docs/plan/111, БМ1); its
+    // turns of the day are bounded instead (БМ5).
+    const free = isFreeChatModel(chatModel)
+    if (free) await requireFreeModelRequest(tx, { workspaceId, now })
     // The pass would fail `unavailable` without a profile of the chosen class or its price:
     // refused before anything is written, as «Попробовать ещё» refuses it.
     if (!(await modelClassPriced(tx, { modelClass, chatModel, backends: llmBackendIds, now })))
@@ -251,7 +289,7 @@ export async function createDialog(
           modelClass,
           // NULL keeps the default model, as every chat before plan 108 has it.
           chatModel: chatModel === defaultChatModel ? null : chatModel,
-          billable: true,
+          billable: !free,
           ...(title === null
             ? { title: dialogTitle(text) }
             : { title, titleSource: 'client' as const }),
@@ -282,13 +320,14 @@ export async function createDialog(
         now,
       })
     }
-    await placeCreditHold(tx, {
-      workspaceId,
-      taskId,
-      attempt: 1,
-      now,
-      expiresAt: taskHoldExpiry(now, 'waiting'),
-    })
+    if (!free)
+      await placeCreditHold(tx, {
+        workspaceId,
+        taskId,
+        attempt: 1,
+        now,
+        expiresAt: taskHoldExpiry(now, 'waiting'),
+      })
     await bindMessageAttachments(tx, {
       ids: attachments,
       taskId,
@@ -362,15 +401,19 @@ async function nextPassAttempt(
   follows: 'message' | 'continue',
   now: Date,
 ): Promise<number> {
+  const row = await tx.task.findUniqueOrThrow({
+    where: { id: task.id },
+    select: { billable: true, chatModel: true },
+  })
+  // A free chat: its requests of the day are bounded (docs/plan/111-free-model.md, БМ5). It holds
+  // no reserve, so it is asked first.
+  if (!row.billable && row.chatModel === freeChatModel)
+    await requireFreeModelRequest(tx, { workspaceId: task.workspaceId, now })
   const active = await tx.creditHold.count({ where: { taskId: task.id, status: 'active' } })
   if (active > 0) {
     await extendTaskHolds(tx, { taskId: task.id, expiresAt: taskHoldExpiry(now, 'waiting') })
     return task.attempt
   }
-  const row = await tx.task.findUniqueOrThrow({
-    where: { id: task.id },
-    select: { billable: true },
-  })
   if (!row.billable) return task.attempt
   const attempt = task.attempt + 1
   await placeCreditHold(tx, {

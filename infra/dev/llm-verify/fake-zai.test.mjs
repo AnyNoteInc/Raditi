@@ -771,7 +771,7 @@ test('every documented code is answered with a status and read by the adapter as
   const busy = await chat(target)
   assert.deepEqual(
     zaiCodingBackend.classify(busy.status, new Headers(busy.headers), JSON.parse(busy.text)),
-    { kind: 'transient', retryAfterMs: 30_000 },
+    { kind: 'transient', retryAfterMs: 30_000, code: 'zai_1305' },
   )
 })
 
@@ -1288,7 +1288,7 @@ test('the API reads 1302 and 1305 as short-lived and a 429 without a code as a t
     assert.equal(answer.status, 429)
     assert.deepEqual(
       zaiApiBackend.classify(429, new Headers(answer.headers), JSON.parse(answer.text)),
-      { kind: 'transient', retryAfterMs: 2000 },
+      { kind: 'transient', retryAfterMs: 2000, code: `zai_${code}` },
     )
   }
   // An error object that names no code: the API's own throttle; to the plan, an unconfirmed block.
@@ -1301,6 +1301,7 @@ test('the API reads 1302 and 1305 as short-lived and a 429 without a code as a t
   assert.deepEqual(zaiApiBackend.classify(429, new Headers(codeless.headers), body), {
     kind: 'transient',
     retryAfterMs: 1000,
+    code: 'zai_http_429',
   })
   assert.deepEqual(zaiCodingBackend.classify(429, new Headers(codeless.headers), body), {
     kind: 'unconfirmed_block',

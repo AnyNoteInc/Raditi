@@ -441,7 +441,11 @@ describe('an error object inside a Z.ai stream', () => {
 
   it('keeps a short-lived provider error repeatable', () => {
     const { sent, failures } = run(frame({ error: { code: '1305', message: secret } }))
-    expect(failures[0]!.signal).toEqual({ kind: 'transient', retryAfterMs: 30_000 })
+    expect(failures[0]!.signal).toEqual({
+      kind: 'transient',
+      retryAfterMs: 30_000,
+      code: 'zai_1305',
+    })
     expect(errorOf(sent[0]!).code).toBe('raditi_transient')
     expect(sent[0]!.data).not.toContain('SECRET')
     expect(cliRetriesStreamError(errorOf(sent[0]!))).toBe(true)

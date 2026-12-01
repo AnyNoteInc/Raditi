@@ -55,6 +55,22 @@ export const taskRefusalReasons = [
 ] as const
 export type TaskRefusalReason = (typeof taskRefusalReasons)[number]
 
+/**
+ * The reasons that say the workspace has no credits to start with (docs/plan/111-free-model.md,
+ * БМ3): a new chat without a chosen model goes on the free model instead. Credits that other
+ * tasks hold, a missing rate, the day and the windows are not «no credits».
+ */
+export const creditsMissingReasons = [
+  'gift_spent',
+  'gift_below_start',
+  'empty',
+  'below_start',
+  'past_due',
+] as const satisfies readonly TaskRefusalReason[]
+
+export const refusedForCredits = (reason: TaskRefusalReason | null): boolean =>
+  reason !== null && (creditsMissingReasons as readonly string[]).includes(reason)
+
 /** The code each reason is refused with; several reasons share a code. */
 export const taskRefusalCodes = Object.freeze({
   gift_spent: 'BILLING_TASK_NEEDS_SUBSCRIPTION',

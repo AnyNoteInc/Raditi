@@ -1969,6 +1969,7 @@ describe('failure catalogue', () => {
       'repo_unreachable',
       'repo_reauth',
       'notes_unavailable',
+      'model_busy',
     ])
   })
 

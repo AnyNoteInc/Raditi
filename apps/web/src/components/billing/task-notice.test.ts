@@ -126,7 +126,7 @@ describe('without a tariff', () => {
   it('says that the gift is used up (A2)', () => {
     expect(noTariff({})).toEqual({
       reason: 'gift_spent',
-      text: 'Подарочные кредиты закончились. Чтобы ставить новые задачи, выберите тариф.',
+      text: 'Подарочные кредиты закончились. Чтобы работать с любой моделью, выберите тариф. Без тарифа доступна бесплатная модель.',
       actions: ['choose_plan'],
     })
   })

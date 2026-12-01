@@ -1840,6 +1840,9 @@ model LlmCall {
   upstreamStatus        Int?         @map("upstream_status")
   upstreamResponseId    String?      @map("upstream_response_id") @db.VarChar(256)
   signal                String?      @db.VarChar(32)
+  /// The adapter's allowlisted code of what the provider answered (`zai_1305`, `zai_http_429`),
+  /// never its text: tells a throttle from an overload afterwards (docs/plan/111-free-model.md).
+  signalCode            String?      @map("signal_code") @db.VarChar(64)
   startedAt             DateTime     @default(now()) @map("started_at") @db.Timestamptz(6)
   finishedAt            DateTime?    @map("finished_at") @db.Timestamptz(6)
 

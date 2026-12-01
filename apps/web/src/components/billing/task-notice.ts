@@ -236,7 +236,7 @@ export function taskNotice(input: TaskNoticeInput): TaskNotice | null {
     case 'gift_spent':
       return {
         state: giftSpent,
-        way: 'Чтобы ставить новые задачи, выберите тариф.',
+        way: 'Чтобы работать с любой моделью, выберите тариф. Без тарифа доступна бесплатная модель.',
         actions: toTariff,
       }
     case 'gift_below_start':

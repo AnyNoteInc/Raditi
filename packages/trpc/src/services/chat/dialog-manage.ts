@@ -12,6 +12,7 @@ import {
   llmBackendIds,
   looksLikeSecret,
   chatModelOf,
+  isFreeChatModel,
   defaultChatModel,
   modelClassOfEffort,
   terminalTaskStatuses,
@@ -29,6 +30,7 @@ import {
   taskBusy,
   taskFinished,
   taskNotAccepted,
+  chatModelLocked,
   taskTextEmpty,
   taskTextHasSecret,
   taskTextTooLong,
@@ -180,15 +182,20 @@ async function setDialogProfile(
     if (!(WAITING as readonly string[]).includes(task.status)) throw taskBusy()
     const stored = await tx.task.findUniqueOrThrow({
       where: { id: task.id },
-      select: { modelClass: true, chatModel: true },
+      select: { modelClass: true, chatModel: true, billable: true },
     })
+    const current = chatModelOf(stored.chatModel)
     const next = pick({
       modelClass:
         stored.modelClass === null || stored.modelClass === 'service'
           ? modelClassOfEffort('high')
           : stored.modelClass,
-      chatModel: chatModelOf(stored.chatModel),
+      chatModel: current,
     })
+    // A free chat keeps the free model and a paid one does not turn to it: `billable` is the
+    // chat's from its start (docs/plan/111-free-model.md, БМ4).
+    if (next.chatModel !== current && isFreeChatModel(next.chatModel) === stored.billable)
+      throw chatModelLocked()
     if (
       !(await modelClassPriced(tx, {
         modelClass: next.modelClass,

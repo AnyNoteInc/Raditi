@@ -31,7 +31,7 @@ function signalOfCode(code: string, headers: Headers): CallSignal | null {
       return { kind: 'auth' }
     case '1302':
     case '1305':
-      return { kind: 'transient', retryAfterMs: pauseOf(headers) }
+      return { kind: 'transient', retryAfterMs: pauseOf(headers), code: `zai_${code}` }
     // The reset is read from the quota by a probe, never parsed out of the text.
     case '1308':
     case '1310':
@@ -96,13 +96,17 @@ export function zaiClassifier(answers: ZaiAnswers): ZaiClassifier {
       if (known) return known
       if (status === 401) return { kind: 'auth' }
       if (status === 408 || status === 409 || status >= 500)
-        return { kind: 'transient', retryAfterMs: pauseOf(headers) }
+        return {
+          kind: 'transient',
+          retryAfterMs: pauseOf(headers),
+          code: code === null ? `zai_http_${status}` : `zai_${code}`,
+        }
       // An unrecognized rejection of this one request: final for the turn, and no evidence
       // about the model profile, the account or the limits.
       if (status === 400)
         return { kind: 'request_rejected', code: code === null ? 'zai_http_400' : `zai_${code}` }
       if (status === 429 && code === null && answers.codeless429 === 'transient')
-        return { kind: 'transient', retryAfterMs: pauseOf(headers) }
+        return { kind: 'transient', retryAfterMs: pauseOf(headers), code: 'zai_http_429' }
       // Anything else ends the turn and makes the role read the quota.
       return unconfirmed(code)
     },

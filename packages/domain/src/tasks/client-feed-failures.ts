@@ -30,6 +30,9 @@ export const feedFailureCodes = [
   // The private notes sent with the request are gone before the pass read them: the artifact was
   // deleted or its access was lost (docs/plan/88-artifacts.md, 88.18в).
   'notes_unavailable',
+  // The provider throttled or was overloaded on the model of the turn until the agent gave up
+  // (docs/plan/111-free-model.md): no fault of the request, a later try or another model may go.
+  'model_busy',
 ] as const
 export type FeedFailureCode = (typeof feedFailureCodes)[number]
 
@@ -73,6 +76,8 @@ export const feedFailureText: Readonly<Record<FeedFailureCode, string>> = Object
     'Нужно заново войти туда, где лежит репозиторий: откройте проект и подключите репозиторий ещё раз.',
   notes_unavailable:
     'Агент не начал работу: заметки, отправленные ему, больше недоступны — артефакт удалён или доступ к нему закрыт. Если артефакт снова доступен, выберите заметки и отправьте их ещё раз.',
+  model_busy:
+    'Выбранная модель сейчас перегружена и не ответила. Попробуйте ещё раз через несколько минут или начните новый чат на другой модели.',
 })
 
 /**
@@ -119,6 +124,7 @@ export const feedFailureRetry: Readonly<Record<FeedFailureCode, boolean>> = Obje
   repo_unreachable: true,
   repo_reauth: false,
   notes_unavailable: false,
+  model_busy: true,
 })
 
 const moscowTime = new Intl.DateTimeFormat('ru-RU', {

@@ -113,7 +113,7 @@ import {
   wallpaperPlateSx,
   type FeedActions,
 } from './feed-list'
-import { ModelMenu } from './model-menu'
+import { ModelMenu, scopeOfChat } from './model-menu'
 import {
   liveSteps,
   openQuestion,
@@ -1367,6 +1367,8 @@ export function DialogView({
         // Both hold from the agent's next turn: they are changed while the dialog waits.
         disabled={!awaitingClient || setEffort.isPending || setModel.isPending}
         lockedText={terminal ? effortText.ended : modelText.locked}
+        // A free chat keeps the free model, a paid one the paid ones (docs/plan/111, БМ4).
+        scope={scopeOfChat(head.task.model ?? defaultChatModel)}
         handle={effortMenu}
       />
     )

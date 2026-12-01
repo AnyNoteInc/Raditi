@@ -31,3 +31,19 @@ export const chatModelNames = Object.freeze({
   'glm-5.3-flash': 'GLM-5.3-Flash',
   'glm-4.7-flash': 'GLM-4.7-Flash',
 } satisfies Record<ChatModel, string>)
+
+/**
+ * The free model (docs/plan/111-free-model.md, БМ1): Z.ai does not charge for it, and a chat on it
+ * is not billable — no reserve, no charge — for every client. Without credits it is the only model
+ * a new chat is taken on (БМ2).
+ */
+export const freeChatModel: ChatModel = 'glm-4.7-flash'
+
+export const isFreeChatModel = (model: ChatModel): boolean => model === freeChatModel
+
+/**
+ * Requests to the agent — first words, answers, «Продолжить», commands, queued words — the free
+ * chats of a workspace may write within a Moscow day (БМ5): the sandbox and the browser cost the
+ * platform money in a free chat too.
+ */
+export const freeModelRequestsPerDay = 20

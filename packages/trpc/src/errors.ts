@@ -145,13 +145,19 @@ const MESSAGE_BY_DOMAIN_CODE: Readonly<Record<string, string>> = {
   // work, the tariff credits of the day taken, no paid tariff and nothing left of the gift and
   // the pack.
   BILLING_NOT_ENOUGH_CREDITS:
-    'Лимиты закончились: кредитов не хватает, чтобы начать задачу. Купите пакет кредитов или дождитесь начисления по тарифу — подробности в разделе «Использование»',
+    'Лимиты закончились: кредитов не хватает, чтобы начать задачу. Купите пакет кредитов, дождитесь начисления по тарифу или начните новый чат на бесплатной модели',
   BILLING_CREDITS_HELD:
     'Все кредиты отложены под задачи в работе. Дождитесь, пока они закончатся, или купите пакет кредитов',
   BILLING_DAILY_LIMIT_REACHED:
     'Кредиты по тарифу на сегодня закончились. Завтра их снова можно будет тратить, а продолжить сегодня можно с пакетом кредитов — подробности в разделе «Использование»',
   BILLING_TASK_NEEDS_SUBSCRIPTION:
-    'Кредиты закончились. Чтобы ставить задачи дальше, выберите или оплатите тариф в разделе «Тарифы»',
+    'Кредиты закончились. Чтобы ставить задачи дальше, выберите или оплатите тариф в разделе «Тарифы» либо начните новый чат на бесплатной модели',
+  // The free model (docs/plan/111-free-model.md): its turns of the day, and the model of a chat
+  // that cannot change between free and paid.
+  FREE_MODEL_DAILY_LIMIT:
+    'На сегодня бесплатные запросы к агенту закончились. Продолжить можно завтра или в новом чате на платной модели — для неё нужны кредиты, их дают тарифы в разделе «Тарифы»',
+  CHAT_MODEL_LOCKED:
+    'В этом чате модель не меняется между бесплатной и платными. Начните новый чат с нужной моделью',
   // No usable credit rate: the platform's own state, nothing the customer can pay or change.
   BILLING_CREDIT_RATE_MISSING:
     'Задачи сейчас не принимаются: мы обновляем расчёт кредитов. Попробуйте ещё раз немного позже',
@@ -350,7 +356,7 @@ function refusalOf(details: unknown): TaskRefusalDetails | null {
   return parsed.success ? parsed.data : null
 }
 
-const CHOOSE_PLAN = 'Выберите тариф в разделе «Тарифы»'
+const CHOOSE_PLAN = 'Выберите тариф в разделе «Тарифы» или начните новый чат на бесплатной модели'
 
 /** `details.reason` of a refusal, when it is a string. */
 function reasonOf(details: unknown): string | null {
@@ -514,7 +520,7 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
     const { spendable, needed } = refusal
     const left = plural(spendable, 'остался', 'осталось', 'осталось')
     const credits = plural(spendable, 'кредит', 'кредита', 'кредитов')
-    return `Лимиты закончились: ${left} ${counted(spendable)} ${credits}, а на новую задачу нужно не меньше ${counted(needed)}. Купите пакет кредитов или дождитесь начисления по тарифу`
+    return `Лимиты закончились: ${left} ${counted(spendable)} ${credits}, а на новую задачу нужно не меньше ${counted(needed)}. Купите пакет кредитов, дождитесь начисления по тарифу или начните новый чат на бесплатной модели`
   },
   // The tariff credits of the day: what is left of it and the gift and the pack cannot start
   // the task, or nothing is left of it. The next day lifts it, and so does a pack.
