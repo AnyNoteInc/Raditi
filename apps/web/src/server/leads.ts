@@ -37,6 +37,28 @@ export interface LeadDeps {
 const answer = (status: number, body: Record<string, unknown>) =>
   Response.json(body, { status, headers: { 'cache-control': 'no-store' } })
 
+type LeadSource = 'landing' | 'yandex_search_7d' | 'yandex_market_7d'
+
+/** Use only the campaign labels from the landing page. The referring URL itself is never stored. */
+function leadSource(referer: string | null, appOrigin: string): LeadSource {
+  const page = URL.parse(referer ?? '')
+  if (!page || page.origin !== appOrigin || page.pathname !== '/') return 'landing'
+
+  const matches = (name: string, expected: string) => {
+    const values = page.searchParams.getAll(name)
+    return values.length === 1 && values[0] === expected
+  }
+
+  if (!matches('utm_source', 'yandex')) return 'landing'
+  if (matches('utm_medium', 'cpc') && matches('utm_campaign', 'raditi_search_7d')) {
+    return 'yandex_search_7d'
+  }
+  if (matches('utm_medium', 'display') && matches('utm_campaign', 'raditi_market_7d')) {
+    return 'yandex_market_7d'
+  }
+  return 'landing'
+}
+
 /** HMAC-SHA256 of the client address, hex: the limit counts by it, the address is not kept. */
 export function leadAddressHash(secret: string, ip: string | null): string {
   return createHmac('sha256', secret)
@@ -51,8 +73,9 @@ export function leadAddressHash(secret: string, ip: string | null): string {
  */
 export async function handleLeadRequest(request: Request, deps: LeadDeps): Promise<Response> {
   const log = deps.log ?? ((line: string) => console.info(line))
+  const appOrigin = new URL(deps.appUrl).origin
   const origin = request.headers.get('origin')
-  if (origin === null || origin !== new URL(deps.appUrl).origin) {
+  if (origin !== appOrigin) {
     return answer(403, { message: 'Отправьте заявку со страницы Радити.' })
   }
 
@@ -114,7 +137,7 @@ export async function handleLeadRequest(request: Request, deps: LeadDeps): Promi
         name: lead.name,
         phone: lead.phone,
         consentVersion: legalDocumentFor('pii_processing').version,
-        source: 'landing',
+        source: leadSource(request.headers.get('referer'), appOrigin),
         ipHash,
         createdAt: now,
       },

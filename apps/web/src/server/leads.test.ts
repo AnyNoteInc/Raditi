@@ -93,6 +93,45 @@ describe('handleLeadRequest', () => {
     expect(s.lines).toEqual(['lead_created number=12'])
   })
 
+  it.each([
+    ['cpc', 'raditi_search_7d', 'yandex_search_7d'],
+    ['display', 'raditi_market_7d', 'yandex_market_7d'],
+  ])('stores the source of the Yandex %s campaign', async (medium, campaign, source) => {
+    const s = stand()
+    const referer = `${APP_URL}/?utm_source=yandex&utm_medium=${medium}&utm_campaign=${campaign}&yclid=test-click-id`
+    const res = await handleLeadRequest(request(lead, { referer }), s.deps)
+
+    expect(res.status).toBe(200)
+    expect(s.created).toEqual([expect.objectContaining({ source })])
+  })
+
+  it.each([
+    [
+      'another origin',
+      'https://raditi.ru.example/?utm_source=yandex&utm_medium=cpc&utm_campaign=raditi_search_7d',
+    ],
+    [
+      'another page',
+      `${APP_URL}/sign-up?utm_source=yandex&utm_medium=cpc&utm_campaign=raditi_search_7d`,
+    ],
+    ['an unrelated campaign', `${APP_URL}/?utm_source=yandex&utm_medium=cpc&utm_campaign=other`],
+    [
+      'the wrong medium',
+      `${APP_URL}/?utm_source=yandex&utm_medium=display&utm_campaign=raditi_search_7d`,
+    ],
+    [
+      'conflicting tags',
+      `${APP_URL}/?utm_source=yandex&utm_source=other&utm_medium=cpc&utm_campaign=raditi_search_7d`,
+    ],
+    ['an invalid URL', 'not a URL'],
+  ])('keeps the landing source for %s', async (_, referer) => {
+    const s = stand()
+    const res = await handleLeadRequest(request(lead, { referer }), s.deps)
+
+    expect(res.status).toBe(200)
+    expect(s.created).toEqual([expect.objectContaining({ source: 'landing' })])
+  })
+
   it('stores a Telegram username as the contact', async () => {
     const s = stand()
     const res = await handleLeadRequest(request({ ...lead, phone: 't.me/Anna_Kofe' }), s.deps)
