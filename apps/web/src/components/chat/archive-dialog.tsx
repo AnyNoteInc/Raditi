@@ -109,7 +109,7 @@ function ArchivedRow({
         variant="outlined"
         loading={restoring}
         onClick={onRestore}
-        sx={{ minHeight: 44, borderRadius: '999px', flex: 'none' }}
+        sx={{ minHeight: 44, flex: 'none' }}
       >
         {archiveText.restore}
       </Button>

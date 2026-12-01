@@ -37,7 +37,7 @@ import { ScheduleRow } from '@/components/scheduled/schedule-row'
 import { projectScheduleTexts, scheduleDialogTexts } from '@/components/scheduled/schedule-texts'
 import { useNow } from '@/components/scheduled/use-now'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, headingType, radius } from '@/lib/look'
 
 import type { ProjectDetails } from './project-types'
 
@@ -95,7 +95,7 @@ export function ProjectSchedulesRow({
         <Typography
           id={titleId}
           component="h2"
-          sx={{ flex: '1 1 auto', fontSize: '0.9375rem', fontWeight: 600 }}
+          sx={{ flex: '1 1 auto', fontSize: '0.9375rem', ...headingType }}
         >
           <ButtonBase
             aria-haspopup="dialog"
@@ -105,7 +105,7 @@ export function ProjectSchedulesRow({
               font: 'inherit',
               borderRadius: radius(6),
               '&:hover': { textDecoration: 'underline' },
-              '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+              '&.Mui-focusVisible': { ...focusRing },
             }}
           >
             {projectScheduleTexts.title}
@@ -259,7 +259,7 @@ export function ProjectSchedulesDialog({
           <Typography
             id={titleId}
             component="h2"
-            sx={{ flex: '1 1 auto', fontSize: '1.25rem', fontWeight: 600 }}
+            sx={{ flex: '1 1 auto', fontSize: '1.25rem', ...headingType }}
           >
             {projectScheduleTexts.title}
           </Typography>

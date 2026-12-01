@@ -10,7 +10,7 @@ import { FEATURED_PLAN_LABEL, featuredPlan } from '@/lib/featured-plan'
 import { nbsp } from '@/lib/nbsp'
 import { planDescription } from '@/lib/plan-description'
 import { formatRubles } from '@/lib/rubles'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { paletteOf } from './billing-surface'
 import type { PlanOffer, Subscription } from './billing-types'
@@ -141,7 +141,7 @@ export function PlanGrid({
                 component="h3"
                 sx={{
                   fontSize: '1.0625rem',
-                  fontWeight: 600,
+                  ...headingType,
                   lineHeight: 1.3,
                   overflowWrap: 'anywhere',
                 }}

@@ -3,6 +3,8 @@ import Button from '@mui/material/Button'
 import Typography from '@mui/material/Typography'
 import Link from 'next/link'
 
+import { headingType } from '@/lib/look'
+
 import { CHATS_HREF } from './chat-address'
 import { dialogText } from './chat-texts'
 
@@ -13,7 +15,7 @@ import { dialogText } from './chat-texts'
 export function DialogNotFound() {
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
-      <Typography component="h1" sx={{ fontSize: '1.625rem', fontWeight: 600 }}>
+      <Typography component="h1" sx={{ fontSize: '1.625rem', ...headingType }}>
         {dialogText.notFound}
       </Typography>
       <Typography color="text.secondary">{dialogText.notFoundHint}</Typography>

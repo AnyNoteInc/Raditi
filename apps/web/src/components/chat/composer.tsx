@@ -28,7 +28,7 @@ import {
 
 import { AppIcon } from '@/components/application/app-icon'
 import { plural } from '@/lib/plural'
-import { motionMs, radius } from '@/lib/look'
+import { focusRing, motionMs, radius } from '@/lib/look'
 
 import { AttachmentChips } from './attachment-chips'
 import { dictationText, useDictation } from './dictation'
@@ -103,15 +103,14 @@ export function fieldControl(drawn = 'transparent', inset: { touch: string; fine
       ...shape,
       borderRadius: '999px',
       bgcolor: drawn,
-      transition: 'background-color var(--raditi-motion-fast) var(--raditi-ease-out)',
+      transition: `background-color ${motionMs(160)} var(--raditi-ease-out)`,
     },
     '&:hover': { bgcolor: 'transparent' },
     '& .MuiTouchRipple-root': { ...shape, borderRadius: '999px' },
     // The ring stands around what is drawn, not around the pressing area.
     '&&:focus-visible': { outline: 'none' },
     '&.Mui-focusVisible::before': {
-      outline: '2px solid',
-      outlineColor: 'primary.main',
+      ...focusRing,
       outlineOffset: '2px',
     },
   } as const
@@ -754,7 +753,7 @@ export function Composer({
           // A soft fill and no frame (owner's brief of 26.10.2026).
           borderRadius: radius(28),
           bgcolor: 'var(--mui-palette-action-hover)',
-          transition: 'box-shadow var(--raditi-motion-fast) var(--raditi-ease-out)',
+          transition: `box-shadow ${motionMs(160)} var(--raditi-ease-out)`,
           '&[data-dragging="true"]': {
             boxShadow: 'inset 0 0 0 2px var(--mui-palette-brand-accent)',
           },
@@ -1043,8 +1042,7 @@ export function Composer({
               p: 0,
               border: 0,
               color: 'var(--mui-palette-brand-onAccent)',
-              transition:
-                'opacity var(--raditi-motion-fast) var(--raditi-ease-out), transform var(--raditi-motion-press) var(--raditi-ease-out)',
+              transition: `opacity ${motionMs(160)} var(--raditi-ease-out), transform ${motionMs(90)} var(--raditi-ease-out)`,
               '&:hover::before': { bgcolor: 'var(--mui-palette-brand-accentHover)' },
               '&.Mui-disabled': { color: 'var(--mui-palette-action-disabled)', opacity: 0.22 },
               '&.Mui-disabled::before': {

@@ -8,8 +8,12 @@ import ts from 'typescript'
  * that keeps new ones out. Nothing of the app imports this module: it parses with TypeScript.
  */
 
-/** What a literal is: a size of text, a corner, a duration, a platform colour taken directly. */
-export type ReachKind = 'fontSize' | 'radius' | 'duration' | 'brandColors'
+/**
+ * What a literal is: a size of text, a corner, a duration, a platform colour taken directly, a
+ * focus ring of its own (`focusRing` of `@/lib/look`, §K, Оф39), a pill forced on a button with
+ * text (it follows «Форма кнопок» through the theme, Оф38).
+ */
+export type ReachKind = 'fontSize' | 'radius' | 'duration' | 'brandColors' | 'focus' | 'buttonShape'
 
 /** A replacement of `source.slice(start, end)`. */
 export type ReachEdit = { start: number; end: number; text: string }
@@ -97,11 +101,23 @@ const FONT_SIZE_NAME = /(?:^fontSize|FontSize|TitleSize)$/
 const KEPT_RADII = new Set(['999'])
 
 const PX = /(?<![\w.$-])(\d+(?:\.\d+)?)px\b/g
-/** A duration in milliseconds or in seconds: `120ms`, `1.6s` (a pulse of 1.6 s is `motionMs(1600)`). */
-const MS = /(?<![\w.$-])(\d+(?:\.\d+)?)(m?s)\b/g
+/**
+ * A duration in milliseconds or in seconds: `120ms`, `1.6s` (a pulse of 1.6 s is `motionMs(1600)`),
+ * or a short duration of the platform, `var(--raditi-motion-fast)`, which no appearance scales.
+ */
+const MS = /(?<![\w.$-])(\d+(?:\.\d+)?)(m?s)\b|var\(--raditi-motion-(press|fast|base)\)/g
+
+/** `motionTokens` of `@repo/ui` in milliseconds. */
+const PLATFORM_DURATIONS: Readonly<Record<string, string>> = {
+  press: '90',
+  fast: '160',
+  base: '240',
+}
 
 /** The argument of the call for one match: pixels as written, a duration in milliseconds. */
-function argumentOf(number: string, unit: string | undefined): string {
+function argumentOf(match: readonly (string | undefined)[]): string {
+  const [, number = '', unit, token] = match
+  if (token !== undefined) return PLATFORM_DURATIONS[token] ?? number
   return unit === 's' ? String(Number((Number(number) * 1000).toFixed(3))) : number
 }
 
@@ -129,9 +145,9 @@ function rewriteString(
   call: string,
   keep: (number: string) => boolean,
 ): string | null {
-  const whole = new RegExp(`^${pattern.source}$`).exec(value.trim())
-  if (whole && whole[1] !== undefined && !keep(whole[1]) && value.trim() === value) {
-    return `${call}(${argumentOf(whole[1], whole[2])})`
+  const whole = new RegExp(`^(?:${pattern.source})$`).exec(value.trim())
+  if (whole && !keep(whole[1] ?? '') && value.trim() === value) {
+    return `${call}(${argumentOf(whole)})`
   }
   let changed = false
   const parts: string[] = []
@@ -140,10 +156,7 @@ function rewriteString(
     const number = match[1] ?? ''
     if (keep(number)) continue
     changed = true
-    parts.push(
-      escapeTemplate(value.slice(last, match.index)),
-      `\${${call}(${argumentOf(number, match[2])})}`,
-    )
+    parts.push(escapeTemplate(value.slice(last, match.index)), `\${${call}(${argumentOf(match)})}`)
     last = (match.index ?? 0) + match[0].length
   }
   if (!changed) return null
@@ -161,10 +174,13 @@ function rewriteTemplateText(
   let changed = false
   const text = raw.replace(
     new RegExp(pattern.source, 'g'),
-    (whole: string, number: string, unit: unknown) => {
-      if (keep(number)) return whole
+    (whole: string, ...groups: unknown[]) => {
+      const match = [whole, ...groups.slice(0, 3)].map((group) =>
+        typeof group === 'string' ? group : undefined,
+      )
+      if (keep(match[1] ?? '')) return whole
       changed = true
-      return `\${${call}(${argumentOf(number, typeof unit === 'string' ? unit : undefined)})}`
+      return `\${${call}(${argumentOf(match)})}`
     },
   )
   return changed ? text : null
@@ -303,7 +319,42 @@ export function scanReach(sourceText: string, path: string): ReachScan {
     }
   }
 
+  /** A ring of its own: a pixel width or the accent colour instead of «Рамка фокуса». */
+  function focusLeaf(key: 'outline' | 'outlineColor', leaf: ts.Expression) {
+    const text =
+      ts.isStringLiteral(leaf) || ts.isNoSubstitutionTemplateLiteral(leaf) ? leaf.text : null
+    const own =
+      key === 'outlineColor'
+        ? text === 'primary.main'
+        : ts.isNumericLiteral(leaf) || (text !== null && /^\d+(?:\.\d+)?px solid\b/.test(text))
+    if (own) report('focus', leaf)
+  }
+
+  /** `sx={{ borderRadius: '999px' }}` on a `Button`: the theme gives it «Форма кнопок». */
+  function buttonShape(attribute: ts.JsxAttribute) {
+    const element = attribute.parent.parent
+    const tag =
+      ts.isJsxOpeningElement(element) || ts.isJsxSelfClosingElement(element)
+        ? element.tagName.getText(source)
+        : ''
+    if (tag !== 'Button' || attribute.name.getText(source) !== 'sx') return
+    const look = (node: ts.Node) => {
+      if (
+        ts.isPropertyAssignment(node) &&
+        keyOf(node.name) === 'borderRadius' &&
+        (ts.isStringLiteral(node.initializer) ||
+          ts.isNoSubstitutionTemplateLiteral(node.initializer)) &&
+        node.initializer.text === '999px'
+      ) {
+        report('buttonShape', node.initializer)
+      }
+      ts.forEachChild(node, look)
+    }
+    if (attribute.initializer) look(attribute.initializer)
+  }
+
   function visit(node: ts.Node) {
+    if (!fixedFile && ts.isJsxAttribute(node)) buttonShape(node)
     if (ts.isPropertyAccessExpression(node) && node.expression.getText(source) === 'brandColors') {
       if (!mayUseBrandColors(path)) report('brandColors', node)
     }
@@ -327,6 +378,8 @@ export function scanReach(sourceText: string, path: string): ReachScan {
         )
       } else if (key !== null && DURATION_KEYS.has(key)) {
         leaves(node.initializer, (leaf) => inString(leaf, 'duration', MS, 'motionMs', () => false))
+      } else if (key === 'outline' || key === 'outlineColor') {
+        leaves(node.initializer, (leaf) => focusLeaf(key, leaf))
       }
     }
     ts.forEachChild(node, visit)

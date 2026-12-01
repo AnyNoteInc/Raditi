@@ -47,7 +47,7 @@ import { ProjectPicker } from '@/components/projects/project-picker'
 import type { PickedProject } from '@/components/projects/project-types'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { motionMs, radius } from '@/lib/look'
+import { focusRing, headingType, motionMs, radius } from '@/lib/look'
 
 import { ScheduleCostLine } from './schedule-cost'
 import {
@@ -349,13 +349,13 @@ function ScheduleFormBody({
           // A line once the body is scrolled: what scrolls up goes under it, not into the title.
           borderBottom: 1,
           borderColor: scrolled ? 'divider' : 'transparent',
-          transition: 'border-color var(--raditi-motion-fast) var(--raditi-ease-out)',
+          transition: `border-color ${motionMs(160)} var(--raditi-ease-out)`,
         }}
       >
         <Typography
           component="h2"
           id={titleId}
-          sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3, minWidth: 0 }}
+          sx={{ fontSize: '1.25rem', ...headingType, lineHeight: 1.3, minWidth: 0 }}
         >
           {opening.kind === 'edit'
             ? scheduleDialogTexts.editTitle
@@ -452,7 +452,7 @@ function ScheduleFormBody({
                 boxShadow: instructionsError
                   ? 'inset 0 0 0 1px var(--mui-palette-error-main)'
                   : 'none',
-                transition: 'box-shadow var(--raditi-motion-fast) var(--raditi-ease-out)',
+                transition: `box-shadow ${motionMs(160)} var(--raditi-ease-out)`,
                 '&:has(textarea:focus-visible)': {
                   boxShadow: instructionsError
                     ? 'inset 0 0 0 2px var(--mui-palette-error-main)'
@@ -697,8 +697,7 @@ function ScheduleFormBody({
                 color: 'text.secondary',
                 '&:hover': { color: 'text.primary', bgcolor: 'action.hover' },
                 '&.Mui-focusVisible': {
-                  outline: '2px solid',
-                  outlineColor: 'primary.main',
+                  ...focusRing,
                   outlineOffset: 2,
                 },
               }}
@@ -758,7 +757,7 @@ function ScheduleFormBody({
           borderColor: 'divider',
           // More of the form below: the end of the window is not where it looks finished.
           boxShadow: moreBelow ? '0 -8px 16px -4px rgba(0, 0, 0, 0.12)' : 'none',
-          transition: 'box-shadow var(--raditi-motion-fast) var(--raditi-ease-out)',
+          transition: `box-shadow ${motionMs(160)} var(--raditi-ease-out)`,
           ...(moreBelow
             ? theme.applyStyles('dark', { boxShadow: '0 -8px 16px -4px rgba(0, 0, 0, 0.5)' })
             : {}),

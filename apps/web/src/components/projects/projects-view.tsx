@@ -18,7 +18,7 @@ import { useEffect, useId, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, headingType, motionMs, radius } from '@/lib/look'
 
 import {
   ProjectMenuButton,
@@ -408,7 +408,7 @@ function ProjectCard({
         borderColor: 'divider',
         borderRadius: radius(14),
         bgcolor: 'background.paper',
-        transition: 'border-color var(--raditi-motion-fast) var(--raditi-ease-out)',
+        transition: `border-color ${motionMs(160)} var(--raditi-ease-out)`,
         '&:hover': inTrash ? undefined : { borderColor: 'text.secondary' },
         '&:focus-within': inTrash ? undefined : { borderColor: 'text.secondary' },
       }}
@@ -420,7 +420,7 @@ function ProjectCard({
         <Typography
           id={titleId}
           component="h3"
-          sx={{ flex: '1 1 auto', minWidth: 0, fontSize: '1rem', fontWeight: 600, lineHeight: 1.4 }}
+          sx={{ flex: '1 1 auto', minWidth: 0, fontSize: '1rem', ...headingType, lineHeight: 1.4 }}
         >
           {inTrash ? (
             project.name
@@ -441,8 +441,7 @@ function ProjectCard({
                 },
                 '&:focus-visible': { outline: 'none' },
                 '&:focus-visible::after': {
-                  outline: '2px solid',
-                  outlineColor: 'primary.main',
+                  ...focusRing,
                   outlineOffset: 2,
                 },
               }}

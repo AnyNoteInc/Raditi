@@ -13,7 +13,7 @@ import { useDeferredValue, useEffect, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPCClient } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { chatHref } from './chat-address'
 import { listTime } from './chat-format'
@@ -65,8 +65,7 @@ function FoundRow({ item, onOpen }: { item: DialogListItem; onOpen: () => void }
           textDecoration: 'none',
           '&:hover, &:focus-visible': { bgcolor: 'action.hover' },
           '&:focus-visible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
+            ...focusRing,
             outlineOffset: -2,
           },
         }}

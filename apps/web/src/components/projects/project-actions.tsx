@@ -20,7 +20,7 @@ import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { callErrorText } from '@/components/chat/call-error'
 import { dialogListKey } from '@/components/chat/dialog-actions'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { projectsText } from './project-texts'
 
@@ -388,7 +388,7 @@ function RenameForm({
       onSubmit={(event: FormEvent) => void submit(event)}
       sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, p: 3 }}
     >
-      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
+      <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', ...headingType }}>
         {projectsText.renameTitle}
       </Typography>
       <TextField

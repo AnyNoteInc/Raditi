@@ -7,7 +7,7 @@ import Typography from '@mui/material/Typography'
 import { AnimatedBrandSymbol } from '@repo/ui/animated-brand-symbol'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { motionMs, radius } from '@/lib/look'
+import { headingType, motionMs, radius } from '@/lib/look'
 
 import { projectsEmptyText } from './project-texts'
 
@@ -119,7 +119,7 @@ export function ProjectsEmpty({
         sx={{
           mt: 3,
           fontSize: { xs: '1.375rem', md: '1.625rem' },
-          fontWeight: 600,
+          ...headingType,
           lineHeight: 1.3,
         }}
       >

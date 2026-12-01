@@ -25,7 +25,7 @@ import { useAttachments } from '@/components/chat/use-attachments'
 import { useStartChat } from '@/components/chat/use-start-chat'
 import { useSlashSkills } from '@/components/chat/use-slash-skills'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, headingType, radius } from '@/lib/look'
 
 import { ProjectMenuButton, ProjectStarButton, useProjectActions } from './project-actions'
 import { ProjectContext } from './project-context'
@@ -110,7 +110,7 @@ export function ProjectView({
           fontSize: '0.875rem',
           borderRadius: radius(8),
           '&:hover': { color: 'text.primary' },
-          '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
+          '&:focus-visible': { ...focusRing },
         }}
       >
         <AppIcon name="back" size={16} />
@@ -142,7 +142,7 @@ export function ProjectView({
                 component="h1"
                 sx={{
                   fontSize: '1.75rem',
-                  fontWeight: 600,
+                  ...headingType,
                   lineHeight: 1.25,
                   overflowWrap: 'anywhere',
                 }}
@@ -233,7 +233,7 @@ export function ProjectView({
             <Typography
               id={chatsId}
               component="h2"
-              sx={{ fontSize: '1rem', fontWeight: 600, mb: 1.5 }}
+              sx={{ fontSize: '1rem', ...headingType, mb: 1.5 }}
             >
               {projectPageText.chats}
               {project.chats > 0 ? (
@@ -266,7 +266,7 @@ export function ProjectView({
               </Box>
               <Typography
                 component="h2"
-                sx={{ flex: '1 1 auto', fontSize: '0.9375rem', fontWeight: 600 }}
+                sx={{ flex: '1 1 auto', fontSize: '0.9375rem', ...headingType }}
               >
                 {projectPageText.instructions}
               </Typography>

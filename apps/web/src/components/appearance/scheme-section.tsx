@@ -9,7 +9,7 @@ import { appearancePresets } from '@repo/domain/appearance'
 import { useThemePreference } from '@repo/ui/providers'
 import type { AppThemeTokens, ThemePreference } from '@repo/ui/theme'
 
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { AppearanceSection, type SectionProps } from './appearance-section'
 import { appearanceText } from './appearance-texts'
@@ -75,8 +75,7 @@ export function SchemeSection({
               cursor: 'pointer',
               '&:hover': { borderColor: 'primary.main' },
               '&:has(.Mui-focusVisible)': {
-                outline: 'var(--look-focus-width, 2px) solid',
-                outlineColor: 'primary.main',
+                ...focusRing,
                 outlineOffset: 3,
               },
             }}

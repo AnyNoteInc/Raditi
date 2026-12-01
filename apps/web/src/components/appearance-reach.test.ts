@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 import { describe, expect, it } from 'vitest'
 
-import { motionMs, radius } from '@/lib/look'
+import { focusRing, motionMs, radius } from '@/lib/look'
 
 import { REACH_CONTROLS, reachAllows } from './appearance/reach-flags'
 import { applyEdits, remOf, scanReach, withLookImport } from './appearance/reach-scan'
@@ -121,6 +121,38 @@ describe('scanReach', () => {
     ).toEqual([])
   })
 
+  it('scales the short durations of the platform as well', () => {
+    expect(
+      rewrite(
+        "const s = { transition: 'opacity var(--raditi-motion-fast) var(--raditi-ease-out), transform var(--raditi-motion-press) ease' }",
+      ),
+    ).toContain(
+      'transition: `opacity ${motionMs(160)} var(--raditi-ease-out), transform ${motionMs(90)} ease`',
+    )
+    expect(rewrite("const s = { transition: 'var(--raditi-motion-base)' }")).toContain(
+      'transition: motionMs(240)',
+    )
+  })
+
+  it('reports a focus ring of its own and a pill forced on a button', () => {
+    const kinds = (code: string) =>
+      scanReach(code, 'components/x/y.tsx').findings.map((finding) => finding.kind)
+    expect(
+      kinds(
+        "const a = { '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' } }",
+      ),
+    ).toEqual(['focus', 'focus'])
+    expect(kinds("const a = { outline: 2, outlineStyle: 'solid' }")).toEqual(['focus'])
+    expect(kinds("const a = { outline: focusRing.outline, outlineColor: 'text.primary' }")).toEqual(
+      [],
+    )
+    expect(
+      kinds("const a = <Button sx={{ minHeight: 44, borderRadius: '999px' }}>Да</Button>"),
+    ).toEqual(['buttonShape'])
+    // A pill that is no button with text, a chip of the composer, stays a pill.
+    expect(kinds("const a = <Box sx={{ borderRadius: '999px' }} />")).toEqual([])
+  })
+
   it('reports brandColors outside the fixed pages', () => {
     const code = 'const a = brandColors.accent'
     expect(scanReach(code, 'components/chat/x.tsx').findings.map((f) => f.kind)).toEqual([
@@ -134,6 +166,10 @@ describe('@/lib/look', () => {
   it('scales from the platform look', () => {
     expect(radius(14)).toBe('calc(14px * var(--look-radius-scale, 1))')
     expect(motionMs(120)).toBe('calc(120ms * var(--look-motion-scale, 1))')
+    expect(focusRing).toEqual({
+      outline: 'var(--look-focus-width, 2px) solid',
+      outlineColor: 'var(--mui-palette-brand-focus)',
+    })
   })
 })
 

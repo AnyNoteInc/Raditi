@@ -10,6 +10,7 @@ import type { ArtifactSlide } from '@repo/domain/artifacts'
 import { useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { focusRing } from '@/lib/look'
 
 import { slidesTexts } from './slides-texts'
 
@@ -118,7 +119,7 @@ export function SlideRail({
                   outline: current ? '2px solid' : 'none',
                   outlineColor: 'primary.main',
                   outlineOffset: 1,
-                  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
+                  '&:focus-visible': { ...focusRing },
                 }}
               >
                 {url ? (

@@ -5,7 +5,7 @@ import IconButton from '@mui/material/IconButton'
 import InputBase from '@mui/material/InputBase'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { listText } from './chat-texts'
 
@@ -37,7 +37,7 @@ export function ChatSearchField({
         borderRadius: radius(10),
         bgcolor: 'action.hover',
         color: 'text.secondary',
-        '&:focus-within': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+        '&:focus-within': { ...focusRing, outlineOffset: -2 },
       }}
     >
       <AppIcon name="search" size={16} />

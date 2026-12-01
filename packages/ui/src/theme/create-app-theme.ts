@@ -133,6 +133,23 @@ const CARD_SHADOWS: Record<AppThemeTokens['shadows'], string> = {
     '0 4px 10px 0 var(--mui-palette-brand-shadowSoft), 0 16px 36px -8px var(--mui-palette-brand-shadowStrong)',
 }
 
+/**
+ * Whether «Контуры полей и кнопок» (`outline`) is the account's own in either scheme. Until it is,
+ * fields, outlined buttons and toggles keep MUI's outlines of today (plan 109, §K, Оф37).
+ */
+function ownOutline(tokens: AppThemeTokens): boolean {
+  return (
+    tokens.light.outline !== defaultAppThemeTokens.light.outline ||
+    tokens.dark.outline !== defaultAppThemeTokens.dark.outline
+  )
+}
+
+/**
+ * The outline of a field, an outlined button or a toggle: `--look-control-outline` when the
+ * account set one, else MUI's own colour of today, passed as `fallback`.
+ */
+const controlOutline = (fallback: string) => `var(--look-control-outline, ${fallback})`
+
 /** A number as CSS writes it: no exponent, no float noise. */
 function cssNumber(value: number): string {
   return String(Number(value.toFixed(4)))
@@ -150,6 +167,13 @@ export function lookVariables(input: AppThemeTokens): Record<`--look-${string}`,
   return {
     '--look-font-body': FONT_STACKS[tokens.fonts.body as FontStackId],
     '--look-font-heading': FONT_STACKS[tokens.fonts.heading as FontStackId],
+    // The headings of pages and sections (plan 109, §K, Оф40): the body font under Unbounded, the
+    // display face of the large headings, as they always were; the account's heading font else.
+    '--look-font-title':
+      tokens.fonts.heading === defaultAppThemeTokens.fonts.heading
+        ? FONT_STACKS[tokens.fonts.body as FontStackId]
+        : FONT_STACKS[tokens.fonts.heading as FontStackId],
+    '--look-heading-weight': String(tokens.headingWeight),
     // The words of the agent in a chat (docs/plan/108-chat-models.md): Literata under the
     // platform's look, the account's own body font when it chose one.
     '--look-font-reply':
@@ -173,6 +197,8 @@ export function lookVariables(input: AppThemeTokens): Record<`--look-${string}`,
     '--look-gap': `${tokens.gap}px`,
     '--look-card-border': CARD_BORDERS[tokens.borders],
     '--look-card-shadow': CARD_SHADOWS[tokens.shadows],
+    // `initial` makes every consumer fall back to MUI's outline of today (Оф37).
+    '--look-control-outline': ownOutline(tokens) ? 'var(--mui-palette-brand-outline)' : 'initial',
   }
 }
 
@@ -245,6 +271,15 @@ export function createAppTheme(
       MuiCssBaseline: {
         styleOverrides: {
           ':root': { ...brandCssVariables, ...lookVariables(tokens) },
+          // More contrast asked by the system: hairline rims of the shell's cards become strong
+          // (§B.3). Locked surfaces declare their own rim and keep it.
+          ...(tokens.borders === 'hairline'
+            ? {
+                '@media (prefers-contrast: more)': {
+                  ':root': { '--look-card-border': CARD_BORDERS.strong },
+                },
+              }
+            : {}),
           // Larger text for the whole cabinet: every size in rem follows the root.
           ...(tokens.textScale === 1
             ? {}
@@ -265,6 +300,15 @@ export function createAppTheme(
         defaultProps: { disableElevation: true },
         styleOverrides: {
           root: { borderRadius: 'var(--look-button-radius, 999px)' },
+          // «Контуры полей и кнопок» (Оф37); MUI's own rim of today otherwise. A semantic colour
+          // (error, success…) keeps its tinted rim.
+          outlined: ({ ownerState }) =>
+            ownerState.color === undefined ||
+            ownerState.color === 'primary' ||
+            ownerState.color === 'secondary' ||
+            ownerState.color === 'inherit'
+              ? { borderColor: controlOutline('var(--variant-outlinedBorder, currentColor)') }
+              : {},
           // Vivid fills have dark labels; text and outlined actions retain accessible text hues.
           contained: ({ ownerState, theme }) =>
             ownerState.color === 'primary'
@@ -280,6 +324,18 @@ export function createAppTheme(
               : {},
           sizeMedium: { minHeight: 44, paddingInline: 18 },
           sizeLarge: { minHeight: 52, paddingInline: 26, fontSize: '1rem' },
+        },
+      },
+      MuiOutlinedInput: {
+        styleOverrides: {
+          notchedOutline: ({ theme }) => ({
+            borderColor: controlOutline(theme.alpha(theme.vars.palette.common.onBackground, 0.23)),
+          }),
+        },
+      },
+      MuiToggleButton: {
+        styleOverrides: {
+          root: ({ theme }) => ({ borderColor: controlOutline(theme.vars.palette.divider) }),
         },
       },
       MuiPaper: {

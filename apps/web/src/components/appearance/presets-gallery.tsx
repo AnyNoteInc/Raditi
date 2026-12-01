@@ -8,7 +8,7 @@ import Typography from '@mui/material/Typography'
 import { appearancePresets, type AppearancePresetId } from '@repo/domain/appearance'
 import { useThemePreference } from '@repo/ui/providers'
 
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { AppearanceSection, type SectionProps } from './appearance-section'
 import { appearanceText } from './appearance-texts'
@@ -59,8 +59,7 @@ export function PresetsGallery({ spec, onChange }: SectionProps) {
                 cursor: 'pointer',
                 '&:hover': { borderColor: 'primary.main' },
                 '&:has(.Mui-focusVisible)': {
-                  outline: 'var(--look-focus-width, 2px) solid',
-                  outlineColor: 'primary.main',
+                  ...focusRing,
                   outlineOffset: 3,
                 },
               }}

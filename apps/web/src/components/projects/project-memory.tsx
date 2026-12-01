@@ -24,7 +24,7 @@ import { AppIcon } from '@/components/application/app-icon'
 import { chatHref } from '@/components/chat/chat-address'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { memoryText } from './project-texts'
 import type { ProjectDetails } from './project-types'
@@ -68,7 +68,7 @@ export function ProjectMemoryRow({ project }: { project: Pick<ProjectDetails, 'i
         <Typography
           id={titleId}
           component="h2"
-          sx={{ flex: '1 1 auto', fontSize: '0.9375rem', fontWeight: 600 }}
+          sx={{ flex: '1 1 auto', fontSize: '0.9375rem', ...headingType }}
         >
           {memoryText.title}
         </Typography>
@@ -141,7 +141,7 @@ export function MemoryDialog({
           <Typography
             id={titleId}
             component="h2"
-            sx={{ flex: '1 1 auto', fontSize: '1.25rem', fontWeight: 600 }}
+            sx={{ flex: '1 1 auto', fontSize: '1.25rem', ...headingType }}
           >
             {memoryText.title}
           </Typography>
@@ -225,7 +225,7 @@ export function MemoryPanel({
           startIcon={<AppIcon name="plus" size={16} />}
           disabled={full || adding}
           onClick={() => setAdding(true)}
-          sx={{ minHeight: 44, borderRadius: '999px', flex: 'none' }}
+          sx={{ minHeight: 44, flex: 'none' }}
         >
           {memoryText.add}
         </Button>
@@ -278,11 +278,7 @@ export function MemoryPanel({
 
       {proposed.length > 0 ? (
         <Box component="section" aria-labelledby={proposedId} data-memory-group="proposed">
-          <Typography
-            id={proposedId}
-            component="h3"
-            sx={{ fontSize: '0.9375rem', fontWeight: 600 }}
-          >
+          <Typography id={proposedId} component="h3" sx={{ fontSize: '0.9375rem', ...headingType }}>
             {memoryText.proposed}
             <Box component="span" sx={{ ml: 1, color: 'text.secondary', fontWeight: 400 }}>
               · {proposed.length}
@@ -300,7 +296,7 @@ export function MemoryPanel({
           <Typography
             id={savedId}
             component="h3"
-            sx={{ fontSize: '0.9375rem', fontWeight: 600, mb: 1 }}
+            sx={{ fontSize: '0.9375rem', ...headingType, mb: 1 }}
           >
             {memoryText.saved}
             <Box component="span" sx={{ ml: 1, color: 'text.secondary', fontWeight: 400 }}>
@@ -542,7 +538,7 @@ function EntryItem({
               disableElevation
               disabled={busy}
               onClick={() => void run(() => confirm.mutateAsync(at))}
-              sx={{ minHeight: 36, borderRadius: '999px' }}
+              sx={{ minHeight: 36 }}
             >
               {entry.pendingAction === 'forget' ? memoryText.forget : memoryText.save}
             </Button>
@@ -686,7 +682,7 @@ function EntryEditor({
           disableElevation
           disabled={tooLong}
           loading={add.isPending || update.isPending}
-          sx={{ minHeight: 44, borderRadius: '999px' }}
+          sx={{ minHeight: 44 }}
         >
           {memoryText.save}
         </Button>

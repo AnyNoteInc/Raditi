@@ -144,7 +144,6 @@ function SaveSkill({ taskId, fileId }: { taskId: string; fileId: string }) {
             variant="outlined"
             loading={install.isPending && existing === null}
             onClick={() => void save(false)}
-            sx={{ borderRadius: '999px' }}
           >
             {feedFileText.saveSkill}
           </Button>

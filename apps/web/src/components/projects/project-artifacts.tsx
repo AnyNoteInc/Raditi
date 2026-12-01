@@ -8,6 +8,7 @@ import NextLink from 'next/link'
 
 import { ArtifactKindIcon } from '@/components/artifacts/artifact-kind-icon'
 import { useTRPC } from '@/trpc/client'
+import { headingType } from '@/lib/look'
 
 /** The artifacts of a project the group names before «Все артефакты проекта». */
 export const PROJECT_ARTIFACT_ROWS = 3
@@ -39,7 +40,7 @@ export function ProjectArtifacts({ projectId }: { projectId: string }) {
     >
       <Typography
         component="h3"
-        sx={{ fontSize: '0.84375rem', fontWeight: 600, color: 'text.secondary' }}
+        sx={{ fontSize: '0.84375rem', ...headingType, color: 'text.secondary' }}
       >
         {projectArtifactsText.title}
       </Typography>

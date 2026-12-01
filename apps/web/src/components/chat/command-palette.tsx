@@ -14,7 +14,7 @@ import Typography from '@mui/material/Typography'
 import { useEffect, useId, useRef, type KeyboardEvent } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { paletteText } from './chat-texts'
 import type { CommandVerdict } from './chat-types'
@@ -244,7 +244,7 @@ export function CommandList({
         // A list over the dialog: one soft shadow lifts it, no more.
         boxShadow: '0 8px 24px -12px rgba(0, 0, 0, 0.18)',
         outline: 'none',
-        '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: 2 },
+        '&:focus-visible': { ...focusRing, outlineOffset: 2 },
       }}
     >
       {groupsOf(options).map(({ group, items }) => (

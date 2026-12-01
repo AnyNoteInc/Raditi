@@ -31,6 +31,7 @@ import { useId, useState, type MouseEvent } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { uuidv7 } from '@/components/chat/uuid'
 import { useTRPC, useTRPCClient } from '@/trpc/client'
+import { focusRing } from '@/lib/look'
 
 import type { ArtifactBodyProps } from '../artifact-body-props'
 import { ArtifactFrame } from '../frame/artifact-frame'
@@ -117,7 +118,7 @@ function SlideNotes({
           fontSize: 14,
           fontWeight: 500,
           '&:hover': { color: 'text.primary' },
-          '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+          '&.Mui-focusVisible': { ...focusRing },
         }}
       >
         <Box

@@ -13,7 +13,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { AppearanceRow } from '@/components/appearance/appearance-row'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { AgentInstructions } from './agent-instructions'
 import { AgentMemorySettings } from './agent-memory-settings'
@@ -81,7 +81,7 @@ export function SettingsPanel({ email }: { email: string }) {
             <Typography
               id="marketing-label"
               component="h2"
-              sx={{ fontWeight: 600, fontSize: '1.0625rem' }}
+              sx={{ ...headingType, fontSize: '1.0625rem' }}
             >
               Новости и предложения
             </Typography>
@@ -182,7 +182,7 @@ export function SettingsPanel({ email }: { email: string }) {
         }}
       >
         <Box sx={{ flexShrink: 0 }}>
-          <Typography component="h2" sx={{ fontWeight: 600, fontSize: '1.0625rem' }}>
+          <Typography component="h2" sx={{ ...headingType, fontSize: '1.0625rem' }}>
             Электронная почта
           </Typography>
           <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5 }}>

@@ -24,7 +24,7 @@ import { useCallback, useContext, useId, useMemo, useState, type ReactNode } fro
 import { AppIcon } from '@/components/application/app-icon'
 import { uuidv7 } from '@/components/chat/uuid'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { ArtifactBody, artifactBodyWide } from './artifact-body'
 import {
@@ -200,7 +200,7 @@ export function ArtifactTitle({
             cursor: 'text',
             borderRadius: radius(6),
             '&:hover, &:focus-visible': { bgcolor: 'action.hover' },
-            '&:focus-visible': { outline: 2, outlineColor: 'primary.main', outlineStyle: 'solid' },
+            '&:focus-visible': { ...focusRing },
           }}
         >
           {artifact.title}

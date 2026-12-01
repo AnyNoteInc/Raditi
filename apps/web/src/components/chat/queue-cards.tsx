@@ -167,7 +167,7 @@ export function QueueCards({
                     variant="contained"
                     disableElevation
                     loading={edit.isPending}
-                    sx={{ minHeight: 44, borderRadius: '999px' }}
+                    sx={{ minHeight: 44 }}
                     onClick={() =>
                       void act(async () => {
                         await edit.mutateAsync({ taskId, id: item.id, text: editing.text })
@@ -218,7 +218,7 @@ export function QueueCards({
           variant="outlined"
           size="small"
           loading={sendNow.isPending}
-          sx={{ minHeight: 44, borderRadius: '999px' }}
+          sx={{ minHeight: 44 }}
           onClick={() => void act(() => sendNow.mutateAsync({ taskId, requestId: uuidv7() }))}
         >
           {queueText.sendNow}
@@ -230,7 +230,7 @@ export function QueueCards({
           disableElevation
           size="small"
           loading={sending}
-          sx={{ minHeight: 44, borderRadius: '999px' }}
+          sx={{ minHeight: 44 }}
           onClick={() =>
             void act(async () => {
               setSending(true)

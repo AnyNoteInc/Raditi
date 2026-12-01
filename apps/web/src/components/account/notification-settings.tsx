@@ -15,6 +15,7 @@ import {
   useBrowserPush,
 } from '@/components/notifications/use-browser-push'
 import { useTRPC } from '@/trpc/client'
+import { headingType } from '@/lib/look'
 
 // «Уведомления» of the settings (docs/plan/75-chat-input-output.md, ВВ8, ВВ10): letters about the
 // work of the agent (on by default) and notifications in this browser (off until the client turns
@@ -105,7 +106,7 @@ export function NotificationSettings() {
       <Typography
         id="notifications-title"
         component="h2"
-        sx={{ fontWeight: 600, fontSize: '1.0625rem' }}
+        sx={{ ...headingType, fontSize: '1.0625rem' }}
       >
         {notificationText.title}
       </Typography>

@@ -488,6 +488,60 @@ describe('createAppTheme with an appearance', () => {
     expect(html).toContain('--look-card-border:var(--mui-palette-brand-outline);')
   })
 
+  it('outlines fields, outlined buttons and toggles with MUI colours until the account sets one', () => {
+    expect(lookVariables(defaultAppThemeTokens)['--look-control-outline']).toBe('initial')
+    const own = {
+      ...defaultAppThemeTokens,
+      dark: { ...defaultAppThemeTokens.dark, outline: '#123456' },
+    }
+    expect(lookVariables(own)['--look-control-outline']).toBe('var(--mui-palette-brand-outline)')
+
+    const theme = createAppTheme('light')
+    type Override = (props: object) => { borderColor?: string }
+    const overrides = theme.components ?? {}
+    const field = (overrides.MuiOutlinedInput?.styleOverrides?.notchedOutline as Override)({
+      theme,
+    })
+    // `initial` makes var() take the fallback: MUI's own rim of a field, button and toggle.
+    expect(field.borderColor).toBe(
+      `var(--look-control-outline, ${theme.alpha(theme.vars.palette.common.onBackground, 0.23)})`,
+    )
+    const outlined = overrides.MuiButton?.styleOverrides?.outlined as Override
+    expect(outlined({ ownerState: { color: 'primary' }, theme }).borderColor).toBe(
+      'var(--look-control-outline, var(--variant-outlinedBorder, currentColor))',
+    )
+    expect(outlined({ ownerState: { color: 'error' }, theme })).toEqual({})
+    const toggle = overrides.MuiToggleButton?.styleOverrides?.root as Override
+    expect(toggle({ theme }).borderColor).toBe(
+      `var(--look-control-outline, ${theme.vars.palette.divider})`,
+    )
+  })
+
+  it('gives the headings of pages the body font under Unbounded and the weight of the tokens', () => {
+    const today = lookVariables(defaultAppThemeTokens)
+    expect(today['--look-font-title']).toBe(today['--look-font-body'])
+    expect(today['--look-heading-weight']).toBe('600')
+
+    const own = lookVariables({
+      ...defaultAppThemeTokens,
+      fonts: { ...defaultAppThemeTokens.fonts, heading: 'lora' },
+      headingWeight: 700,
+    })
+    expect(own['--look-font-title']).toBe(own['--look-font-heading'])
+    expect(own['--look-heading-weight']).toBe('700')
+  })
+
+  it('strengthens hairline rims when the system asks for more contrast', () => {
+    const html = sheetOf(createAppTheme('light'))
+    expect(html).toContain(
+      '@media(prefers-contrast:more){:root{--look-card-border:var(--mui-palette-brand-outline);}}',
+    )
+    const bare = sheetOf(
+      createAppTheme('light', { tokens: { ...defaultAppThemeTokens, borders: 'none' } }),
+    )
+    expect(bare).not.toContain('prefers-contrast')
+  })
+
   it('leaves the code text in the browser monospace under the platform code font', () => {
     expect(lookVariables(defaultAppThemeTokens)['--look-font-mono']).toBe('initial')
     expect(

@@ -17,7 +17,7 @@ import { useCallback, useId, useState } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, headingType, radius } from '@/lib/look'
 
 import { ContextAddMenu } from './context-add-menu'
 import {
@@ -73,7 +73,7 @@ export function ProjectContext({ project }: { project: ProjectDetails }) {
           <Typography
             id={titleId}
             component="h2"
-            sx={{ flex: '1 1 auto', fontSize: '0.9375rem', fontWeight: 600 }}
+            sx={{ flex: '1 1 auto', fontSize: '0.9375rem', ...headingType }}
           >
             {contextText.title}
           </Typography>
@@ -124,7 +124,7 @@ export function ProjectContext({ project }: { project: ProjectDetails }) {
               p: 1,
               borderRadius: radius(10),
               '&:hover': { bgcolor: 'action.hover' },
-              '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+              '&.Mui-focusVisible': { ...focusRing },
             }}
           >
             {files.first.slice(0, CONTEXT_ROW_FILES).map((file) => (
@@ -268,7 +268,7 @@ export function ContextDialog({
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, p: { xs: 2.5, sm: 3 } }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
           <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
-            <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', fontWeight: 600 }}>
+            <Typography id={titleId} component="h2" sx={{ fontSize: '1.25rem', ...headingType }}>
               {contextText.title}
             </Typography>
             <Typography sx={{ mt: 1, color: 'text.secondary', fontSize: '0.875rem' }}>
@@ -303,7 +303,7 @@ export function ContextDialog({
           <Typography
             id={listId}
             component="h3"
-            sx={{ fontSize: '0.9375rem', fontWeight: 600, mb: 1 }}
+            sx={{ fontSize: '0.9375rem', ...headingType, mb: 1 }}
           >
             {contextText.list}
             {files.length > 0 ? (

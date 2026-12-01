@@ -16,7 +16,7 @@ import { formatMoscowDay } from '@/lib/moscow-date'
 import { nbsp } from '@/lib/nbsp'
 import { plural } from '@/lib/plural'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import type { BillingUsage } from './billing-types'
 import { canBuyPack } from './pack-dialog'
@@ -311,8 +311,7 @@ export function CreditRing({ placement }: { placement: 'sidebar' | 'toolbar' }) 
           bgcolor: open ? 'action.selected' : 'transparent',
           '&:hover': { bgcolor: 'action.hover' },
           '&.Mui-focusVisible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
+            ...focusRing,
             outlineOffset: 2,
           },
         }}
