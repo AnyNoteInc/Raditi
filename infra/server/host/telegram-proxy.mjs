@@ -23,6 +23,8 @@ const log = (message) => console.log(`telegram-proxy: ${message}`)
 
 let pool = []
 let refreshing = null
+// Dropped while a refresh runs: the refresh may have verified them a moment before
+const droppedWhileRefreshing = new Set()
 
 /** A CONNECT through `proxy` to Telegram; resolves the socket once it answered 200. */
 function tunnel(proxy, timeoutMs = 8000) {
@@ -89,10 +91,13 @@ async function refresh() {
   refreshing = (async () => {
     try {
       const response = await fetch(LIST, { signal: AbortSignal.timeout(20_000) })
-      const candidates = (await response.text())
+      const listed = (await response.text())
         .split(/\s+/)
         .filter((line) => /^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$/.test(line) && !pool.includes(line))
-      const good = [...pool]
+      // The proxies of the pool are checked again first: one that still answers CONNECT with 200
+      // but no longer reaches Telegram would otherwise stay in the pool for good (30.11.2026).
+      const candidates = [...pool, ...listed]
+      const good = []
       // A few at a time: the list is long and most of it is dead
       for (let index = 0; index < candidates.length && good.length < POOL_SIZE; index += 20) {
         const batch = candidates.slice(index, index + 20)
@@ -101,11 +106,12 @@ async function refresh() {
           if (result.status === 'fulfilled' && good.length < POOL_SIZE) good.push(batch[at])
         })
       }
-      pool = good
+      pool = good.filter((proxy) => !droppedWhileRefreshing.has(proxy))
       log(`pool of ${pool.length}`)
     } catch (error) {
       log(`refresh failed: ${error.message}`)
     } finally {
+      droppedWhileRefreshing.clear()
       refreshing = null
     }
   })()
@@ -130,18 +136,32 @@ server.on('connect', async (request, client, head) => {
       client.write('HTTP/1.1 200 Connection established\r\n\r\n')
       if (rest.length) client.write(rest)
       if (head.length) socket.write(head)
+      // A proxy that answered 200 but closes the tunnel before Telegram sent a byte did not reach
+      // Telegram (core sees `unexpected eof` or a timeout): it is dropped, the next CONNECT takes
+      // another one.
+      let received = rest.length
+      socket.on('data', (chunk) => {
+        received += chunk.length
+      })
+      socket.once('close', () => drop(proxy, received === 0))
       socket.pipe(client).pipe(socket)
       socket.on('error', () => client.destroy())
       client.on('close', () => socket.destroy())
       return
     } catch {
-      pool = pool.filter((each) => each !== proxy)
-      log(`dropped ${proxy}, ${pool.length} left`)
-      if (pool.length < 2) refresh()
+      drop(proxy, true)
     }
   }
   client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n')
 })
+
+function drop(proxy, failed) {
+  if (!failed || !pool.includes(proxy)) return
+  pool = pool.filter((each) => each !== proxy)
+  if (refreshing) droppedWhileRefreshing.add(proxy)
+  log(`dropped ${proxy}, ${pool.length} left`)
+  if (pool.length < 2) refresh()
+}
 
 await refresh()
 setInterval(refresh, REFRESH_MS).unref()
