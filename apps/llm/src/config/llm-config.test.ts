@@ -111,6 +111,8 @@ describe('subscription gateway configuration', () => {
     ['LLM_MAX_CALLS_PER_KEY', '0'],
     ['LLM_MAX_CALLS_PER_KEY', '100001'],
     ['LLM_MAX_CALLS_PER_KEY', 'many'],
+    ['LLM_PROVIDER_BUSY_RETRY_MS', '-1'],
+    ['LLM_PROVIDER_BUSY_RETRY_MS', '240001'],
     ['LLM_GATEWAY_LISTEN_HOST', 'localhost'],
     ['LLM_GATEWAY_CLIENTS', 'localhost/32'],
     ['LLM_GATEWAY_CLIENTS', '10.0.0.1/33'],
@@ -142,6 +144,15 @@ describe('subscription gateway configuration', () => {
         'production',
       ),
     ).toMatchObject({ maxCallsPerKey30s: 40, maxCallsPerKey: 300 })
+  })
+
+  it('tries a busy provider for two minutes unless told otherwise; 0 never (БМ8)', () => {
+    for (const env of [{ ...complete }, { ...complete, LLM_PROVIDER_BUSY_RETRY_MS: '' }])
+      expect(llmConfigFromEnv(env, 'production').providerBusyRetryMs).toBe(120_000)
+    expect(
+      llmConfigFromEnv({ ...complete, LLM_PROVIDER_BUSY_RETRY_MS: '0' }, 'production')
+        .providerBusyRetryMs,
+    ).toBe(0)
   })
 
   it('has no limit of the calls of one turn key when the variables are empty or absent (КР10)', () => {

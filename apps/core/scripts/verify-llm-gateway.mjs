@@ -177,6 +177,9 @@ try {
     LLM_EGRESS_CLIENT_CERT_FILE: join(stack.certificates.authority, 'clients/b13-llm.pem'),
     LLM_EGRESS_CLIENT_KEY_FILE: join(stack.certificates.authority, 'clients/b13-llm-key.pem'),
     LLM_UPSTREAM_CA_FILE: join(stack.certificates.authority, 'root.pem'),
+    // The stand checks how the CLI and the role read the provider's refusals as they are: the
+    // role's own tries of a busy provider (docs/plan/111, БМ8) are its unit tests' to check.
+    LLM_PROVIDER_BUSY_RETRY_MS: '0',
   }
   const control = async (path, body) => {
     const result = await fetch(`${stack.control}/${path}`, {
