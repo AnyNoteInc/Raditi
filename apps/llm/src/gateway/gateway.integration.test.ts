@@ -213,6 +213,9 @@ describe.skipIf(!enabled)(
           LLM_EGRESS_CLIENT_KEY_FILE: certificates.keyFile,
           LLM_UPSTREAM_CA_FILE: certificates.certFile,
           LLM_BACKEND_URL_ZAI_CODING: `https://localhost:${fakePort}`,
+          // The provider's refusals as they are: the role's own tries of a busy provider (БМ8)
+          // are checked by the unit tests of the gateway.
+          LLM_PROVIDER_BUSY_RETRY_MS: '0',
         },
         'test',
       )
@@ -234,6 +237,9 @@ describe.skipIf(!enabled)(
           LLM_GATEWAY_CLIENTS: '127.0.0.1/32',
           LLM_UPSTREAM_CA_FILE: certificates.certFile,
           LLM_BACKEND_URL_ZAI_CODING: `https://localhost:${fakePort}`,
+          // The provider's refusals as they are: the role's own tries of a busy provider (БМ8)
+          // are checked by the unit tests of the gateway.
+          LLM_PROVIDER_BUSY_RETRY_MS: '0',
         },
         'test',
       )

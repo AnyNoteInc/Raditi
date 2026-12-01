@@ -63,7 +63,29 @@ const limits = Object.freeze({
   // Retry-After of a platform-side failure: long enough for the CLI's few retries to outlast
   // a broken tunnel or a collector pass, and the upper bound of a short-lived refusal.
   platformRetryMs: 30_000,
+  // How long the gateway itself tries a call again while the provider answers 429 with a
+  // short-lived refusal (docs/plan/111, БМ8), and its first and longest pause. Two minutes plus
+  // a slow answer stay well inside the CLI's wait for a response and the 10 minutes of a request.
+  providerBusy: Object.freeze({ budgetMs: 120_000, pauseMs: 2_000, maxPauseMs: 20_000 }),
 })
+
+/**
+ * The pause before the gateway tries a refused call again, or null — the refusal goes to the
+ * CLI. Only a 429 the adapter read as short-lived (a throttle, an overload) is tried again: any
+ * other refusal is final or the pool's to handle. Pauses double from the first to the longest and
+ * never reach past the budget counted from the first try.
+ */
+export function providerBusyPause(
+  status: number,
+  signal: CallSignal,
+  retry: number,
+  elapsedMs: number,
+  policy: ProviderBusyPolicy = limits.providerBusy,
+): number | null {
+  if (status !== 429 || signal.kind !== 'transient') return null
+  const pause = Math.min(policy.pauseMs * 2 ** Math.min(retry, 10), policy.maxPauseMs)
+  return elapsedMs + pause <= policy.budgetMs ? pause : null
+}
 // Provider-neutral names only. The adapter of a route declares the client headers it reads or
 // forwards and the response headers that go back to the CLI, and owns the rules for their values.
 // Exported for the contract with sandbox-gw, which lets nothing else through (the contract test).
@@ -106,6 +128,15 @@ export interface LlmGatewayOptions {
   lifecycle?: GatewayLifecycle
   /** The metrics of the windows of the pool and of workspaces (plan 71), on this registry. */
   usageMetrics?: { register(registry: Registry): void }
+  /** How the gateway tries again a call the provider refused as busy; the role's limits by default. */
+  providerBusy?: ProviderBusyPolicy
+}
+
+/** The budget of tries of a busy provider, counted from the first, and its first and longest pause. */
+export interface ProviderBusyPolicy {
+  budgetMs: number
+  pauseMs: number
+  maxPauseMs: number
 }
 
 class Rejected extends Error {
@@ -892,34 +923,74 @@ export class LlmGateway {
       meter = selected.backend.usageMeter()
       providerMayCharge = true
       watchUpstream()
-      try {
-        upstream = await abortable(
-          this.options.egress.request(
-            {
-              url: target.url,
-              method: selected.route.method,
-              headers: target.headers,
-              body: normalized.body,
-            },
-            { signal: controller.signal },
-          ),
-          controller.signal,
+      // The provider's own short-lived refusal (a 429 of a throttle or an overload) is tried
+      // again here, with growing pauses, before the CLI hears of it: the CLI gives up after five
+      // refusals, while an overloaded model answers one try in several (docs/plan/111, БМ8).
+      const busySince = Date.now()
+      let refused: CallSignal | undefined
+      for (let retry = 0; ; retry += 1) {
+        try {
+          upstream = await abortable(
+            this.options.egress.request(
+              {
+                url: target.url,
+                method: selected.route.method,
+                headers: target.headers,
+                body: normalized.body,
+              },
+              { signal: controller.signal },
+            ),
+            controller.signal,
+          )
+        } catch (error) {
+          if (error instanceof EgressNotDelivered) providerMayCharge = false
+          throw error
+        }
+        upstreamProgress()
+        if (upstream.status < 400) break
+        refused = selected.backend.classify(
+          upstream.status,
+          upstream.headers,
+          await errorJson(upstream, controller.signal),
         )
-      } catch (error) {
-        if (error instanceof EgressNotDelivered) providerMayCharge = false
-        throw error
+        const pause = providerBusyPause(
+          upstream.status,
+          refused,
+          retry,
+          Date.now() - busySince,
+          this.options.providerBusy ?? {
+            ...limits.providerBusy,
+            budgetMs: this.options.config.providerBusyRetryMs,
+          },
+        )
+        if (pause === null) break
+        this.#logger.log(
+          JSON.stringify({
+            event: 'llm_provider_busy_retry',
+            backend: selected.backend.id,
+            model: key.modelSlug,
+            retry: retry + 1,
+            pauseMs: pause,
+            ...signalLine(refused),
+          }),
+        )
+        // An abort of the call (the client left, the role stops) ends the pause as it ends a read.
+        await delay(pause, undefined, { signal: controller.signal }).catch(() =>
+          controller.signal.throwIfAborted(),
+        )
       }
-      upstreamProgress()
       if (upstream.status < 200 || upstream.status >= 300) {
         // An HTTP error or redirect answers before any generation: no quota was spent.
         providerMayCharge = false
         if (upstream.status >= 300 && upstream.status < 400) throw new Error('Redirect refused')
         failed = true
-        signal = selected.backend.classify(
-          upstream.status,
-          upstream.headers,
-          await errorJson(upstream, controller.signal),
-        )
+        signal =
+          refused ??
+          selected.backend.classify(
+            upstream.status,
+            upstream.headers,
+            await errorJson(upstream, controller.signal),
+          )
         const refusal = refusalForSignal(signal)
         // The window ran out under this very call, before any byte of it: the account cools with
         // this call's end, and the CLI's next try in a second goes to the fallback (ВР25).

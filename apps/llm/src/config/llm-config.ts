@@ -92,6 +92,12 @@ export interface LlmConfig {
   maxCallsPerKey30s: number | null
   /** Calls one turn key may start at all; null — no limit, as above. */
   maxCallsPerKey: number | null
+  /**
+   * How long the gateway itself tries again a call the provider refused with a short-lived 429
+   * (docs/plan/111, БМ8), from the first try; 0 — never, the refusal goes to the CLI at once.
+   * Two minutes unless given; the stands give 0 to see the provider's refusal as it is.
+   */
+  providerBusyRetryMs: number
   egress: EgressConfig
 }
 
@@ -116,6 +122,7 @@ const schema = egressSchema.extend({
   // bound the requests they send to the provider.
   LLM_MAX_CALLS_PER_KEY_30S: envVar(z.coerce.number().int().min(1).max(1_000).optional()),
   LLM_MAX_CALLS_PER_KEY: envVar(z.coerce.number().int().min(1).max(100_000).optional()),
+  LLM_PROVIDER_BUSY_RETRY_MS: envVar(z.coerce.number().int().min(0).max(240_000).default(120_000)),
 })
 const invalid = (problems: readonly string[]) =>
   new Error(`[llm] invalid configuration: ${[...new Set(problems)].join('; ')}`)
@@ -213,6 +220,7 @@ export function llmConfigFromEnv(
     maxRequestsPerKey: own.LLM_MAX_REQUESTS_PER_KEY,
     maxCallsPerKey30s: own.LLM_MAX_CALLS_PER_KEY_30S ?? null,
     maxCallsPerKey: own.LLM_MAX_CALLS_PER_KEY ?? null,
+    providerBusyRetryMs: own.LLM_PROVIDER_BUSY_RETRY_MS,
     egress,
   }
 }

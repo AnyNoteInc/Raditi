@@ -17,7 +17,12 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { GatewayCall, GatewayKey, GatewayStore } from '../accounting/gateway-types.ts'
 import type { LlmConfig } from '../config/llm-config.ts'
 import { EgressNotDelivered, type StreamingEgress } from '../egress/egress.ts'
-import { createLlmGateway, type LlmGateway, type LlmGatewayOptions } from './server.ts'
+import {
+  createLlmGateway,
+  providerBusyPause,
+  type LlmGateway,
+  type LlmGatewayOptions,
+} from './server.ts'
 
 const turnKey = `sk-rdt-${Buffer.alloc(32, 7).toString('base64url')}`
 const key: GatewayKey = {
@@ -188,11 +193,16 @@ afterEach(async () => {
   expect(unstorable.splice(0)).toEqual([])
 })
 
+const fastBusy = { budgetMs: 40, pauseMs: 5, maxPauseMs: 10 }
+
 async function setup(
   handler: (req: IncomingMessage, res: ServerResponse) => void,
   patch: Partial<LlmConfig> = {},
   runtime: Partial<
-    Pick<LlmGatewayOptions, 'ready' | 'health' | 'metricsToken' | 'lifecycle' | 'backends'>
+    Pick<
+      LlmGatewayOptions,
+      'ready' | 'health' | 'metricsToken' | 'lifecycle' | 'backends' | 'providerBusy'
+    >
   > = {},
   wire: Wire = defaultWire,
 ) {
@@ -264,6 +274,7 @@ async function setup(
     maxRequestsPerKey: 2,
     maxCallsPerKey30s: 20,
     maxCallsPerKey: 600,
+    providerBusyRetryMs: 120_000,
     egress: { proxyUrl: null, upstreamCaFile: null, backendOrigins: new Map() },
     ...patch,
   }
@@ -274,6 +285,8 @@ async function setup(
     credentials,
     egress,
     logger,
+    // Tries of a busy provider in milliseconds, not minutes: the same steps, fast.
+    providerBusy: fastBusy,
     ...runtime,
   })
   await gateway.listen()
@@ -639,8 +652,11 @@ describe.each(wires)('subscription HTTP gateway on the $name adapter', (wire) =>
       }))
       await call(gateway)
       await vi.waitFor(() => expect(store.finish).toHaveBeenCalledOnce())
-      // A refusal is the provider's answer: the role never repeats the request by itself.
-      expect(egress.request).toHaveBeenCalledOnce()
+      // A refusal is the provider's answer: the role repeats only a 429 it reads as short-lived
+      // (a busy provider, БМ8), within its budget, and records one call for all the tries.
+      if (status === 429 && code === '1302')
+        expect(vi.mocked(egress.request).mock.calls.length).toBeGreaterThan(1)
+      else expect(egress.request).toHaveBeenCalledOnce()
       expect(store.finish).toHaveBeenCalledWith(
         'synthetic-call',
         expect.objectContaining({
@@ -1292,6 +1308,51 @@ describe.each(wires)('subscription HTTP gateway on the $name adapter', (wire) =>
         usage: { input: 0, cacheRead: 0, cacheWrite: 0, output: 0, reasoning: 0 },
       }),
     )
+  })
+
+  it('tries a busy provider again by itself and answers the CLI with the first answer that goes', async () => {
+    let tries = 0
+    const { gateway, store, egress, logger } = await setup((req, res) => {
+      req.resume()
+      tries += 1
+      if (tries <= 2) {
+        res.writeHead(429, { 'content-type': 'application/json' })
+        res.end(JSON.stringify({ error: { code: '1305', message: 'private account' } }))
+        return
+      }
+      res.writeHead(200, { 'content-type': 'text/event-stream' })
+      res.end(wire.delta + wire.completed())
+    })
+    const result = await call(gateway)
+    expect(result.status).toBe(200)
+    expect(egress.request).toHaveBeenCalledTimes(3)
+    expect(store.refuse).not.toHaveBeenCalled()
+    await vi.waitFor(() => expect(store.finish).toHaveBeenCalledOnce())
+    expect(store.finish.mock.calls[0]![1]).toMatchObject({
+      state: 'completed',
+      upstreamStatus: 200,
+    })
+    const retries = logger.log.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.includes('llm_provider_busy_retry'))
+    expect(retries).toHaveLength(2)
+    expect(retries[0]).toContain('"code":"zai_1305"')
+    expect(retries.join('')).not.toContain('private account')
+  })
+
+  it('reads the pause of a busy provider: only a short-lived 429, doubling, within the budget', () => {
+    const busy = { kind: 'transient', retryAfterMs: 30_000, code: 'zai_1305' } as const
+    const policy = { budgetMs: 120_000, pauseMs: 2_000, maxPauseMs: 20_000 }
+    expect(
+      [0, 1, 2, 3, 4, 5].map((retry) => providerBusyPause(429, busy, retry, 0, policy)),
+    ).toEqual([2_000, 4_000, 8_000, 16_000, 20_000, 20_000])
+    expect(providerBusyPause(429, busy, 5, 100_000, policy)).toBe(20_000)
+    expect(providerBusyPause(429, busy, 5, 100_001, policy)).toBeNull()
+    expect(providerBusyPause(503, busy, 0, 0, policy)).toBeNull()
+    expect(
+      providerBusyPause(429, { kind: 'window_exhausted', until: null }, 0, 0, policy),
+    ).toBeNull()
+    expect(providerBusyPause(429, { kind: 'unconfirmed_block' }, 0, 0, policy)).toBeNull()
   })
 
   it('replaces provider HTTP errors with local refusals without disclosing account details', async () => {
