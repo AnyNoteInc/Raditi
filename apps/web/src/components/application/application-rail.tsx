@@ -5,7 +5,6 @@ import { BrandMark } from '@repo/ui/components'
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
-import { BackdropPauseButton } from '@/components/appearance/backdrop/backdrop-pause-button'
 import { CreditRing } from '@/components/billing/credit-ring'
 import { radius } from '@/lib/look'
 
@@ -180,8 +179,6 @@ export function ApplicationRail({
           gap: 0.75,
         }}
       >
-        {/* The pause of a moving background, over the credits (plan 109, §B.5). */}
-        <BackdropPauseButton />
         <CreditRing placement="sidebar" />
         <UserMenu user={user} placement="sidebar" />
       </Box>

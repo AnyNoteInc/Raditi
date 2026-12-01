@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import type {
   BackdropTokens,
   CabinetBackdropLayerProps,
@@ -12,7 +12,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useBackdropMotion as useBackdropControl } from '@/components/appearance/backdrop-motion'
 import { CabinetShell } from '@/components/application/cabinet-shell'
 
-import { backdropPauseText } from './backdrop-pause-button'
 import { BACKDROP_DEVICE_KEY, resetDeviceMotionForTests } from './device-motion'
 
 const mocks = vi.hoisted(() => ({
@@ -133,8 +132,6 @@ describe('a background in the content card (plan 109, §J, Оф32)', () => {
     expect(mocks.layer?.backdrop).toBe(pattern)
     expect(mocks.layer?.scheme).toBe('dark')
     expect(mocks.layer?.pauses).toEqual([])
-    // A still background has nothing to pause.
-    expect(screen.queryByRole('button', { name: backdropPauseText.pause })).toBeNull()
   })
 
   it('passes the device record to the engine and stores the governor giving up', () => {
@@ -153,51 +150,32 @@ describe('a background in the content card (plan 109, §J, Оф32)', () => {
   })
 })
 
-describe('the pause of a moving background (plan 109, §B.5, WCAG 2.2.2)', () => {
-  it('stops and starts the motion and keeps the choice on the device', () => {
+describe('the pause of a moving background (plan 109, §B.5, §J Оф36, WCAG 2.2.2)', () => {
+  it('stands on no rail: «Оформление» and `/themes` stop and start it, the device keeps it', () => {
     mocks.tokens = withBackdrop(motion)
     showShell()
     report({ kind: 'running' })
-    const stop = screen.getByRole('button', { name: backdropPauseText.pause })
-    expect(stop).toHaveAttribute('aria-pressed', 'false')
-    expect(stop.closest('[data-appearance-locked]')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'Остановить движение фона' })).toBeNull()
+    expect(seen.control).toMatchObject({ running: true, paused: false })
 
-    fireEvent.click(stop)
+    act(() => seen.control!.setPaused(true))
     expect(mocks.layer?.pauses).toEqual(['user'])
-    report({ kind: 'paused', reasons: ['user'] })
-    const start = screen.getByRole('button', { name: backdropPauseText.pause })
-    expect(start).toHaveAttribute('aria-pressed', 'true')
-    expect(start).toHaveAttribute('title', backdropPauseText.play)
     expect(JSON.parse(window.localStorage.getItem(BACKDROP_DEVICE_KEY)!).paused).toBe(true)
-
-    fireEvent.click(start)
+    act(() => seen.control!.setPaused(false))
     expect(mocks.layer?.pauses).toEqual([])
+    report({ kind: 'paused', reasons: ['reduced-motion'] })
+    expect(seen.control?.running).toBe(false)
   })
 
   it('is not offered while something else than the viewer holds the motion', () => {
     mocks.tokens = withBackdrop(motion)
     showShell()
     report({ kind: 'paused', reasons: ['touch-default'] })
-    expect(screen.queryByRole('button', { name: backdropPauseText.pause })).toBeNull()
-    report({ kind: 'static-fallback', cause: 'governor' })
-    expect(screen.queryByRole('button', { name: backdropPauseText.pause })).toBeNull()
-    report({ kind: 'poster', reasons: [] })
-    expect(screen.getByRole('button', { name: backdropPauseText.pause })).toBeTruthy()
-  })
-
-  it('gives «Оформление» and `/themes` the same pause', () => {
-    mocks.tokens = withBackdrop(motion)
-    showShell()
-    report({ kind: 'running' })
-    expect(seen.control).toMatchObject({ running: true, paused: false })
-    act(() => seen.control!.setPaused(true))
-    expect(mocks.layer?.pauses).toEqual(['user'])
-    expect(screen.getByRole('button', { name: backdropPauseText.pause })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    report({ kind: 'paused', reasons: ['reduced-motion'] })
     expect(seen.control?.running).toBe(false)
+    report({ kind: 'static-fallback', cause: 'governor' })
+    expect(seen.control?.running).toBe(false)
+    report({ kind: 'poster', reasons: [] })
+    expect(seen.control?.running).toBe(true)
   })
 })
 
@@ -227,7 +205,6 @@ describe('the gradient drift on a touch screen (plan 109, §B.3, Оф12)', () =>
     mocks.tokens = withBackdrop(drift)
     showShell()
     expect(mocks.layer?.pauses).toEqual(['touch-default'])
-    expect(screen.queryByRole('button', { name: backdropPauseText.pause })).toBeNull()
     spy.mockRestore()
   })
 
@@ -240,7 +217,6 @@ describe('the gradient drift on a touch screen (plan 109, §B.3, Оф12)', () =>
     mocks.tokens = withBackdrop(drift)
     showShell()
     expect(mocks.layer?.pauses).toEqual([])
-    expect(screen.getByRole('button', { name: backdropPauseText.pause })).toBeTruthy()
     spy.mockRestore()
   })
 })

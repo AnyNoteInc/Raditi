@@ -103,7 +103,7 @@ describe('editing the background (docs/plan/109, §B.1, §B.2)', () => {
     })
   })
 
-  it('offers the eight ready backgrounds, each valid', () => {
+  it('offers the six ready backgrounds, each valid', () => {
     expect(galleryBackgrounds.map((item) => item.name)).toEqual([
       'Сияние',
       'Волны',
@@ -111,8 +111,6 @@ describe('editing the background (docs/plan/109, §B.1, §B.2)', () => {
       'Снегопад',
       'Мягкий градиент',
       'Пятна без движения',
-      'Сетка',
-      'Точки',
     ])
     for (const item of galleryBackgrounds)
       expect(appearanceSpecSchema.safeParse({ v: 1, background: item.background }).success).toBe(
@@ -122,28 +120,25 @@ describe('editing the background (docs/plan/109, §B.1, §B.2)', () => {
     expect(galleryBackgroundOf({ v: 1 })).toBeNull()
   })
 
-  it('starts the tiles with «По умолчанию», and «Без фона» where the ready look has a background', () => {
-    expect(
-      backgroundTilesOf({ v: 1 })
-        .map((tile) => tile.name)
-        .slice(0, 2),
-    ).toEqual(['По умолчанию', 'Сияние'])
+  it('starts the tiles with «По умолчанию», the plain ground over any ready look (§J, Оф35)', () => {
+    const tiles = backgroundTilesOf()
+    expect(tiles.map((tile) => tile.name)).toEqual([
+      'По умолчанию',
+      ...galleryBackgrounds.map((item) => item.name),
+    ])
+    const [standard, aurora] = tiles
+    // «Радити»: no background at all is «По умолчанию».
+    expect(backgroundTileOf({ v: 1 })).toBe('default')
+    // «Море» has a gradient of its own: it is no tile, and «По умолчанию» is a plain ground over it.
     const sea: AppearanceSpec = { v: 1, preset: 'sea' }
-    expect(
-      backgroundTilesOf(sea)
-        .map((tile) => tile.name)
-        .slice(0, 3),
-    ).toEqual(['По умолчанию', 'Без фона', 'Сияние'])
-    expect(backgroundTileOf(sea)).toBe('default')
-    const [standard, none, aurora] = backgroundTilesOf(sea)
-    // «Без фона» keeps a plain ground over the sea's gradient; «По умолчанию» gives it back.
-    const plain = withBackgroundTile(sea, none!)
+    expect(backgroundTileOf(sea)).toBeNull()
+    const plain = withBackgroundTile(sea, standard!)
     expect(plain.background).toEqual({ kind: 'solid' })
-    expect(backgroundTileOf(plain)).toBe('none')
+    expect(backgroundTileOf(plain)).toBe('default')
     const living = withBackgroundTile(plain, aurora!)
     expect(backgroundTileOf(living)).toBe('aurora')
-    expect(withBackgroundTile(living, standard!)).toEqual(sea)
-    // Over «Радити» «По умолчанию» is the plain ground itself.
+    expect(withBackgroundTile(living, standard!).background).toEqual({ kind: 'solid' })
+    // Over «Радити» it keeps no background in the spec at all.
     expect(
       withBackgroundTile({ v: 1, background: { kind: 'pattern', pattern: 'grid' } }, standard!),
     ).toEqual({ v: 1 })

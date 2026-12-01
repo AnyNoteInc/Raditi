@@ -199,7 +199,7 @@ export function BackgroundSection({
   )
   const gallery = useMemo(
     () =>
-      backgroundTilesOf(spec).map((item) => ({
+      backgroundTilesOf().map((item) => ({
         ...item,
         backdrop:
           appearanceTokensOf(withBackgroundTile(spec, item), userId, imageMap)?.backdrop ?? null,
