@@ -8,7 +8,7 @@ import {
   type Prisma,
   type PrismaClient,
 } from '@repo/db'
-import { FEED_REQUEST_TEXT_LIMIT } from '@repo/domain'
+import { FEED_REQUEST_TEXT_LIMIT, freeChatModel } from '@repo/domain'
 import {
   artifactCommentDispatchLimits,
   artifactNotFound,
@@ -48,7 +48,9 @@ type Tx = Prisma.TransactionClient
 const ownBillableChats = (userId: string) => ({
   ...accessibleTasks(userId),
   createdById: userId,
-  billable: true,
+  // A paid chat, or a free one on the free model (docs/plan/111-free-model.md): never a task
+  // that is not billable for another reason.
+  OR: [{ billable: true }, { chatModel: freeChatModel }],
   // Notes go to a chat of the agent, never to «Быстрые правки» (docs/plan/98-quick-edits.md).
   kind: 'chat' as const,
 })
@@ -130,7 +132,7 @@ export async function commentDispatchChats(db: PrismaClient, userId: string, art
   )
 }
 
-/** Not just a chat they can open: it must be theirs and billable. */
+/** Not just a chat they can open: it must be theirs, and paid or on the free model. */
 async function authorizeChat(db: Tx, userId: string, taskId: string) {
   const task = await db.task.findFirst({
     where: { ...ownBillableChats(userId), id: taskId },

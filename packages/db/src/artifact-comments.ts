@@ -1,4 +1,4 @@
-import { readFeedRow, secretInContent } from '@repo/domain'
+import { freeChatModel, readFeedRow, secretInContent } from '@repo/domain'
 import {
   artifactCommentDispatchLimits,
   artifactCommentDispatchTooLarge,
@@ -157,7 +157,7 @@ export async function readArtifactComments(db: Db, input: Owner) {
 }
 
 /**
- * The user's own billable chat. The owner's is of the artifact's workspace (88.18в); a recipient's
+ * The user's own chat, paid or on the free model. The owner's is of the artifact's workspace (88.18в); a recipient's
  * is of their own, one that may take the data of the artifact's (Ар38, 88.17а).
  */
 async function requireOwnChat(
@@ -169,7 +169,9 @@ async function requireOwnChat(
       id: input.taskId,
       ...accessibleTasks(input.userId),
       createdById: input.userId,
-      billable: true,
+      kind: 'chat',
+      // A paid chat, or a free one on the free model (docs/plan/111-free-model.md).
+      OR: [{ billable: true }, { chatModel: freeChatModel }],
     },
     select: { workspaceId: true },
   })

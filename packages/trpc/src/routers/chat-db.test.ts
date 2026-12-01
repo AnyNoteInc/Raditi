@@ -18,6 +18,7 @@ import {
 import {
   feedLimits,
   feedRowText,
+  freeModelRequestsPerDay,
   legalDocuments,
   type KvMetadata,
   type KvWriteOptions,
@@ -1175,7 +1176,10 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
 
     it('lists the models that could run now and the levels of each (task.models)', async () => {
       const choices = await db.$transaction(async (tx) => {
-        const read = () => readChatModelChoices(tx, new Date())
+        const read = async () =>
+          (
+            await readChatModelChoices(tx, { userId: randomUUID(), appEnv: 'test' }, new Date())
+          ).map(({ model, efforts }) => ({ model, efforts }))
         const none = await read()
         const priced = await underPricedModel(tx, 'standard', () =>
           underPricedModel(tx, 'heavy', read, { chatModel: 'glm-5.3-flashx' }),
@@ -1227,6 +1231,122 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       expect(await flashx.task.setModel({ taskId, model: 'glm-5.3' })).toEqual({ model: 'glm-5.3' })
       expect((await stored()).chatModel).toBeNull()
       expect((await callerOf(owner).task.feed({ taskId })).task.model).toBe('glm-5.3')
+    })
+  })
+
+  describe('the free model (docs/plan/111-free-model.md)', () => {
+    const freeClient = () => underRateAndModel(db, 'glm-4.7-flash')
+    /** An owner who spent the gift of the registration: no tariff, no credits. */
+    async function ownerWithoutCredits() {
+      const made = await chatOwner()
+      await db.billingAccount.updateMany({
+        where: { workspaceId: made.workspaceId, unit: 'credit_gift' },
+        data: { balance: 0 },
+      })
+      return made
+    }
+
+    it('starts a free chat without credits: not billable, no reserve; a paid model is refused', async () => {
+      const { owner } = await ownerWithoutCredits()
+      const caller = callerOf(owner, { client: freeClient() })
+      await expect(
+        caller.task.create({ taskId: chatId(), text: 'Сделайте страницу', model: 'glm-5.3' }),
+      ).rejects.toMatchObject({ cause: { code: 'BILLING_TASK_NEEDS_SUBSCRIPTION' } })
+      const taskId = chatId()
+      await caller.task.create({ taskId, text: 'Сделайте страницу', model: 'glm-4.7-flash' })
+      const row = await db.task.findUniqueOrThrow({ where: { id: taskId } })
+      expect({ billable: row.billable, chatModel: row.chatModel }).toEqual({
+        billable: false,
+        chatModel: 'glm-4.7-flash',
+      })
+      expect(await activeHolds(taskId)).toEqual([])
+      // The menu offers the free model and says the paid ones wait for credits.
+      // Under the credit rate: without one the rule answers «no rate» before «no credits».
+      const choices = await db.$transaction((tx) =>
+        underPrivateCreditRate(tx, () =>
+          readChatModelChoices(tx, { userId: owner.id, appEnv: 'test' }, new Date()),
+        ),
+      )
+      expect(
+        choices.map(({ model, free, needsCredits }) => ({ model, free, needsCredits })),
+      ).toEqual([
+        { model: 'glm-5.3', free: false, needsCredits: true },
+        { model: 'glm-5.3-flashx', free: false, needsCredits: true },
+        { model: 'glm-5.3-flash', free: false, needsCredits: true },
+        { model: 'glm-4.7-flash', free: true, needsCredits: false },
+      ])
+    })
+
+    it('is free with credits too, and a chat without a chosen model takes it only without them', async () => {
+      const withGift = await chatOwner()
+      const gifted = callerOf(withGift.owner, { client: freeClient() })
+      const freeId = chatId()
+      await gifted.task.create({ taskId: freeId, text: 'Черновик письма', model: 'glm-4.7-flash' })
+      expect((await db.task.findUniqueOrThrow({ where: { id: freeId } })).billable).toBe(false)
+      // No model chosen (Telegram, a scheduled task): the default model while there are credits.
+      const { taskId: paidId } = await newDialog(gifted)
+      const paid = await db.task.findUniqueOrThrow({ where: { id: paidId } })
+      expect({ billable: paid.billable, chatModel: paid.chatModel }).toEqual({
+        billable: true,
+        chatModel: null,
+      })
+      // Without credits the same chat goes on the free model instead of a refusal (БМ3).
+      const { owner } = await ownerWithoutCredits()
+      const { taskId } = await newDialog(callerOf(owner, { client: freeClient() }))
+      const row = await db.task.findUniqueOrThrow({ where: { id: taskId } })
+      expect({ billable: row.billable, chatModel: row.chatModel }).toEqual({
+        billable: false,
+        chatModel: 'glm-4.7-flash',
+      })
+    })
+
+    it('keeps a chat to the free model or to the paid ones (БМ4)', async () => {
+      const { owner } = await chatOwner()
+      const caller = callerOf(owner, { client: freeClient() })
+      const freeId = chatId()
+      await caller.task.create({ taskId: freeId, text: 'Черновик', model: 'glm-4.7-flash' })
+      const { taskId: paidId } = await newDialog(caller)
+      await db.task.updateMany({
+        where: { id: { in: [freeId, paidId] } },
+        data: { status: 'awaiting_user' },
+      })
+      await expect(
+        caller.task.setModel({ taskId: freeId, model: 'glm-5.3' }),
+      ).rejects.toMatchObject({ cause: { code: 'CHAT_MODEL_LOCKED' } })
+      await expect(
+        caller.task.setModel({ taskId: paidId, model: 'glm-4.7-flash' }),
+      ).rejects.toMatchObject({ cause: { code: 'CHAT_MODEL_LOCKED' } })
+      // The level of a free chat still changes.
+      expect(await caller.task.setEffort({ taskId: freeId, effort: 'high' })).toEqual({
+        effort: 'high',
+      })
+    })
+
+    it('bounds the free requests of a Moscow day, counted when they are written (БМ5)', async () => {
+      const { owner } = await ownerWithoutCredits()
+      const caller = callerOf(owner, { client: freeClient() })
+      const taskId = chatId()
+      await caller.task.create({ taskId, text: 'Черновик', model: 'glm-4.7-flash' })
+      // The first words count already, before core starts a turn: the rest of the day's limit.
+      await db.taskEvent.createMany({
+        data: Array.from({ length: freeModelRequestsPerDay - 1 }, () => ({
+          taskId,
+          type: 'feed.request',
+          payload: { v: 1, kind: 'answer', authorId: owner.id, requestId: randomUUID() },
+          clientVisible: true,
+        })),
+      })
+      await expect(
+        caller.task.create({ taskId: chatId(), text: 'Ещё', model: 'glm-4.7-flash' }),
+      ).rejects.toMatchObject({ cause: { code: 'FREE_MODEL_DAILY_LIMIT' } })
+      await asked(taskId, {
+        kind: 'agent',
+        intro: 'Нужно уточнить.',
+        questions: [{ text: 'Какой цвет?', options: [] }],
+      })
+      await expect(
+        caller.task.message({ taskId, requestId: randomUUID(), text: 'Дальше' }),
+      ).rejects.toMatchObject({ cause: { code: 'FREE_MODEL_DAILY_LIMIT' } })
     })
   })
 

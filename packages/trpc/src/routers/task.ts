@@ -423,9 +423,27 @@ export const taskRouter = router({
    */
   models: consentedProcedure
     .output(
-      z.array(z.strictObject({ model: chatModelSchema, efforts: z.array(reasoningEffortSchema) })),
+      z.array(
+        z.strictObject({
+          model: chatModelSchema,
+          efforts: z.array(reasoningEffortSchema),
+          // docs/plan/111-free-model.md: the free model, and a paid one that waits for credits.
+          free: z.boolean(),
+          needsCredits: z.boolean(),
+        }),
+      ),
     )
-    .query(({ ctx }) => readChatModelChoices(ctx.prisma, new Date())),
+    .query(({ ctx }) =>
+      readChatModelChoices(
+        ctx.prisma,
+        {
+          userId: ctx.user.id,
+          appEnv:
+            ctx.chat?.appEnv ?? ctx.billing?.appEnv ?? appEnvSchema.parse(process.env.APP_ENV),
+        },
+        new Date(),
+      ),
+    ),
 
   /** The model of a dialog that goes on: from its next turn (docs/plan/108-chat-models.md). */
   setModel: consentedProcedure

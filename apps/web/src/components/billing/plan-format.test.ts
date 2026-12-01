@@ -395,7 +395,8 @@ describe('the gift of the registration', () => {
   })
 
   it('says that the gift is used up and sends the customer to a tariff', () => {
-    const text = 'Подарочные кредиты закончились. Чтобы ставить новые задачи, выберите тариф.'
+    const text =
+      'Подарочные кредиты закончились. Чтобы работать с любой моделью, выберите тариф. Без тарифа доступна бесплатная модель.'
     expect(lead(gift(0))).toBe(text)
     expect(lead(gift(0), { hadTariff: true })).toBe(text)
   })
@@ -586,7 +587,8 @@ describe('the gift of the registration', () => {
       }),
     ]
     for (const text of texts) {
-      expect(text).not.toMatch(/[A-Za-z]|НДС|чек|₽|руб|бесплатн/i)
+      // «Бесплатная модель» is the one free thing the texts name (docs/plan/111-free-model.md).
+      expect(text).not.toMatch(/[A-Za-z]|НДС|чек|₽|руб|бесплатн(?!ая модель)/i)
       expect(text).not.toMatch(/(?:^|[^а-яё])(?:ты|тебя|тебе|твой|твоя|твоё|твои)(?:[^а-яё]|$)/i)
       expect(text).toMatch(/[.!?]$/)
       // «Оплата за действие» is not sold and not named.

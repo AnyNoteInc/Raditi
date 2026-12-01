@@ -12,6 +12,7 @@ import {
   upsertBrowserCheckpoint,
   type PrismaClient,
 } from '@repo/db'
+import { freeChatModel, freeModelRequestsPerDay } from '@repo/domain'
 import type { BrowserVerifiedObject, TurnResult } from '@repo/domain'
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -1268,6 +1269,35 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
       const drain = new QueueDrain({ db, logger: { log: vi.fn(), warn: vi.fn() }, now: () => NOW })
       expect(await drain.run({ taskId: task.taskId, attempt: 1, turnNo: 1 })).toBe('moved')
       expect(await status(task.taskId)).toBe('queued')
+    })
+
+    it('keeps the words of a free chat queued once its requests of the day are spent (docs/plan/111, БМ5)', async () => {
+      const task = await dialog()
+      await db.task.update({
+        where: { id: task.taskId },
+        data: { billable: false, chatModel: freeChatModel },
+      })
+      // A free chat holds no reserve: the one the fixture placed is not there.
+      await db.creditHold.deleteMany({ where: { taskId: task.taskId } })
+      await queue(task, 'И поменяйте адрес')
+      // The requests of the Moscow day of NOW, written before the pass ended: the limit is reached.
+      await db.taskEvent.createMany({
+        data: Array.from({ length: freeModelRequestsPerDay }, () => ({
+          taskId: task.taskId,
+          type: 'feed.request',
+          payload: { v: 1, kind: 'answer', authorId: task.userId, requestId: randomUUID() },
+          clientVisible: true,
+          createdAt: NOW,
+        })),
+      })
+      expect(await settlement().settle(ref(task), completed({ change_type: 'none' }))).toBe('moved')
+      expect(await drains(task.taskId)).toHaveLength(1)
+      const warn = vi.fn()
+      const drain = new QueueDrain({ db, logger: { log: vi.fn(), warn }, now: () => NOW })
+      expect(await drain.run({ taskId: task.taskId, attempt: 1, turnNo: 1 })).toBe('refused')
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('FREE_MODEL_DAILY_LIMIT'))
+      expect(await status(task.taskId)).toBe('awaiting_user')
+      expect(await db.taskQueuedMessage.count({ where: { taskId: task.taskId } })).toBe(1)
     })
 
     it('still lets «Остановить» end the chat, the queue with it', async () => {

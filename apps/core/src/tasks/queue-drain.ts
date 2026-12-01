@@ -1,8 +1,9 @@
 import { Logger } from '@nestjs/common'
-import { extendTaskHolds, placeCreditHold } from '@repo/billing'
+import { extendTaskHolds, placeCreditHold, requireFreeModelRequest } from '@repo/billing'
 import type { Prisma } from '@repo/db'
 import { enqueueAgentTurn, insertFeedEvent, type PrismaClient } from '@repo/db'
 import {
+  freeChatModel,
   isDomainError,
   readFeedRow,
   taskHoldExpiry,
@@ -41,6 +42,7 @@ interface LockedTask {
   attempt: number
   workspaceId: string
   billable: boolean
+  chatModel: string | null
 }
 
 export class QueueDrain {
@@ -62,8 +64,12 @@ export class QueueDrain {
       this.#logger.log(`queue_drain task=${job.taskId} answer=${answer}`)
       return answer
     } catch (error) {
-      // The account gives no reserve now: the words stay queued, the client sends them by hand.
-      if (isDomainError(error) && error.code.startsWith('BILLING_')) {
+      // The account gives no reserve now, or the free requests of the day are spent
+      // (docs/plan/111-free-model.md, БМ5): the words stay queued, the client sends them by hand.
+      if (
+        isDomainError(error) &&
+        (error.code.startsWith('BILLING_') || error.code === 'FREE_MODEL_DAILY_LIMIT')
+      ) {
         this.#logger.warn(`queue_drain_refused task=${job.taskId} code=${error.code}`)
         return 'refused'
       }
@@ -73,7 +79,8 @@ export class QueueDrain {
 
   async #drain(tx: Tx, taskId: string, now: Date): Promise<DrainAnswer> {
     const locked = await tx.$queryRaw<LockedTask[]>`
-      SELECT status::text AS status, attempt, workspace_id AS "workspaceId", billable
+      SELECT status::text AS status, attempt, workspace_id AS "workspaceId", billable,
+        chat_model AS "chatModel"
       FROM tasks WHERE id = ${taskId}::uuid AND deleted_at IS NULL AND kind = 'chat' FOR UPDATE`
     const task = locked[0]
     if (!task || (task.status !== 'awaiting_user' && task.status !== 'awaiting_approval'))
@@ -145,9 +152,19 @@ export async function letsTheQueueGo(tx: Pick<Tx, 'taskEvent'>, taskId: string):
  */
 async function nextAttempt(
   tx: Tx,
-  task: { id: string; attempt: number; workspaceId: string; billable: boolean },
+  task: {
+    id: string
+    attempt: number
+    workspaceId: string
+    billable: boolean
+    chatModel: string | null
+  },
   now: Date,
 ): Promise<number> {
+  // A free chat: its requests of the day are bounded (docs/plan/111-free-model.md, БМ5). It
+  // holds no reserve, so it is asked first.
+  if (!task.billable && task.chatModel === freeChatModel)
+    await requireFreeModelRequest(tx, { workspaceId: task.workspaceId, now })
   const active = await tx.creditHold.count({ where: { taskId: task.id, status: 'active' } })
   if (active > 0) {
     await extendTaskHolds(tx, { taskId: task.id, expiresAt: taskHoldExpiry(now, 'waiting') })

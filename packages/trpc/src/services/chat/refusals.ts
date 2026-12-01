@@ -25,6 +25,13 @@ export type TaskNotAcceptedReason =
 export const taskNotAccepted = (reason: TaskNotAcceptedReason) =>
   new DomainError('TASK_NOT_ACCEPTED', `A dialog is not accepted: ${reason}`, 409, { reason })
 
+/**
+ * A free chat keeps the free model, and a paid one does not turn to it
+ * (docs/plan/111-free-model.md, БМ4): `tasks.billable` is set when the chat is made.
+ */
+export const chatModelLocked = () =>
+  new DomainError('CHAT_MODEL_LOCKED', 'A chat does not change between free and paid models', 409)
+
 /** A chat without a project leases by its own id: only a UUID of version 7 (К14). */
 export const taskIdInvalid = () =>
   new DomainError('TASK_ID_INVALID', 'A chat without a project takes a UUID of version 7', 400)

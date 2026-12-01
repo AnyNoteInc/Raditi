@@ -70,7 +70,9 @@ export function refusalReasonOf(error: unknown): ScheduledRunReason | 'retry' {
       return 'credits_held'
     case 'BILLING_WINDOW_LIMIT_REACHED':
       return 'weekly_limit'
+    // The free turns of the day are spent too (docs/plan/111-free-model.md, БМ5).
     case 'BILLING_DAILY_LIMIT_REACHED':
+    case 'FREE_MODEL_DAILY_LIMIT':
       return 'daily_limit'
     case 'BILLING_CREDIT_RATE_MISSING':
       return 'platform'

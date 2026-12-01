@@ -1,10 +1,13 @@
-import { modelClassPriced } from '@repo/billing'
-import type { PrismaClient } from '@repo/db'
+import { modelClassPriced, newTaskCheck } from '@repo/billing'
+import { findPersonalWorkspace, type Prisma } from '@repo/db'
 import {
   chatModels,
+  isFreeChatModel,
   llmBackendIds,
   modelClassOfEffort,
   reasoningEfforts,
+  refusedForCredits,
+  type AppEnv,
   type ChatModel,
   type ReasoningEffort,
 } from '@repo/domain'
@@ -13,6 +16,13 @@ import {
 export interface ChatModelChoice {
   model: ChatModel
   efforts: ReasoningEffort[]
+  /** The free model (docs/plan/111-free-model.md, БМ1): a chat on it is never charged. */
+  free: boolean
+  /**
+   * A paid model a new chat would be refused on now: the personal workspace of the client has no
+   * credits to start with (БМ2). The menu switches it off and says a tariff opens it.
+   */
+  needsCredits: boolean
 }
 
 /**
@@ -21,11 +31,20 @@ export interface ChatModelChoice {
  * enabled profile of the pair under an enabled provider, with a price in force. The menu shows
  * the others switched off, so a client never picks a pair the next pass would refuse. A model
  * with no level that could run is listed with none. Read only, in the order of `chatModels`.
+ *
+ * Whether the paid models need credits (docs/plan/111-free-model.md) is asked of the personal
+ * workspace, as a new chat without a project goes there; a user without one yet gets the gift of
+ * the registration with it, so nothing needs credits for them.
  */
 export async function readChatModelChoices(
-  db: Pick<PrismaClient, 'llmModel' | 'llmModelPrice'>,
+  db: Prisma.TransactionClient,
+  owner: { userId: string; appEnv: AppEnv },
   now: Date,
 ): Promise<ChatModelChoice[]> {
+  const workspace = await findPersonalWorkspace(db, owner)
+  const noCredits =
+    workspace !== null &&
+    refusedForCredits((await newTaskCheck(db, { workspaceId: workspace.id, now })).reason)
   return Promise.all(
     chatModels.map(async (model) => {
       const efforts: ReasoningEffort[] = []
@@ -39,7 +58,8 @@ export async function readChatModelChoices(
           })
         )
           efforts.push(effort)
-      return { model, efforts }
+      const free = isFreeChatModel(model)
+      return { model, efforts, free, needsCredits: !free && noCredits }
     }),
   )
 }

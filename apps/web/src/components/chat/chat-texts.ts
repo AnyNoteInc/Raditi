@@ -674,8 +674,15 @@ export const modelText = Object.freeze({
     'glm-5.3': 'Для сложной работы: сайты, документы, код',
     'glm-5.3-flashx': 'Самая быстрая для коротких правок и ответов',
     'glm-5.3-flash': 'Экономная для простых задач',
-    'glm-4.7-flash': 'Самая дешёвая: черновики и простые вопросы',
+    'glm-4.7-flash': 'Бесплатная: черновики и простые задачи, медленнее остальных',
   }),
+  /** The free model (docs/plan/111-free-model.md): its mark beside the name. */
+  free: 'Бесплатно',
+  /** A paid model while the client has no credits (БМ2). */
+  needsCredits: 'Нужны кредиты: выберите тариф в разделе «Тарифы»',
+  /** A chat keeps to the free model or to the paid ones (БМ4). */
+  paidInNewChat: 'Платные модели — в новом чате',
+  freeInNewChat: 'Бесплатная модель — в новом чате',
   effortIntro:
     'Чем глубже размышление, тем тщательнее ответ, но он дольше и расходует больше кредитов.',
   recommended: 'Рекомендуется',

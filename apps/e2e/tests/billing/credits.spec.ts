@@ -68,7 +68,8 @@ const usageOnGift = (gift: number) =>
 /** Said of the day of a tariff without a daily limit — every tariff on sale since 06.11.2026. */
 const NO_DAILY_LIMIT = 'Дневного лимита на вашем тарифе нет.'
 /** Nothing is left of the gift, and there is no tariff (A2). */
-const giftUsedUp = 'Подарочные кредиты закончились. Чтобы ставить новые задачи, выберите тариф.'
+const giftUsedUp =
+  'Подарочные кредиты закончились. Чтобы работать с любой моделью, выберите тариф. Без тарифа доступна бесплатная модель.'
 /** Nothing is left on a tariff that renews (A7), with the pack on sale. */
 const limitsRanOut = (nextGrant: Date) =>
   `Лимиты закончились: кредиты по тарифу и из пакета израсходованы. ${day(nextGrant)} начислим 200 кредитов по тарифу «Старт». Чтобы продолжить сейчас, купите пакет — 100 кредитов за 1 490 ₽. Кредиты из пакета не сгорают.`
