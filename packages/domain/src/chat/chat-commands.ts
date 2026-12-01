@@ -169,7 +169,7 @@ export const chatCommands: Readonly<Record<ChatCommandId, ChatCommand>> = Object
   themes: Object.freeze({
     slash: '/themes',
     label: 'Оформление',
-    description: 'Светлая, тёмная или как в системе.',
+    description: 'Схема, готовые оформления и фон кабинета.',
     group: 'chat',
     scope: 'client',
   }),
