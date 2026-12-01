@@ -13,7 +13,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { hardNavigate } from '@/lib/hard-navigate'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { billingErrorText, domainCodeOf, type BillingCallError } from './error-text'
 
@@ -201,7 +201,7 @@ export function PaymentDialog({
       <Typography
         component="h2"
         id={titleId}
-        sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}
+        sx={{ fontSize: '1.25rem', ...headingType, lineHeight: 1.3, overflowWrap: 'anywhere' }}
       >
         {title}
       </Typography>

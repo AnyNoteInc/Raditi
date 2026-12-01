@@ -26,7 +26,7 @@ import {
 } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { motionMs, radius } from '@/lib/look'
+import { headingType, motionMs, radius } from '@/lib/look'
 
 import { createFramePainter, type FramePainter } from './browser-canvas'
 import {
@@ -248,7 +248,7 @@ function Overlay({
               gap: 1.25,
             }}
           >
-            <Typography component="h3" sx={{ fontSize: '1.125rem', fontWeight: 600 }}>
+            <Typography component="h3" sx={{ fontSize: '1.125rem', ...headingType }}>
               {browserText.help[overlay.reason]}
             </Typography>
             {overlay.message ? (
@@ -1105,9 +1105,10 @@ export function BrowserPane({
           minHeight: 240,
           overflow: 'hidden',
           bgcolor: 'action.hover',
+          // The mark of the client's own control of the browser, not a focus ring.
           ...(manual && {
-            outline: '3px solid',
-            outlineColor: 'primary.main',
+            outline: '3px solid', // appearance: fixed
+            outlineColor: 'primary.main', // appearance: fixed
             outlineOffset: '-3px',
           }),
         }}

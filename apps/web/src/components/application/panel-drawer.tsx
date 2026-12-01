@@ -41,7 +41,8 @@ export function PanelDrawer({
           px: 1.25,
           mr: 1,
           border: 1,
-          borderColor: 'divider',
+          // «Контуры полей и кнопок» once the account sets one; the soft rim of today else.
+          borderColor: 'var(--look-control-outline, var(--mui-palette-divider))',
           borderRadius: radius(12),
           fontSize: '0.875rem',
           fontWeight: 600,

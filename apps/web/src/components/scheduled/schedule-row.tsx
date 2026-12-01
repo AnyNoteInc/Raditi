@@ -9,7 +9,7 @@ import type { Ref } from 'react'
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
 import { nbsp } from '@/lib/nbsp'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { ScheduleMoreMenu, ScheduleSwitch, type ScheduleActions } from './schedule-actions'
 import {
@@ -132,7 +132,7 @@ export function ScheduleRow({
           gridColumn: { xs: 1, sm: 2 },
           alignSelf: 'center',
           fontSize: '1rem',
-          fontWeight: 600,
+          ...headingType,
           lineHeight: 1.35,
           minWidth: 0,
         }}

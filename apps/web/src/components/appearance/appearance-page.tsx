@@ -11,7 +11,7 @@ import Typography from '@mui/material/Typography'
 import { defaultAppThemeTokens } from '@repo/ui/theme'
 import { useMemo } from 'react'
 
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { AgentSection } from './agent-section'
 import { appearanceText } from './appearance-texts'
@@ -54,9 +54,8 @@ export function AppearancePage({ userId, safe = false }: { userId: string; safe?
       <Typography
         component="h1"
         sx={{
-          fontFamily: 'inherit',
           fontSize: { xs: '1.75rem', md: '2rem' },
-          fontWeight: 600,
+          ...headingType,
           lineHeight: 1.2,
           letterSpacing: '-0.025em',
         }}

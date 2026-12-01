@@ -6,6 +6,8 @@ import Typography from '@mui/material/Typography'
 import { appearanceCatalogEntry, type AppearanceSpec } from '@repo/domain/appearance'
 import { useId, type ReactNode } from 'react'
 
+import { headingType } from '@/lib/look'
+
 import { CatalogField, type CatalogFieldProps } from './catalog-field'
 import { effectiveValue, withSpecValue } from './spec-edit'
 
@@ -28,7 +30,7 @@ export function AppearanceSection({
   const id = useId()
   return (
     <Box component="section" aria-labelledby={id} sx={{ p: { xs: 2.5, sm: 4 }, minWidth: 0 }}>
-      <Typography id={id} component="h2" sx={{ fontWeight: 600, fontSize: '1.0625rem' }}>
+      <Typography id={id} component="h2" sx={{ ...headingType, fontSize: '1.0625rem' }}>
         {title}
       </Typography>
       {hint ? (

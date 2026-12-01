@@ -22,7 +22,7 @@ import { useThemePreference } from '@repo/ui/providers'
 import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState, type ReactNode } from 'react'
 
-import { radius } from '@/lib/look'
+import { focusRing, headingType, radius } from '@/lib/look'
 import { useTRPC } from '@/trpc/client'
 
 import { appearanceTokensOf } from './appearance-bridge'
@@ -211,8 +211,18 @@ export function BackgroundSection({
   const kindEntry = appearanceCatalogEntry('background.kind')
   // «Следовать за указателем» is the aurora's only.
   const aurora = background?.kind === 'motion' && background.preset === 'aurora'
+  // A field that changes nothing for the variant on screen is hidden: the angle of a radial
+  // gradient, the slant of dots (plan 109, §K).
+  const variant =
+    background?.kind === 'gradient'
+      ? background.type
+      : background?.kind === 'pattern'
+        ? background.pattern
+        : null
   const fields = backgroundEntries(kind, 'background').filter(
-    (entry) => entry.path !== 'background.motion.cursor' || aurora,
+    (entry) =>
+      (entry.path !== 'background.motion.cursor' || aurora) &&
+      (entry.appliesTo === undefined || variant === null || entry.appliesTo.includes(variant)),
   )
   const tintEntry = appearanceCatalogEntry(`background.${kind}.overlay.tint`)
   const tinted = tintEntry ? backgroundFieldValue(spec, tintEntry) != null : false
@@ -229,7 +239,7 @@ export function BackgroundSection({
   return (
     <AppearanceSection title={backgroundText.title} hint={backgroundText.hint}>
       <Box>
-        <Typography component="h3" sx={{ fontWeight: 600, fontSize: '1rem' }}>
+        <Typography component="h3" sx={{ ...headingType, fontSize: '1rem' }}>
           {backgroundText.gallery}
         </Typography>
         <RadioGroup
@@ -261,8 +271,7 @@ export function BackgroundSection({
                 cursor: 'pointer',
                 '&:hover': { borderColor: 'primary.main' },
                 '&:has(.Mui-focusVisible)': {
-                  outline: 'var(--look-focus-width, 2px) solid',
-                  outlineColor: 'primary.main',
+                  ...focusRing,
                   outlineOffset: 3,
                 },
               }}
@@ -315,7 +324,7 @@ export function BackgroundSection({
       ) : null}
 
       <Box>
-        <Typography component="h3" sx={{ fontWeight: 600, fontSize: '1rem' }}>
+        <Typography component="h3" sx={{ ...headingType, fontSize: '1rem' }}>
           {backgroundText.preview}
         </Typography>
         <Box
@@ -366,7 +375,7 @@ export function BackgroundSection({
 
       {overlays.length > 0 ? (
         <Box component="section" aria-label={backgroundText.overlays}>
-          <Typography component="h3" sx={{ fontWeight: 600, fontSize: '1rem' }}>
+          <Typography component="h3" sx={{ ...headingType, fontSize: '1rem' }}>
             {backgroundText.overlays}
           </Typography>
           <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>

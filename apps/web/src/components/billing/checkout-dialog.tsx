@@ -8,6 +8,7 @@ import { useId, useState } from 'react'
 import { nbsp } from '@/lib/nbsp'
 import { formatRubles } from '@/lib/rubles'
 import { useTRPC } from '@/trpc/client'
+import { focusRing } from '@/lib/look'
 
 import { DetailRow, DetailRows } from './billing-surface'
 import type { PlanOffer } from './billing-types'
@@ -79,8 +80,7 @@ export function CheckoutDialog({
             borderColor: 'divider',
             cursor: busy ? 'default' : 'pointer',
             '&:has(.Mui-focusVisible)': {
-              outline: '2px solid',
-              outlineColor: 'primary.main',
+              ...focusRing,
               outlineOffset: 3,
             },
           }}

@@ -51,6 +51,11 @@ interface EntryBase {
   who: readonly AppearanceChanger[]
   /** The kind of background the field belongs to. */
   backgroundKind?: BackgroundKind
+  /**
+   * The variants of that kind the field changes anything for — the `type` of a gradient, the
+   * `pattern` of a pattern (plan 109, §K). Absent: every variant. The form hides it elsewhere.
+   */
+  appliesTo?: readonly string[]
 }
 
 export type AppearanceCatalogEntry =
@@ -585,6 +590,7 @@ export const appearanceCatalog: readonly AppearanceCatalogEntry[] = Object.freez
     scheme: null,
     who: BOTH,
     backgroundKind: 'gradient',
+    appliesTo: ['linear', 'conic', 'mesh'],
     type: 'number',
     min: 0,
     max: 345,
@@ -598,6 +604,7 @@ export const appearanceCatalog: readonly AppearanceCatalogEntry[] = Object.freez
     scheme: null,
     who: BOTH,
     backgroundKind: 'gradient',
+    appliesTo: ['radial', 'conic'],
     type: 'enum',
     values: values(
       gradientCenters.map(
@@ -697,6 +704,7 @@ export const appearanceCatalog: readonly AppearanceCatalogEntry[] = Object.freez
     scheme: null,
     who: BOTH,
     backgroundKind: 'pattern',
+    appliesTo: ['dots', 'grid', 'lines', 'diagonal', 'cross'],
     type: 'enum',
     values: values([
       [1, 'Тонкие'],
@@ -725,6 +733,7 @@ export const appearanceCatalog: readonly AppearanceCatalogEntry[] = Object.freez
     scheme: null,
     who: BOTH,
     backgroundKind: 'pattern',
+    appliesTo: ['grid', 'lines', 'diagonal', 'cross'],
     type: 'number',
     min: 0,
     max: 165,
@@ -893,7 +902,8 @@ export function appearanceCatalogEntry(path: string): AppearanceCatalogEntry | u
 }
 
 /** An entry of the compact catalog of `appearance_get include: ['catalog']` (§C.2). */
-export type AppearanceAgentCatalogEntry =
+/** `appliesTo`: the variants of the background the field works for (absent: all of them). */
+export type AppearanceAgentCatalogEntry = { appliesTo?: string[] } & (
   | { path: string; name: string; values: (string | number)[] }
   | { path: string; name: string; range: { min: number; max: number; step: number } }
   | { path: string; name: string; type: 'boolean' | 'hex' | 'image' }
@@ -905,13 +915,18 @@ export type AppearanceAgentCatalogEntry =
       roles: ColourRoleRef[]
       items: { min: number; max: number }
     }
+)
 
 /** What the agent may change, compact: the paths, the Russian names, the values or the range. */
 export function appearanceAgentCatalog(): AppearanceAgentCatalogEntry[] {
   return appearanceCatalog
     .filter((entry) => entry.who.includes('agent'))
     .map((entry): AppearanceAgentCatalogEntry => {
-      const head = { path: entry.path, name: entry.name }
+      const head = {
+        path: entry.path,
+        name: entry.name,
+        ...(entry.appliesTo ? { appliesTo: [...entry.appliesTo] } : {}),
+      }
       switch (entry.type) {
         case 'enum':
           return { ...head, values: entry.values.map((value) => value.id) }

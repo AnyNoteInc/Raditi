@@ -22,7 +22,7 @@ import { scheduleStateText } from '@/components/scheduled/schedule-model'
 import { scheduleConfirmTexts } from '@/components/scheduled/schedule-texts'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { motionMs, radius } from '@/lib/look'
 
 import { callErrorCode, callErrorText } from './call-error'
 import { chatHref, SCHEDULED_HREF, scheduledTaskHref } from './chat-address'
@@ -120,7 +120,7 @@ function Instructions({ text }: { text: string }) {
             size={14}
             style={{
               transform: open ? 'rotate(90deg)' : undefined,
-              transition: 'transform var(--raditi-motion-base) var(--raditi-ease-out)',
+              transition: `transform ${motionMs(240)} var(--raditi-ease-out)`,
             }}
           />
         }

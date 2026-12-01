@@ -14,7 +14,7 @@ import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
 import { useId } from 'react'
 
-import { motionMs } from '@/lib/look'
+import { focusRing, motionMs } from '@/lib/look'
 
 import {
   onceDateFor,
@@ -92,8 +92,7 @@ function WeekdayButtons({
                 transition: `background-color ${motionMs(150)} ease`,
                 '&:hover': { bgcolor: pressed ? 'primary.main' : 'action.hover' },
                 '&.Mui-focusVisible': {
-                  outline: '2px solid',
-                  outlineColor: 'primary.main',
+                  ...focusRing,
                   outlineOffset: 2,
                 },
                 '@media (prefers-reduced-motion: reduce)': { transition: 'none' },

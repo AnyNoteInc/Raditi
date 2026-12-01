@@ -4,7 +4,7 @@ import Typography from '@mui/material/Typography'
 import type { ReactNode } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 // The pieces the tariff pages share: a surface with sections, their headings, the rows of
 // «label — value» and the sign of a section about payments.
@@ -22,15 +22,18 @@ export const sectionPadding = { xs: 2.5, sm: 4 } as const
 
 /** The heading of a page: the name of its settings section. */
 export const pageHeading = {
-  fontFamily: 'inherit',
+  ...headingType,
   fontSize: { xs: '1.75rem', md: '2rem' },
-  fontWeight: 600,
   lineHeight: 1.2,
   letterSpacing: '-0.025em',
 } as const
 
 /** The heading of a section. */
-export const sectionHeading = { fontSize: '1.1875rem', fontWeight: 600, lineHeight: 1.35 } as const
+export const sectionHeading = {
+  ...headingType,
+  fontSize: '1.1875rem',
+  lineHeight: 1.35,
+} as const
 
 /**
  * The palette that follows the colour scheme: CSS variables under the app theme, plain values

@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query'
 import NextLink from 'next/link'
 
 import { useTRPC } from '@/trpc/client'
+import { headingType } from '@/lib/look'
 
 import { appearanceName } from './appearance-name'
 import { appearanceText } from './appearance-texts'
@@ -34,7 +35,7 @@ export function AppearanceRow() {
       sx={{ p: { xs: 2.5, sm: 4 }, justifyContent: 'space-between', alignItems: { sm: 'center' } }}
     >
       <Box sx={{ minWidth: 0 }}>
-        <Typography component="h2" sx={{ fontWeight: 600, fontSize: '1.0625rem' }}>
+        <Typography component="h2" sx={{ ...headingType, fontSize: '1.0625rem' }}>
           {appearanceText.generalRow}
         </Typography>
         <Typography

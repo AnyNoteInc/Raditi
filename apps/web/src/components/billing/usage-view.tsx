@@ -14,7 +14,7 @@ import { AppIcon } from '@/components/application/app-icon'
 import { formatCount } from '@/lib/count'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { pageHeading, sectionHeading, sectionPadding, surface } from './billing-surface'
 import type {
@@ -523,7 +523,7 @@ function WindowLimits({ windows }: { windows: readonly UsageWindow[] }) {
   if (bounded.length === 0) return null
   return (
     <Box component="section" aria-label="Лимиты" sx={{ p: sectionPadding }}>
-      <Typography component="h2" sx={{ fontWeight: 600 }}>
+      <Typography component="h2" sx={{ ...headingType }}>
         Лимиты
       </Typography>
       <Typography variant="body2" color="textSecondary" sx={{ mt: 0.5 }}>

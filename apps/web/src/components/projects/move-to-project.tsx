@@ -9,7 +9,7 @@ import Typography from '@mui/material/Typography'
 import { useId, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { radius } from '@/lib/look'
+import { focusRing, headingType, radius } from '@/lib/look'
 
 import { useProjectChoices } from './project-picker'
 import { moveText } from './project-texts'
@@ -74,7 +74,7 @@ export function MoveToProjectDialog({
       <Typography
         component="h2"
         id={titleId}
-        sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3, overflowWrap: 'anywhere' }}
+        sx={{ fontSize: '1.25rem', ...headingType, lineHeight: 1.3, overflowWrap: 'anywhere' }}
       >
         {moveText.title}
       </Typography>
@@ -110,8 +110,7 @@ export function MoveToProjectDialog({
                     '&:hover': { bgcolor: 'action.hover' },
                     '&.Mui-disabled': { color: 'text.secondary' },
                     '&.Mui-focusVisible': {
-                      outline: '2px solid',
-                      outlineColor: 'primary.main',
+                      ...focusRing,
                     },
                   }}
                 >

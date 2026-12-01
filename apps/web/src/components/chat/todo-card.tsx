@@ -23,7 +23,7 @@ import {
 } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { radius } from '@/lib/look'
+import { focusRing, radius } from '@/lib/look'
 
 import { atWorkPulse } from './chat-motion'
 import { todoText } from './chat-texts'
@@ -52,7 +52,7 @@ const scrollingList = {
 const scrollingListSx = {
   overflowY: 'auto',
   overscrollBehavior: 'contain',
-  '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main', outlineOffset: -2 },
+  '&:focus-visible': { ...focusRing, outlineOffset: -2 },
 } as const
 
 /** How the items at work are drawn: the plan of the turn at work, a plan the work left, history. */
@@ -541,8 +541,7 @@ export function TodoStrip({ todo }: { todo: ChatTodo }) {
             ...lineSx,
             '&:hover': { bgcolor: 'var(--mui-palette-action-hover)' },
             '&:focus-visible': {
-              outline: '2px solid',
-              outlineColor: 'primary.main',
+              ...focusRing,
               outlineOffset: -2,
             },
           }}

@@ -194,6 +194,20 @@ describe('the look of the cabinet through the gateway (plan 109, §C.1)', () => 
     expect((await post(server, call('appearance_get'))).body.result.isError).toBeFalsy()
   })
 
+  it('gives the whole background, so a change of one field keeps the others', async () => {
+    const store = fakeStore()
+    const background: NonNullable<UserAppearanceState['spec']['background']> = {
+      kind: 'gradient',
+      type: 'radial',
+      center: 'top',
+      stops: [{ role: 'ground' }, '#2b6cb0'],
+      overlay: { dim: 0.2, vignette: 0.1 },
+    }
+    store.appearance.mockResolvedValue(state({ spec: { v: 1, background } }))
+    const { server } = await start(base, store)
+    expect(answer(await post(server, call('appearance_get', {}))).background).toEqual(background)
+  })
+
   it('tries a change without writing or counting it', async () => {
     const { server, store } = await start()
     const res = await post(

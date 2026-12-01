@@ -14,6 +14,10 @@ import { effectiveValue } from './spec-edit'
 const stackOf = (id: string | number): string =>
   typeof id === 'string' && id in FONT_STACKS ? FONT_STACKS[id as FontStackId] : 'inherit'
 
+/** «Системный моноширинный» is shown as it paints: the browser's monospace (plan 109, Оф42). */
+const codeStackOf = (id: string | number): string =>
+  id === 'jetbrains-mono' ? 'monospace' : stackOf(id)
+
 /** Each font in the list is written in itself. */
 const inFont = (id: string | number) => ({ fontFamily: stackOf(id) })
 
@@ -30,8 +34,13 @@ export function TextSection({ spec, onChange }: SectionProps) {
   return (
     <AppearanceSection title={appearanceText.text} hint={appearanceText.textHint}>
       <SpecField path="text.body" valueSx={inFont} {...field} />
-      <SpecField path="text.heading" valueSx={inFont} {...field} />
-      <SpecField path="text.mono" valueSx={inFont} {...field} />
+      <SpecField
+        path="text.heading"
+        hint={appearanceText.headingHint}
+        valueSx={inFont}
+        {...field}
+      />
+      <SpecField path="text.mono" valueSx={(id) => ({ fontFamily: codeStackOf(id) })} {...field} />
       <Box
         aria-hidden="true"
         sx={{ p: 2, border: 1, borderColor: 'divider', borderRadius: radius(12) }}
@@ -43,7 +52,7 @@ export function TextSection({ spec, onChange }: SectionProps) {
           {appearanceText.textSample}
         </Typography>
       </Box>
-      <SpecField path="text.headingWeight" {...field} />
+      <SpecField path="text.headingWeight" hint={appearanceText.headingWeightHint} {...field} />
       {reachAllows('text.size') ? <SpecField path="text.size" {...field} /> : null}
     </AppearanceSection>
   )

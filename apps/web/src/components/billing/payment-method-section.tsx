@@ -11,7 +11,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { PaymentTile, sectionHeading, sectionPadding } from './billing-surface'
 import type { BillingOverview, RenewalCharge, Subscription } from './billing-types'
@@ -94,7 +94,7 @@ function UnlinkDialog({
       <Typography
         component="h2"
         id={titleId}
-        sx={{ fontSize: '1.25rem', fontWeight: 600, lineHeight: 1.3 }}
+        sx={{ fontSize: '1.25rem', ...headingType, lineHeight: 1.3 }}
       >
         Отвязать способ оплаты?
       </Typography>

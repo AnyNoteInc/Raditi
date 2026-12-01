@@ -8,6 +8,7 @@ import type { Ref } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { nbsp } from '@/lib/nbsp'
+import { headingType } from '@/lib/look'
 
 import { ScheduleTemplateGrid } from './schedule-templates'
 import { scheduledEmptyTexts, scheduledTexts } from './schedule-texts'
@@ -55,7 +56,7 @@ export function ScheduledEmpty({
         sx={{
           mt: 2.5,
           fontSize: { xs: '1.375rem', md: '1.625rem' },
-          fontWeight: 600,
+          ...headingType,
           lineHeight: 1.3,
         }}
       >

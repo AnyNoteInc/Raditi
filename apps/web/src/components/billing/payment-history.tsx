@@ -8,6 +8,7 @@ import Typography from '@mui/material/Typography'
 import { AppIcon } from '@/components/application/app-icon'
 import { nbsp } from '@/lib/nbsp'
 import { formatRubles } from '@/lib/rubles'
+import { focusRing } from '@/lib/look'
 
 import { PaymentTile, sectionHeading, sectionPadding } from './billing-surface'
 import type { PaymentEntry } from './billing-types'
@@ -157,8 +158,7 @@ export function PaymentHistory({
           mt: 2.5,
           overflowX: 'auto',
           '&:focus-visible': {
-            outline: '2px solid',
-            outlineColor: 'primary.main',
+            ...focusRing,
             outlineOffset: 3,
           },
         }}

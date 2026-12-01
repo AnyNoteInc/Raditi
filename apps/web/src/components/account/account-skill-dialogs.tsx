@@ -17,7 +17,7 @@ import { fileSizeText } from '@/components/chat/chat-format'
 import { formatMoscowMoment } from '@/lib/moscow-date'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { SkillDialog } from './account-skill-install'
 import { accountSkillsText as text } from './account-skills-text'
@@ -118,7 +118,7 @@ export function ViewSkillDialog({
             <>
               <SkillMd skillMd={view.data.skillMd} />
               <Box>
-                <Typography component="h3" sx={{ fontWeight: 600, mb: 0.5 }}>
+                <Typography component="h3" sx={{ ...headingType, mb: 0.5 }}>
                   {text.files}
                 </Typography>
                 <Box component="ul" sx={{ m: 0, pl: 0, listStyle: 'none' }}>
@@ -179,7 +179,7 @@ function Paths({ label, paths }: { label: string; paths: readonly string[] }) {
   if (paths.length === 0) return null
   return (
     <Box>
-      <Typography component="h3" sx={{ fontWeight: 600 }}>
+      <Typography component="h3" sx={{ ...headingType }}>
         {label}
       </Typography>
       <Box component="ul" sx={{ m: 0, pl: 2.5 }}>
@@ -272,7 +272,7 @@ export function UpdateSkillDialog({
           <Paths label={text.added} paths={data.added} />
           <Paths label={text.changed} paths={data.changed} />
           <Paths label={text.removed} paths={data.removed} />
-          <Typography component="h3" sx={{ fontWeight: 600 }}>
+          <Typography component="h3" sx={{ ...headingType }}>
             {text.newSkillMd}
           </Typography>
           <SkillMd skillMd={data.skillMd} />

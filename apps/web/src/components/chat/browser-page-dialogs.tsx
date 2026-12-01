@@ -19,7 +19,7 @@ import { useId, useRef, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { headingType, radius } from '@/lib/look'
 
 import { AttachmentChips } from './attachment-chips'
 import { callErrorText } from './call-error'
@@ -193,7 +193,7 @@ export function FileChooserDialog({
       <DialogTitle id={titleId}>{chooserWords.title}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 1.5 }}>
         <Typography color="text.secondary">{chooserWords.note}</Typography>
-        <Typography component="h3" sx={{ fontSize: '0.9375rem', fontWeight: 600 }}>
+        <Typography component="h3" sx={{ fontSize: '0.9375rem', ...headingType }}>
           {chooserWords.files}
         </Typography>
         {files.isPending ? (

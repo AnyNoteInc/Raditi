@@ -63,7 +63,7 @@ import {
 import { ArtifactTurnUndo } from '@/components/artifacts/artifact-turn-undo'
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
 import { nbsp } from '@/lib/nbsp'
-import { motionMs, radius } from '@/lib/look'
+import { headingType, motionMs, radius } from '@/lib/look'
 
 import { AgentMarkdown } from './agent-markdown'
 import { SentFiles, type SentFile } from './attachment-chips'
@@ -313,7 +313,7 @@ function Card({
           gap: 1,
           fontSize: '1rem',
           lineHeight: 1.5,
-          fontWeight: 600,
+          ...headingType,
           color: tone,
         }}
       >
@@ -450,7 +450,7 @@ function EditableBubble({
           loading={sending}
           disabled={!changed}
           onClick={() => void submit()}
-          sx={{ minHeight: 44, borderRadius: '999px' }}
+          sx={{ minHeight: 44 }}
         >
           {messageEditText.send}
         </Button>
@@ -689,7 +689,7 @@ function Disclosure({
         '& > summary::-webkit-details-marker': { display: 'none' },
         '& > summary:hover': { color: 'text.primary' },
         '& > summary svg': {
-          transition: 'transform var(--raditi-motion-base) var(--raditi-ease-out)',
+          transition: `transform ${motionMs(240)} var(--raditi-ease-out)`,
         },
         '&[open] > summary svg': { transform: 'rotate(90deg)' },
         '&[open] > div': riseIn,
@@ -930,7 +930,7 @@ function SiteObjects({ objects, heading }: { objects: readonly ShownObject[]; he
     <Box component="section" sx={{ display: 'flex', flexDirection: 'column', gap: 0.5 }}>
       <Typography
         component="h3"
-        sx={{ fontSize: '0.875rem', fontWeight: 600, color: 'text.secondary' }}
+        sx={{ fontSize: '0.875rem', ...headingType, color: 'text.secondary' }}
       >
         {heading}
       </Typography>
@@ -992,7 +992,7 @@ function LegacyRowView({ row }: { row: LegacyRow }) {
         component="h2"
         sx={{
           fontSize: '0.875rem',
-          fontWeight: 600,
+          ...headingType,
           lineHeight: 1.5,
           color: failed ? 'error.main' : 'text.secondary',
         }}
@@ -1602,7 +1602,7 @@ export function LiveBlock({
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1.25, minWidth: 0, ...riseIn }}>
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, minWidth: 0 }}>
         {working ? <BrandProgress size={22} variant={motion} /> : null}
-        <Typography component="h2" sx={{ fontSize: '1rem', fontWeight: 600, lineHeight: 1.5 }}>
+        <Typography component="h2" sx={{ fontSize: '1rem', ...headingType, lineHeight: 1.5 }}>
           {title}
         </Typography>
         {running && !task.held && task.runningSince !== null ? (

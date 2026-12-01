@@ -11,7 +11,7 @@ import Typography from '@mui/material/Typography'
 import { useId, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
-import { motionMs, radius } from '@/lib/look'
+import { focusRing, motionMs, radius } from '@/lib/look'
 
 import { commandText } from './chat-texts'
 
@@ -182,7 +182,7 @@ export function CommandBlock({ event }: { event: CommandEvent }) {
           transition: `background-color ${motionMs(150)}`,
           '&:hover': { bgcolor: 'action.selected' },
           '&.Mui-focusVisible': {
-            outline: '2px solid',
+            outline: focusRing.outline,
             outlineColor: 'text.primary',
             outlineOffset: 2,
           },

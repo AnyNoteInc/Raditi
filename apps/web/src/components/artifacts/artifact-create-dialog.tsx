@@ -21,7 +21,7 @@ import { useId, useState } from 'react'
 import { AppIcon } from '@/components/application/app-icon'
 import { keepChatDraft } from '@/components/chat/chat-draft'
 import { useTRPC } from '@/trpc/client'
-import { motionMs, radius } from '@/lib/look'
+import { focusRing, motionMs, radius } from '@/lib/look'
 
 import { ArtifactKindIcon } from './artifact-kind-icon'
 import { createTexts } from './artifact-texts'
@@ -150,7 +150,7 @@ export function ArtifactCreateDialog({
                     bgcolor: chosen ? 'action.selected' : 'transparent',
                     transition: `border-color ${motionMs(120)} ease, background-color ${motionMs(120)} ease`,
                     '&:hover': { bgcolor: chosen ? 'action.selected' : 'action.hover' },
-                    '&.Mui-focusVisible': { outline: '2px solid', outlineColor: 'primary.main' },
+                    '&.Mui-focusVisible': { ...focusRing },
                     '@media (prefers-reduced-motion: reduce)': { transition: 'none' },
                   }}
                 >

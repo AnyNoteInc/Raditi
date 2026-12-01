@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
 import { useTRPC } from '@/trpc/client'
+import { headingType } from '@/lib/look'
 
 // «Telegram» of the settings (docs/plan/80-telegram.md, Т1, Т3, Т8): the client links Telegram by
 // a one-time link to the bot, is told before that the words pass through Telegram — a service
@@ -97,11 +98,7 @@ export function TelegramSettings() {
   const linked = status.data?.linked ?? null
   return (
     <Box component="section" aria-labelledby="telegram-title" sx={{ p: { xs: 2.5, sm: 4 } }}>
-      <Typography
-        id="telegram-title"
-        component="h2"
-        sx={{ fontWeight: 600, fontSize: '1.0625rem' }}
-      >
+      <Typography id="telegram-title" component="h2" sx={{ ...headingType, fontSize: '1.0625rem' }}>
         {telegramSettingsText.title}
       </Typography>
       <Typography color="text.secondary" variant="body2" sx={{ mt: 0.5, maxWidth: 520 }}>

@@ -11,7 +11,7 @@ import { useId, useState } from 'react'
 
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { focusRing, headingType, radius } from '@/lib/look'
 
 // «Инструкции агенту» of the settings (docs/plan/76-agent-instructions.md, И1): what the agent
 // should always know or do, in every chat of the client. They go to the model with every pass.
@@ -56,7 +56,7 @@ export function AgentInstructions() {
       <Typography
         id={`${fieldId}-title`}
         component="h2"
-        sx={{ fontWeight: 600, fontSize: '1.0625rem' }}
+        sx={{ ...headingType, fontSize: '1.0625rem' }}
       >
         {instructionsText.title}
       </Typography>
@@ -101,7 +101,7 @@ export function AgentInstructions() {
               fontSize: '0.9375rem',
               lineHeight: 1.6,
               resize: 'vertical',
-              '&:focus-visible': { outline: '2px solid', outlineColor: 'primary.main' },
+              '&:focus-visible': { ...focusRing },
             }}
           />
           <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mt: 1.5, maxWidth: 640 }}>
@@ -111,7 +111,7 @@ export function AgentInstructions() {
               disabled={!changed || text.trim().length > CLIENT_INSTRUCTIONS_LIMIT}
               loading={save.isPending}
               onClick={() => void submit()}
-              sx={{ minHeight: 44, borderRadius: '999px' }}
+              sx={{ minHeight: 44 }}
             >
               {instructionsText.save}
             </Button>
