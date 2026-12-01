@@ -6,6 +6,7 @@ import Button from '@mui/material/Button'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
 import { LockedSurface } from '@repo/ui/components'
+import { useLayoutEffect, useRef, useState } from 'react'
 
 import { radius } from '@/lib/look'
 
@@ -15,8 +16,8 @@ import { appearanceText } from './appearance-texts'
  * «Изменения не сохранены · Сохранить · Отменить изменения» (docs/plan/109-appearance.md, §E.7, И4):
  * a card in the lower right corner of the window (§J, the owner's request of 01.12.2026), the whole
  * width of a phone, locked in the platform's look, so it can always be read and pressed, whatever
- * the draft paints. A box of its height in the flow keeps the end of the page from under it. A save
- * over a newer look offers to load the newer one.
+ * the draft paints. A box of its measured height in the flow keeps the end of the page from under
+ * it, a warning of a conflict included. A save over a newer look offers to load the newer one.
  */
 export function DraftBar({
   saving,
@@ -33,9 +34,27 @@ export function DraftBar({
   onDiscard: () => void
   onReload: () => void
 }) {
+  const card = useRef<HTMLDivElement>(null)
+  const [height, setHeight] = useState<number | null>(null)
+  useLayoutEffect(() => {
+    const element = card.current
+    if (element === null) return
+    const measure = () => setHeight(Math.ceil(element.getBoundingClientRect().height))
+    measure()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   return (
-    <Box sx={{ height: { xs: 132, sm: 120 }, mt: 2 }}>
+    // The card's measured height and its distance from the bottom of the window, a warning of a
+    // conflict included; before the first measure, the height of the card without one.
+    <Box
+      data-draft-room=""
+      sx={{ height: height === null ? { xs: 140, sm: 136 } : `${height + 24}px`, mt: 2 }}
+    >
       <LockedSurface
+        ref={card}
         role="region"
         aria-label={appearanceText.draftRegion}
         sx={{
