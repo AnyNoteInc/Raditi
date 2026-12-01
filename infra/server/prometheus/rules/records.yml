@@ -1,0 +1,89 @@
+# Recording rules (docs/plan/112-tech-dashboards.md). Containers of the platform's own kinds —
+# sandboxes, their gateways and leases, browser sessions — are summed into a kind: a sandbox lives
+# one turn, and its own series would only grow the database. The compose services keep their name.
+groups:
+  - name: raditi-containers
+    interval: 30s
+    rules:
+      - record: raditi:service_cpu_cores:rate5m
+        expr: >-
+          sum by (service) (label_replace(
+            rate(container_cpu_usage_seconds_total{container_label_com_docker_compose_service!=""}[5m]),
+            "service", "$1", "container_label_com_docker_compose_service", "(.+)"))
+      - record: raditi:service_memory_bytes
+        expr: >-
+          sum by (service) (label_replace(
+            container_memory_working_set_bytes{container_label_com_docker_compose_service!=""},
+            "service", "$1", "container_label_com_docker_compose_service", "(.+)"))
+      - record: raditi:service_memory_limit_bytes
+        expr: >-
+          max by (service) (label_replace(
+            container_spec_memory_limit_bytes{container_label_com_docker_compose_service!=""} > 0,
+            "service", "$1", "container_label_com_docker_compose_service", "(.+)"))
+      - record: raditi:service_cpu_limit_cores
+        expr: >-
+          max by (service) (label_replace(
+            container_spec_cpu_quota{container_label_com_docker_compose_service!=""}
+              / container_spec_cpu_period{container_label_com_docker_compose_service!=""},
+            "service", "$1", "container_label_com_docker_compose_service", "(.+)"))
+      - record: raditi:service_cpu_throttled:ratio5m
+        expr: >-
+          sum by (service) (label_replace(
+            rate(container_cpu_cfs_throttled_periods_total{container_label_com_docker_compose_service!=""}[5m]),
+            "service", "$1", "container_label_com_docker_compose_service", "(.+)"))
+          / sum by (service) (label_replace(
+            rate(container_cpu_cfs_periods_total{container_label_com_docker_compose_service!=""}[5m]),
+            "service", "$1", "container_label_com_docker_compose_service", "(.+)"))
+      - record: raditi:service_restarts:1h
+        expr: >-
+          sum by (service) (label_replace(
+            changes(container_start_time_seconds{container_label_com_docker_compose_service!=""}[1h]),
+            "service", "$1", "container_label_com_docker_compose_service", "(.+)"))
+
+      # The kinds of the platform's own containers
+      - record: raditi:kind_containers
+        expr: >-
+          label_replace(count(container_memory_working_set_bytes{container_label_io_raditi_sandbox_owner!=""}), "kind", "sandbox", "", "")
+          or label_replace(count(container_memory_working_set_bytes{container_label_io_raditi_turnlease_owner!=""}), "kind", "turn-lease", "", "")
+          or label_replace(count(container_memory_working_set_bytes{container_label_io_raditi_gateway_role!=""}), "kind", "sandbox-gateway", "", "")
+          or label_replace(count by (container_label_io_raditi_browser_role) (container_memory_working_set_bytes{container_label_io_raditi_browser_role!=""}), "kind", "browser-$1", "container_label_io_raditi_browser_role", "(.+)")
+      - record: raditi:kind_memory_bytes
+        expr: >-
+          label_replace(sum(container_memory_working_set_bytes{container_label_io_raditi_sandbox_owner!=""}), "kind", "sandbox", "", "")
+          or label_replace(sum(container_memory_working_set_bytes{container_label_io_raditi_turnlease_owner!=""}), "kind", "turn-lease", "", "")
+          or label_replace(sum(container_memory_working_set_bytes{container_label_io_raditi_gateway_role!=""}), "kind", "sandbox-gateway", "", "")
+          or label_replace(sum by (container_label_io_raditi_browser_role) (container_memory_working_set_bytes{container_label_io_raditi_browser_role!=""}), "kind", "browser-$1", "container_label_io_raditi_browser_role", "(.+)")
+      - record: raditi:kind_memory_max_bytes
+        expr: >-
+          label_replace(max(container_memory_working_set_bytes{container_label_io_raditi_sandbox_owner!=""}), "kind", "sandbox", "", "")
+          or label_replace(max by (container_label_io_raditi_browser_role) (container_memory_working_set_bytes{container_label_io_raditi_browser_role!=""}), "kind", "browser-$1", "container_label_io_raditi_browser_role", "(.+)")
+      - record: raditi:kind_cpu_cores:rate5m
+        expr: >-
+          label_replace(sum(rate(container_cpu_usage_seconds_total{container_label_io_raditi_sandbox_owner!=""}[5m])), "kind", "sandbox", "", "")
+          or label_replace(sum(rate(container_cpu_usage_seconds_total{container_label_io_raditi_gateway_role!=""}[5m])), "kind", "sandbox-gateway", "", "")
+          or label_replace(sum by (container_label_io_raditi_browser_role) (rate(container_cpu_usage_seconds_total{container_label_io_raditi_browser_role!=""}[5m])), "kind", "browser-$1", "container_label_io_raditi_browser_role", "(.+)")
+      - record: raditi:kind_oom_events:increase1h
+        expr: >-
+          label_replace(sum(increase(container_oom_events_total{container_label_io_raditi_sandbox_owner!=""}[1h])), "kind", "sandbox", "", "")
+          or label_replace(sum by (container_label_io_raditi_browser_role) (increase(container_oom_events_total{container_label_io_raditi_browser_role!=""}[1h])), "kind", "browser-$1", "container_label_io_raditi_browser_role", "(.+)")
+      - record: raditi:kind_network_transmit_bytes:rate5m
+        expr: >-
+          label_replace(sum(rate(container_network_transmit_bytes_total{container_label_io_raditi_sandbox_owner!=""}[5m])), "kind", "sandbox", "", "")
+          or label_replace(sum(rate(container_network_transmit_bytes_total{container_label_io_raditi_gateway_role!=""}[5m])), "kind", "sandbox-gateway", "", "")
+          or label_replace(sum by (container_label_io_raditi_browser_role) (rate(container_network_transmit_bytes_total{container_label_io_raditi_browser_role!=""}[5m])), "kind", "browser-$1", "container_label_io_raditi_browser_role", "(.+)")
+
+  - name: raditi-edge
+    interval: 30s
+    rules:
+      # Plain HTTP only: the SSE streams of tasks and the WebSocket of the browser stay open for
+      # minutes and would make every quantile a stream's lifetime
+      - record: raditi:edge_requests:rate5m
+        expr: sum by (service, code) (rate(traefik_service_requests_total[5m]))
+      - record: raditi:edge_5xx:ratio5m
+        expr: >-
+          sum(rate(traefik_service_requests_total{code=~"5.."}[5m]))
+          / sum(rate(traefik_service_requests_total[5m]))
+      - record: raditi:edge_duration_seconds:p95
+        expr: >-
+          histogram_quantile(0.95, sum by (service, le)
+            (rate(traefik_service_request_duration_seconds_bucket{protocol="http"}[5m])))

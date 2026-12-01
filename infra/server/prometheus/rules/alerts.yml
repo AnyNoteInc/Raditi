@@ -1,0 +1,189 @@
+# Alerts of the single server (docs/plan/112-tech-dashboards.md, §5). severity: critical — the
+# platform or its data are at risk now (repeated every hour); warning — look today (every 4 hours).
+# The summary is what the message says: Russian, without an id of a client.
+groups:
+  - name: raditi-availability
+    rules:
+      - alert: TargetDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: 'Prometheus не может прочитать метрики {{ $labels.job }}' }
+      - alert: PlatformProbeFailed
+        expr: probe_success{side="inside"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: 'Проверка {{ $labels.probe }} не проходит: {{ $labels.instance }}' }
+      - alert: OutsideServiceProbeFailed
+        expr: probe_success{side="outside"} == 0
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'Внешний сервис {{ $labels.probe }} недоступен с сервера' }
+      - alert: EdgeErrors
+        expr: raditi:edge_5xx:ratio5m > 0.02 and sum(rate(traefik_service_requests_total[5m])) > 0.2
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: 'Больше 2 % ответов края — 5xx' }
+      - alert: ContainerRestarting
+        expr: raditi:service_restarts:1h > 3
+        labels: { severity: warning }
+        annotations: { summary: 'Сервис {{ $labels.service }} перезапускался больше 3 раз за час' }
+      - alert: SystemdUnitFailed
+        expr: node_systemd_unit_state{state="failed"} == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: 'Юнит {{ $labels.name }} упал' }
+
+  - name: raditi-host
+    rules:
+      - alert: DiskWillFill
+        expr: >-
+          predict_linear(node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"}[6h], 3 * 86400) < 0
+          and node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes < 0.4
+        for: 30m
+        labels: { severity: critical }
+        annotations: { summary: 'Диск {{ $labels.mountpoint }} заполнится меньше чем за 3 дня' }
+      - alert: DiskLow
+        expr: node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes < 0.1
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'На {{ $labels.mountpoint }} свободно меньше 10 %' }
+      - alert: DiskCritical
+        expr: node_filesystem_avail_bytes{fstype!~"tmpfs|overlay|squashfs"} / node_filesystem_size_bytes < 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: 'На {{ $labels.mountpoint }} свободно меньше 5 %' }
+      - alert: MemoryLow
+        expr: node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes < 0.1
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'Доступной памяти меньше 10 %' }
+      - alert: MemoryPressure
+        expr: rate(node_pressure_memory_waiting_seconds_total[5m]) > 0.2
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'Процессы ждут память больше 20 % времени (PSI)' }
+      - alert: OomKill
+        expr: increase(node_vmstat_oom_kill[10m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: 'Ядро убило процесс по нехватке памяти' }
+      - alert: CpuSteal
+        expr: avg(rate(node_cpu_seconds_total{mode="steal"}[5m])) > 0.2
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: 'Гипервизор забирает больше 20 % процессора (steal)' }
+      - alert: ClockUnsynced
+        expr: node_timex_sync_status == 0 or abs(node_timex_offset_seconds) > 0.5
+        for: 10m
+        labels: { severity: critical }
+        annotations:
+          {
+            summary: 'Часы сервера не синхронизированы: TLS, подписи карточек и окна пула под угрозой',
+          }
+      - alert: ConntrackFull
+        expr: node_nf_conntrack_entries / node_nf_conntrack_entries_limit > 0.8
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'Таблица conntrack заполнена больше чем на 80 %' }
+
+  - name: raditi-certificates
+    rules:
+      - alert: CertificateExpiresSoon
+        expr: min by (cn) (traefik_tls_certs_not_after) - time() < 14 * 86400
+        labels: { severity: warning }
+        annotations: { summary: 'Сертификат {{ $labels.cn }} истекает меньше чем через 14 дней' }
+      - alert: CertificateExpiresVerySoon
+        expr: min by (cn) (traefik_tls_certs_not_after) - time() < 7 * 86400
+        labels: { severity: critical }
+        annotations: { summary: 'Сертификат {{ $labels.cn }} истекает меньше чем через 7 дней' }
+      - alert: ProbeCertificateExpiresSoon
+        expr: probe_ssl_earliest_cert_expiry{side="inside"} - time() < 14 * 86400
+        labels: { severity: warning }
+        annotations: { summary: 'Сертификат {{ $labels.probe }} истекает меньше чем через 14 дней' }
+
+  - name: raditi-data
+    rules:
+      - alert: PostgresConnectionsHigh
+        expr: sum(pg_stat_activity_count) / max(pg_settings_max_connections) > 0.8
+        for: 5m
+        labels: { severity: warning }
+        annotations: { summary: 'PostgreSQL: занято больше 80 % соединений' }
+      - alert: PostgresLongTransaction
+        expr: max(pg_long_running_transactions_oldest_timestamp_seconds) > 300
+        for: 2m
+        labels: { severity: warning }
+        annotations: { summary: 'PostgreSQL: транзакция идёт дольше 5 минут' }
+      - alert: PostgresDeadlocks
+        expr: increase(pg_stat_database_deadlocks{datname="raditi"}[15m]) > 0
+        labels: { severity: warning }
+        annotations: { summary: 'PostgreSQL: взаимные блокировки' }
+      - alert: RedisEvictions
+        expr: increase(redis_evicted_keys_total[10m]) > 0
+        labels: { severity: critical }
+        annotations: { summary: 'Redis вытесняет ключи: задания очередей теряются' }
+      - alert: RedisMemoryHigh
+        expr: redis_memory_used_bytes / redis_memory_max_bytes > 0.85
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'Redis занял больше 85 % maxmemory' }
+      - alert: QueueBacklog
+        expr: redis_key_size{key=~"bull:.+:wait"} > 20
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'В очереди {{ $labels.key }} ждут больше 20 заданий' }
+      - alert: QueueFailedGrowing
+        expr: delta(redis_key_size{key=~"bull:.+:failed"}[30m]) > 5
+        labels: { severity: warning }
+        annotations:
+          { summary: 'В {{ $labels.key }} за полчаса прибавилось больше 5 упавших заданий' }
+
+  - name: raditi-apps
+    rules:
+      - alert: EventLoopLag
+        expr: nodejs_eventloop_lag_p99_seconds > 0.5
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'Задержка event loop {{ $labels.app }} больше 0,5 с' }
+      - alert: TelegramProxyPoolEmpty
+        expr: raditi_telegram_proxy_pool_size == 0
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: 'У прокси Telegram нет рабочих прокси: бот и заявки ждут' }
+      - alert: OriPortsStale
+        expr: time() - raditi_ori_ports_last_success_timestamp_seconds > 3600
+        labels: { severity: warning }
+        annotations: { summary: 'Сборщик портов ОРИ не завершался успешно больше часа' }
+      - alert: TextfileBroken
+        expr: node_textfile_scrape_error == 1
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'node-exporter не читает файлы метрик скриптов' }
+      - alert: AlertDeliveryFailing
+        expr: increase(alertmanager_notifications_failed_total[30m]) > 0
+        labels: { severity: warning }
+        annotations:
+          { summary: 'Alertmanager не может отправить уведомление ({{ $labels.integration }})' }
+
+  # The gateway of the model (the same as infra/dev/monitoring/rules/raditi.yml)
+  - name: raditi-llm
+    rules:
+      - alert: LlmUsageNotPersisted
+        expr: sum(increase(raditi_llm_persistence_failed_total[15m])) > 0
+        labels: { severity: critical }
+        annotations: { summary: 'Шлюз модели не записал расход' }
+      - alert: LlmPoolFiveHoursLow
+        expr: min(raditi_llm_pool_window_remaining_ratio{window="5h"}) < 0.2
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'В окне 5 часов пула свободно меньше 20 %' }
+      - alert: LlmAccountWeekHigh
+        expr: >-
+          max by (account) (raditi_llm_account_window_used_credits{window="week"}
+            / raditi_llm_account_window_limit_credits{window="week"}) > 0.85
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: 'Неделя аккаунта пула занята больше чем на 85 %' }
+      - alert: PassLimitsOut
+        expr: sum(increase(raditi_pass_limits_out_total[15m])) > 0
+        labels: { severity: warning }
+        annotations: { summary: 'Лимиты ИИ-агента закончились: проход кончился ошибкой' }

@@ -109,6 +109,15 @@ if [ "$ori_units" = 1 ]; then
   systemctl enable -q --now raditi-ori-ports.timer
   say "the collector of the ports of the ORI is on"
 fi
+# Monitoring (docs/plan/112-tech-dashboards.md): the textfile directory of node-exporter, and the
+# host firewall of the release (rd-metrics reaches no public address) — checked before it is loaded
+install -d -m 0755 /var/lib/raditi /var/lib/raditi/metrics
+if ! cmp -s "$app/server/host/raditi-host.nft" /etc/raditi/raditi-host.nft; then
+  nft -c -f "$app/server/host/raditi-host.nft"
+  install -m 0644 "$app/server/host/raditi-host.nft" /etc/raditi/raditi-host.nft
+  systemctl reload raditi-host-firewall.service
+  say "host firewall updated"
+fi
 
 # A variable the release added to env.example joins .env with its default (step 1 of «Обычная
 # выкладка»); a value already there is never changed
@@ -163,11 +172,24 @@ rm -rf "$config"
 # changes), and SeaweedFS, which reads them at its start, restarted when they changed
 s3_before=$(sha256sum /run/raditi/s3/s3.json 2>/dev/null || true)
 /usr/local/lib/raditi/platform-secrets.mjs render s3 >/dev/null
+# The Redis user of redis_exporter (plan 112): added once, when users.acl has none yet. Redis reads
+# its ACL file at start only, and the render swaps the directory it has mounted (its health check
+# reads the password there), so it is restarted at once; BullMQ waits for the reconnect.
+redis_acl=0
+if ! grep -q '^user exporter ' /run/raditi/redis/users.acl 2>/dev/null; then
+  /usr/local/lib/raditi/platform-secrets.mjs render redis >/dev/null
+  redis_acl=1
+fi
 compose up -d --wait postgres redis s3
 if [ "$s3_before" != "$(sha256sum /run/raditi/s3/s3.json)" ]; then
   compose restart s3 >/dev/null
   compose up -d --wait s3
   say "S3 identities updated"
+fi
+if [ "$redis_acl" = 1 ]; then
+  compose restart redis >/dev/null
+  compose up -d --wait redis
+  say "Redis user of the exporter added"
 fi
 COMPOSE_PROFILES=$profiles compose run --rm s3-buckets >/dev/null
 trap 'rm -rf "${config:-}" "$token"' EXIT
@@ -180,18 +202,30 @@ COMPOSE_PROFILES=$profiles compose run --rm seed || say "seed failed: web and co
 # render of postgres would swap the directory the running database has mounted (it is rendered at
 # boot only). Grafana's own files are rendered here and it is recreated in step 6.
 /usr/local/lib/raditi/platform-secrets.mjs render grafana >/dev/null
-# One exec: the file is removed whatever the script answers
-compose exec -T postgres sh -c 'umask 077; f=/tmp/analytics-password; cat >"$f";
-  ANALYTICS_PASSWORD_FILE=$f sh /docker-entrypoint-initdb.d/10-roles.sh >/dev/null; rc=$?;
-  rm -f "$f"; exit $rc' </run/raditi/grafana/db-password
+# The reader of the PostgreSQL exporter (raditi_monitor, plan 112) comes the same way: both
+# passwords on stdin, one a line (hex, no line break inside), into two files of the tmpfs.
+/usr/local/lib/raditi/platform-secrets.mjs render prometheus alertmanager postgres-exporter \
+  redis-exporter >/dev/null
+# One exec: the files are removed whatever the script answers
+{
+  cat /run/raditi/grafana/db-password
+  echo
+  cat /run/raditi/postgres-exporter/password
+  echo
+} | compose exec -T postgres sh -c 'umask 077; a=/tmp/analytics-password; m=/tmp/monitor-password;
+  { IFS= read -r line; printf %s "$line" >"$a"; IFS= read -r line; printf %s "$line" >"$m"; };
+  ANALYTICS_PASSWORD_FILE=$a MONITOR_PASSWORD_FILE=$m sh /docker-entrypoint-initdb.d/10-roles.sh >/dev/null;
+  rc=$?; rm -f "$a" "$m"; exit $rc'
 
 # 6. Everything else; the runner reads its labels only at start. web and core are rendered again
 # first, so a key the owner set (SpeechKit, Web Push: docs/plan/75-chat-input-output.md, ВВ8, ВВ18)
 # reaches their app.env; the render replaces their SecretIDs, so both are recreated at once
 /usr/local/lib/raditi/platform-secrets.mjs render web core >/dev/null
 compose up -d --wait --no-deps --force-recreate web core
-# Grafana's files were rendered again in step 5: its mount of the old directory is gone
-compose up -d --wait --no-deps --force-recreate grafana
+# Grafana's files were rendered again in step 5: its mount of the old directory is gone; so were
+# those of the monitoring (plan 112), whose configs are files of the release besides
+compose up -d --wait --no-deps --force-recreate grafana prometheus alertmanager \
+  postgres-exporter redis-exporter blackbox
 # --remove-orphans: a service this release no longer has (gitea, gitea-runner since plan 83) is
 # stopped and removed with its container
 compose up -d --wait --remove-orphans

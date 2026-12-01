@@ -71,6 +71,9 @@ export const GENERATED = {
   // The business dashboards (docs/plan/110-business-dashboards.md, ЭК2, 110.3): the administrator
   // of Grafana and the password of raditi_analytics, the read-only role of its data source
   'app/grafana': { admin_password: b64url(18), db_password: hex(24) },
+  // The technical dashboards (docs/plan/112-tech-dashboards.md): the password of raditi_monitor,
+  // the role of the PostgreSQL exporter (pg_monitor, read-only), and of the Redis user `exporter`
+  'app/monitoring': { pg_password: hex(24), redis_password: hex(24) },
 }
 
 /** Fields `set` accepts: what the owner hands over. */
@@ -101,6 +104,10 @@ export const PROVIDED = {
     'TELEGRAM_BOT_TOKEN',
     'WEB_PUSH_PRIVATE_KEY',
   ],
+  // The alerts of Prometheus (docs/plan/112-tech-dashboards.md, §5): a bot and the chat it writes to,
+  // both or neither; Alertmanager reaches Telegram through the host's telegram-proxy. Empty — the
+  // alerts are seen in Grafana and Prometheus only.
+  'app/alertmanager': ['telegram_bot_token', 'telegram_chat_id'],
 }
 
 /** Fields of several lines, `set` from a file: a PEM private key. */
@@ -111,6 +118,7 @@ export const WHOLE = {
   'gitlab-oauth': PROVIDED['gitlab-oauth'],
   'github-app': PROVIDED['github-app'],
   yookassa: PROVIDED.yookassa,
+  'app/alertmanager': PROVIDED['app/alertmanager'],
 }
 
 const fail = (message) => {
@@ -180,6 +188,9 @@ export function storedValue(path, field, input) {
   const value = input.trim()
   if (!value || /["\\\n\r]/.test(value))
     return { problem: `${field}: empty or holds a quote, backslash or newline` }
+  // The id of a chat, a group's negative: Alertmanager takes a number there, never a name
+  if (field === 'telegram_chat_id' && !/^-?\d{1,20}$/.test(value))
+    return { problem: `${field}: expected the numeric id of a chat` }
   return { value }
 }
 
@@ -214,10 +225,81 @@ export function partialGroups(kv) {
     .map((path) => `${path} (${WHOLE[path].filter((field) => !kv[path]?.[field]).join(', ')})`)
 }
 
+/**
+ * The Redis user of redis_exporter (plan 112): INFO, the length of the slow log and latency, and
+ * the length and type of the BullMQ keys — never a value, never a write: no SLOWLOG GET, whose
+ * arguments are the data of jobs. SCAN lists the names of every key, values never.
+ */
+export const REDIS_EXPORTER_ACL =
+  'user exporter on #<hash> resetchannels ~bull:* -@all +info +ping +select +dbsize +scan +type ' +
+  '+llen +zcard +scard +hlen +xlen +strlen +pfcount +memory|usage +slowlog|len ' +
+  '+latency|latest +latency|histogram +config|get +cluster|info +client|setname +client|info'
+
+/** The text of a Telegram alert: state, severity and summary — no label, no link to a query. */
+export const ALERT_MESSAGE =
+  '{{ if eq .Status "firing" }}🔴{{ else }}✅{{ end }} ' +
+  '{{ range .Alerts }}<b>{{ .Labels.severity }}</b> {{ .Annotations.summary }}\n{{ end }}'
+
+/** The host's proxy to api.telegram.org (raditi-telegram-proxy.service): CONNECT to Telegram only. */
+export const TELEGRAM_PROXY = 'http://10.10.0.10:3129'
+
+/**
+ * alertmanager.yml (JSON, which YAML reads as is): one route, critical alerts repeated every hour,
+ * the rest every 4 hours; a critical alert holds back the warning of the same name. Without the
+ * bot (`telegram` null) the alerts go nowhere: Grafana and Prometheus still show them.
+ */
+export function alertmanagerConfig(telegram) {
+  const receiver = telegram ? 'telegram' : 'none'
+  return `${JSON.stringify(
+    {
+      route: {
+        receiver,
+        group_by: ['alertname'],
+        group_wait: '30s',
+        group_interval: '5m',
+        repeat_interval: '4h',
+        routes: [{ receiver, matchers: ['severity="critical"'], repeat_interval: '1h' }],
+      },
+      inhibit_rules: [
+        {
+          source_matchers: ['severity="critical"'],
+          target_matchers: ['severity="warning"'],
+          equal: ['alertname'],
+        },
+      ],
+      receivers: [
+        { name: 'none' },
+        ...(telegram
+          ? [
+              {
+                name: 'telegram',
+                telegram_configs: [
+                  {
+                    bot_token_file: '/run/raditi/telegram-bot-token',
+                    chat_id: Number(telegram.telegram_chat_id),
+                    parse_mode: 'HTML',
+                    send_resolved: true,
+                    // Only what the rule says: a label added later never leaves the server itself
+                    message: ALERT_MESSAGE,
+                    http_config: { proxy_url: TELEGRAM_PROXY },
+                  },
+                ],
+              },
+            ]
+          : []),
+      ],
+    },
+    null,
+    2,
+  )}\n`
+}
+
 /** One file of a service directory: name → contents. */
 export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpasswd } = {}) {
   const { shared, web, core, browser, preview, traefik } = kv
   const grafana = kv.grafana ?? {}
+  const monitoring = kv.monitoring ?? {}
+  const telegramAlerts = wholeGroup('app/alertmanager', kv['app/alertmanager'])
   // The apps of the repositories of projects (docs/plan/84-projects.md, §4.2, §4.5)
   const gitlab = wholeGroup('gitlab-oauth', kv['gitlab-oauth'])
   const github = wholeGroup('github-app', kv['github-app'])
@@ -228,9 +310,12 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
   const yookassaEnv = yookassa
     ? { YOOKASSA_SHOP_ID: yookassa.shop_id, YOOKASSA_SECRET_KEY: yookassa.secret_key }
     : {}
-  const db = `postgresql://raditi:${shared.pg_password}@postgres:5432/raditi`
+  // application_name: pg_stat_activity and the PostgreSQL dashboard tell the apps apart (plan 112)
+  const db = (app) =>
+    `postgresql://raditi:${shared.pg_password}@postgres:5432/raditi?application_name=${app}`
   // browser runs in the host network: the database on the private address (docker-compose.server.yml)
-  const hostDb = `postgresql://raditi:${shared.pg_password}@10.10.0.10:5432/raditi`
+  const hostDb = (app) =>
+    `postgresql://raditi:${shared.pg_password}@10.10.0.10:5432/raditi?application_name=${app}`
   const redis = `redis://:${shared.redis_password}@redis:6379`
   const ca = readFile(CA_FILE, 'utf8')
   const env = (values) =>
@@ -248,6 +333,9 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
     S3_SECRET_ACCESS_KEY: keys.S3_SECRET_ACCESS_KEY,
   })
   const redisHash = createHash('sha256').update(shared.redis_password).digest('hex')
+  const exporterHash = monitoring.redis_password
+    ? createHash('sha256').update(monitoring.redis_password).digest('hex')
+    : null
   return {
     postgres: {
       uid: 70,
@@ -256,6 +344,8 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
         password: shared.pg_password,
         // init-roles.sh creates raditi_analytics only where this file is (plan 110, 110.3)
         ...(grafana.db_password ? { 'analytics-password': grafana.db_password } : {}),
+        // …and raditi_monitor, the reader of the PostgreSQL exporter (plan 112)
+        ...(monitoring.pg_password ? { 'monitor-password': monitoring.pg_password } : {}),
       },
     },
     // Grafana (uid 472 of its image): the administrator and the reader of the analytics_* views
@@ -270,16 +360,18 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
     redis: {
       uid: 10003,
       files: {
-        'users.acl': `user default on #${redisHash} ~* &* +@all -@admin -flushall -flushdb -keys -swapdb\n`,
+        'users.acl':
+          `user default on #${redisHash} ~* &* +@all -@admin -flushall -flushdb -keys -swapdb\n` +
+          (exporterHash ? `${REDIS_EXPORTER_ACL.replace('<hash>', exporterHash)}\n` : ''),
         password: shared.redis_password,
       },
     },
-    migrate: { uid: 10004, files: { 'app.env': env({ DATABASE_URL: db }) } },
+    migrate: { uid: 10004, files: { 'app.env': env({ DATABASE_URL: db('migrate') }) } },
     web: {
       uid: 10001,
       files: {
         'app.env': env({
-          DATABASE_URL: db,
+          DATABASE_URL: db('web'),
           REDIS_URL: redis,
           BETTER_AUTH_SECRET: web.BETTER_AUTH_SECRET,
           SMARTCAPTCHA_CLIENT_KEY: web.SMARTCAPTCHA_CLIENT_KEY,
@@ -318,7 +410,7 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
       uid: 10002,
       files: {
         'app.env': env({
-          DATABASE_URL: db,
+          DATABASE_URL: db('core'),
           REDIS_URL: redis,
           METRICS_TOKEN: core.METRICS_TOKEN,
           SENDSAY_API_KEY: core.SENDSAY_API_KEY,
@@ -348,7 +440,11 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
     llm: {
       uid: 10008,
       files: {
-        'app.env': env({ DATABASE_URL: db, METRICS_TOKEN: core.METRICS_TOKEN, ...approle('llm') }),
+        'app.env': env({
+          DATABASE_URL: db('llm'),
+          METRICS_TOKEN: core.METRICS_TOKEN,
+          ...approle('llm'),
+        }),
         'vault-ca.pem': ca,
       },
     },
@@ -357,7 +453,7 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
       files: {
         // mcp runs in the host network (the sandbox gateway reaches it there): the private address
         'app.env': env({
-          DATABASE_URL: hostDb,
+          DATABASE_URL: hostDb('mcp'),
           BROWSER_WORKER_TOKEN: core.BROWSER_WORKER_TOKEN,
           ...approle('mcp'),
         }),
@@ -368,7 +464,7 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
       uid: 10006,
       files: {
         'app.env': env({
-          DATABASE_URL: hostDb,
+          DATABASE_URL: hostDb('browser'),
           METRICS_TOKEN: browser.METRICS_TOKEN,
           BROWSER_WORKER_TOKEN: core.BROWSER_WORKER_TOKEN,
           ...s3(browser),
@@ -380,7 +476,7 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
       uid: 10009,
       files: {
         'app.env': env({
-          DATABASE_URL: db,
+          DATABASE_URL: db('preview'),
           PAGES_COOKIE_SECRET: preview.PAGES_COOKIE_SECRET,
           BROWSER_WORKER_TOKEN: core.BROWSER_WORKER_TOKEN,
         }),
@@ -395,6 +491,37 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
           : {}),
       },
     },
+    // Prometheus (uid 65534 of its image): the METRICS_TOKEN of each app it scrapes. Never core's:
+    // it opens the control channel core → llm too, and gets no second holder until it is split
+    // (spec §19; stage 2 of docs/plan/112-tech-dashboards.md)
+    prometheus: {
+      uid: 65534,
+      files: { 'web-token': web.METRICS_TOKEN, 'browser-token': browser.METRICS_TOKEN },
+    },
+    alertmanager: {
+      uid: 65534,
+      files: {
+        'alertmanager.yml': alertmanagerConfig(telegramAlerts),
+        ...(telegramAlerts ? { 'telegram-bot-token': telegramAlerts.telegram_bot_token } : {}),
+      },
+    },
+    // The exporters: raditi_monitor's password, and Redis's as the JSON map redis_exporter reads
+    ...(monitoring.pg_password
+      ? { 'postgres-exporter': { uid: 65534, files: { password: monitoring.pg_password } } }
+      : {}),
+    ...(monitoring.redis_password
+      ? {
+          'redis-exporter': {
+            uid: 59000,
+            files: {
+              // The key names the user: redis_exporter matches it against redis://<user>@<addr>
+              'passwords.json': JSON.stringify({
+                'redis://exporter@redis:6379': monitoring.redis_password,
+              }),
+            },
+          },
+        }
+      : {}),
     // SeaweedFS: one identity per service that holds S3 keys; the TLS pair of s3.raditi.internal
     s3: {
       uid: 10007,
@@ -448,7 +575,16 @@ async function render(only) {
   const token = (await auth.json()).auth.client_token
 
   const kv = {}
-  for (const name of ['shared', 'web', 'core', 'browser', 'preview', 'traefik', 'grafana'])
+  for (const name of [
+    'shared',
+    'web',
+    'core',
+    'browser',
+    'preview',
+    'traefik',
+    'grafana',
+    'monitoring',
+  ])
     kv[name] = (await readKv(token, name === 'shared' ? 'shared' : `app/${name}`)).data ?? {}
   for (const path of Object.keys(WHOLE)) kv[path] = (await readKv(token, path)).data ?? {}
   if (!kv.shared.pg_password) fail('kv/platform/shared is empty: run seed first')
@@ -468,6 +604,10 @@ async function render(only) {
     'traefik',
     's3',
     'grafana',
+    'prometheus',
+    'alertmanager',
+    'postgres-exporter',
+    'redis-exporter',
   ]
   const named = only.length === 0 ? all : only
   for (const name of named) if (!all.includes(name)) fail(`${name} is not a service`)

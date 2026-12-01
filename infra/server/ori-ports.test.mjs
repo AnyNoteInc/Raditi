@@ -35,6 +35,8 @@ async function stand({ journal, coreFails = false }) {
     PATH: `${bin}:${process.env.PATH}`,
     ORI_PORTS_STATE: join(dir, 'state'),
     RADITI_APP_DIR: dir,
+    // Never the host's: a test that wants the textfile of Prometheus creates this directory
+    METRICS_TEXTFILE_DIR: join(dir, 'metrics'),
   }
   const read = async (name) => readFile(join(dir, name), 'utf8').catch(() => null)
   return { dir, env, read, done: () => rm(dir, { recursive: true, force: true }) }
@@ -92,4 +94,29 @@ test('a release puts the collector on the host by itself: its helper, unit and t
     assert.match(deploy, new RegExp(`\\$app/server/host/(?:\\$unit|${file.replace('.', '\\.')})`))
   assert.match(deploy, /for unit in raditi-ori-ports\.service raditi-ori-ports\.timer/)
   assert.match(deploy, /systemctl enable -q --now raditi-ori-ports\.timer/)
+})
+
+test('a run to its end marks its success for Prometheus; a failed one does not', async () => {
+  const ok = await stand({ journal: `${fact}\n-- cursor: s=abc\n` })
+  try {
+    // Without the directory (a host before plan 112) nothing is written and the run succeeds
+    await run('sh', [script], { env: ok.env })
+    assert.equal(await ok.read('metrics/ori-ports.prom'), null)
+    await mkdir(join(ok.dir, 'metrics'))
+    await run('sh', [script], { env: ok.env })
+    const text = await ok.read('metrics/ori-ports.prom')
+    assert.match(text, /^# TYPE raditi_ori_ports_last_success_timestamp_seconds gauge$/m)
+    const at = Number(/^raditi_ori_ports_last_success_timestamp_seconds (\d+)$/m.exec(text)?.[1])
+    assert.ok(Math.abs(at - Date.now() / 1000) < 60)
+  } finally {
+    await ok.done()
+  }
+  const failed = await stand({ journal: `${fact}\n-- cursor: s=abc\n`, coreFails: true })
+  try {
+    await mkdir(join(failed.dir, 'metrics'))
+    await assert.rejects(run('sh', [script], { env: failed.env }))
+    assert.equal(await failed.read('metrics/ori-ports.prom'), null)
+  } finally {
+    await failed.done()
+  }
 })

@@ -13,3 +13,14 @@ providers:
     updateIntervalSeconds: 60
     options:
       path: /etc/grafana/dashboards
+  # The technical dashboards (docs/plan/112-tech-dashboards.md): Prometheus and the ops_* views
+  - name: raditi-tech
+    orgId: 1
+    folder: Техника
+    folderUid: raditi-tech
+    type: file
+    disableDeletion: true
+    allowUiUpdates: false
+    updateIntervalSeconds: 60
+    options:
+      path: /etc/grafana/dashboards-tech

@@ -75,6 +75,9 @@ services:
       # The check of an MCP server with a key never reaches the platform itself (plan 81)
       SANDBOX_EGRESS_REFUSED_SUBNETS: ${SANDBOX_EGRESS_REFUSED_SUBNETS:?Set SANDBOX_EGRESS_REFUSED_SUBNETS}
     extra_hosts: *internal-hosts
+    # Prometheus reads /api/metrics on a network of the two alone (docs/plan/112-tech-dashboards.md):
+    # web still shares nothing with core, and only Traefik reaches its pages
+    networks: [metrics-web]
 
   core:
     environment:
@@ -88,12 +91,32 @@ services:
     networks:
       core-data: {}
       core-egress: { ipv4_address: 172.29.83.10 }
+      metrics-core: {}
 
   postgres:
+    # pg_stat_statements for the PostgreSQL dashboard (docs/plan/112-tech-dashboards.md): loaded at
+    # start, read by raditi_monitor from the schema `monitoring` (init-roles.sh). Planned statements
+    # only, their constants $1: utility commands are never tracked — PostgreSQL keeps the literal of
+    # ALTER ROLE … PASSWORD '…', and init-roles.sh runs one on every deploy.
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track=top
+      - -c
+      - pg_stat_statements.track_utility=off
+      - -c
+      - pg_stat_statements.max=2000
+      - -c
+      - track_io_timing=on
     # The host-network processes (browser) reach the database on the private address only
     ports: ['10.10.0.10:5432:5432']
     # A port is published only through a network with a gateway; the others are internal
-    networks: [preview-data, server-pub, grafana-data]
+    networks: [preview-data, server-pub, grafana-data, metrics-pg]
+
+  redis:
+    networks: [metrics-redis]
 
   llm:
     environment:
@@ -134,6 +157,8 @@ services:
       - -s3.cert.file=/run/raditi/s3.pem
       - -s3.key.file=/run/raditi/s3.key
       - -volume.max=0
+      # Prometheus reads it on the network `metrics` (docs/plan/112-tech-dashboards.md)
+      - -metricsPort=9324
     ports: ['10.10.0.10:8333:8333']
     volumes:
       # nocopy: an empty volume would otherwise get /data of the image, owned by uid 1000
@@ -156,6 +181,7 @@ services:
     networks:
       s3-net: { aliases: [s3.raditi.internal] }
       server-pub: {}
+      metrics: {}
 
   # The six buckets of spec §14, created once and again on every deploy (no-op when they exist)
   s3-buckets:
@@ -433,12 +459,198 @@ services:
       - { <<: *secrets, source: '${SECRETS_DIR:-/run/raditi}/grafana' }
       - ./server/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./server/grafana/dashboards:/etc/grafana/dashboards:ro
+      # The technical dashboards (docs/plan/112-tech-dashboards.md): folder «Техника»
+      - ./server/grafana/tech:/etc/grafana/dashboards-tech:ro
       - grafana-data:/var/lib/grafana
     tmpfs:
       - /tmp:uid=472,gid=0,mode=0700
-    networks: [grafana-edge, grafana-data]
+    # metrics: Prometheus, its second data source
+    networks: [grafana-edge, grafana-data, metrics]
+    cpus: 0.5
+    # 256m held the business dashboards at 200 MiB; Prometheus queries need room
+    mem_limit: 512m
+
+  # ---- Monitoring (docs/plan/112-tech-dashboards.md, stage 1) -----------------------------------
+  # Nothing here is published or routed: Grafana is the only window, through the network
+  # `metrics`. Each scrapes what it is given and sends nothing outside, except blackbox's probes
+  # (metrics-probe) and Alertmanager's messages through the host's telegram-proxy. The configs are
+  # files of the release (server/prometheus); deploy.sh recreates these services with Grafana.
+  prometheus:
+    <<: *hardened
+    image: ${PROMETHEUS_IMAGE:?Set the digest-pinned Prometheus image}
+    user: '65534:65534'
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      # 30 days on the local disk (plan 112, В1); the size caps it whatever the series do
+      - --storage.tsdb.retention.time=30d
+      - --storage.tsdb.retention.size=6GB
+      - --web.listen-address=:9090
+    volumes:
+      - ./server/prometheus:/etc/prometheus:ro
+      - { <<: *secrets, source: '${SECRETS_DIR:-/run/raditi}/prometheus' }
+      - prometheus-data:/prometheus
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:9090/-/ready']
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+    # metrics-edge: traefik:9000; metrics-web, metrics-core: the apps' /metrics; metrics-host:
+    # the private address 10.10.0.10 (llm, browser, node-exporter), no public one (raditi-host.nft)
+    networks: [metrics, metrics-edge, metrics-web, metrics-core, metrics-host]
+    stop_grace_period: 30s
+    cpus: 1
+    mem_limit: 1g
+    pids_limit: 256
+
+  alertmanager:
+    <<: *hardened
+    image: ${ALERTMANAGER_IMAGE:?Set the digest-pinned Alertmanager image}
+    user: '65534:65534'
+    command:
+      # Rendered by platform-secrets.mjs: the bot and the chat are the owner's (app/alertmanager)
+      - --config.file=/run/raditi/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=:9093
+      # One instance: no gossip port
+      - --cluster.listen-address=
+    volumes:
+      - { <<: *secrets, source: '${SECRETS_DIR:-/run/raditi}/alertmanager' }
+      - alertmanager-data:/alertmanager
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:9093/-/ready']
+      interval: 15s
+      timeout: 5s
+      retries: 6
+    # metrics-host: the telegram-proxy on 10.10.0.10:3129
+    networks: [metrics, metrics-host]
+    cpus: 0.25
+    mem_limit: 128m
+    pids_limit: 64
+
+  # The host: CPU with steal, pressure, memory, OOM kills, disks, network, conntrack, time, the
+  # systemd units of the platform, and the textfiles of its scripts (/var/lib/raditi/metrics).
+  # Host network and pid; it listens on the private address only.
+  node-exporter:
+    <<: *hardened
+    image: ${NODE_EXPORTER_IMAGE:?Set the digest-pinned node-exporter image}
+    user: '65534:65534'
+    network_mode: host
+    pid: host
+    command:
+      - --path.rootfs=/host
+      - --web.listen-address=10.10.0.10:9100
+      - --collector.textfile.directory=/host/var/lib/raditi/metrics
+      - --collector.systemd
+      - --collector.systemd.unit-include=(raditi-.+|openbao.*|docker|containerd|nftables|chrony|ssh)\.(service|timer)
+      - --collector.filesystem.mount-points-exclude=^/(dev|proc|run|sys|var/lib/docker/.+|var/lib/containerd/.+|snap/.+)($|/)
+      # The veths of every sandbox and browser session would be series of their own
+      - --collector.netdev.device-exclude=^(veth.+|lo)$
+      - --collector.netclass.ignored-devices=^(veth.+|lo)$
+    volumes:
+      - /:/host:ro,rslave
+      - /run/dbus/system_bus_socket:/var/run/dbus/system_bus_socket:ro
+    cpus: 0.25
+    mem_limit: 128m
+    pids_limit: 64
+
+  # Containers against their limits. Root for /var/lib/docker and the Docker socket (names and
+  # labels), no capability but SYSLOG for the OOM events of /dev/kmsg. The labels it keeps are
+  # bounded: the compose service and the kinds of the platform's own containers (sandboxes,
+  # gateways, browser sessions), which the rules sum up so a sandbox never stays a series.
+  cadvisor:
+    image: ${CADVISOR_IMAGE:?Set the digest-pinned cAdvisor image}
+    restart: unless-stopped
+    read_only: true
+    user: '0:0'
+    cap_drop: [ALL]
+    cap_add: [SYSLOG]
+    security_opt: [no-new-privileges:true]
+    logging: *logging
+    devices: ['/dev/kmsg:/dev/kmsg:r']
+    tmpfs: ['/tmp:size=16m']
+    command:
+      - --docker_only=true
+      - --housekeeping_interval=30s
+      - --max_housekeeping_interval=60s
+      - --store_container_labels=false
+      # A sandbox or browser session is named by its task or session (raditi-turn-<task>-…):
+      # prometheus.yml renames such a container by its Docker id before anything is stored
+      - --whitelisted_container_labels=com.docker.compose.service,io.raditi.sandbox.owner,io.raditi.turnlease.owner,io.raditi.gateway.role,io.raditi.browser.role
+      - --disable_metrics=advtcp,cpu_topology,cpuset,disk,diskIO,hugetlb,memory_numa,percpu,process,referenced_memory,resctrl,sched,tcp,udp,perf_event,cpuLoad
+      - --event_storage_event_limit=default=0
+      - --event_storage_age_limit=default=0
+    volumes:
+      - /sys:/sys:ro
+      - /var/lib/docker:/var/lib/docker:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks: [metrics]
     cpus: 0.5
     mem_limit: 256m
+    pids_limit: 128
+
+  postgres-exporter:
+    <<: *hardened
+    image: ${POSTGRES_EXPORTER_IMAGE:?Set the digest-pinned postgres-exporter image}
+    user: '65534:65534'
+    depends_on:
+      postgres: { condition: service_healthy }
+    environment:
+      DATA_SOURCE_URI: postgres:5432/raditi?sslmode=disable&application_name=postgres-exporter
+      DATA_SOURCE_USER: raditi_monitor
+      DATA_SOURCE_PASS_FILE: /run/raditi/password
+    command:
+      - --collector.stat_statements
+      # Statements are normalized ($1 for each constant): their text names no value of a client
+      - --collector.stat_statements.include_query
+      - --collector.stat_statements.query_length=160
+      - --collector.stat_statements.limit=50
+      - --collector.long_running_transactions
+      - --collector.stat_checkpointer
+    volumes:
+      - { <<: *secrets, source: '${SECRETS_DIR:-/run/raditi}/postgres-exporter' }
+    networks: [metrics, metrics-pg]
+    cpus: 0.25
+    mem_limit: 128m
+    pids_limit: 64
+
+  # Redis as the user `exporter` (users.acl): INFO and the lengths of the BullMQ keys, never a value
+  redis-exporter:
+    <<: *hardened
+    image: ${REDIS_EXPORTER_IMAGE:?Set the digest-pinned redis_exporter image}
+    user: '59000:59000'
+    depends_on:
+      redis: { condition: service_healthy }
+    command:
+      - --redis.addr=redis://redis:6379
+      - --redis.user=exporter
+      - --redis.password-file=/run/raditi/passwords.json
+      # The depth of each queue of core (BullMQ, prefix bull): waiting, active, delayed, failed
+      - --check-keys=bull:*:wait,bull:*:active,bull:*:delayed,bull:*:failed,bull:*:prioritized
+      - --include-config-metrics=false
+    volumes:
+      - { <<: *secrets, source: '${SECRETS_DIR:-/run/raditi}/redis-exporter' }
+    networks: [metrics, metrics-redis]
+    cpus: 0.25
+    mem_limit: 64m
+    pids_limit: 64
+
+  # Probes from the inside out: the platform through its public edge, the services on the private
+  # address, and the outside services it depends on (plan 112, §3.12). The CA of the internal names.
+  blackbox:
+    <<: *hardened
+    image: ${BLACKBOX_IMAGE:?Set the digest-pinned blackbox-exporter image}
+    user: '65534:65534'
+    command: ['--config.file=/etc/blackbox/blackbox.yml']
+    extra_hosts: *internal-hosts
+    volumes:
+      - ./server/prometheus/blackbox.yml:/etc/blackbox/blackbox.yml:ro
+      - /etc/raditi/ca/ca.pem:/etc/blackbox/internal-ca.pem:ro
+    networks: [metrics, metrics-probe]
+    cpus: 0.25
+    mem_limit: 64m
+    pids_limit: 64
 
 networks:
   # Pinned: the runner's token hash is bound to its gateway (RUNNER_TOKENS=…@172.29.83.1)
@@ -454,6 +666,20 @@ networks:
   stream-edge: { internal: true } # Traefik ↔ the stream gateway
   grafana-edge: { internal: true } # Traefik ↔ Grafana
   grafana-data: { internal: true } # Grafana ↔ PostgreSQL
+  # Monitoring (docs/plan/112-tech-dashboards.md): Prometheus, Grafana, Alertmanager and the
+  # exporters; each scraped service shares a network of its own with Prometheus alone
+  metrics: { internal: true }
+  metrics-web: { internal: true } # Prometheus ↔ web
+  metrics-core: { internal: true } # Prometheus ↔ core
+  metrics-pg: { internal: true } # postgres-exporter ↔ PostgreSQL
+  metrics-redis: { internal: true } # redis-exporter ↔ Redis
+  # Prometheus and Alertmanager → 10.10.0.10 (llm, browser, node-exporter, telegram-proxy);
+  # raditi-host.nft drops its packets to any public address
+  metrics-host:
+    driver_opts: { com.docker.network.bridge.name: '${BRIDGE_PREFIX:-rd}-metrics' }
+  # blackbox → the public edge and the services outside
+  metrics-probe:
+    driver_opts: { com.docker.network.bridge.name: '${BRIDGE_PREFIX:-rd}-probe' }
   preview-data: { internal: true } # preview ↔ PostgreSQL
   # preview → the browser worker on 10.10.0.10:8086; the host firewall closes only eth0
   stream-out:
@@ -463,3 +689,6 @@ volumes:
   s3-data: { external: true, name: '${VOLUME_PREFIX:-raditi-app}-s3' }
   # Grafana's own state: sessions and its database of users; the dashboards come from files
   grafana-data: { name: '${VOLUME_PREFIX:-raditi-app}-grafana' }
+  # The series of Prometheus (30 days) and the silences of Alertmanager: losing them loses history only
+  prometheus-data: { name: '${VOLUME_PREFIX:-raditi-app}-prometheus' }
+  alertmanager-data: { name: '${VOLUME_PREFIX:-raditi-app}-alertmanager' }

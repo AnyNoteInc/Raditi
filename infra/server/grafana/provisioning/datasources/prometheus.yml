@@ -1,0 +1,20 @@
+# The second data source (docs/plan/112-tech-dashboards.md): Prometheus of the server on the internal
+# network `metrics`, no password — it is published nowhere. The technical dashboards read it beside
+# the ops_* views of «Аналитика».
+apiVersion: 1
+deleteDatasources:
+  - name: Prometheus
+    orgId: 1
+datasources:
+  - name: Prometheus
+    uid: raditi-prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: false
+    editable: false
+    jsonData:
+      httpMethod: POST
+      timeInterval: 15s
+      prometheusType: Prometheus
+      prometheusVersion: 3.15.0

@@ -19,7 +19,8 @@
 | Файл | Что это |
 | --- | --- |
 | `docker-compose.server.yml` | Наложение: S3, `mcp`, `browser`, шлюз трансляции (`preview`), раннер, watchdog, `llm` без узла выхода, маршруты сервера в Traefik |
-| `grafana/` | Бизнес-дашборды ([план 110](../../docs/plan/110-business-dashboards.md)): источник данных `raditi_analytics` и пять дашбордов, `deploy.sh` кладёт их рядом с compose |
+| `grafana/` | Бизнес-дашборды ([план 110](../../docs/plan/110-business-dashboards.md)): источник данных `raditi_analytics` и пять дашбордов, `deploy.sh` кладёт их рядом с compose; `grafana/tech/` — тринадцать технических дашбордов папки «Техника» ([план 112](../../docs/plan/112-tech-dashboards.md)), их пишет `grafana/tech-dashboards.mjs` |
+| `prometheus/` | Prometheus сервера: цели (`prometheus.yml`), пробы (`blackbox.yml`), сводки и алерты (`rules/`) — раздел «Мониторинг» |
 | `traefik/server.yml` | `deploy.sh` копирует его в `traefik/dynamic/` рядом с `raditi.yml`. Панель Traefik `traefik.raditi.ru` с basic auth, поток браузера `wss://raditi.ru/v1/browser/stream` → шлюз трансляции |
 | `env.example` | Образец `/opt/raditi/app/.env`: только несекретное; `*_IMAGE` и `APP_REVISION` пишет `deploy.sh` |
 | `preflight.sh` | Проверки хоста перед стартом (часть `infra/app/preflight.sh`, которая верна для одной машины, плюс адрес, firewall, OpenBao, gVisor) |
@@ -113,6 +114,41 @@ run ops-internal.mjs <UUID пространства> on --operator <имя>    #
 ```
 
 Статьи: `model_plan`, `model_api`, `infra`, `payment_fee`, `tax`, `marketing`, `team`, `other`. Пока за месяц нет `payment_fee`, `tax` и `model_api`, дашборды считают их оценкой (3,5 %, 4 % и `cost_rub ÷ 1,30`) и так и подписывают.
+
+## Мониторинг
+
+[План 112](../../docs/plan/112-tech-dashboards.md), этап 1. Prometheus 3.15 (30 дней, не больше 6 ГБ), Alertmanager, node-exporter, cAdvisor, postgres-exporter, redis_exporter и blackbox — сервисы `docker-compose.server.yml`; наружу не опубликован ни один, единственное окно — Grafana, папка «Техника» (источник «Prometheus» по внутренней сети `metrics` и представления `ops_*` через ту же роль `raditi_analytics`). Их пределы `mem_limit` вместе — около 1,8 ГБ, работают они примерно в 0,8 ГБ; Grafana получила 512 МБ вместо 256.
+
+| Что | Откуда Prometheus читает |
+| --- | --- |
+| Traefik | `traefik:9000` по сети `metrics-edge` |
+| web | `/api/metrics` по сети `metrics-web` (общей с одним Prometheus), токен — `/run/raditi/prometheus/web-token` |
+| `core`, `llm` | **Пока нет.** Их `METRICS_TOKEN` открывает и управляющий канал `core` → `llm` (`POST /internal/subscriptions/probe`), а spec §19 требует разделить его до второго держателя: сначала отдельный токен канала (этап 2 плана 112), потом сбор. Сеть `metrics-core` уже есть; панели «Ходов» и «Модели» на метриках `core` и `llm` до тех пор пустые, их SQL-часть работает |
+| `browser`, node-exporter, прокси Telegram | `10.10.0.10:8086`, `:9100`, `:3129/metrics` через мост `rd-metrics` (сеть `metrics-host`); `raditi-host.nft` пускает с этого моста только на `10.10.0.10` и подсети Docker |
+| PostgreSQL | postgres-exporter ролью `raditi_monitor` (`pg_monitor`, только чтение, 3 соединения); `pg_stat_statements` загружает сам PostgreSQL (`shared_preload_libraries`), расширение — в схеме `monitoring`. Служебные команды не учитываются (`track_utility=off`): иначе в представлении остался бы литерал `ALTER ROLE … PASSWORD '…'` из `init-roles.sh`; ряды с `password`, `secret`, `token` в тексте запроса Prometheus к тому же отбрасывает |
+| Redis | redis_exporter пользователем `exporter` из `users.acl`: INFO и длины ключей `bull:*` (очереди `core`), ни одного значения и ни одной записи |
+| Контейнеры | cAdvisor: сервисы compose по имени, песочницы, их шлюзы и сессии браузера — суммой по виду (правила `rules/records.yml`); их имена (`raditi-turn-<задача>-…`) Prometheus заменяет коротким id Docker до записи. cAdvisor держит сокет Docker — это доступ root; он в сети `metrics` и ничего не публикует |
+| Скрипты хоста | textfile node-exporter `/var/lib/raditi/metrics`: `dump-db.sh` (последний дамп), `ori-ports.sh` (последний успех) |
+| Снаружи | blackbox: `raditi.ru` через край, `*.pages`, Vault (`sys/health`), `mcp`, `llm` (`/health`, без токена), Z.ai, ЮKassa, Sendsay, Telegram через прокси. Его мост `rd-probe` не ограничен, а `/probe` открыт сети `metrics`: пробы может заказать любой её участник |
+
+Пароли `raditi_monitor` и пользователя Redis — `kv/platform/app/monitoring`, их создаёт `platform-secrets.mjs seed`; токены метрик Prometheus получает из `app/web` и `app/browser`. В `DATABASE_URL` каждого приложения рендер добавляет `application_name=<приложение>`: дашборд PostgreSQL показывает соединения по приложениям.
+
+**Алерты** (`rules/alerts.yml`): `critical` повторяется раз в час, `warning` — раз в 4 часа. Пока бот не задан, их видно только в Grafana («Обзор» → «Горящие алерты»). В Telegram уходят только состояние, уровень и текст алерта — ни меток, ни ссылок на запросы. Чтобы они приходили, владелец задаёт бота и чат (числовой id; бот должен быть в чате), затем рендер и пересоздание Alertmanager (токен вводится без эха и в историю shell не попадает):
+
+```sh
+read -rs token && printf %s "$token" | /usr/local/lib/raditi/platform-secrets.mjs set app/alertmanager telegram_bot_token; unset token
+printf %s "<id чата, например -100…>" | /usr/local/lib/raditi/platform-secrets.mjs set app/alertmanager telegram_chat_id
+/usr/local/lib/raditi/platform-secrets.mjs render alertmanager
+cd /opt/raditi/app && docker compose up -d --no-deps --force-recreate alertmanager
+```
+
+Alertmanager ходит к Telegram через `raditi-telegram-proxy.service`, как `core`. Почты у алертов нет: письма платформа отправляет через API Sendsay, SMTP у неё нет.
+
+**Первая выкладка с мониторингом** делает сама то, что нужно один раз: `seed` создаёт `app/monitoring`, PostgreSQL перезапускается с `pg_stat_statements` (`compose up` шага 5 видит новую команду), Redis — один раз с пользователем `exporter` (`deploy.sh` проверяет его в `users.acl`), `init-roles.sh` создаёт `raditi_monitor` и схему `monitoring`, новые правила `raditi-host.nft` проверяются `nft -c` и загружаются, появляется `/var/lib/raditi/metrics`. Проверка после неё: в Grafana папка «Техника», на «Обзоре» «Цели недоступны» — 0; `docker compose exec prometheus wget -qO- localhost:9090/api/v1/targets | grep -c '"health":"down"'` — 0.
+
+**Что проверить на сервере после выкладки:** cAdvisor и песочницы под `runsc` — видны ли контейнеры ходов в `raditi:kind_containers` (cgroup под gVisor); если нет, это вопрос этапа 2. В `container_memory_working_set_bytes` не должно быть `name` вида `raditi-turn-…` или `raditi-browser-…`.
+
+Править дашборды «Техники» — в `grafana/tech-dashboards.mjs`, затем `node infra/server/grafana/tech-dashboards.mjs`: тест сверяет файлы с выводом скрипта.
 
 ## Выкладка
 

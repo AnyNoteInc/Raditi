@@ -37,6 +37,22 @@ if ! docker compose exec -T postgres pg_dump -U postgres -Fc raditi >"$file" ||
 fi
 echo "dump=$file" >>"$log"
 
+# For Prometheus (docs/plan/112-tech-dashboards.md): when and how big the last dump was, a file of
+# the textfile directory of node-exporter where the host has one; nothing else changes without it.
+metrics=${METRICS_TEXTFILE_DIR:-/var/lib/raditi/metrics}
+if [ -d "$metrics" ]; then
+  {
+    echo '# HELP raditi_db_dump_last_success_timestamp_seconds When dump-db.sh last made a usable dump'
+    echo '# TYPE raditi_db_dump_last_success_timestamp_seconds gauge'
+    echo "raditi_db_dump_last_success_timestamp_seconds $(date +%s)"
+    echo '# HELP raditi_db_dump_last_size_bytes The size of the last usable dump'
+    echo '# TYPE raditi_db_dump_last_size_bytes gauge'
+    echo "raditi_db_dump_last_size_bytes $(wc -c <"$file" | tr -d ' ')"
+  } >"$metrics/db-dump.prom.$$" &&
+    chmod 0644 "$metrics/db-dump.prom.$$" && mv "$metrics/db-dump.prom.$$" "$metrics/db-dump.prom" ||
+    rm -f "$metrics/db-dump.prom.$$"
+fi
+
 # Only names this script gives: they start with the UTC time, so the glob lists the oldest first.
 find "$dumps" -maxdepth 1 -type f -name '[0-9]*Z-*.dump' -mtime +"$days" -exec rm -f -- {} +
 set -- "$dumps"/[0-9]*Z-*.dump

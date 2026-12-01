@@ -1,0 +1,118 @@
+# Prometheus of the single server (docs/plan/112-tech-dashboards.md, infra/server/README.md,
+# «Мониторинг»). A file of the release: deploy.sh recreates Prometheus with it. The tokens of the
+# apps are files platform-secrets.mjs renders into /run/raditi/prometheus, never this file. No
+# label carries an id of a task, user, workspace or account (spec §19).
+global:
+  scrape_interval: 15s
+  scrape_timeout: 10s
+  evaluation_interval: 15s
+  external_labels: { env: production }
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs: [{ targets: ['alertmanager:9093'] }]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs: [{ targets: ['localhost:9090'] }]
+
+  - job_name: alertmanager
+    static_configs: [{ targets: ['alertmanager:9093'] }]
+
+  # The edge: routers, services, codes, durations, bytes, connections, certificates
+  - job_name: traefik
+    static_configs: [{ targets: ['traefik:9000'] }]
+
+  # The apps, each by its own METRICS_TOKEN. Not core and llm: their METRICS_TOKEN also opens the
+  # control channel core → llm (POST /internal/subscriptions/probe), and spec §19 wants it split
+  # before it has a second holder — stage 2 of docs/plan/112-tech-dashboards.md
+  - job_name: web
+    metrics_path: /api/metrics
+    authorization: { credentials_file: /run/raditi/web-token }
+    static_configs: [{ targets: ['web:3000'], labels: { app: web } }]
+
+  - job_name: browser
+    authorization: { credentials_file: /run/raditi/browser-token }
+    static_configs: [{ targets: ['10.10.0.10:8086'], labels: { app: browser } }]
+
+  # The host's helper to api.telegram.org: its pool of proxies
+  - job_name: telegram-proxy
+    static_configs: [{ targets: ['10.10.0.10:3129'] }]
+
+  - job_name: node
+    static_configs: [{ targets: ['10.10.0.10:9100'], labels: { instance: server } }]
+
+  # Containers. Only the series the dashboards and rules use are kept: cAdvisor has many more
+  - job_name: cadvisor
+    scrape_interval: 30s
+    static_configs: [{ targets: ['cadvisor:8080'] }]
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: container_(cpu_usage_seconds_total|cpu_cfs_throttled_periods_total|cpu_cfs_periods_total|memory_working_set_bytes|memory_rss|spec_memory_limit_bytes|spec_cpu_quota|spec_cpu_period|oom_events_total|start_time_seconds|last_seen|network_receive_bytes_total|network_transmit_bytes_total|tasks_state|threads)
+        action: keep
+      # A container outside compose — a sandbox, its gateway or lease, a browser session — is named
+      # after its task or session: it gets the short Docker id instead, which names nothing of a
+      # client (spec §19); the rules sum them by kind
+      - source_labels: [container_label_com_docker_compose_service, id]
+        regex: ';.*docker[-/]([0-9a-f]{12})[0-9a-f]*.*'
+        target_label: name
+        replacement: container-$1
+      # The id is the cgroup path of a container: name and labels say what it is
+      - regex: id
+        action: labeldrop
+
+  - job_name: postgres
+    static_configs: [{ targets: ['postgres-exporter:9187'] }]
+    metric_relabel_configs:
+      # Utility commands are not tracked (track_utility=off); should a statement with a password
+      # ever reach the view, its text is never stored
+      - source_labels: [query]
+        regex: '(?is).*(password|secret|token).*'
+        action: drop
+
+  - job_name: redis
+    static_configs: [{ targets: ['redis-exporter:9121'] }]
+
+  - job_name: seaweedfs
+    static_configs: [{ targets: ['s3:9324'] }]
+
+  - job_name: blackbox-exporter
+    static_configs: [{ targets: ['blackbox:9115'] }]
+
+  # Probes (blackbox.yml). `probe` names what is checked, `side` whether it is the platform
+  # (inside: an alert is critical) or a service it depends on (outside: a warning).
+  - job_name: blackbox
+    metrics_path: /probe
+    scrape_interval: 30s
+    static_configs:
+      - targets: ['https://raditi.ru/api/health']
+        labels: { module: http_2xx, probe: edge, side: inside }
+      # An unknown page: preview answers 404 through the wildcard certificate of *.pages.raditi.ru
+      - targets: ['https://raditi-probe.pages.raditi.ru/']
+        labels: { module: http_any, probe: pages, side: inside }
+      - targets: ['https://vault.raditi.internal:8200/v1/sys/health']
+        labels: { module: vault, probe: vault, side: inside }
+      - targets: ['http://10.10.0.10:8082/health']
+        labels: { module: http_2xx, probe: mcp, side: inside }
+      - targets: ['http://10.10.0.10:8084/health']
+        labels: { module: llm_health, probe: llm, side: inside }
+      - targets: ['https://api.z.ai/']
+        labels: { module: http_any, probe: zai, side: outside }
+      - targets: ['https://api.yookassa.ru/v3/me']
+        labels: { module: http_any, probe: yookassa, side: outside }
+      - targets: ['https://api.sendsay.ru/']
+        labels: { module: http_any, probe: sendsay, side: outside }
+      - targets: ['https://api.telegram.org/']
+        labels: { module: telegram, probe: telegram, side: outside }
+    relabel_configs:
+      - source_labels: [module]
+        target_label: __param_module
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox:9115

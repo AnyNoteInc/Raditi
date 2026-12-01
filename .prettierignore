@@ -9,6 +9,8 @@ playwright-report
 test-results
 **/src/generated
 infra/dev/monitoring/grafana/dashboards
+# Written by infra/server/grafana/tech-dashboards.mjs
+infra/server/grafana/tech
 # Prose (docs, legal texts): formatting is manual
 **/*.md
 **/*.mdx

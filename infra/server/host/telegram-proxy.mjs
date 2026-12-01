@@ -23,6 +23,9 @@ const log = (message) => console.log(`telegram-proxy: ${message}`)
 
 let pool = []
 let refreshing = null
+// What GET /metrics shows Prometheus (docs/plan/112-tech-dashboards.md): counters since the start
+const counts = { tunnels: 0, failed: 0, refreshes: 0, refreshFailed: 0 }
+let lastRefresh = 0
 // Dropped while a refresh runs: the refresh may have verified them a moment before
 const droppedWhileRefreshing = new Set()
 
@@ -107,8 +110,11 @@ async function refresh() {
         })
       }
       pool = good.filter((proxy) => !droppedWhileRefreshing.has(proxy))
+      counts.refreshes += 1
+      lastRefresh = Date.now()
       log(`pool of ${pool.length}`)
     } catch (error) {
+      counts.refreshFailed += 1
       log(`refresh failed: ${error.message}`)
     } finally {
       droppedWhileRefreshing.clear()
@@ -118,7 +124,54 @@ async function refresh() {
   return refreshing
 }
 
-const server = createServer((_, response) => {
+/** The text Prometheus reads: the pool and the tunnels, no address of a proxy. */
+export function metricsText(state) {
+  const line = (name, type, help, value) =>
+    `# HELP ${name} ${help}\n# TYPE ${name} ${type}\n${name} ${value}\n`
+  return [
+    line('raditi_telegram_proxy_pool_size', 'gauge', 'Checked proxies in the pool', state.pool),
+    line(
+      'raditi_telegram_proxy_tunnels_total',
+      'counter',
+      'Tunnels to Telegram opened',
+      state.tunnels,
+    ),
+    line(
+      'raditi_telegram_proxy_failed_total',
+      'counter',
+      'CONNECTs answered 502: no proxy reached Telegram',
+      state.failed,
+    ),
+    line(
+      'raditi_telegram_proxy_refreshes_total',
+      'counter',
+      'Refreshes of the pool',
+      state.refreshes,
+    ),
+    line(
+      'raditi_telegram_proxy_refresh_failed_total',
+      'counter',
+      'Refreshes that failed',
+      state.refreshFailed,
+    ),
+    line(
+      'raditi_telegram_proxy_last_refresh_timestamp_seconds',
+      'gauge',
+      'When the pool was last refreshed',
+      state.lastRefresh,
+    ),
+  ].join('')
+}
+
+// GET /metrics for Prometheus on the private address; any other request is refused as before
+const server = createServer((request, response) => {
+  if (request.method === 'GET' && request.url === '/metrics') {
+    response.writeHead(200, { 'content-type': 'text/plain; version=0.0.4' })
+    response.end(
+      metricsText({ ...counts, pool: pool.length, lastRefresh: Math.floor(lastRefresh / 1000) }),
+    )
+    return
+  }
   response.writeHead(405).end()
 })
 server.on('connect', async (request, client, head) => {
@@ -144,6 +197,7 @@ server.on('connect', async (request, client, head) => {
         received += chunk.length
       })
       socket.once('close', () => drop(proxy, received === 0))
+      counts.tunnels += 1
       socket.pipe(client).pipe(socket)
       socket.on('error', () => client.destroy())
       client.on('close', () => socket.destroy())
@@ -152,6 +206,7 @@ server.on('connect', async (request, client, head) => {
       drop(proxy, true)
     }
   }
+  counts.failed += 1
   client.end('HTTP/1.1 502 Bad Gateway\r\n\r\n')
 })
 
@@ -163,6 +218,9 @@ function drop(proxy, failed) {
   if (pool.length < 2) refresh()
 }
 
-await refresh()
-setInterval(refresh, REFRESH_MS).unref()
-server.listen(LISTEN.port, LISTEN.host, () => log(`listening on ${LISTEN.host}:${LISTEN.port}`))
+// Run as the service; a test imports metricsText without opening a socket
+if (import.meta.main) {
+  await refresh()
+  setInterval(refresh, REFRESH_MS).unref()
+  server.listen(LISTEN.port, LISTEN.host, () => log(`listening on ${LISTEN.host}:${LISTEN.port}`))
+}

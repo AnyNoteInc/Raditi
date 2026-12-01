@@ -4,15 +4,21 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
 import { policyNames } from '../vault/bootstrap.mjs'
+import { DASHBOARDS, PROM, SQL, files as techFiles } from './grafana/tech-dashboards.mjs'
 import {
   GENERATED,
   GITHUB_APP_KEY_FILE,
   MULTILINE,
   PROVIDED,
+  ALERT_MESSAGE,
+  REDIS_EXPORTER_ACL,
+  TELEGRAM_PROXY,
+  alertmanagerConfig,
   partialGroups,
   serviceFiles,
   storedValue,
 } from './host/platform-secrets.mjs'
+import { metricsText } from './host/telegram-proxy.mjs'
 
 // The single server (infra/server/README.md): its AppRoles, its secrets and its firewall.
 
@@ -273,7 +279,10 @@ test('render: Grafana gets its administrator and the reader password, postgres t
   const before = render(kv())
   assert.equal(before.grafana, undefined)
   assert.equal(before.postgres.files['analytics-password'], undefined)
-  assert.match(renderer, /'traefik',\n {4}'s3',\n {4}'grafana',\n {2}\]/)
+  assert.match(
+    renderer,
+    /'traefik',\n {4}'s3',\n {4}'grafana',\n {4}'prometheus',\n {4}'alertmanager',\n {4}'postgres-exporter',\n {4}'redis-exporter',\n {2}\]/,
+  )
 })
 
 test('Grafana runs pinned, unpublished, on internal networks, with nothing sent outside', async () => {
@@ -282,10 +291,11 @@ test('Grafana runs pinned, unpublished, on internal networks, with nothing sent 
   assert.match(env, /^GRAFANA_IMAGE=docker\.io\/grafana\/grafana:13\.2\.\d+@sha256:[0-9a-f]{64}$/m)
   // Empty until the A record: no router, no certificate order that keeps failing.
   assert.match(env, /^GRAFANA_HOST=$/m)
-  const service = compose.split('\n  grafana:\n')[1]?.split('\n\nnetworks:')[0] ?? ''
+  const service = compose.split('\n  grafana:\n')[1]?.split(/\n\n(?:networks:|  # ---- )/)[0] ?? ''
   assert.ok(service.length > 0, 'the grafana service')
   assert.doesNotMatch(service, /^\s+ports:/m)
-  assert.match(service, /networks: \[grafana-edge, grafana-data\]/)
+  // metrics: Prometheus, its second data source (docs/plan/112-tech-dashboards.md)
+  assert.match(service, /networks: \[grafana-edge, grafana-data, metrics\]/)
   assert.match(compose, /grafana-edge: \{ internal: true \}/)
   assert.match(compose, /grafana-data: \{ internal: true \}/)
   for (const off of [
@@ -372,4 +382,323 @@ test('the five business dashboards read analytics_* views alone, in the data sou
       }
     }
   }
+})
+
+// ---- Monitoring (docs/plan/112-tech-dashboards.md) ----------------------------------------------
+
+const serverCompose = await readFile(
+  new URL('./docker-compose.server.yml', import.meta.url),
+  'utf8',
+)
+const serverEnv = await readFile(new URL('./env.example', import.meta.url), 'utf8')
+/** The text of one service of docker-compose.server.yml, up to the next one. */
+const serviceOf = (name) =>
+  serverCompose.split(`\n  ${name}:\n`)[1]?.split(/\n\n {2}(?:[a-z#])|\n\nnetworks:/)[0] ?? ''
+const MONITORING = [
+  'prometheus',
+  'alertmanager',
+  'node-exporter',
+  'cadvisor',
+  'postgres-exporter',
+  'redis-exporter',
+  'blackbox',
+]
+
+test('render: Prometheus gets the metrics tokens, the exporters their read-only logins', () => {
+  assert.deepEqual(Object.keys(GENERATED['app/monitoring']), ['pg_password', 'redis_password'])
+  const values = {
+    ...kv(),
+    web: { METRICS_TOKEN: 'w'.repeat(64) },
+    core: { METRICS_TOKEN: 'c'.repeat(64) },
+    browser: { METRICS_TOKEN: 'b'.repeat(64) },
+    monitoring: { pg_password: 'monitor', redis_password: 'exporter' },
+  }
+  const files = render(values)
+  // Never core's token: it opens the control channel core → llm too (spec §19)
+  assert.deepEqual(files.prometheus, {
+    uid: 65534,
+    files: { 'web-token': 'w'.repeat(64), 'browser-token': 'b'.repeat(64) },
+  })
+  for (const contents of Object.values(files.prometheus.files))
+    assert.notEqual(contents, 'c'.repeat(64))
+  assert.equal(files.postgres.files['monitor-password'], 'monitor')
+  assert.deepEqual(files['postgres-exporter'], { uid: 65534, files: { password: 'monitor' } })
+  // redis_exporter matches the key against redis://<user>@<address> of its flags
+  assert.deepEqual(JSON.parse(files['redis-exporter'].files['passwords.json']), {
+    'redis://exporter@redis:6379': 'exporter',
+  })
+  assert.match(serviceOf('redis-exporter'), /--redis\.addr=redis:\/\/redis:6379/)
+  assert.match(serviceOf('redis-exporter'), /--redis\.user=exporter/)
+  // The Redis user: lengths and types of the BullMQ keys, never a value, never a write
+  const acl = files.redis.files['users.acl'].split('\n')
+  assert.match(acl[0], /^user default on #[0-9a-f]{64} /)
+  assert.match(acl[1], /^user exporter on #[0-9a-f]{64} resetchannels ~bull:\* -@all /)
+  assert.equal(acl[1], REDIS_EXPORTER_ACL.replace('<hash>', acl[1].split('#')[1].split(' ')[0]))
+  for (const command of [
+    '+get',
+    '+lrange',
+    '+zrange',
+    '+hgetall',
+    '+del',
+    '+set',
+    '+keys',
+    '+@all',
+    // Its arguments are the data of jobs
+    '+slowlog|get',
+    '+slowlog',
+  ])
+    assert.ok(!acl[1].split(' ').includes(command), command)
+  // Nothing of the monitoring reaches the apps
+  for (const name of ['web', 'core', 'llm', 'mcp', 'browser', 'preview', 'migrate'])
+    assert.doesNotMatch(files[name].files['app.env'], /monitor|exporter/, name)
+  // Before the first seed of app/monitoring: no exporter logins, no Redis user of the exporter
+  const before = render(kv())
+  assert.equal(before['postgres-exporter'], undefined)
+  assert.equal(before['redis-exporter'], undefined)
+  assert.equal(before.postgres.files['monitor-password'], undefined)
+  assert.equal(before.redis.files['users.acl'].split('\n').filter(Boolean).length, 1)
+})
+
+test('render: each app names itself to PostgreSQL in its DATABASE_URL', () => {
+  const files = render(kv())
+  for (const [service, host] of [
+    ['web', 'postgres'],
+    ['core', 'postgres'],
+    ['llm', 'postgres'],
+    ['preview', 'postgres'],
+    ['migrate', 'postgres'],
+    ['mcp', '10.10.0.10'],
+    ['browser', '10.10.0.10'],
+  ])
+    assert.equal(
+      envOf(files[service].files['app.env']).DATABASE_URL,
+      `postgresql://raditi:p@${host}:5432/raditi?application_name=${service}`,
+      service,
+    )
+})
+
+test('render: Alertmanager writes to Telegram through the proxy only when the owner set both', () => {
+  assert.deepEqual(PROVIDED['app/alertmanager'], ['telegram_bot_token', 'telegram_chat_id'])
+  assert.deepEqual(storedValue('app/alertmanager', 'telegram_chat_id', ' -1001234567890 \n'), {
+    value: '-1001234567890',
+  })
+  assert.match(
+    storedValue('app/alertmanager', 'telegram_chat_id', '@raditi_ops').problem,
+    /numeric/,
+  )
+  const none = JSON.parse(alertmanagerConfig(null))
+  assert.deepEqual(none.receivers, [{ name: 'none' }])
+  assert.equal(none.route.receiver, 'none')
+  const values = {
+    ...kv(),
+    'app/alertmanager': { telegram_bot_token: '123:abc', telegram_chat_id: '-1001234567890' },
+  }
+  const files = render(values)
+  const config = JSON.parse(files.alertmanager.files['alertmanager.yml'])
+  assert.equal(config.route.receiver, 'telegram')
+  const [telegram] = config.receivers.find((r) => r.name === 'telegram').telegram_configs
+  assert.equal(telegram.chat_id, -1001234567890)
+  assert.equal(telegram.bot_token_file, '/run/raditi/telegram-bot-token')
+  assert.equal(telegram.http_config.proxy_url, TELEGRAM_PROXY)
+  // The summary and severity only: no label and no link to a query leaves the server by itself
+  assert.equal(telegram.message, ALERT_MESSAGE)
+  assert.doesNotMatch(ALERT_MESSAGE, /\.Labels\.(?!severity)|GeneratorURL|\.CommonLabels/)
+  // The token is a file of its own, never in the config
+  assert.doesNotMatch(files.alertmanager.files['alertmanager.yml'], /123:abc/)
+  assert.equal(files.alertmanager.files['telegram-bot-token'], '123:abc')
+  // Set in part: no Telegram, and render names the group
+  const partial = { ...kv(), 'app/alertmanager': { telegram_bot_token: '123:abc' } }
+  assert.equal(render(partial).alertmanager.files['telegram-bot-token'], undefined)
+  assert.deepEqual(partialGroups(partial), ['app/alertmanager (telegram_chat_id)'])
+})
+
+test('monitoring runs pinned and unpublished; only two bridges leave the internal networks', async () => {
+  for (const [name, pattern] of [
+    ['PROMETHEUS_IMAGE', /^docker\.io\/prom\/prometheus:v3\.\d+\.\d+@sha256:[0-9a-f]{64}$/],
+    ['ALERTMANAGER_IMAGE', /^docker\.io\/prom\/alertmanager:v0\.\d+\.\d+@sha256:[0-9a-f]{64}$/],
+    ['NODE_EXPORTER_IMAGE', /^docker\.io\/prom\/node-exporter:v1\.\d+\.\d+@sha256:[0-9a-f]{64}$/],
+    ['CADVISOR_IMAGE', /^ghcr\.io\/google\/cadvisor:v0\.\d+\.\d+@sha256:[0-9a-f]{64}$/],
+    [
+      'POSTGRES_EXPORTER_IMAGE',
+      /^quay\.io\/prometheuscommunity\/postgres-exporter:v0\.\d+\.\d+@sha256:[0-9a-f]{64}$/,
+    ],
+    [
+      'REDIS_EXPORTER_IMAGE',
+      /^docker\.io\/oliver006\/redis_exporter:v1\.\d+\.\d+@sha256:[0-9a-f]{64}$/,
+    ],
+    ['BLACKBOX_IMAGE', /^docker\.io\/prom\/blackbox-exporter:v0\.\d+\.\d+@sha256:[0-9a-f]{64}$/],
+  ]) {
+    const value = serverEnv.match(new RegExp(`^${name}=(.*)$`, 'm'))?.[1]
+    assert.match(value ?? '', pattern, name)
+    assert.match(serverCompose, new RegExp(`\\$\\{${name}:\\?`), name)
+  }
+  for (const name of MONITORING) {
+    const service = serviceOf(name)
+    assert.ok(service.length > 0, name)
+    assert.doesNotMatch(service, /^\s+ports:/m, name)
+    assert.match(service, /mem_limit: \d+[mg]/, name)
+    assert.match(service, /cap_drop: \[ALL\]|<<: \*hardened/, name)
+    assert.doesNotMatch(service, /privileged: true/, name)
+  }
+  // The host's exporter listens on the private address alone
+  assert.match(serviceOf('node-exporter'), /--web\.listen-address=10\.10\.0\.10:9100/)
+  // Internal networks, but the bridge to the private address and the one of the probes
+  for (const network of ['metrics', 'metrics-web', 'metrics-core', 'metrics-pg', 'metrics-redis'])
+    assert.match(serverCompose, new RegExp(`\\n  ${network}: \\{ internal: true \\}`), network)
+  assert.match(
+    serverCompose,
+    /metrics-host:\n\s+driver_opts: \{ com\.docker\.network\.bridge\.name: '\$\{BRIDGE_PREFIX:-rd\}-metrics' \}/,
+  )
+  // web and core each share a network with Prometheus alone
+  assert.match(serverCompose, /networks: \[metrics-web\]/)
+  assert.match(
+    serviceOf('prometheus'),
+    /networks: \[metrics, metrics-edge, metrics-web, metrics-core, metrics-host\]/,
+  )
+  // pg_stat_statements is loaded at the start of PostgreSQL
+  assert.match(serverCompose, /- shared_preload_libraries=pg_stat_statements/)
+  // …without utility commands: it keeps the literal of ALTER ROLE … PASSWORD '…', which
+  // init-roles.sh runs on every deploy
+  assert.match(serverCompose, /- pg_stat_statements\.track_utility=off/)
+  // A release recreates the monitoring with its configs and secrets
+  const deploy = await readFile(new URL('./deploy.sh', import.meta.url), 'utf8')
+  assert.match(
+    deploy,
+    /--force-recreate grafana prometheus alertmanager \\\n\s+postgres-exporter redis-exporter blackbox/,
+  )
+  assert.match(deploy, /render prometheus alertmanager postgres-exporter \\\n\s+redis-exporter/)
+  assert.match(deploy, /MONITOR_PASSWORD_FILE=\$m/)
+})
+
+test('the host firewall keeps the bridge of the monitoring off public addresses', async () => {
+  const nft = await readFile(new URL('./host/raditi-host.nft', import.meta.url), 'utf8')
+  const forward = nft.split('chain forward {')[1]?.split('\n  }')[0] ?? ''
+  // The private address of this server and Docker's subnets: no other VM of the private network
+  assert.match(
+    forward,
+    /iifname "rd-metrics" ip daddr != \{ 10\.10\.0\.10, 172\.16\.0\.0\/12 \} drop/,
+  )
+  assert.match(forward, /iifname "rd-metrics" meta nfproto ipv6 drop/)
+  const deploy = await readFile(new URL('./deploy.sh', import.meta.url), 'utf8')
+  // A release checks its rules before it loads them
+  assert.match(deploy, /nft -c -f "\$app\/server\/host\/raditi-host\.nft"\n\s+install -m 0644/)
+})
+
+test('Prometheus reads the tokens from files, scrapes every service, and alerts in Russian', async () => {
+  const config = await readFile(new URL('./prometheus/prometheus.yml', import.meta.url), 'utf8')
+  assert.doesNotMatch(config, /credentials:/)
+  for (const file of ['web-token', 'browser-token'])
+    assert.match(config, new RegExp(`credentials_file: /run/raditi/${file}`))
+  assert.doesNotMatch(config, /core-token|job_name: (core|llm)$/m)
+  // A container outside compose is named by its Docker id, never by its task or session
+  const rename =
+    /source_labels: \[container_label_com_docker_compose_service, id\]\n\s+regex: '([^']+)'\n\s+target_label: name\n\s+replacement: container-\$1/.exec(
+      config,
+    )
+  assert.ok(rename)
+  const renamed = new RegExp(`^${rename[1]}$`)
+  const cgroup =
+    '/system.slice/docker-0ef3b910e074667e84d9decfe17f06cfa9f7cdf126e1429d34aa4b891a4f3665.scope'
+  assert.equal(`;${cgroup}`.replace(renamed, 'container-$1'), 'container-0ef3b910e074')
+  assert.ok(!renamed.test(`runner;${cgroup}`))
+  // A statement that names a password is never stored
+  assert.match(
+    config,
+    /source_labels: \[query\]\n\s+regex: '\(\?is\)\.\*\(password\|secret\|token\)\.\*'\n\s+action: drop/,
+  )
+  const jobs = [...config.matchAll(/- job_name: (\S+)/g)].map(([, job]) => job)
+  assert.deepEqual(jobs, [
+    'prometheus',
+    'alertmanager',
+    'traefik',
+    'web',
+    'browser',
+    'telegram-proxy',
+    'node',
+    'cadvisor',
+    'postgres',
+    'redis',
+    'seaweedfs',
+    'blackbox-exporter',
+    'blackbox',
+  ])
+  const alerts = await readFile(new URL('./prometheus/rules/alerts.yml', import.meta.url), 'utf8')
+  const rules = alerts.split('\n      - alert: ').slice(1)
+  assert.ok(rules.length >= 30)
+  for (const rule of rules) {
+    const name = rule.split('\n')[0]
+    assert.match(rule, /labels: \{ severity: (critical|warning) \}/, name)
+    assert.match(rule, /summary: '[^']*[А-Яа-яЁё]/, name)
+  }
+  // The deploys of /release are gone (plan 83): no alert waits for them
+  assert.doesNotMatch(alerts, /raditi_deploys_total|raditi_tasks\b/)
+  // No series of the rules carries an id of a client (spec §19)
+  const records = await readFile(new URL('./prometheus/rules/records.yml', import.meta.url), 'utf8')
+  for (const text of [config, alerts, records])
+    assert.doesNotMatch(text, /task_id|user_id|workspace_id|account_id/)
+})
+
+test('the technical dashboards are the output of their script, over Prometheus and ops_* alone', async () => {
+  const { readdir } = await import('node:fs/promises')
+  const dir = new URL('./grafana/tech/', import.meta.url)
+  const expected = techFiles()
+  assert.deepEqual((await readdir(dir)).sort(), Object.keys(expected).sort())
+  for (const [name, contents] of Object.entries(expected))
+    assert.equal(
+      await readFile(new URL(name, dir), 'utf8'),
+      contents,
+      `${name}: run tech-dashboards.mjs`,
+    )
+  assert.equal(DASHBOARDS.length, 13)
+  const uids = new Set()
+  for (const board of DASHBOARDS) {
+    assert.ok(board.uid.startsWith('raditi-tech-'), board.uid)
+    assert.ok(!uids.has(board.uid))
+    uids.add(board.uid)
+    assert.equal(board.editable, false)
+    assert.ok(board.tags.includes('tech'))
+    for (const panel of board.panels) {
+      for (const target of panel.targets ?? []) {
+        assert.ok(
+          [PROM.uid, SQL.uid].includes(target.datasource.uid),
+          `${board.uid}: ${panel.title}`,
+        )
+        if (target.rawSql) {
+          for (const [, relation] of target.rawSql.matchAll(/\b(?:FROM|JOIN)\s+([a-z_]+)/gi))
+            assert.ok(
+              relation.startsWith('ops_') || relation === 'LATERAL',
+              `${board.uid}: ${panel.title} reads ${relation}`,
+            )
+        } else {
+          assert.doesNotMatch(target.expr, /task_id|user_id|workspace_id/, panel.title)
+        }
+      }
+    }
+  }
+  // Grafana mounts them as the folder «Техника», beside «Бизнес»
+  const provider = await readFile(new URL('provisioning/dashboards/raditi.yml', grafanaDir), 'utf8')
+  assert.match(provider, /folder: Техника\n\s+folderUid: raditi-tech/)
+  assert.match(provider, /path: \/etc\/grafana\/dashboards-tech/)
+  assert.match(serviceOf('grafana'), /\.\/server\/grafana\/tech:\/etc\/grafana\/dashboards-tech:ro/)
+  const source = await readFile(
+    new URL('provisioning/datasources/prometheus.yml', grafanaDir),
+    'utf8',
+  )
+  assert.match(source, /uid: raditi-prometheus\n\s+type: prometheus/)
+  assert.match(source, /url: http:\/\/prometheus:9090/)
+})
+
+test('the Telegram proxy shows Prometheus its pool and tunnels, never an address', () => {
+  const text = metricsText({
+    pool: 3,
+    tunnels: 7,
+    failed: 1,
+    refreshes: 2,
+    refreshFailed: 0,
+    lastRefresh: 1,
+  })
+  assert.match(text, /^raditi_telegram_proxy_pool_size 3$/m)
+  assert.match(text, /^raditi_telegram_proxy_tunnels_total 7$/m)
+  assert.match(text, /^# TYPE raditi_telegram_proxy_failed_total counter$/m)
+  assert.doesNotMatch(text, /\d+\.\d+\.\d+\.\d+/)
 })
