@@ -2351,7 +2351,8 @@ model Lead {
   about             String?   @db.Text
   /// The edition of «Согласие на обработку персональных данных» the visitor agreed to.
   consentVersion    String    @map("consent_version") @db.VarChar(32)
-  /// Where the form stood: `landing`.
+  /// Where the form stood: `landing`, or `yandex_search_7d` / `yandex_market_7d` when the landing
+  /// page was opened from those Yandex campaigns (by their UTM tags; the referrer is not kept).
   source            String    @db.VarChar(32)
   /// HMAC-SHA256 of the client address (key BETTER_AUTH_SECRET), hex: the limit of leads per
   /// address counts by it; the address itself is not kept.
