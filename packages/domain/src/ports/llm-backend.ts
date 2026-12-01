@@ -132,7 +132,11 @@ export function limitResetPlausible(
 const signalCode = z.string().regex(/^[A-Za-z0-9_.-]{1,64}$/)
 export const callSignalSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('ok') }).strict(),
-  z.object({ kind: z.literal('transient'), retryAfterMs: count }).strict(),
+  // The code names what the provider answered (its own number, or `<provider>_http_<status>`)
+  // for the journal of calls; the gateway decides by the kind alone.
+  z
+    .object({ kind: z.literal('transient'), retryAfterMs: count, code: signalCode.optional() })
+    .strict(),
   z.object({ kind: z.literal('window_exhausted'), until: nullableDate }).strict(),
   // The account has no money left with the provider (a pay-per-token key): it waits for a
   // top-up, which no probe and no relogin can see. Not a risk to the account.

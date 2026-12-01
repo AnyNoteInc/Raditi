@@ -593,6 +593,17 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
     })
     const code = async (taskId: string) =>
       (await feed(taskId)).map(([type, payload]) => [type, (payload as { code?: string }).code])
+    /** The task's model call ended with a short-lived refusal, the provider's or the gateway's. */
+    const throttledLast = (taskId: string, upstreamStatus: number | null) =>
+      db.llmCall.updateMany({
+        where: { key: { taskId } },
+        data: {
+          state: 'failed',
+          signal: 'transient',
+          signalCode: upstreamStatus === null ? null : `zai_http_${upstreamStatus}`,
+          upstreamStatus,
+        },
+      })
 
     it('tells the client the limits are out, keeps the dialog open and charges the work done', async () => {
       const task = await refusedWith('subscription_limit')
@@ -631,6 +642,27 @@ describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
 
     it('does not take another refusal of the gateway for the limits', async () => {
       const task = await refusedWith('transient')
+
+      await settlement().settle(ref(task), execFailed(1))
+
+      expect(await code(task.taskId)).toEqual([['feed.failure', 'technical']])
+    })
+
+    // docs/plan/111-free-model.md: the provider throttled the model of the turn until the agent
+    // gave up — the row says the model is busy, not that the platform broke.
+    it('tells the client the model is busy when the provider throttled its last call', async () => {
+      const task = await refusedWith('transient')
+      await throttledLast(task.taskId, 429)
+
+      await settlement().settle(ref(task), execFailed(1))
+
+      expect(await status(task.taskId)).toBe('awaiting_user')
+      expect(await code(task.taskId)).toEqual([['feed.failure', 'model_busy']])
+    })
+
+    it('keeps a technical failure when the provider never answered the throttled try', async () => {
+      const task = await refusedWith('transient')
+      await throttledLast(task.taskId, null)
 
       await settlement().settle(ref(task), execFailed(1))
 

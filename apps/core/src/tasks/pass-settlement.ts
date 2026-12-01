@@ -515,6 +515,11 @@ export class PassSettlement {
     // press «продолжи» into the same wall (owner's decision of 10.11.2026).
     if (code === 'technical' && ending.turn !== null && (await this.#limitsOut(pass, ending.turn)))
       code = 'agent_limits'
+    // The provider kept throttling the turn's model (a 429 of its own, an overload) until the
+    // agent gave up its retries: the model is busy, not the platform broken, and the row says to
+    // wait or pick another model (docs/plan/111-free-model.md).
+    if (code === 'technical' && ending.turn !== null && (await this.#modelBusy(pass, ending.turn)))
+      code = 'model_busy'
     // The gateway stopped a key of the turn for a window of the workspace (plan 71, Л6): the work
     // up to it is charged, the row names the window and its reset, the dialog stays open and the
     // client goes on after the reset (КР8, case `window`; Л15 — no automatic continuation).
@@ -871,6 +876,24 @@ export class PassSettlement {
       select: { id: true },
     })
     return key !== null
+  }
+
+  /**
+   * The turn's last call to the provider was answered with a short-lived refusal (a throttle, an
+   * overload) and the gateway refused the key's last try for it: the model did not answer.
+   */
+  async #modelBusy(pass: PassRef, turn: number): Promise<boolean> {
+    const last = await this.deps.db.llmCall.findFirst({
+      where: { key: { taskId: pass.taskId, turnNo: turn } },
+      orderBy: { startedAt: 'desc' },
+      select: { signal: true, upstreamStatus: true, key: { select: { lastRefusal: true } } },
+    })
+    return (
+      last !== null &&
+      last.signal === 'transient' &&
+      last.upstreamStatus !== null &&
+      last.key.lastRefusal === 'transient'
+    )
   }
 
   /**

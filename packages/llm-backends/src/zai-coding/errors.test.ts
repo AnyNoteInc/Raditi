@@ -37,8 +37,8 @@ describe('Z.ai answers with a status', () => {
   // The codes of the documentation (decision 9 of the plan); their HTTP statuses were not
   // observed, so the code decides whatever the status is.
   it.each([
-    ['1302', { kind: 'transient', retryAfterMs: 30_000 }],
-    ['1305', { kind: 'transient', retryAfterMs: 30_000 }],
+    ['1302', { kind: 'transient', retryAfterMs: 30_000, code: 'zai_1302' }],
+    ['1305', { kind: 'transient', retryAfterMs: 30_000, code: 'zai_1305' }],
     ['1308', { kind: 'window_exhausted', until: null }],
     ['1310', { kind: 'window_exhausted', until: null }],
     ['1316', { kind: 'window_exhausted', until: null }],
@@ -67,20 +67,36 @@ describe('Z.ai answers with a status', () => {
     expect(classifyZai(401, none, null)).toEqual({ kind: 'auth' })
     expect(classifyZai(401, none, error('9999'))).toEqual({ kind: 'auth' })
     for (const status of [408, 409, 500, 502, 503, 529])
-      expect(classifyZai(status, none, null)).toEqual({ kind: 'transient', retryAfterMs: 30_000 })
+      expect(classifyZai(status, none, null)).toEqual({
+        kind: 'transient',
+        retryAfterMs: 30_000,
+        code: `zai_http_${status}`,
+      })
+    // The code of the body, when it names one, is what the journal of calls keeps.
+    expect(classifyZai(500, none, error('9999'))).toEqual({
+      kind: 'transient',
+      retryAfterMs: 30_000,
+      code: 'zai_9999',
+    })
   })
 
   it('keeps a pause of the provider within 30 seconds', () => {
     const retry = (value: string) => new Headers({ 'retry-after': value })
-    expect(classifyZai(503, retry('2'), null)).toEqual({ kind: 'transient', retryAfterMs: 2000 })
+    expect(classifyZai(503, retry('2'), null)).toEqual({
+      kind: 'transient',
+      retryAfterMs: 2000,
+      code: 'zai_http_503',
+    })
     expect(classifyZai(429, retry('0.5'), error('1305'))).toEqual({
       kind: 'transient',
       retryAfterMs: 500,
+      code: 'zai_1305',
     })
     for (const value of ['999999', '31', 'Wed, 21 Oct 2026 07:28:00 GMT', '-1', 'soon'])
       expect(classifyZai(503, retry(value), null)).toEqual({
         kind: 'transient',
         retryAfterMs: 30_000,
+        code: 'zai_http_503',
       })
   })
 
@@ -146,6 +162,7 @@ describe('a Z.ai error inside a started stream', () => {
     expect(classifyZaiStreamError(error('1305'))).toEqual({
       kind: 'transient',
       retryAfterMs: 30_000,
+      code: 'zai_1305',
     })
     expect(classifyZaiStreamError(error('1308'))).toEqual({ kind: 'window_exhausted', until: null })
     expect(classifyZaiStreamError(error('1301'))).toEqual({
@@ -202,13 +219,14 @@ describe('what the pay-per-token API reads otherwise', () => {
   })
 
   it('reads a 429 that names no code as the provider throttling, with its pause', () => {
-    expect(api.classify(429, none, null)).toEqual({ kind: 'transient', retryAfterMs: 30_000 })
+    const throttle = { kind: 'transient', code: 'zai_http_429' } as const
+    expect(api.classify(429, none, null)).toEqual({ ...throttle, retryAfterMs: 30_000 })
     expect(api.classify(429, none, { error: 'Too much concurrency' })).toEqual({
-      kind: 'transient',
+      ...throttle,
       retryAfterMs: 30_000,
     })
     expect(api.classify(429, new Headers({ 'retry-after': '3' }), null)).toEqual({
-      kind: 'transient',
+      ...throttle,
       retryAfterMs: 3_000,
     })
     // Unnamed elsewhere it is no throttle, and a code nobody has seen stays unconfirmed.
@@ -234,6 +252,7 @@ describe('what the pay-per-token API reads otherwise', () => {
     expect(api.classify(429, none, error(undefined, 'error 1113: recharge'))).toEqual({
       kind: 'transient',
       retryAfterMs: 30_000,
+      code: 'zai_http_429',
     })
     expect(api.classifyStreamError({ error: { message: '1113' } })).toEqual({
       kind: 'unconfirmed_block',

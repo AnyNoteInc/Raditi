@@ -6,6 +6,7 @@ import {
   limitResetPlausible,
   llmCallCostRub,
   refusalForSignal,
+  type CallSignal,
   type CallUsage,
   type GatewayRefusal,
   type LlmModelPrices,
@@ -228,6 +229,7 @@ export class LlmCallLedger {
           responseBytes: BigInt(value.responseBytes),
           upstreamStatus: value.upstreamStatus ?? null,
           signal: value.signal?.kind ?? null,
+          signalCode: signalCodeOf(value.signal),
         },
       })
       if (updated.count !== 1) return false
@@ -443,4 +445,12 @@ function usageFromRow(value: {
     output: value.outputTokens,
     reasoning: value.reasoningTokens,
   }
+}
+
+/** The code a signal names, as the port allows it; null for a signal without one. */
+function signalCodeOf(signal: CallSignal | undefined): string | null {
+  if (signal === undefined) return null
+  if ('code' in signal) return signal.code ?? null
+  if ('reason' in signal) return signal.reason
+  return null
 }

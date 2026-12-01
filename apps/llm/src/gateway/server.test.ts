@@ -1475,7 +1475,11 @@ describe.each(wires)('subscription HTTP gateway on the $name adapter', (wire) =>
             ? { usage: noUsage, estimated: false, estimateReason: null }
             : { estimated: true, billable: false, estimateReason: 'aborted_platform' }),
           upstreamStatus: kind === 'http' ? 500 : 200,
-          signal: { kind: 'transient', retryAfterMs: 30_000 },
+          signal: {
+            kind: 'transient',
+            retryAfterMs: 30_000,
+            code: kind === 'http' ? 'zai_http_500' : 'zai_1302',
+          },
         }),
       )
     },
