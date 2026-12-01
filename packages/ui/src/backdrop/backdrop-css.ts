@@ -151,7 +151,7 @@ function patternLayer(
 function overlays(overlay: BackdropOverlay, scheme: 'light' | 'dark'): BackdropCss['overlays'] {
   // Rounded first: a strength that prints as 0 draws no layer at all.
   const amount = (value: number, max: number) => Number(num(clamp(value, 0, max)))
-  const dim = amount(overlay.dim, 0.7)
+  const dim = amount(overlay.dim, 0.95)
   const vignette = amount(overlay.vignette, 0.6)
   const grain = amount(overlay.grain, 0.06)
   const tintStrength = amount(overlay.tintStrength, 0.6)

@@ -10,12 +10,15 @@ import {
   backgroundEntries,
   backgroundFieldValue,
   backgroundKindOf,
+  backgroundTileOf,
+  backgroundTilesOf,
   galleryBackgroundOf,
   galleryBackgrounds,
   withBackground,
   withBackgroundField,
   withBackgroundImage,
   withBackgroundKind,
+  withBackgroundTile,
   withColoursFromSwatches,
   withoutImage,
 } from './background-edit'
@@ -45,7 +48,7 @@ describe('editing the background (docs/plan/109, §B.1, §B.2)', () => {
       kind: 'motion',
       preset: 'aurora',
       speed: 0.8,
-      overlay: { dim: 0.15 },
+      overlay: { dim: 0.7 },
     })
     expect(appearanceSpecSchema.safeParse(next).success).toBe(true)
     const overlay = withBackgroundField(next, entry('background.motion.overlay.dim'), undefined)
@@ -67,6 +70,7 @@ describe('editing the background (docs/plan/109, §B.1, §B.2)', () => {
         type: 'linear',
         angle: 160,
         stops: [{ role: 'ground' }, { role: 'accentSoft' }],
+        overlay: { dim: 0.1 },
       }),
     ).toEqual({ v: 1, preset: 'sea' })
   })
@@ -114,8 +118,35 @@ describe('editing the background (docs/plan/109, §B.1, §B.2)', () => {
       expect(appearanceSpecSchema.safeParse({ v: 1, background: item.background }).success).toBe(
         true,
       )
-    expect(galleryBackgroundOf({ v: 1, preset: 'forest' })).toBe('dots')
+    expect(galleryBackgroundOf({ v: 1, preset: 'new-year' })).toBe('snow')
     expect(galleryBackgroundOf({ v: 1 })).toBeNull()
+  })
+
+  it('starts the tiles with «По умолчанию», and «Без фона» where the ready look has a background', () => {
+    expect(
+      backgroundTilesOf({ v: 1 })
+        .map((tile) => tile.name)
+        .slice(0, 2),
+    ).toEqual(['По умолчанию', 'Сияние'])
+    const sea: AppearanceSpec = { v: 1, preset: 'sea' }
+    expect(
+      backgroundTilesOf(sea)
+        .map((tile) => tile.name)
+        .slice(0, 3),
+    ).toEqual(['По умолчанию', 'Без фона', 'Сияние'])
+    expect(backgroundTileOf(sea)).toBe('default')
+    const [standard, none, aurora] = backgroundTilesOf(sea)
+    // «Без фона» keeps a plain ground over the sea's gradient; «По умолчанию» gives it back.
+    const plain = withBackgroundTile(sea, none!)
+    expect(plain.background).toEqual({ kind: 'solid' })
+    expect(backgroundTileOf(plain)).toBe('none')
+    const living = withBackgroundTile(plain, aurora!)
+    expect(backgroundTileOf(living)).toBe('aurora')
+    expect(withBackgroundTile(living, standard!)).toEqual(sea)
+    // Over «Радити» «По умолчанию» is the plain ground itself.
+    expect(
+      withBackgroundTile({ v: 1, background: { kind: 'pattern', pattern: 'grid' } }, standard!),
+    ).toEqual({ v: 1 })
   })
 
   it('lists the fields and overlays of a kind from the catalog', () => {

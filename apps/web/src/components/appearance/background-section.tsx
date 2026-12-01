@@ -36,10 +36,10 @@ import {
   backgroundKindOf,
   backgroundMoves,
   effectiveBackground,
-  galleryBackgroundOf,
-  galleryBackgrounds,
-  withBackground,
+  backgroundTileOf,
+  backgroundTilesOf,
   withBackgroundField,
+  withBackgroundTile,
   withBackgroundKind,
 } from './background-edit'
 import { CatalogField } from './catalog-field'
@@ -52,7 +52,7 @@ import { effectiveValue, pinnedScheme } from './spec-edit'
 
 export const backgroundText = Object.freeze({
   title: 'Фон',
-  hint: 'Что видно вокруг карточек кабинета на большом экране.',
+  hint: 'Что видно в главной карточке кабинета на большом экране. Текст на фоне всегда читается: если нужно, мы его приглушим.',
   gallery: 'Готовые фоны',
   galleryLiving: 'движется',
   preview: 'Как выглядит фон',
@@ -99,7 +99,7 @@ export function BackdropPreview({
         <CabinetBackdropLayer
           backdrop={backdrop}
           scheme={scheme}
-          variant="chat"
+          variant="contained"
           // Still unless asked: the viewer's pause holds a living one on its poster, and what this
           // device chose (motion off, the governor's economy) holds it even while hovered.
           pauses={[
@@ -199,15 +199,14 @@ export function BackgroundSection({
   )
   const gallery = useMemo(
     () =>
-      galleryBackgrounds.map((item) => ({
+      backgroundTilesOf(spec).map((item) => ({
         ...item,
         backdrop:
-          appearanceTokensOf(withBackground(spec, item.background), userId, imageMap)?.backdrop ??
-          null,
+          appearanceTokensOf(withBackgroundTile(spec, item), userId, imageMap)?.backdrop ?? null,
       })),
     [spec, userId, imageMap],
   )
-  const chosen = galleryBackgroundOf(spec)
+  const chosen = backgroundTileOf(spec)
 
   const kindEntry = appearanceCatalogEntry('background.kind')
   // «Следовать за указателем» is the aurora's only.
@@ -238,8 +237,8 @@ export function BackgroundSection({
           aria-label={backgroundText.gallery}
           value={chosen ?? ''}
           onChange={(_event, next) => {
-            const item = galleryBackgrounds.find((one) => one.id === next)
-            if (item) onChange(withBackground(spec, item.background))
+            const item = gallery.find((one) => one.id === next)
+            if (item) onChange(withBackgroundTile(spec, item))
           }}
           sx={{
             mt: 1.5,

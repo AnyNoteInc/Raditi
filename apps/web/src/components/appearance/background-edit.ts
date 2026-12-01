@@ -203,6 +203,41 @@ export const galleryBackgrounds: readonly GalleryBackground[] = Object.freeze([
   { id: 'dots', name: 'Точки', background: { kind: 'pattern', pattern: 'dots' } },
 ] satisfies GalleryBackground[])
 
+/** «По умолчанию»: no background of the client's own — the ready look's, or the plain ground. */
+export const DEFAULT_BACKGROUND_TILE = 'default'
+/** «Без фона»: the plain ground over a ready look that has a background of its own. */
+export const NO_BACKGROUND_TILE = 'none'
+
+const PLAIN: AppearanceBackground = { kind: 'solid' }
+
+/**
+ * The tiles of «Готовые фоны» for a spec (plan 109, §J, Оф35): «По умолчанию» first, then «Без
+ * фона» when the ready look has a background of its own, then the gallery.
+ */
+export function backgroundTilesOf(spec: AppearanceSpec): GalleryBackground[] {
+  const own = appearancePresets[presetOf(spec)].fragment.background
+  const plain = own === undefined || own.kind === 'solid'
+  return [
+    { id: DEFAULT_BACKGROUND_TILE, name: 'По умолчанию', background: own ?? PLAIN },
+    ...(plain ? [] : [{ id: NO_BACKGROUND_TILE, name: 'Без фона', background: PLAIN }]),
+    ...galleryBackgrounds,
+  ]
+}
+
+/** The tile the spec shows; null — a background of the client's own that no tile is. */
+export function backgroundTileOf(spec: AppearanceSpec): string | null {
+  if (spec.background === undefined) return DEFAULT_BACKGROUND_TILE
+  if (canonicalJson(spec.background) === canonicalJson(PLAIN)) return NO_BACKGROUND_TILE
+  return galleryBackgroundOf(spec)
+}
+
+/** The spec with a tile taken: «По умолчанию» drops the client's background. */
+export function withBackgroundTile(spec: AppearanceSpec, tile: GalleryBackground): AppearanceSpec {
+  if (tile.id === DEFAULT_BACKGROUND_TILE) return withSpecValue(spec, 'background', undefined)
+  if (tile.id === NO_BACKGROUND_TILE) return withSpecValue(spec, 'background', PLAIN)
+  return withBackground(spec, tile.background)
+}
+
 /** The ready background the spec shows, if it is one of the gallery's exactly. */
 export function galleryBackgroundOf(spec: AppearanceSpec): string | null {
   const background = effectiveBackground(spec)

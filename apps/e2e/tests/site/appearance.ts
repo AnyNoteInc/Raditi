@@ -64,8 +64,11 @@ export const GRAPHITE_ACCENT = '#2f6feb'
  * The layer and many boxes take no pointer events: a style lets every box be hit while the walk
  * runs, and goes after it.
  */
-export async function textsOnBackdrop(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
+export async function textsOnBackdrop(
+  page: Page,
+  { outsideContent = false }: { outsideContent?: boolean } = {},
+): Promise<string[]> {
+  return page.evaluate((outside) => {
     const style = document.createElement('style')
     style.textContent = '*, *::before, *::after { pointer-events: auto !important; }'
     document.head.append(style)
@@ -84,6 +87,8 @@ export async function textsOnBackdrop(page: Page): Promise<string[]> {
         const parent = node.parentElement
         if (words === '' || !parent || parent.closest('[aria-hidden="true"], script, style'))
           continue
+        // The text of the content card stands on the background by design (plan 109, §J, Оф33).
+        if (outside && parent.closest('[data-cabinet-content]')) continue
         const parentStyle = getComputedStyle(parent)
         if (parentStyle.visibility !== 'visible' || Number(parentStyle.opacity) === 0) continue
         const range = document.createRange()
@@ -109,7 +114,7 @@ export async function textsOnBackdrop(page: Page): Promise<string[]> {
     } finally {
       style.remove()
     }
-  })
+  }, outsideContent)
 }
 
 /**

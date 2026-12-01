@@ -1,6 +1,7 @@
 'use client'
 
 import Box from '@mui/material/Box'
+import type { SxProps, Theme } from '@mui/material/styles'
 import {
   CabinetBackdropLayer,
   MOTION_MIN_WIDTH,
@@ -34,9 +35,10 @@ const narrowSnapshot = () =>
   window.matchMedia(NARROW_QUERY).matches
 
 /**
- * The background of the cabinet in the layered mode (docs/plan/109-appearance.md, §B.4): the first
- * child of the shell's isolated frame, fixed under the cards, from `md` only — below it the cards
- * are gone and nothing is drawn. The look's tokens come from UiProvider; the device's record
+ * The background of the cabinet (docs/plan/109-appearance.md, §J, Оф32): the first child of the
+ * shell's isolated frame, fixed within the edges of the content card from `md` and under its
+ * content — the rail and the panel stay on the ground. Below `md` the cards are gone and nothing is
+ * drawn. The look's tokens come from UiProvider; the device's record
  * (`raditi-backdrop`) adds the viewer's pause and economy, and a governor that gave up is stored.
  * Renders nothing for a solid background: the shell stays in the window mode then.
  *
@@ -46,10 +48,13 @@ const narrowSnapshot = () =>
  */
 export function CabinetBackdrop({
   phone = false,
+  edges,
   loadRenderer,
 }: {
   /** Drawn at every width, still below `md` («Фон в чате»). */
   phone?: boolean
+  /** Where the layer stands from `md`: the edges of the content card (plan 109, §J, Оф32). */
+  edges?: SxProps<Theme>
   /** Tests: replaces the dynamic `import()` of a renderer. */
   loadRenderer?: CabinetBackdropLayerProps['loadRenderer']
 }) {
@@ -84,11 +89,27 @@ export function CabinetBackdrop({
   return (
     <Box
       data-cabinet-backdrop={phone ? 'phone' : ''}
-      sx={{ display: phone ? 'contents' : { xs: 'none', md: 'contents' } }}
+      aria-hidden="true"
+      sx={[
+        {
+          display: phone ? 'block' : { xs: 'none', md: 'block' },
+          // Under the content of the isolated frame; below `md` («Фон в чате») the whole screen.
+          position: 'fixed',
+          inset: 0,
+          zIndex: -1,
+          overflow: 'hidden',
+          // The containing block of the layer: it fills these edges, not the window.
+          contain: 'paint',
+          pointerEvents: 'none',
+          '@media print': { display: 'none' },
+        },
+        ...(Array.isArray(edges) ? edges : [edges]),
+      ]}
     >
       <CabinetBackdropLayer
         backdrop={backdrop}
         scheme={scheme}
+        variant="contained"
         pauses={pauses}
         reducedMotion={appearance.tokens.motion.reduced}
         touchMotion={deviceTouchMotion(device)}

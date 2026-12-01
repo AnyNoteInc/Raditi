@@ -74,6 +74,8 @@ export function adjustmentText(adjustment: Adjustment): string | null {
         : 'Мы замедлили живой фон, чтобы он не мерцал'
     case 'image_gone':
       return 'Картинки фона больше нет, поэтому фон сплошной'
+    case 'backdrop_contrast':
+      return 'Мы приглушили фон, чтобы текст на нём читался'
     case 'borders':
       return 'Без границ карточки сливаются с подложкой, поэтому оставили тонкие границы'
     case 'fallback':

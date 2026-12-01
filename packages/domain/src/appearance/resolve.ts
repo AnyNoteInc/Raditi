@@ -6,6 +6,7 @@ import {
   oklchToHex,
   overSrgb,
   rgbaOf,
+  toHex,
   type Oklch,
   type Rgb,
 } from './colour.ts'
@@ -25,6 +26,7 @@ import {
   type ContrastThresholds,
 } from './contrast-rules.ts'
 import { motionFlashBound } from './flash.ts'
+import type { MotionPresetId } from './ids.ts'
 import { DEFAULT_FONTS, type BodyFontId, type HeadingFontId, type MonoFontId } from './fonts.ts'
 import { appearancePresets } from './presets.ts'
 import type {
@@ -911,6 +913,154 @@ function backgroundOf(
 }
 
 // ---------------------------------------------------------------------------------------------
+// The text over the background (plan 109, §J, Оф33)
+// ---------------------------------------------------------------------------------------------
+
+/** The strongest dim the resolver sets for the text to read; the field of the client stops at 0,7. */
+export const READABLE_DIM_MAX = 0.95
+const DIM_STEP = 0.05
+/** The vignette's share at a corner: `transparent 55%` to the text colour at 140% (§B.2). */
+const VIGNETTE_CORNER = (100 - 55) / (140 - 55)
+const HEX = /^#[0-9a-f]{6}$/
+
+/** The colours a background shows at its extremes in one scheme, before its overlays. */
+function backdropColours(
+  background: ResolvedBackground,
+  id: SchemeId,
+  context: ResolveContext,
+): string[] {
+  switch (background.kind) {
+    case 'solid':
+      return []
+    case 'gradient':
+      return background.stops[id]
+    case 'pattern':
+      return [
+        background.base[id],
+        toHex(overSrgb(background.ink[id], background.strength, background.base[id])),
+      ]
+    case 'image': {
+      const swatches = context.images?.get(background.imageId)?.swatches ?? []
+      return [background.average, ...swatches.filter((colour) => HEX.test(colour))]
+    }
+    case 'motion':
+      return motionExtremes(background.preset, background.colors[id], background.intensity)
+  }
+}
+
+/**
+ * The farthest a living field moves from its first colour, as the renderers of `@repo/ui` and the
+ * still poster in their place (`poster.ts`) mix it: «Сияние» — a ribbon of the second colour at
+ * 0,7k and a glow of the third at 0,52k, a poster of spots at 0,45 + 0,4k; «Волны» — four
+ * bands, each at (0,16 + 0,06i)k over the last; «Пятна» — spots at 0,35 + 0,5k; «Снегопад» — a
+ * glow of the second at 0,25k (its flakes, of at most 5 px, are left out like in the bound of
+ * flashes).
+ */
+function motionExtremes(
+  preset: MotionPresetId,
+  colors: readonly string[],
+  intensity: number,
+): string[] {
+  const k = Math.min(1, Math.max(0.2, intensity))
+  const [first = '#000000', second = first, third = second] = colors
+  const toward = (to: string, share: number, from = first) => toHex(overSrgb(to, share, from))
+  switch (preset) {
+    case 'aurora': {
+      const ribbon = toward(second, 0.7 * k)
+      // The still poster (`poster.ts`): spots of the second at 0,45 + 0,4k over one of the third.
+      const spot = 0.45 + 0.4 * k
+      const under = toward(third, 0.8 * spot)
+      return [
+        first,
+        ribbon,
+        toward(third, 0.52 * k),
+        toward(third, 0.52 * k, ribbon),
+        toward(second, spot),
+        under,
+        toward(second, spot, under),
+      ]
+    }
+    case 'waves': {
+      const kept = [0, 1, 2, 3].reduce((left, band) => left * (1 - (0.16 + 0.06 * band) * k), 1)
+      // The poster stays within it: the second at 0,3k, the third at 0,45k.
+      return [first, toward(second, 1 - kept), toward(third, 1 - kept), toward(third, 0.45 * k)]
+    }
+    case 'drift': {
+      const share = 0.35 + 0.5 * k
+      return [first, toward(second, share), toward(third, share)]
+    }
+    case 'snow':
+      return [first, toward(second, 0.25 * k)]
+  }
+}
+
+/**
+ * The text of the content card stands on the background now (Оф32): the dim of its overlay — a
+ * layer of the scheme's `background` — is raised to the least step at which `text`, `textMuted`
+ * and `accentText` keep the thresholds of the contrast mode over every colour the background shows,
+ * after its tint and with the vignette at a corner. A background no dim can make readable keeps the
+ * strongest one and loses its vignette.
+ */
+function readableBackground(
+  background: ResolvedBackground,
+  schemes: SchemePair<ResolvedScheme>,
+  mode: ContrastMode,
+  pinned: AppearanceLook['scheme'],
+  log: AdjustmentLog,
+  context: ResolveContext,
+): ResolvedBackground {
+  if (background.kind === 'solid') return background
+  // A look that keeps one scheme never shows the other (Оф6): only what can be on screen counts.
+  const shownSchemes = pinned === 'light' || pinned === 'dark' ? [pinned] : schemeIds
+  const t = contrastThresholds[mode]
+  const overlay = background.overlay
+  const readable = (scheme: ResolvedScheme, under: string, dim: number, vignette: number) => {
+    const dimmed = overSrgb(scheme.background, dim, under)
+    const shown =
+      vignette > 0 ? overSrgb(scheme.text, vignette * VIGNETTE_CORNER, toHex(dimmed)) : dimmed
+    return (
+      contrastRatio(scheme.text, shown) >= t.text &&
+      contrastRatio(scheme.textMuted, shown) >= t.readable &&
+      contrastRatio(scheme.accentText, shown) >= t.readable
+    )
+  }
+  const fits = (dim: number, vignette: number) =>
+    shownSchemes.every((id) => {
+      const scheme = schemes[id]
+      const tint = overlay.tint?.[id]
+      return backdropColours(background, id, context).every((raw) => {
+        const under =
+          tint && overlay.tintStrength > 0 ? toHex(overSrgb(tint, overlay.tintStrength, raw)) : raw
+        return readable(scheme, under, dim, vignette)
+      })
+    })
+  const steps = (from: number) => Math.round(from / DIM_STEP)
+  let vignette = overlay.vignette
+  let dim = overlay.dim
+  for (let step = steps(dim); ; step += 1) {
+    dim = Math.min(READABLE_DIM_MAX, step * DIM_STEP)
+    if (fits(dim, vignette) || dim >= READABLE_DIM_MAX) break
+  }
+  if (!fits(dim, vignette) && vignette > 0) {
+    vignette = 0
+    for (let step = steps(overlay.dim); ; step += 1) {
+      dim = Math.min(READABLE_DIM_MAX, step * DIM_STEP)
+      if (fits(dim, 0) || dim >= READABLE_DIM_MAX) break
+    }
+  }
+  dim = Number(dim.toFixed(2))
+  if (dim === overlay.dim && vignette === overlay.vignette) return background
+  log.note({
+    scheme: null,
+    role: 'background.dim',
+    from: String(overlay.dim),
+    to: String(dim),
+    why: 'backdrop_contrast',
+  })
+  return { ...background, overlay: { ...overlay, dim, vignette } }
+}
+
+// ---------------------------------------------------------------------------------------------
 // The whole look
 // ---------------------------------------------------------------------------------------------
 
@@ -945,7 +1095,14 @@ export function resolveLook(
   if (look.shape.borders === 'none' && borders !== 'none')
     log.note({ scheme: null, role: 'shape.borders', from: 'none', to: borders, why: 'borders' })
 
-  const background = backgroundOf(look.background, schemes, log, context)
+  const background = readableBackground(
+    backgroundOf(look.background, schemes, log, context),
+    schemes,
+    look.colors.contrast,
+    look.scheme,
+    log,
+    context,
+  )
   return {
     v: 1,
     isDefault: false,

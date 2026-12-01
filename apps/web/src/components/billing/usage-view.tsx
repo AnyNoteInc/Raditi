@@ -7,7 +7,6 @@ import Divider from '@mui/material/Divider'
 import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { LockedSurface } from '@repo/ui/components'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type ReactNode } from 'react'
 
@@ -616,7 +615,7 @@ export function UsageView() {
   const offer = data && canBuyPack(data) ? data.packOnSale : null
 
   return (
-    <LockedSurface>
+    <Box>
       <Typography component="h1" sx={pageHeading}>
         Использование
       </Typography>
@@ -691,6 +690,6 @@ export function UsageView() {
           }}
         />
       ) : null}
-    </LockedSurface>
+    </Box>
   )
 }

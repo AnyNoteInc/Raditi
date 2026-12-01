@@ -2,7 +2,7 @@
 
 import Box from '@mui/material/Box'
 import type { SxProps, Theme } from '@mui/material/styles'
-import { useRef, type CSSProperties, type ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 
 import {
   BackdropMotionProvider,
@@ -13,7 +13,6 @@ import {
   CHAT_WALLPAPER_ATTRIBUTE,
   useChatWallpaper,
 } from '@/components/appearance/backdrop/chat-wallpaper'
-import { useResetScroll } from '@/components/appearance/backdrop/use-reset-scroll'
 import {
   CABINET_GAP,
   CABINET_GAP_VAR,
@@ -52,9 +51,6 @@ const railWidth = (width: number) => `calc(${width}px + env(safe-area-inset-left
  */
 const GROUND = 'var(--mui-palette-brand-ground)'
 
-/** The name of the content card in the layered mode, where it is a region that scrolls itself. */
-export const CONTENT_LABEL = 'Содержимое'
-
 export const cabinetGround = () => ({ backgroundColor: GROUND })
 
 /**
@@ -63,9 +59,22 @@ export const cabinetGround = () => ({ backgroundColor: GROUND })
  */
 export const CONTENT_LEFT = 'calc(var(--app-rail-width) + var(--cabinet-panel-space))'
 
+/**
+ * The edges of the content card from `md`, as the fixed frame over it and the backdrop under it
+ * draw them: the content scrolls with the window between them.
+ */
+export const CONTENT_EDGES = {
+  position: 'fixed',
+  top: CABINET_GAP_VAR,
+  bottom: CABINET_GAP_VAR,
+  left: CONTENT_LEFT,
+  right: `calc(${CABINET_GAP_VAR} + env(safe-area-inset-right))`,
+  borderRadius: CABINET_RADIUS,
+} as const
+
 /** The rim and the shadow of the shell's cards, from the appearance (plan 109, §A.6). */
-const CARD_BORDER = 'var(--look-card-border, var(--mui-palette-divider))'
-const CARD_SHADOW = 'var(--look-card-shadow, 0 0 0 0 transparent)'
+export const CARD_BORDER = 'var(--look-card-border, var(--mui-palette-divider))'
+export const CARD_SHADOW = 'var(--look-card-shadow, 0 0 0 0 transparent)'
 
 /**
  * A card fixed beside the rail from `md`: the panel of a page. Hidden below `md` and while the
@@ -120,7 +129,7 @@ function Frame({
   children: ReactNode
   style?: CSSProperties
   marks?: RootMarks
-  /** A background of the look lies under the cards from `md` (plan 109, §B.4). */
+  /** A background of the look fills the content card from `md` (plan 109, §J, Оф32). */
   layered: boolean
   /** «Фон в чате»: the background is drawn at every width, behind the chat (§B.4 item 5). */
   wallpaper: boolean
@@ -217,8 +226,6 @@ export function CabinetShell({
   // The look asks for the background behind the chat, and this page is an open chat.
   const chatWallpaper = useChatWallpaper()
   const behindChat = wallpaper && layered && chatWallpaper
-  const card = useRef<HTMLDivElement>(null)
-  useResetScroll(card, layered)
   return (
     <CabinetPanelProvider present={present} initial={panelState}>
       <BackdropMotionProvider>
@@ -242,19 +249,22 @@ export function CabinetShell({
             ...(Array.isArray(sx) ? sx : [sx]),
           ]}
         >
-          {/* First: fixed under everything else of the isolated frame (plan 109, §B.4). */}
-          {layered ? <CabinetBackdrop phone={behindChat} /> : null}
+          {/* First: fixed under everything else of the isolated frame, within the edges of the
+              content card from `md` (plan 109, §J, Оф32). */}
+          {layered ? (
+            <CabinetBackdrop
+              phone={behindChat}
+              edges={[
+                (theme) => ({ [theme.breakpoints.up('md')]: CONTENT_EDGES }),
+                ...(Array.isArray(frameSx) ? frameSx : [frameSx]),
+              ]}
+            />
+          ) : null}
           <SkipLink target={skipTarget} left={{ xs: 8, sm: 84 }} />
           <ApplicationRail user={user} hiddenOnPhone={railHiddenOnPhone} />
           {panel === true ? null : panel}
           <Box
-            ref={card}
             data-cabinet-content=""
-            // The card scrolls itself over a background: it is a stop of Tab and a named region, so
-            // PageDown, Space and the arrows reach it (useResetScroll also hands it the focus).
-            tabIndex={layered ? 0 : undefined}
-            role={layered ? 'region' : undefined}
-            aria-label={layered ? CONTENT_LABEL : undefined}
             sx={[
               (theme) => ({
                 ml: CONTENT_LEFT,
@@ -266,31 +276,20 @@ export function CabinetShell({
                 flexDirection: 'column',
                 bgcolor: 'background.paper',
                 borderRadius: { md: CABINET_RADIUS },
-                // The layered mode (plan 109, §B.4): from `md` the card stands at the height of the
-                // window and scrolls inside itself, so nothing scrolls past its edges over the
-                // background, and the frame over it needs no ring of the ground.
-                ...(layered && {
-                  [theme.breakpoints.up('md')]: {
-                    height: 'calc(100dvh - 2 * var(--cabinet-gap))',
-                    overflowY: 'auto',
-                    overscrollBehavior: 'contain',
-                    scrollbarGutter: 'stable',
-                    // The ring of the focus is drawn inside: the frame covers the edge of the card.
-                    '&:focus-visible': { outlineOffset: '-3px' },
-                  },
-                  // Print hides the backdrop and goes back to the window mode (plan 109, §B.3):
-                  // a card cut at the height of the window would print one screen only.
-                  '@media print': { height: 'auto', overflowY: 'visible' },
-                }),
-                // «Фон в чате» (§B.4 item 5): the same layer shows through the card at every width,
-                // while the chat itself stands in it — its rows, head and field are on surfaces of
-                // their own (И3). A chat that is not found or still loads keeps the card.
+                // A background of the look (plan 109, §J, Оф32): from `md` the card is clear and the
+                // backdrop shows through it, fixed within its edges. The card still scrolls with
+                // the window, so a change of the background never moves the page.
+                ...(layered && { [theme.breakpoints.up('md')]: { bgcolor: 'transparent' } }),
+                // «Фон в чате» (§B.4 item 5): below `md` too, the layer shows through the card of
+                // an open chat, whose rows, head and field stand on surfaces of their own. A chat
+                // that is not found or still loads keeps the card.
                 ...(behindChat && {
                   [`&:has([${CHAT_WALLPAPER_ATTRIBUTE}])`]: { bgcolor: 'transparent' },
-                  // Print hides the backdrop: the card prints on paper (one rule of this name).
+                }),
+                // Print hides the backdrop: the card prints on paper (one rule of this name).
+                ...(layered && {
                   '@media print': {
-                    height: 'auto',
-                    overflowY: 'visible',
+                    bgcolor: 'background.paper',
                     [`&:has([${CHAT_WALLPAPER_ATTRIBUTE}])`]: { bgcolor: 'background.paper' },
                   },
                 }),
@@ -305,22 +304,14 @@ export function CabinetShell({
             sx={[
               {
                 display: { xs: 'none', md: 'block' },
-                position: 'fixed',
-                top: CABINET_GAP_VAR,
-                bottom: CABINET_GAP_VAR,
-                left: CONTENT_LEFT,
-                right: `calc(${CABINET_GAP_VAR} + env(safe-area-inset-right))`,
+                ...CONTENT_EDGES,
                 border: 1,
                 borderColor: CARD_BORDER,
-                borderRadius: CABINET_RADIUS,
                 pointerEvents: 'none',
                 zIndex: 1080,
                 // The ground is painted around the card: what scrolls past its edges hides under it.
-                // Over a background the card scrolls itself: the frame draws its border only.
                 // The card's own shadow comes first, so it lies over that ground.
-                boxShadow: layered
-                  ? CARD_SHADOW
-                  : `${CARD_SHADOW}, 0 0 0 calc(${CABINET_GAP_VAR} + 4px) ${GROUND}`,
+                boxShadow: `${CARD_SHADOW}, 0 0 0 calc(${CABINET_GAP_VAR} + 4px) ${GROUND}`,
               },
               ...(Array.isArray(frameSx) ? frameSx : [frameSx]),
             ]}

@@ -8,7 +8,6 @@ import Link from '@mui/material/Link'
 import Skeleton from '@mui/material/Skeleton'
 import Stack from '@mui/material/Stack'
 import Typography from '@mui/material/Typography'
-import { LockedSurface } from '@repo/ui/components'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 
@@ -247,7 +246,7 @@ export function PlansView({ email }: { email: string }) {
   return (
     // The tariff cards fold by the width of this column, not of the window: the sidebar
     // beside it has two widths.
-    <LockedSurface sx={{ containerType: 'inline-size' }}>
+    <Box sx={{ containerType: 'inline-size' }}>
       <Typography component="h1" sx={pageHeading}>
         Тарифы
       </Typography>
@@ -434,6 +433,6 @@ export function PlansView({ email }: { email: string }) {
           onClose={() => setOverduePayment(closed)}
         />
       ) : null}
-    </LockedSurface>
+    </Box>
   )
 }
