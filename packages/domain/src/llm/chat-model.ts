@@ -46,4 +46,4 @@ export const isFreeChatModel = (model: ChatModel): boolean => model === freeChat
  * chats of a workspace may write within a Moscow day (БМ5): the sandbox and the browser cost the
  * platform money in a free chat too.
  */
-export const freeModelRequestsPerDay = 30
+export const freeModelRequestsPerDay = 20
