@@ -123,12 +123,12 @@ systemctl reload-or-restart raditi-llm-firewall.service
       AND slug IN ('glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy');
    ```
 
-3. **Ставка и курс кредита** — одним запуском `billing:rates` ([файлы ставок](../billing/rates/README.md)); до этого `issue` отвечает `LLM_PRICE_MISSING`, а резерв задачи — `BILLING_CREDIT_RATE_MISSING`. На app-ВМ команда идёт в образе `core` с окружением `core` (шапка `apps/core/src/billing/operator-cli.ts`); файл ставок лежит в `/opt/raditi/app` — checkout репозитория — и монтируется в контейнер, `--operator` — имя для `audit_log` (у uid контейнера имени нет):
+3. **Ставка и курс кредита** — одним запуском `billing:rates` ([файлы ставок](../billing/rates/README.md)); до этого `issue` отвечает `LLM_PRICE_MISSING`, а резерв задачи — `BILLING_CREDIT_RATE_MISSING`. На сервере команда идёт в работающем `core` с его окружением (`/run/raditi/app.env`; `compose run` не годится: закреплённый адрес `core` в `core-egress` занят работающим контейнером). Файлов ставок на сервере нет — выкладка копирует только `infra/app` и `infra/server`, — а корень контейнера только для чтения, поэтому файл передаётся на stdin в `/dev/shm`; `--operator` — имя для `audit_log` (у uid контейнера имени нет). Так записаны ставки 01.12.2026 (план 108):
 
    ```sh
-   docker compose run --rm --no-deps -v /opt/raditi/app/infra/billing/rates:/rates:ro \
-     --entrypoint node core scripts/billing-rates.mjs \
-     --file /rates/2026-11-06-zai-coding.json --reason "<причина>" --operator <имя>
+   docker compose exec -T core sh -c 'cat > /dev/shm/rates.json' < <файл ставок>
+   docker compose exec -T core node --env-file=/run/raditi/app.env scripts/billing-rates.mjs \
+     --file /dev/shm/rates.json --confirm-exposure --reason "<причина>" --operator <имя>
    ```
 
    Из checkout вне ВМ — `pnpm --filter core billing:rates -- --file "$PWD/infra/billing/rates/2026-11-06-zai-coding.json" …` из корня репозитория с `APP_ENV` и `DATABASE_URL`: скрипт идёт из `apps/core`, относительный путь он не найдёт. Числа файла — значение по умолчанию (П90): владелец их для плана не подтверждал.
@@ -143,7 +143,9 @@ systemctl reload-or-restart raditi-llm-firewall.service
 
 Проверка: чат в кабинете — в логе `llm` строки `llm_call` с `"path":"/zai/v4/chat/completions","backend":"zai-coding"`. Исчерпанное окно плана ставит новые ходы в очередь до сброса (П89).
 
-**Переход на запасной путь.** Если Z.ai ограничит или закроет план: выключить провайдера `zai-coding`, его профили и аккаунт (те же `UPDATE … SET enabled = false`) и пройти шаги 1–5 для `zai-api` — `--backend zai-api --plan payg`, ставки `infra/billing/rates/2026-10-17-zai-api.json`, своя запись гейта ([отчёт 52](../../docs/plan/52-zai-api-backend.md), «Оператору»). Идущие чаты на другой бэкенд не переходят (`SUBSCRIPTION_OPERATOR_REQUIRED/binding_missing`): клиент видит в них карточку технического сбоя, и каждый следующий проход падает так же — работает только новый чат; своего текста для этого случая нет, он ждёт владельца (П88). Обратный переход — так же.
+**Модели чата (план 108).** План GLM Coding Plan обслуживает только GLM-5.3: на `glm-5.3-flashx` он отвечает кодом `1311`, и ход падает отказом профиля (проверено 01.12.2026). Поэтому профили GLM-5.3-FlashX, GLM-5.3-Flash и GLM-4.7-Flash включены только у `zai-api`, а у `zai-coding` выключены; ставки записаны у обоих (`infra/billing/rates/2026-11-30-*-chat-models.json`). Чат на такой модели идёт через API, чат на GLM-5.3 — через план.
+
+**Переход на запасной путь.** Если Z.ai ограничит или закроет план: выключить провайдера `zai-coding`, его профили и аккаунт (те же `UPDATE … SET enabled = false`) и пройти шаги 1–5 для `zai-api` — `--backend zai-api --plan payg`, ставки `infra/billing/rates/2026-10-17-zai-api.json`, своя запись гейта ([отчёт 52](../../docs/plan/52-zai-api-backend.md), «Оператору»). Идущие чаты переходят на другой бэкенд сами: выдача ключа перепривязывает чат к аккаунту того бэкенда, чей профиль он получил (ВР24, [план 70](../../docs/plan/70-turn-without-time-limit.md); проверено вживую 01.12.2026 — чат плана перешёл на API без перепривязок, план 108). Обратный переход — так же.
 
 ## Первая выкладка
 
