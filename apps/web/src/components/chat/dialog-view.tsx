@@ -490,7 +490,10 @@ export function DialogView({
   // transparent while it holds this chat's marked root; everything of the chat is on a surface.
   const wallpaper = useChatWallpaper()
   // «Ответы агента» (plan 109, §A.6): on a card or as plain text; the platform's look outside UiProvider.
-  const agentBubble = useOptionalAppearance()?.tokens.chat.agentBubble ?? 'plain'
+  const appearance = useOptionalAppearance()
+  const agentBubble = appearance?.tokens.chat.agentBubble ?? 'plain'
+  // A background of the look shows through the card of the shell from `md` (plan 109, Оф32).
+  const layered = appearance !== null && appearance.tokens.backdrop.kind !== 'solid'
   // Said to a screen reader: the server took a new level, the file of the chat was saved.
   const [note, setNote] = useState('')
   /** The window of a scheduled task the cards of the feed open (Зп35); null — closed. */
@@ -1850,9 +1853,14 @@ export function DialogView({
               pt: 1.5,
               pb: { xs: 'max(12px, env(safe-area-inset-bottom))', sm: 2 },
               // The field stands on the page itself: what scrolls under it is hidden, never faded.
-              // Over «Фон в чате» no band at all: the picture shows round the field, only the
-              // field itself is drawn (the owner's request of 02.12.2026).
-              bgcolor: wallpaper ? 'transparent' : 'var(--mui-palette-background-paper)',
+              // Over a background — of the cabinet from `md`, «Фон в чате» everywhere — no band at
+              // all: the picture shows round the field, only the opaque field itself is drawn (the
+              // owner's request of 02.12.2026).
+              bgcolor: wallpaper
+                ? 'transparent'
+                : layered
+                  ? { xs: 'var(--mui-palette-background-paper)', md: 'transparent' }
+                  : 'var(--mui-palette-background-paper)',
             }}
           >
             {/* Where the column beside the chat does not fit, the plan of the work stands over
