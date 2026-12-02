@@ -596,7 +596,7 @@ test('the host firewall keeps the bridge of the monitoring off public addresses'
   // The private address of this server and Docker's subnets: no other VM of the private network
   assert.match(
     forward,
-    /iifname "rd-metrics" ip daddr != \{ 10\.10\.0\.10, 172\.16\.0\.0\/12 \} drop/,
+    /iifname "rd-metrics" oifname != "rd-metrics" ip daddr != \{ 10\.10\.0\.10, 172\.16\.0\.0\/12 \} drop/,
   )
   assert.match(forward, /iifname "rd-metrics" meta nfproto ipv6 drop/)
   const deploy = await readFile(new URL('./deploy.sh', import.meta.url), 'utf8')

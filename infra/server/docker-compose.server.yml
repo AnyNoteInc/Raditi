@@ -552,7 +552,8 @@ services:
     pids_limit: 256
 
   # Root without a capability: the journal's files are root's (0640 root:systemd-journal), and
-  # read-only mounts are all it gets of the host
+  # read-only mounts are all it gets of the host. Its data is a volume at the root of the
+  # filesystem: without DAC_OVERRIDE root cannot enter /var/lib/alloy of the image (its own user's)
   alloy:
     <<: *hardened
     image: ${ALLOY_IMAGE:?Set the digest-pinned Alloy image}
@@ -560,14 +561,14 @@ services:
     command:
       - run
       - /etc/alloy/config.alloy
-      - --storage.path=/var/lib/alloy/data
+      - --storage.path=/alloy-data
       - --server.http.listen-addr=0.0.0.0:12345
       - --disable-reporting
     volumes:
       - ./server/alloy/config.alloy:/etc/alloy/config.alloy:ro
       - /var/log/journal:/var/log/journal:ro
       - /etc/machine-id:/etc/machine-id:ro
-      - alloy-data:/var/lib/alloy/data
+      - alloy-data:/alloy-data
     tmpfs: ['/tmp:size=16m']
     depends_on: [loki]
     networks: [logs]
