@@ -345,7 +345,6 @@ export function ProjectView({
         autoHideDuration={5000}
         onClose={() => setNotice(null)}
         message={notice}
-       
       />
     </Box>
   )

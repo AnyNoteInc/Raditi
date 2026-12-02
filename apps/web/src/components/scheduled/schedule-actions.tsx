@@ -294,7 +294,7 @@ export function ScheduleNoticeBar({
       }}
       autoHideDuration={4000}
       message={(notice ?? last)?.text}
-     
+
       action={
         <IconButton
           size="small"
