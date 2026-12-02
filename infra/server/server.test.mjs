@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
 
 import { policyNames } from '../vault/bootstrap.mjs'
-import { DASHBOARDS, PROM, SQL, files as techFiles } from './grafana/tech-dashboards.mjs'
+import { DASHBOARDS, LOKI, PROM, SQL, files as techFiles } from './grafana/tech-dashboards.mjs'
 import {
   GENERATED,
   GITHUB_APP_KEY_FILE,
@@ -295,7 +295,7 @@ test('Grafana runs pinned, unpublished, on internal networks, with nothing sent 
   assert.ok(service.length > 0, 'the grafana service')
   assert.doesNotMatch(service, /^\s+ports:/m)
   // metrics: Prometheus, its second data source (docs/plan/112-tech-dashboards.md)
-  assert.match(service, /networks: \[grafana-edge, grafana-data, metrics\]/)
+  assert.match(service, /networks: \[grafana-edge, grafana-data, metrics, logs\]/)
   assert.match(compose, /grafana-edge: \{ internal: true \}/)
   assert.match(compose, /grafana-data: \{ internal: true \}/)
   for (const off of [
@@ -573,7 +573,7 @@ test('monitoring runs pinned and unpublished; only two bridges leave the interna
   assert.match(serverCompose, /networks: \[metrics-web\]/)
   assert.match(
     serviceOf('prometheus'),
-    /networks: \[metrics, metrics-edge, metrics-web, metrics-core, metrics-host\]/,
+    /networks: \[metrics, metrics-edge, metrics-web, metrics-core, metrics-host, logs\]/,
   )
   // pg_stat_statements is loaded at the start of PostgreSQL
   assert.match(serverCompose, /- shared_preload_libraries=pg_stat_statements/)
@@ -636,6 +636,8 @@ test('Prometheus reads the tokens from files, scrapes every service, and alerts 
     'core',
     'llm',
     'browser',
+    'loki',
+    'alloy',
     'telegram-proxy',
     'node',
     'cadvisor',
@@ -672,7 +674,7 @@ test('the technical dashboards are the output of their script, over Prometheus a
       contents,
       `${name}: run tech-dashboards.mjs`,
     )
-  assert.equal(DASHBOARDS.length, 13)
+  assert.equal(DASHBOARDS.length, 15)
   const uids = new Set()
   for (const board of DASHBOARDS) {
     assert.ok(board.uid.startsWith('raditi-tech-'), board.uid)
@@ -683,7 +685,7 @@ test('the technical dashboards are the output of their script, over Prometheus a
     for (const panel of board.panels) {
       for (const target of panel.targets ?? []) {
         assert.ok(
-          [PROM.uid, SQL.uid].includes(target.datasource.uid),
+          [PROM.uid, SQL.uid, LOKI.uid].includes(target.datasource.uid),
           `${board.uid}: ${panel.title}`,
         )
         if (target.rawSql) {
@@ -738,4 +740,68 @@ test('the llm job never stores the label of a pool account (spec §19)', async (
   assert.match(job, /regex: raditi_llm_account_window_\.\+\n\s+action: drop/)
   const alerts = await readFile(new URL('./prometheus/rules/alerts.yml', import.meta.url), 'utf8')
   assert.doesNotMatch(alerts, /raditi_llm_account_window|by \(account\)/)
+})
+
+test('logs: Loki and Alloy run pinned, unpublished, on the internal network logs alone', async () => {
+  const env = await readFile(new URL('./env.example', import.meta.url), 'utf8')
+  assert.match(env, /^LOKI_IMAGE=docker\.io\/grafana\/loki:3\.\d+\.\d+@sha256:[0-9a-f]{64}$/m)
+  assert.match(env, /^ALLOY_IMAGE=docker\.io\/grafana\/alloy:v1\.\d+\.\d+@sha256:[0-9a-f]{64}$/m)
+  const compose = await readFile(new URL('./docker-compose.server.yml', import.meta.url), 'utf8')
+  assert.match(compose, /^ {2}logs: \{ internal: true \}/m)
+  for (const name of ['loki', 'alloy']) {
+    const service = serviceOf(name)
+    assert.match(service, /<<: \*hardened/)
+    assert.match(service, /networks: \[logs\]/)
+    assert.doesNotMatch(service, /ports:|network_mode|privileged|cap_add/)
+  }
+  // Alloy sees the journal and the machine id of the host, read-only, and nothing else of it
+  const alloy = serviceOf('alloy')
+  const mounts = [...alloy.matchAll(/^ {6}- (\/[^:]+):([^:]+):ro$/gm)].map((m) => m[1])
+  assert.deepEqual(mounts, ['/var/log/journal', '/etc/machine-id'])
+  assert.doesNotMatch(alloy, /docker\.sock/)
+  assert.match(alloy, /--disable-reporting/)
+  const loki = await readFile(new URL('./loki/loki.yml', import.meta.url), 'utf8')
+  assert.match(loki, /retention_period: 336h/)
+  assert.match(loki, /retention_enabled: true/)
+  assert.match(loki, /reporting_enabled: false/)
+  const deploy = await readFile(new URL('./deploy.sh', import.meta.url), 'utf8')
+  assert.match(deploy, /postgres-exporter redis-exporter blackbox loki alloy\n/)
+  const source = await readFile(
+    new URL('./grafana/provisioning/datasources/loki.yml', import.meta.url),
+    'utf8',
+  )
+  assert.match(source, /uid: raditi-loki\n\s+type: loki/)
+  assert.match(source, /url: http:\/\/loki:3100/)
+})
+
+test('logs: what Alloy lets through has no address, no fact key and no container name', async () => {
+  const config = await readFile(new URL('./alloy/config.alloy', import.meta.url), 'utf8')
+  const code = config.replace(/^\s*\/\/.*$/gm, '')
+  // Labels: service, unit, status_class — never a container's name
+  const labels = new Set([...code.matchAll(/target_label\s*=\s*"([^"]+)"/g)].map((m) => m[1]))
+  assert.deepEqual([...labels].sort(), ['service', 'unit'])
+  assert.match(code, /stage\.labels \{\s+values = \{ status_class = "" \}/)
+  // Traefik: an allowlist rebuilt into the line, so ClientHost, ClientPort and the fact key stay out
+  const expressions = /expressions = \{([^}]+)\}/.exec(code)[1]
+  assert.doesNotMatch(expressions, /Client|Fact|request_X|Cookie|Authorization/i)
+  assert.match(code, /stage\.output \{\s+source = "line"/)
+  // Ids and tokens of the path, addresses and e-mail of every line
+  for (const replacement of [
+    '":id"',
+    '":token"',
+    '":email"',
+    '":n"',
+    '"[ip]"',
+    '"[email]"',
+    '"[phone]"',
+  ])
+    assert.ok(code.includes(`replace    = ${replacement}`), replacement)
+  // A part of an access line Docker cut is dropped, not passed with the client in it
+  assert.match(code, /Client\(Addr\|Host\|Port\)\|X-Raditi-Fact[^\n]*\n\s+action\s+= "drop"/)
+  // The access log keeps no request header but the fact key of the ORI (journald holds it 90 days)
+  const base = await readFile(new URL('../app/docker-compose.yml', import.meta.url), 'utf8')
+  const kept = [...base.matchAll(/--accesslog\.fields\.headers\.names\.([A-Za-z-]+)=keep/g)].map(
+    (m) => m[1],
+  )
+  assert.deepEqual(kept, ['X-Raditi-Fact'])
 })

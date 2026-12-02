@@ -43,7 +43,8 @@
     "verify:opencode": "exec node packages/agent-drivers/scripts/verify-opencode.mjs",
     "verify:opencode-supervisor": "pnpm --filter core... --filter runner build && exec node apps/core/scripts/verify-opencode-supervisor.mjs",
     "verify:edge": "node infra/app/verify-edge.mjs",
-    "verify:images": "node infra/app/verify-images.mjs"
+    "verify:images": "node infra/app/verify-images.mjs",
+    "verify:logs": "exec node infra/dev/logs-verify/verify-logs.mjs"
   },
   "devDependencies": {
     "@commitlint/cli": "catalog:",

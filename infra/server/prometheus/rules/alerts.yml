@@ -158,6 +158,18 @@ groups:
         for: 10m
         labels: { severity: warning }
         annotations: { summary: 'node-exporter не читает файлы метрик скриптов' }
+      - alert: LogsNotShipped
+        # Alloy reads journald but Loki takes nothing: the logs of the last hours are missing
+        expr: >-
+          sum(rate(loki_write_sent_entries_total[15m])) == 0
+          and sum(rate(loki_source_journal_target_lines_total[15m])) > 0
+        for: 15m
+        labels: { severity: warning }
+        annotations: { summary: 'Логи не доходят до Loki: журнал читается, запись не идёт' }
+      - alert: LogsDropped
+        expr: sum(increase(loki_write_dropped_entries_total[30m])) > 0
+        labels: { severity: warning }
+        annotations: { summary: 'Alloy отбросил строки логов: Loki их не принял' }
       - alert: AlertDeliveryFailing
         expr: increase(alertmanager_notifications_failed_total[30m]) > 0
         labels: { severity: warning }

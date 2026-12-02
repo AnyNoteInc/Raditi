@@ -10,6 +10,7 @@ import process from 'node:process'
 
 export const PROM = { type: 'prometheus', uid: 'raditi-prometheus' }
 export const SQL = { type: 'grafana-postgresql-datasource', uid: 'raditi-analytics' }
+export const LOKI = { type: 'loki', uid: 'raditi-loki' }
 
 // ---- targets ----------------------------------------------------------------------------------
 
@@ -19,9 +20,22 @@ const q = (expr, legend = '', extra = {}) => ({ kind: 'prom', expr, legend, ...e
 const qi = (expr, legend = '') => q(expr, legend, { instant: true })
 /** SQL over ops_* views: time_series wants columns time, metric, value; table anything. */
 const s = (rawSql, format = 'time_series') => ({ kind: 'sql', rawSql, format })
+/** A LogQL query of Loki (stage 3): a metric query for graphs, a stream for a logs panel. */
+const l = (expr, legend = '', extra = {}) => ({ kind: 'loki', expr, legend, ...extra })
+/** The same, at the end of the range only: the tables of «Журнал доступа». */
+const li = (expr, legend = '') => l(expr, legend, { instant: true })
 
 function target(t, index) {
   const refId = String.fromCharCode(65 + index)
+  if (t.kind === 'loki')
+    return {
+      refId,
+      datasource: LOKI,
+      editorMode: 'code',
+      expr: t.expr,
+      legendFormat: t.legend || '',
+      queryType: t.instant ? 'instant' : 'range',
+    }
   if (t.kind === 'prom')
     return {
       refId,
@@ -52,7 +66,7 @@ const steps = (pairs) => ({
 })
 
 function base(type, title, o, targets) {
-  const datasource = targets[0]?.kind === 'sql' ? SQL : PROM
+  const datasource = { sql: SQL, loki: LOKI }[targets[0]?.kind] ?? PROM
   return {
     type,
     title,
@@ -156,7 +170,7 @@ function table(title, o, t) {
       })),
     },
     options: { showHeader: true, cellHeight: 'sm', footer: { show: false } },
-    ...(t.kind === 'prom'
+    ...(t.kind === 'prom' || t.kind === 'loki'
       ? {
           transformations: [
             { id: 'labelsToFields', options: { mode: 'columns' } },
@@ -168,6 +182,21 @@ function table(title, o, t) {
           ],
         }
       : {}),
+  }
+}
+
+/** Lines of Loki, newest first. */
+function logs(title, o, t) {
+  return {
+    ...base('logs', title, { w: 24, h: 12, ...o }, [t]),
+    options: {
+      showTime: true,
+      wrapLogMessage: true,
+      sortOrder: 'Descending',
+      enableLogDetails: true,
+      dedupStrategy: 'none',
+      prettifyLogMessage: false,
+    },
   }
 }
 
@@ -205,7 +234,13 @@ function layout(items) {
   })
 }
 
-function board(uid, title, description, items, { from = 'now-6h', refresh = '1m' } = {}) {
+function board(
+  uid,
+  title,
+  description,
+  items,
+  { from = 'now-6h', refresh = '1m', vars = [] } = {},
+) {
   return {
     uid,
     title,
@@ -218,7 +253,7 @@ function board(uid, title, description, items, { from = 'now-6h', refresh = '1m'
     timezone: 'Europe/Moscow',
     refresh,
     time: { from, to: 'now' },
-    templating: { list: [] },
+    templating: { list: vars },
     annotations: { list: [] },
     links: [
       {
@@ -229,6 +264,8 @@ function board(uid, title, description, items, { from = 'now-6h', refresh = '1m'
         includeVars: false,
         keepTime: true,
       },
+      // From an alert on any dashboard to the logs of the same minutes
+      { type: 'link', title: 'Журналы', url: '/d/raditi-tech-logs', keepTime: true, icon: 'doc' },
     ],
     panels: layout(items),
   }
@@ -2019,6 +2056,121 @@ const outside = board(
   ],
 )
 
+// ---- the logs (stage 3: Loki) -------------------------------------------------------------------
+
+const ACCESS = '{service="traefik", status_class=~".+"}'
+
+const access = board(
+  'raditi-tech-access',
+  'Журнал доступа',
+  'Что у нас запрашивают: пути с подстановками вместо id, токенов и почты (:id, :token, :email, :n), ответы, время и роутеры; без адресов людей и user-agent. Строки — Loki, 14 дней (план 112, §4, этап 3).',
+  [
+    ts(
+      'Запросы по классу ответа',
+      { bars: true, stack: true, w: 24 },
+      l(`sum by (status_class) (count_over_time(${ACCESS} [$__auto]))`, '{{status_class}}'),
+    ),
+    table(
+      'Самые частые пути',
+      { h: 10 },
+      li(`topk(20, sum by (method, path) (count_over_time(${ACCESS} | logfmt [$__range])))`),
+    ),
+    table(
+      'Самые медленные пути, p95, мс',
+      { h: 10 },
+      li(`topk(20, quantile_over_time(0.95, ${ACCESS} | logfmt | unwrap ms [$__range]) by (path))`),
+    ),
+    table(
+      'Пути с 4xx',
+      { h: 10 },
+      li(
+        `topk(20, sum by (status, path) (count_over_time({service="traefik", status_class="4xx"} | logfmt [$__range])))`,
+      ),
+    ),
+    table(
+      'Пути с 5xx',
+      { h: 10 },
+      li(
+        `topk(20, sum by (status, path) (count_over_time({service="traefik", status_class="5xx"} | logfmt [$__range])))`,
+      ),
+    ),
+    table(
+      '429 — отказы по частоте',
+      { h: 8, desc: 'Пути, на которых край или приложение отказали из-за частоты запросов.' },
+      li(
+        `topk(20, sum by (path) (count_over_time({service="traefik", status_class="4xx"} | logfmt | status="429" [$__range])))`,
+      ),
+    ),
+    table(
+      'Роутеры: запросы и байты',
+      { h: 10 },
+      li(`sum by (router) (sum_over_time(${ACCESS} | logfmt | unwrap size [$__range]))`),
+    ),
+    logs('Последние ответы 5xx', {}, l('{service="traefik", status_class="5xx"}')),
+  ],
+  { from: 'now-24h', refresh: '5m' },
+)
+
+const ERRORS = 'detected_level=~"error|fatal|critical"'
+
+const logsBoard = board(
+  'raditi-tech-logs',
+  'Журналы',
+  'Логи сервисов compose и хоста из journald: адреса людей, почта и телефоны заменены, имён контейнеров нет — только сервис или служба хоста. Песочницы, шлюзы и сессии браузера пишут в свой журнал Docker, а не в journald, — их здесь нет. 14 дней. Сюда ведёт ссылка «Журналы» с любого дашборда «Техники» с тем же временем (план 112, этап 3).',
+  [
+    ts(
+      'Ошибки по сервису',
+      { bars: true, stack: true, desc: 'Строки, которые Loki по тексту признал ошибками.' },
+      l(`sum by (service) (count_over_time({service=~".+"} | ${ERRORS} [$__auto]))`, '{{service}}'),
+    ),
+    ts(
+      'Строк в секунду по сервису',
+      { stack: true },
+      l('sum by (service) (rate({service=~".+"} [$__auto]))', '{{service}}'),
+    ),
+    ts(
+      'Хост: строки служб, Docker и ядра',
+      { stack: true },
+      l('sum by (unit) (count_over_time({unit=~".+"} [$__auto]))', '{{unit}}'),
+    ),
+    logs(
+      'Журнал сервиса',
+      { h: 16, desc: 'Сервис и текст для поиска — в переменных вверху.' },
+      l('{service=~"$service"} |~ "(?i)$search"'),
+    ),
+    logs('Только ошибки', {}, l(`{service=~"$service"} | ${ERRORS}`)),
+    logs('Ядро и Docker: OOM, перезапуски', {}, l('{unit=~"kernel|docker|containerd"}')),
+    logs('Службы хоста Радити', {}, l('{unit=~"raditi-.+"}')),
+  ],
+  {
+    from: 'now-1h',
+    refresh: '1m',
+    vars: [
+      {
+        name: 'service',
+        label: 'Сервис',
+        type: 'query',
+        datasource: LOKI,
+        query: 'label_values(service)',
+        definition: 'label_values(service)',
+        refresh: 2,
+        multi: true,
+        includeAll: true,
+        allValue: '.+',
+        current: { selected: true, text: ['All'], value: ['$__all'] },
+        sort: 1,
+      },
+      {
+        name: 'search',
+        label: 'Текст',
+        type: 'textbox',
+        query: '',
+        current: { text: '', value: '' },
+      },
+    ],
+  },
+)
+
 export const DASHBOARDS = [
   overview,
   edge,
@@ -2033,6 +2185,8 @@ export const DASHBOARDS = [
   apps,
   storage,
   outside,
+  access,
+  logsBoard,
 ]
 
 /** File name → contents of grafana/tech. */

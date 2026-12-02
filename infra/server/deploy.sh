@@ -226,7 +226,7 @@ compose up -d --wait --no-deps --force-recreate web core llm
 # Grafana's files were rendered again in step 5: its mount of the old directory is gone; so were
 # those of the monitoring (plan 112), whose configs are files of the release besides
 compose up -d --wait --no-deps --force-recreate grafana prometheus alertmanager \
-  postgres-exporter redis-exporter blackbox
+  postgres-exporter redis-exporter blackbox loki alloy
 # --remove-orphans: a service this release no longer has (gitea, gitea-runner since plan 83) is
 # stopped and removed with its container
 compose up -d --wait --remove-orphans

@@ -465,7 +465,7 @@ services:
     tmpfs:
       - /tmp:uid=472,gid=0,mode=0700
     # metrics: Prometheus, its second data source
-    networks: [grafana-edge, grafana-data, metrics]
+    networks: [grafana-edge, grafana-data, metrics, logs]
     cpus: 0.5
     # 256m held the business dashboards at 200 MiB; Prometheus queries need room
     mem_limit: 512m
@@ -498,7 +498,7 @@ services:
       start_period: 60s
     # metrics-edge: traefik:9000; metrics-web, metrics-core: the apps' /metrics; metrics-host:
     # the private address 10.10.0.10 (llm, browser, node-exporter), no public one (raditi-host.nft)
-    networks: [metrics, metrics-edge, metrics-web, metrics-core, metrics-host]
+    networks: [metrics, metrics-edge, metrics-web, metrics-core, metrics-host, logs]
     stop_grace_period: 30s
     cpus: 1
     mem_limit: 1g
@@ -532,6 +532,49 @@ services:
   # The host: CPU with steal, pressure, memory, OOM kills, disks, network, conntrack, time, the
   # systemd units of the platform, and the textfiles of its scripts (/var/lib/raditi/metrics).
   # Host network and pid; it listens on the private address only.
+  # The logs (docs/plan/112-tech-dashboards.md, stage 3): Alloy reads journald of the host and
+  # writes to Loki what alloy/config.alloy lets through — no address of a person, no container
+  # name, Traefik's access log by an allowlist of fields; Loki keeps it 14 days on the local
+  # disk. Both live on the internal network `logs` alone (Grafana and Prometheus read there) and
+  # publish nothing. journald keeps its own 90 days for the ORI collector, untouched.
+  loki:
+    <<: *hardened
+    image: ${LOKI_IMAGE:?Set the digest-pinned Loki image}
+    user: '10001:10001'
+    command: [-config.file=/etc/loki/loki.yml]
+    volumes:
+      - ./server/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    networks: [logs]
+    stop_grace_period: 30s
+    cpus: 1
+    mem_limit: 512m
+    pids_limit: 256
+
+  # Root without a capability: the journal's files are root's (0640 root:systemd-journal), and
+  # read-only mounts are all it gets of the host
+  alloy:
+    <<: *hardened
+    image: ${ALLOY_IMAGE:?Set the digest-pinned Alloy image}
+    user: '0:0'
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=0.0.0.0:12345
+      - --disable-reporting
+    volumes:
+      - ./server/alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/log/journal:/var/log/journal:ro
+      - /etc/machine-id:/etc/machine-id:ro
+      - alloy-data:/var/lib/alloy/data
+    tmpfs: ['/tmp:size=16m']
+    depends_on: [loki]
+    networks: [logs]
+    cpus: 0.5
+    mem_limit: 256m
+    pids_limit: 128
+
   node-exporter:
     <<: *hardened
     image: ${NODE_EXPORTER_IMAGE:?Set the digest-pinned node-exporter image}
@@ -669,6 +712,7 @@ networks:
   # Monitoring (docs/plan/112-tech-dashboards.md): Prometheus, Grafana, Alertmanager and the
   # exporters; each scraped service shares a network of its own with Prometheus alone
   metrics: { internal: true }
+  logs: { internal: true } # Alloy → Loki ← Grafana, Prometheus
   metrics-web: { internal: true } # Prometheus ↔ web
   metrics-core: { internal: true } # Prometheus ↔ core
   metrics-pg: { internal: true } # postgres-exporter ↔ PostgreSQL
@@ -692,3 +736,6 @@ volumes:
   # The series of Prometheus (30 days) and the silences of Alertmanager: losing them loses history only
   prometheus-data: { name: '${VOLUME_PREFIX:-raditi-app}-prometheus' }
   alertmanager-data: { name: '${VOLUME_PREFIX:-raditi-app}-alertmanager' }
+  # The logs of 14 days and Alloy's place in the journal: losing them loses history only
+  loki-data: { name: '${VOLUME_PREFIX:-raditi-app}-loki' }
+  alloy-data: { name: '${VOLUME_PREFIX:-raditi-app}-alloy' }
