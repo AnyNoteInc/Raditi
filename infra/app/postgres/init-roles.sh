@@ -111,12 +111,12 @@ fi
 monitor_file=${MONITOR_PASSWORD_FILE:-/run/raditi/monitor-password}
 if [ -r "$monitor_file" ] && [ -s "$monitor_file" ]; then
 psql -v ON_ERROR_STOP=1 -v monitor_file="$monitor_file" --username postgres --dbname raditi <<'SQL'
-\set monitor_pw `cat :'monitor_file'`
+\set mon_pw `cat :'monitor_file'`
 BEGIN;
 SELECT 'CREATE ROLE raditi_monitor LOGIN'
   WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'raditi_monitor') \gexec
 ALTER ROLE raditi_monitor LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS
-  INHERIT CONNECTION LIMIT 3 PASSWORD :'monitor_pw';
+  INHERIT CONNECTION LIMIT 3 PASSWORD :'mon_pw';
 ALTER ROLE raditi_monitor SET default_transaction_read_only = on;
 ALTER ROLE raditi_monitor SET statement_timeout = '10s';
 ALTER ROLE raditi_monitor SET idle_in_transaction_session_timeout = '30s';
