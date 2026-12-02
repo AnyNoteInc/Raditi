@@ -305,7 +305,7 @@ export function ProjectsView() {
         autoHideDuration={5000}
         onClose={() => setNotice(null)}
         message={notice}
-        anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+       
       />
     </Box>
   )

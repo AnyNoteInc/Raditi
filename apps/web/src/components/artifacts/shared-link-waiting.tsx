@@ -13,7 +13,7 @@ import { useState } from 'react'
 export function SharedLinkWaiting() {
   const [open, setOpen] = useState(true)
   return (
-    <Snackbar open={open} anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}>
+    <Snackbar open={open}>
       <Alert
         severity="info"
         onClose={() => setOpen(false)}

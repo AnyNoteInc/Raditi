@@ -349,6 +349,10 @@ export function createAppTheme(
       MuiAlert: {
         styleOverrides: { root: { alignItems: 'flex-start' } },
       },
+      MuiSnackbar: {
+        // Informational notices live in the upper right corner (the owner's request of 02.12.2026).
+        defaultProps: { anchorOrigin: { vertical: 'top', horizontal: 'right' } },
+      },
       MuiMenuItem: {
         // MUI keeps an item on one line: a hint longer than its menu then widens the list past
         // the paper, and the list scrolls sideways under the finger or the focus. An item wraps

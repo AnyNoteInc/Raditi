@@ -1850,21 +1850,9 @@ export function DialogView({
               pt: 1.5,
               pb: { xs: 'max(12px, env(safe-area-inset-bottom))', sm: 2 },
               // The field stands on the page itself: what scrolls under it is hidden, never faded.
-              bgcolor: 'var(--mui-palette-background-paper)',
-              // Over «Фон в чате» an opaque band from edge to edge of the chat, as the head: a
-              // layer under the field whose shadow reaches past the column, cut to the field's
-              // height. A shadow makes no overflow, and the field's own lists are not cut.
-              ...(wallpaper && {
-                '&::before': {
-                  content: '""',
-                  position: 'absolute',
-                  inset: 0,
-                  zIndex: -1,
-                  pointerEvents: 'none',
-                  boxShadow: '0 0 0 100vmax var(--mui-palette-background-paper)',
-                  clipPath: 'inset(0 -100vmax)',
-                },
-              }),
+              // Over «Фон в чате» no band at all: the picture shows round the field, only the
+              // field itself is drawn (the owner's request of 02.12.2026).
+              bgcolor: wallpaper ? 'transparent' : 'var(--mui-palette-background-paper)',
             }}
           >
             {/* Where the column beside the chat does not fit, the plan of the work stands over

@@ -294,7 +294,7 @@ export function ScheduleNoticeBar({
       }}
       autoHideDuration={4000}
       message={(notice ?? last)?.text}
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
+     
       action={
         <IconButton
           size="small"
