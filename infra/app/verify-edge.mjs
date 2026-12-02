@@ -417,6 +417,8 @@ function secrets() {
     ...vault,
     ...scheduleIntake,
     METRICS_TOKEN: metricsToken,
+    // The channel core → llm has its own token in production, never METRICS_TOKEN (plan 112)
+    LLM_CONTROL_TOKEN: hex(32),
     SENDSAY_API_KEY: hex(16),
   }
   const files = {
