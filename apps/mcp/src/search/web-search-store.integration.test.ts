@@ -1,6 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
 import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { freeChatModel, freeChatSearchesPerTurn } from '@repo/domain'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
@@ -257,6 +258,37 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
       'refused_credits',
     ])
     expect(rows.every((row) => row.latencyMs === 0 && row.finishedAt instanceof Date)).toBe(true)
+  })
+
+  it('lets a chat on the free model search without a reserve, and no other unbilled task (plan 111, БМ9)', async () => {
+    const free = await liveTurn({ credits: false })
+    await db.task.update({
+      where: { id: free.taskId },
+      data: { billable: false, chatModel: freeChatModel },
+    })
+    const results = []
+    for (let i = 0; i <= freeChatSearchesPerTurn; i++) results.push(await store.reserve(free, wide))
+    // Its own turn limit, below the service's.
+    expect(results.filter((result) => result.reserved)).toHaveLength(freeChatSearchesPerTurn)
+    expect(results.at(-1)).toMatchObject({ reserved: false, refusal: 'turn_limit' })
+    // A lower limit of the service still holds.
+    const low = await liveTurn({ credits: false })
+    await db.task.update({
+      where: { id: low.taskId },
+      data: { billable: false, chatModel: freeChatModel },
+    })
+    await store.reserve(low, { ...wide, turn: 1 })
+    await expect(store.reserve(low, { ...wide, turn: 1 })).resolves.toMatchObject({
+      refusal: 'turn_limit',
+    })
+    // An undo or an operator's retry is unbilled too, but it is no free chat.
+    const unbilled = await liveTurn({ credits: false })
+    await db.task.update({ where: { id: unbilled.taskId }, data: { billable: false } })
+    await expect(store.reserve(unbilled, wide)).resolves.toMatchObject({ refusal: 'no_credits' })
+    // A paid chat on the free model's name is still a paid chat: it needs its reserve.
+    const paid = await liveTurn({ credits: false })
+    await db.task.update({ where: { id: paid.taskId }, data: { chatModel: freeChatModel } })
+    await expect(store.reserve(paid, wide)).resolves.toMatchObject({ refusal: 'no_credits' })
   })
 
   it('holds the ceiling of the whole service', async () => {

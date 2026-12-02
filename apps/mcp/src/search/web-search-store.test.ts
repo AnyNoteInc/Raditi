@@ -36,7 +36,7 @@ function fakeDb({
   failCreate?: boolean
   failTransaction?: boolean
 } = {}) {
-  const answers: unknown[][] = [[{}], live ? [{}] : [], credits ? [{}] : [], [usage]]
+  const answers: unknown[][] = [[{}], live ? [{}] : [], [{ held: credits, free: false }], [usage]]
   const queries: { sql: string; values: unknown[] }[] = []
   const queryRaw = vi.fn(async (strings: TemplateStringsArray, ...values: unknown[]) => {
     queries.push({ sql: strings.join('?'), values })

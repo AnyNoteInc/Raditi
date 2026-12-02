@@ -1,5 +1,10 @@
 import type { Prisma, PrismaClient } from '@repo/db'
-import { terminalTaskStatuses, WEB_SEARCH_RESULT_HASHES_MAX } from '@repo/domain'
+import {
+  freeChatModel,
+  freeChatSearchesPerTurn,
+  terminalTaskStatuses,
+  WEB_SEARCH_RESULT_HASHES_MAX,
+} from '@repo/domain'
 import { z } from 'zod'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
@@ -8,7 +13,8 @@ import type { WebSearchStatus } from './yandex-search.ts'
 
 /**
  * Why a call is refused before it leaves: the limit it would pass, no reserve of credits under the
- * task (spec §20: a workspace is bounded by its credits alone), or no live turn.
+ * task (spec §20: a workspace is bounded by its credits alone; a free chat needs none, plan 111,
+ * БМ9), or no live turn.
  */
 export type WebSearchRefusal = 'turn_limit' | 'service_limit' | 'no_credits' | 'unavailable'
 
@@ -106,7 +112,10 @@ export class PostgresWebSearchStore implements WebSearchStore {
       reservation = await this.db.$transaction(async (tx): Promise<WebSearchReservation> => {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${RESERVATION_LOCK}, 0))::text`
         if (!(await turnIsLive(tx, scope))) return { reserved: false, refusal: 'unavailable' }
-        if (!(await holdsCredits(tx, scope))) return { reserved: false, refusal: 'no_credits' }
+        const payment = await searchPayment(tx, scope)
+        if (!payment) return { reserved: false, refusal: 'no_credits' }
+        const turnLimit =
+          payment === 'free' ? Math.min(limits.turn, freeChatSearchesPerTurn) : limits.turn
         const [row] = await tx.$queryRaw<unknown[]>`
           WITH month AS (
             SELECT date_trunc('month', clock_timestamp() AT TIME ZONE 'Europe/Moscow')
@@ -125,7 +134,7 @@ export class PostgresWebSearchStore implements WebSearchStore {
                 AND (status IS NULL OR status <> ALL(${refusedStatuses}::text[]))) AS "serviceMonth"`
         const usage = usageRowSchema.parse(row)
         const refusal: WebSearchRefusal | null =
-          usage.turn >= limits.turn
+          usage.turn >= turnLimit
             ? 'turn_limit'
             : usage.serviceMonth >= limits.serviceMonth
               ? 'service_limit'
@@ -233,15 +242,25 @@ async function turnIsLive(tx: Prisma.TransactionClient, scope: McpTurnAccess): P
 }
 
 /**
- * Whether the task of the call holds an active reserve of credits (`credit_holds`) for its current
- * attempt — the one its turn key is for: every pass of a chat runs on one, and a workspace whose
- * credits are spent starts none.
+ * How the task of the call may search: `credits` — it holds an active reserve of credits
+ * (`credit_holds`) for its current attempt, the one its turn key is for: every paid pass of a chat
+ * runs on one, and a workspace whose credits are spent starts none; `free` — a chat on the free
+ * model (plan 111, БМ1), which runs on none and searches all the same (БМ9) under its own turn
+ * limit (`freeChatSearchesPerTurn`); its model never changes (БМ4). null — neither: other unbilled
+ * tasks (an undo, an operator's retry) do not search without a reserve.
  */
-async function holdsCredits(tx: Prisma.TransactionClient, scope: McpTurnAccess): Promise<boolean> {
-  const rows = await tx.$queryRaw<unknown[]>`
-    SELECT 1 FROM credit_holds h JOIN tasks t ON t.id = h.task_id AND h.attempt = t.attempt
-    WHERE h.task_id = ${scope.taskId}::uuid AND h.status = 'active'
-      AND h.expires_at > clock_timestamp()
-    LIMIT 1`
-  return rows.length === 1
+async function searchPayment(
+  tx: Prisma.TransactionClient,
+  scope: McpTurnAccess,
+): Promise<'credits' | 'free' | null> {
+  const rows = await tx.$queryRaw<{ held: boolean; free: boolean }[]>`
+    SELECT
+      EXISTS (SELECT 1 FROM credit_holds h
+        WHERE h.task_id = t.id AND h.attempt = t.attempt AND h.status = 'active'
+          AND h.expires_at > clock_timestamp()) AS held,
+      (NOT t.billable AND t.chat_model IS NOT DISTINCT FROM ${freeChatModel}) AS free
+    FROM tasks t WHERE t.id = ${scope.taskId}::uuid`
+  const [row] = rows
+  if (row?.held) return 'credits'
+  return row?.free ? 'free' : null
 }

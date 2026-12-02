@@ -52,7 +52,8 @@ const COMPACTED: TurnResult = {
  * final message first. A model whose CLI does not enforce the output schema tends to wrap the
  * object in a sentence or a code fence: that message is read once more through the driver, from
  * its one JSON candidate. Only the last message counts, and nothing is accepted that the driver
- * and the schema do not accept as a whole. A message of the largest size an event holds gets no
+ * and the schema do not accept as a whole — but a prose answer (`proseAnswer`, below), which the
+ * schema still accepts as a whole. A message of the largest size an event holds gets no
  * second reading: a driver cuts a longer one to that size and marks the cut so that it never
  * parses, and the candidate would leave the mark out — with whatever the cut removed, a second
  * object or a brace of the prose that would have refused the message.
@@ -61,12 +62,14 @@ const COMPACTED: TurnResult = {
  * exec in the same container — new driver files, argv and secrets after the first exec, a second
  * exec in the journal that recovery tells from the first — and neither TurnExecution.launch nor
  * the runner's `launch` command carries any of it yet. Until they do (P12), an invalid result
- * ends the turn as TURN_OUTPUT_REJECTED and the client may run it again.
+ * ends the turn as TURN_OUTPUT_REJECTED and the client may run it again — unless `prose` is set
+ * (a turn without a repository) and the model answered in plain words (`proseAnswer`, БМ10).
  */
 export function readTurnResult(
   driver: Pick<AgentDriver, 'extractResult'>,
   events: readonly AgentEvent[],
   action?: TurnAction,
+  options: { prose?: boolean } = {},
 ): TurnResult {
   if (action === 'compact') {
     if (events.at(-1)?.type !== 'completed') throw turnOutputRejected('The compaction did not end')
@@ -80,7 +83,43 @@ export function readTurnResult(
     if (candidate !== undefined && candidate !== last!.text.trim())
       parsed = turnResultSchema.safeParse(driver.extractResult(events, candidate))
   }
+  if (!parsed.success && options.prose) {
+    const answer = proseAnswer(events)
+    if (answer !== undefined) return answer
+  }
   // Only a fixed text: the issues of a schema error name keys and values the agent chose.
   if (!parsed.success) throw turnOutputRejected('Agent result failed its schema')
   return parsed.data
+}
+
+/** What may follow the final message of a turn that ended cleanly. */
+const AFTER_ANSWER = new Set<AgentEvent['type']>(['draft', 'usage', 'completed'])
+
+/**
+ * The result of a turn whose model answered the client in plain words and wrote no result object
+ * (plan 111, БМ10): GLM-4.7-Flash often does. Taken only from a turn without a repository, as an
+ * answer that changed nothing: the turn completed, reported no failure and no file change, and
+ * its last message — after which the agent did nothing more — holds no brace (a broken object is
+ * still a refusal) and fits a client message. undefined otherwise.
+ */
+function proseAnswer(events: readonly AgentEvent[]): TurnResult | undefined {
+  const index = events.findLastIndex((event) => event.type === 'message')
+  if (index < 0) return undefined
+  const after = events.slice(index + 1)
+  if (!after.some((event) => event.type === 'completed')) return undefined
+  if (after.some((event) => !AFTER_ANSWER.has(event.type))) return undefined
+  if (events.some((event) => event.type === 'failed' || event.type === 'file_change'))
+    return undefined
+  const text = (events[index] as Extract<AgentEvent, { type: 'message' }>).text.trim()
+  if (text.includes('{') || text.includes('}')) return undefined
+  const parsed = turnResultSchema.safeParse({
+    summary: 'The agent answered in words without a result object',
+    change_type: 'none',
+    client_message: text,
+    files_changed: [],
+    questions: [],
+    needs_approval: false,
+    risk: 'low',
+  })
+  return parsed.success ? parsed.data : undefined
 }
