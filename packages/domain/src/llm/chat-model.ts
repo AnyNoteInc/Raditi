@@ -47,3 +47,10 @@ export const isFreeChatModel = (model: ChatModel): boolean => model === freeChat
  * platform money in a free chat too.
  */
 export const freeModelRequestsPerDay = 20
+
+/**
+ * Web searches one turn of a free chat may make (БМ9), under the turn limit of the service when
+ * that is lower: with БМ5 a workspace's free chats search at most 60 times a Moscow day, and the
+ * service's month ceiling, shared with paid chats, is not spent by a few free workspaces.
+ */
+export const freeChatSearchesPerTurn = 3

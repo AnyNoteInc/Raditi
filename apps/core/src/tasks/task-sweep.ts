@@ -518,6 +518,7 @@ export class TaskSweep {
           this.deps.drivers.get(plan.driverId),
           replayed.events,
           plan.input.action,
+          { prose: !plan.repository },
         )
       } catch {
         return { ending: { kind: 'failed', turn, errorCode: 'TURN_OUTPUT_REJECTED' } }

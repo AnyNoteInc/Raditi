@@ -149,6 +149,76 @@ describe('the result of a turn', () => {
   )
 })
 
+describe('an answer in plain words, without a result object (plan 111, БМ10)', () => {
+  const driver = createOpencodeDriver({ image })
+  // The last answer of task 01a23644-… on GLM-4.7-Flash (02.12.2026): the search was refused.
+  const words =
+    'Я не могу проверить текущую информацию без поиска.\n\nПожалуйста, проверьте её на официальном сайте.'
+  const usage: AgentEvent = {
+    type: 'usage',
+    usage: { output: 1, cacheRead: 0, reasoning: 0, cacheWrite: 0, inputUncached: 1 },
+  }
+  const prose = { prose: true }
+
+  it('is the answer to the client of a turn that changed nothing', () => {
+    const events: AgentEvent[] = [
+      ...final(),
+      { type: 'tool_call', tool: 'search_web', ok: false, code: 'SEARCH_NO_CREDITS' },
+      { type: 'started', nativeSessionId: 'native1' },
+      { type: 'message', text: `  ${words}\n` },
+      usage,
+      { type: 'completed' },
+    ]
+    expect(readTurnResult(driver, events, undefined, prose)).toEqual({
+      summary: 'The agent answered in words without a result object',
+      change_type: 'none',
+      client_message: words,
+      files_changed: [],
+      questions: [],
+      needs_approval: false,
+      risk: 'low',
+    })
+  })
+
+  it('is still a refusal where the turn did not ask for it: a turn with a repository', () => {
+    expect(() => readTurnResult(driver, answered(words))).toThrow(expect.objectContaining(rejected))
+  })
+
+  const refused: [string, AgentEvent[]][] = [
+    ['a turn that did not complete', final(words)],
+    ['a turn that reported a failure', [...answered(words), { type: 'failed', reason: 'x' }]],
+    [
+      'a turn that changed a file',
+      [{ type: 'file_change', path: 'a.txt', change: 'add' }, ...answered(words)],
+    ],
+    [
+      'a message the agent went on after',
+      [...final(words), { type: 'tool_call', tool: 'read_page', ok: true }, { type: 'completed' }],
+    ],
+    ['a message with a brace: a broken object', answered('Итог: {"summary": "Готово"')],
+    [
+      'a message longer than a client message',
+      answered('Слово. '.repeat(agentOutputLimits.clientMessage)),
+    ],
+  ]
+  it.each(refused)('is no answer from %s', (_case, events) => {
+    expect(() => readTurnResult(driver, events, undefined, prose)).toThrow(
+      expect.objectContaining(rejected),
+    )
+  })
+
+  it('never outranks a result object the turn wrote', () => {
+    expect(readTurnResult(driver, answered(`Готово.\n${json}`), undefined, prose)).toEqual(result)
+  })
+
+  it('is nothing to a compaction', () => {
+    expect(readTurnResult(driver, answered(words), 'compact', prose).change_type).toBe('none')
+    expect(() => readTurnResult(driver, final(words), 'compact', prose)).toThrow(
+      expect.objectContaining({ code: 'TURN_OUTPUT_REJECTED' }),
+    )
+  })
+})
+
 describe('the answers of the real GLM, read through the OpenCode driver', () => {
   // The last answer of a turn as the provider streamed it in the live runs of 10.10.2026: the
   // sanitised exchanges of docs/research/2026-10-opencode-glm/samples (docs/plan/45-zai-live.md).
