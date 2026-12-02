@@ -149,7 +149,9 @@ groups:
         for: 15m
         labels: { severity: warning }
         annotations:
-          { summary: 'Больше половины опросов Telegram за час падают: бот заявок или чата почти не слышит Telegram' }
+          {
+            summary: 'Больше половины опросов Telegram за час падают: бот заявок или чата почти не слышит Telegram',
+          }
 
   - name: raditi-apps
     rules:
