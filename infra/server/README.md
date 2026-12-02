@@ -117,13 +117,13 @@ run ops-internal.mjs <UUID пространства> on --operator <имя>    #
 
 ## Мониторинг
 
-[План 112](../../docs/plan/112-tech-dashboards.md), этап 1. Prometheus 3.15 (30 дней, не больше 6 ГБ), Alertmanager, node-exporter, cAdvisor, postgres-exporter, redis_exporter и blackbox — сервисы `docker-compose.server.yml`; наружу не опубликован ни один, единственное окно — Grafana, папка «Техника» (источник «Prometheus» по внутренней сети `metrics` и представления `ops_*` через ту же роль `raditi_analytics`). Их пределы `mem_limit` вместе — около 1,8 ГБ, работают они примерно в 0,8 ГБ; Grafana получила 512 МБ вместо 256.
+[План 112](../../docs/plan/112-tech-dashboards.md), этапы 1 и 2. Prometheus 3.15 (30 дней, не больше 6 ГБ), Alertmanager, node-exporter, cAdvisor, postgres-exporter, redis_exporter и blackbox — сервисы `docker-compose.server.yml`; наружу не опубликован ни один, единственное окно — Grafana, папка «Техника» (источник «Prometheus» по внутренней сети `metrics` и представления `ops_*` через ту же роль `raditi_analytics`). Их пределы `mem_limit` вместе — около 1,8 ГБ, работают они примерно в 0,8 ГБ; Grafana получила 512 МБ вместо 256.
 
 | Что | Откуда Prometheus читает |
 | --- | --- |
 | Traefik | `traefik:9000` по сети `metrics-edge` |
 | web | `/api/metrics` по сети `metrics-web` (общей с одним Prometheus), токен — `/run/raditi/prometheus/web-token` |
-| `core`, `llm` | **Пока нет.** Их `METRICS_TOKEN` открывает и управляющий канал `core` → `llm` (`POST /internal/subscriptions/probe`), а spec §19 требует разделить его до второго держателя: сначала отдельный токен канала (этап 2 плана 112), потом сбор. Сеть `metrics-core` уже есть; панели «Ходов» и «Модели» на метриках `core` и `llm` до тех пор пустые, их SQL-часть работает |
+| `core`, `llm` | `core:8081` по сети `metrics-core`; `llm` — `10.10.0.10:8084` через мост `rd-metrics` (шпилька приводит Prometheus с шлюза `core-egress`, его пускает `LLM_GATEWAY_CLIENTS`). Оба — токеном `/run/raditi/prometheus/core-token` (`METRICS_TOKEN` из `app/core`): он открывает только `/metrics`, у управляющего канала `core` → `llm` свой `LLM_CONTROL_TOKEN`, которого у Prometheus нет (spec §19) |
 | `browser`, node-exporter, прокси Telegram | `10.10.0.10:8086`, `:9100`, `:3129/metrics` через мост `rd-metrics` (сеть `metrics-host`); `raditi-host.nft` пускает с этого моста только на `10.10.0.10` и подсети Docker |
 | PostgreSQL | postgres-exporter ролью `raditi_monitor` (`pg_monitor`, только чтение, 3 соединения); `pg_stat_statements` загружает сам PostgreSQL (`shared_preload_libraries`), расширение — в схеме `monitoring`. Служебные команды не учитываются (`track_utility=off`): иначе в представлении остался бы литерал `ALTER ROLE … PASSWORD '…'` из `init-roles.sh`; ряды с `password`, `secret`, `token` в тексте запроса Prometheus к тому же отбрасывает |
 | Redis | redis_exporter пользователем `exporter` из `users.acl`: INFO и длины ключей `bull:*` (очереди `core`), ни одного значения и ни одной записи |
@@ -131,7 +131,7 @@ run ops-internal.mjs <UUID пространства> on --operator <имя>    #
 | Скрипты хоста | textfile node-exporter `/var/lib/raditi/metrics`: `dump-db.sh` (последний дамп), `ori-ports.sh` (последний успех) |
 | Снаружи | blackbox: `raditi.ru` через край, `*.pages`, Vault (`sys/health`), `mcp`, `llm` (`/health`, без токена), Z.ai, ЮKassa, Sendsay, Telegram через прокси. Его мост `rd-probe` не ограничен, а `/probe` открыт сети `metrics`: пробы может заказать любой её участник |
 
-Пароли `raditi_monitor` и пользователя Redis — `kv/platform/app/monitoring`, их создаёт `platform-secrets.mjs seed`; токены метрик Prometheus получает из `app/web` и `app/browser`. В `DATABASE_URL` каждого приложения рендер добавляет `application_name=<приложение>`: дашборд PostgreSQL показывает соединения по приложениям.
+Пароли `raditi_monitor` и пользователя Redis — `kv/platform/app/monitoring`, их создаёт `platform-secrets.mjs seed`; токены метрик Prometheus получает из `app/web`, `app/core` и `app/browser`; `LLM_CONTROL_TOKEN` (`app/core`) рендер кладёт только `core` и `llm`. В `DATABASE_URL` каждого приложения рендер добавляет `application_name=<приложение>`: дашборд PostgreSQL показывает соединения по приложениям.
 
 **Алерты** (`rules/alerts.yml`): `critical` повторяется раз в час, `warning` — раз в 4 часа. Пока бот не задан, их видно только в Grafana («Обзор» → «Горящие алерты»). В Telegram уходят только состояние, уровень и текст алерта — ни меток, ни ссылок на запросы. Чтобы они приходили, владелец задаёт бота и чат (числовой id; бот должен быть в чате), затем рендер и пересоздание Alertmanager (токен вводится без эха и в историю shell не попадает):
 

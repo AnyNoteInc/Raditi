@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { parseEnv } from 'node:util'
 
 import type { Env } from '@repo/domain'
-import { DEV_METRICS_TOKEN } from '@repo/observability'
+import { DEV_LLM_CONTROL_TOKEN, DEV_METRICS_TOKEN } from '@repo/observability'
 import { describe, expect, it } from 'vitest'
 
 import { ConfigError, loadLlmConfig } from './config.ts'
@@ -13,6 +13,7 @@ const exampleEnv: Env = parseEnv(
 )
 
 const PROD_METRICS_TOKEN = 'test-metrics-token-'.padEnd(32, 'x')
+const PROD_CONTROL_TOKEN = 'test-control-token-'.padEnd(32, 'x')
 
 /** The subscription gateway as infra/app runs it: no core beside it to check the token. */
 const llmEnv = (overrides: Env = {}): Env => ({
@@ -28,6 +29,7 @@ const llmEnv = (overrides: Env = {}): Env => ({
   LLM_EGRESS_CLIENT_CERT_FILE: '/run/raditi/llm/client.pem',
   LLM_EGRESS_CLIENT_KEY_FILE: '/run/raditi/llm/key.pem',
   METRICS_TOKEN: PROD_METRICS_TOKEN,
+  LLM_CONTROL_TOKEN: PROD_CONTROL_TOKEN,
   ...overrides,
 })
 
@@ -65,6 +67,7 @@ describe('loadLlmConfig — development', () => {
       egress: { proxyUrl: null },
       listenHost: '127.0.0.1',
       metricsToken: DEV_METRICS_TOKEN,
+      controlToken: DEV_LLM_CONTROL_TOKEN,
     })
     // sandbox-gw sends its upstream's Host: SANDBOX_LLM_UPSTREAM=http://host.docker.internal:8084.
     expect(config.hosts).toContain('host.docker.internal:8084')
@@ -92,6 +95,7 @@ describe('loadLlmConfig — production', () => {
       appEnv: 'production',
       listenHost: '0.0.0.0',
       metricsToken: PROD_METRICS_TOKEN,
+      controlToken: PROD_CONTROL_TOKEN,
       db: { databaseUrl: 'postgresql://raditi:secret@db.internal:5432/raditi' },
       vault: { addr: 'https://vault.internal:8200', appRole: { roleId: 'llm-role' } },
     })
@@ -109,7 +113,7 @@ describe('loadLlmConfig — production', () => {
   })
 
   it('refuses an empty, dev or short METRICS_TOKEN, without leaking it', () => {
-    // The token opens /metrics and the pool probe endpoint core calls (POST /internal/…).
+    // The token opens /metrics and the details of /health.
     const refused =
       'METRICS_TOKEN: set a unique token in production (the dev placeholder is refused)'
     expect(problemsOf(llmEnv({ METRICS_TOKEN: '' }))).toEqual([refused])
@@ -119,6 +123,19 @@ describe('loadLlmConfig — production', () => {
     const problems = problemsOf(llmEnv({ METRICS_TOKEN: short }))
     expect(problems).toEqual(['METRICS_TOKEN: must be at least 32 characters in production'])
     expect(problems.join('\n')).not.toContain(short)
+  })
+
+  it('refuses a missing, dev, short or shared LLM_CONTROL_TOKEN: Prometheus must not open the channel', () => {
+    const refused =
+      'LLM_CONTROL_TOKEN: set a unique token in production (the dev placeholder is refused)'
+    expect(problemsOf(llmEnv({ LLM_CONTROL_TOKEN: undefined }))).toEqual([refused])
+    expect(problemsOf(llmEnv({ LLM_CONTROL_TOKEN: DEV_LLM_CONTROL_TOKEN }))).toEqual([refused])
+    expect(problemsOf(llmEnv({ LLM_CONTROL_TOKEN: 'k'.repeat(31) }))).toEqual([
+      'LLM_CONTROL_TOKEN: must be at least 32 characters in production',
+    ])
+    expect(problemsOf(llmEnv({ LLM_CONTROL_TOKEN: PROD_METRICS_TOKEN }))).toEqual([
+      'LLM_CONTROL_TOKEN: must differ from METRICS_TOKEN',
+    ])
   })
 
   it('refuses a METRICS_TOKEN with whitespace in any environment: no Bearer header carries it', () => {

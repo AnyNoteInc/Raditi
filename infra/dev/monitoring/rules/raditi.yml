@@ -3,8 +3,8 @@
 groups:
   - name: raditi
     rules:
-      # raditi_task_oldest_queued_age_seconds is not served yet: core gets it in stage 2 of
-      # docs/plan/112-tech-dashboards.md; the alerts of /release went with it (plan 83)
+      # core serves raditi_task_oldest_queued_age_seconds since stage 2 of
+      # docs/plan/112-tech-dashboards.md; the alerts of /release are gone (plan 83)
       - alert: TaskQueuedTooLong
         expr: max(raditi_task_oldest_queued_age_seconds) > 600
         for: 1m

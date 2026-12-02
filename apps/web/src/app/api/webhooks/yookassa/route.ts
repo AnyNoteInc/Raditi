@@ -9,6 +9,7 @@ import {
   webhookSenders,
   yookassaEventHandler,
 } from '@/server/yookassa-webhook'
+import { withRouteMetrics, withWebhookMetrics } from '@/server/request-metrics'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -32,9 +33,11 @@ function eventHandler(): (event: WebhookEvent) => Promise<void> {
 }
 
 /** HTTP notifications from ЮKassa. */
-export function POST(request: Request): Promise<Response> {
+function post(request: Request): Promise<Response> {
   return handleYookassaWebhook(request, {
     ...webhookSenders(env.web().appEnv, env.yookassa()),
     onEvent: eventHandler(),
   })
 }
+
+export const POST = withRouteMetrics('/api/webhooks/yookassa', withWebhookMetrics('yookassa', post))

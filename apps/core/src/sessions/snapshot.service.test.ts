@@ -11,10 +11,18 @@ import {
   type TurnSealInput,
   turnSnapshotPrefix,
 } from '@repo/domain'
+import { Registry } from '@prometheus-io/client'
 import { pack } from 'tar-stream'
 import { describe, expect, it, vi, type Mock } from 'vitest'
 import { sealSnapshotPart } from '@repo/snapshots'
 
+import {
+  sandboxMetrics,
+  snapshotErrorReasons,
+  snapshotOps,
+  snapshotResults,
+  type SandboxMetrics,
+} from '../metrics/sandbox-metrics.ts'
 import { sampleDriverId } from '../testing/ids.ts'
 import { SnapshotService, type SealedElsewhere } from './snapshot.service.ts'
 
@@ -58,7 +66,7 @@ async function parts() {
   }
 }
 
-function fixture() {
+function fixture(metrics?: SandboxMetrics) {
   const objects = new Map<string, Uint8Array>()
   const writes: string[] = []
   const storage: ObjectStorage = {
@@ -107,7 +115,7 @@ function fixture() {
     transitDataKey: vi.fn(async () => ({ plaintext: newKey(), ciphertext: 'vault:v1:wrapped' })),
     transitDecryptDataKey: vi.fn(async () => newKey()),
   } as unknown as SecretStore
-  const service = new SnapshotService(storage, secrets)
+  const service = new SnapshotService(storage, secrets, metrics)
   /** A create-only presigned PUT, as S3 answers it: 412 when the key exists. */
   const putPresigned = (request: PresignedRequest, body: Uint8Array) => {
     const key = new URL(request.url).pathname.replace(/^\/raditi-sessions\//, '')
@@ -709,5 +717,122 @@ describe('a snapshot without a repository (docs/plan/57-browser-tasks.md, Б4)',
     await expect(withoutGit.service.load(reference)).rejects.toMatchObject({
       code: 'BAD_REQUEST',
     })
+  })
+})
+
+describe('snapshot metrics (docs/plan/112-tech-dashboards.md, 3.7)', () => {
+  function measured() {
+    const registry = new Registry()
+    const f = fixture(sandboxMetrics(registry))
+    /** The value of one sample of `name` (a histogram's `…_count` or `…_sum` too). */
+    const sample = async (name: string, labels: Record<string, string>) => {
+      for (const metric of await registry.getMetricsAsJSON())
+        for (const value of metric.values as {
+          value: number
+          labels: Record<string, unknown>
+          metricName?: string
+        }[])
+          if (
+            (value.metricName ?? metric.name) === name &&
+            Object.entries(labels).every(([key, label]) => value.labels[key] === label)
+          )
+            return value.value
+      return 0
+    }
+    return { ...f, registry, sample }
+  }
+
+  it('times a save and a restore and records the stored bytes', async () => {
+    const f = measured()
+    const manifest = await f.service.save(metadata, await parts())
+    const stored = manifest.parts.reduce((total, part) => total + part.sizeBytes, 0)
+    await f.service.load(reference)
+    const home = manifest.parts.find((part) => part.name === 'home')!.sizeBytes
+    await f.service.restoreSource(reference, 60_000)
+    expect(await f.sample('raditi_snapshot_seconds_count', { op: 'save', result: 'ok' })).toBe(1)
+    expect(await f.sample('raditi_snapshot_seconds_count', { op: 'restore', result: 'ok' })).toBe(2)
+    expect(await f.sample('raditi_snapshot_bytes_sum', { op: 'save' })).toBe(stored)
+    expect(await f.sample('raditi_snapshot_bytes_sum', { op: 'restore' })).toBe(stored + home)
+    for (const value of (await f.registry.getSingleMetric('raditi_snapshot_errors_total')!.get())
+      .values)
+      expect(value.value).toBe(0)
+  })
+
+  it('blames a failed upload on S3', async () => {
+    const f = measured()
+    vi.mocked(f.storage.put).mockRejectedValue(new Error('upload failed'))
+    await expect(f.service.save(metadata, await parts())).rejects.toMatchObject({
+      code: 'SNAPSHOT_SAVE_FAILED',
+    })
+    expect(await f.sample('raditi_snapshot_errors_total', { op: 'save', reason: 's3' })).toBe(1)
+    expect(await f.sample('raditi_snapshot_seconds_count', { op: 'save', result: 'error' })).toBe(1)
+    expect(await f.sample('raditi_snapshot_bytes_count', { op: 'save' })).toBe(0)
+  })
+
+  it('blames a refused data key on crypto', async () => {
+    const f = measured()
+    vi.mocked(f.secrets.transitDataKey).mockRejectedValueOnce(new Error('vault sealed'))
+    await expect(f.service.save(metadata, await parts())).rejects.toMatchObject({
+      code: 'SNAPSHOT_NOT_WRITTEN',
+    })
+    expect(await f.sample('raditi_snapshot_errors_total', { op: 'save', reason: 'crypto' })).toBe(1)
+  })
+
+  it('blames a tampered part on crypto when it is restored', async () => {
+    const f = measured()
+    await f.service.save(metadata, await parts())
+    const key = `${prefix}home.tar.zst`
+    const body = Buffer.from(f.objects.get(key)!)
+    body[body.length - 1]! ^= 0xff
+    f.objects.set(key, body)
+    await expect(f.service.load(reference)).rejects.toBeInstanceOf(DomainError)
+    expect(
+      await f.sample('raditi_snapshot_errors_total', { op: 'restore', reason: 'crypto' }),
+    ).toBe(1)
+  })
+
+  it('blames a broken read on S3, and a missing snapshot on nothing in particular', async () => {
+    const f = measured()
+    vi.mocked(f.storage.get).mockRejectedValueOnce(new Error('connection reset'))
+    await expect(f.service.restoreSource(reference, 60_000)).rejects.toBeInstanceOf(DomainError)
+    expect(await f.sample('raditi_snapshot_errors_total', { op: 'restore', reason: 's3' })).toBe(1)
+    await expect(f.service.restoreSource(reference, 60_000)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    })
+    expect(await f.sample('raditi_snapshot_errors_total', { op: 'restore', reason: 'other' })).toBe(
+      1,
+    )
+  })
+
+  it('counts a save its caller stopped waiting for as a timeout', async () => {
+    const f = measured()
+    const controller = new AbortController()
+    controller.abort()
+    await expect(f.service.save(metadata, await parts(), controller.signal)).rejects.toBeInstanceOf(
+      DomainError,
+    )
+    expect(await f.sample('raditi_snapshot_errors_total', { op: 'save', reason: 'timeout' })).toBe(
+      1,
+    )
+  })
+
+  it('never puts a workspace, session or key of a snapshot into a label', async () => {
+    const f = measured()
+    await f.service.save(metadata, await parts())
+    await f.service.load(reference)
+    vi.mocked(f.storage.get).mockRejectedValueOnce(new Error('connection reset'))
+    await f.service.load(reference).catch(() => {})
+    const allowed: Record<string, readonly string[]> = {
+      op: snapshotOps,
+      result: snapshotResults,
+      reason: snapshotErrorReasons,
+    }
+    for (const metric of await f.registry.getMetricsAsJSON()) {
+      if (!metric.name.startsWith('raditi_snapshot_')) continue
+      for (const { labels } of metric.values as { labels: Record<string, unknown> }[])
+        for (const [key, value] of Object.entries(labels))
+          if (key !== 'le') expect(allowed[key]).toContain(value)
+    }
+    expect(await f.registry.metrics()).not.toMatch(/ws1|ws-ws1|turns\/|home\.tar/)
   })
 })

@@ -48,9 +48,12 @@ export const GENERATED = {
     S3_ACCESS_KEY_ID: s3Key,
     S3_SECRET_ACCESS_KEY: b64url(30),
   },
-  // METRICS_TOKEN of core is shared with llm (its control endpoint) and differs from web's
+  // METRICS_TOKEN of core opens /metrics of core and llm (Prometheus reads both with it) and
+  // differs from web's; LLM_CONTROL_TOKEN opens the control channel core → llm and has no other
+  // holder (spec §19, docs/plan/112-tech-dashboards.md)
   'app/core': {
     METRICS_TOKEN: hex(32),
+    LLM_CONTROL_TOKEN: hex(32),
     S3_ACCESS_KEY_ID: s3Key,
     S3_SECRET_ACCESS_KEY: b64url(30),
     BROWSER_WORKER_TOKEN: hex(32),
@@ -413,6 +416,7 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
           DATABASE_URL: db('core'),
           REDIS_URL: redis,
           METRICS_TOKEN: core.METRICS_TOKEN,
+          LLM_CONTROL_TOKEN: core.LLM_CONTROL_TOKEN,
           SENDSAY_API_KEY: core.SENDSAY_API_KEY,
           LEADS_TELEGRAM_BOT_TOKEN: core.LEADS_TELEGRAM_BOT_TOKEN,
           TELEGRAM_BOT_TOKEN: core.TELEGRAM_BOT_TOKEN,
@@ -443,6 +447,7 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
         'app.env': env({
           DATABASE_URL: db('llm'),
           METRICS_TOKEN: core.METRICS_TOKEN,
+          LLM_CONTROL_TOKEN: core.LLM_CONTROL_TOKEN,
           ...approle('llm'),
         }),
         'vault-ca.pem': ca,
@@ -491,12 +496,15 @@ export function serviceFiles(kv, roles, { readFile = readFileSync, bcrypt = htpa
           : {}),
       },
     },
-    // Prometheus (uid 65534 of its image): the METRICS_TOKEN of each app it scrapes. Never core's:
-    // it opens the control channel core → llm too, and gets no second holder until it is split
-    // (spec §19; stage 2 of docs/plan/112-tech-dashboards.md)
+    // Prometheus (uid 65534 of its image): the METRICS_TOKEN of each app it scrapes; core's opens
+    // /metrics of core and llm alone, since the control channel has LLM_CONTROL_TOKEN (spec §19)
     prometheus: {
       uid: 65534,
-      files: { 'web-token': web.METRICS_TOKEN, 'browser-token': browser.METRICS_TOKEN },
+      files: {
+        'web-token': web.METRICS_TOKEN,
+        'core-token': core.METRICS_TOKEN,
+        'browser-token': browser.METRICS_TOKEN,
+      },
     },
     alertmanager: {
       uid: 65534,

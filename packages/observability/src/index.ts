@@ -15,6 +15,8 @@ export { errorMessage, throttledLogger, type ThrottledLog } from './logging.ts'
 export {
   bearerTokenMatches,
   createMetricsRegistry,
+  DEV_LLM_CONTROL_TOKEN,
   DEV_METRICS_TOKEN,
+  llmControlTokenProblem,
   metricsTokenProblem,
 } from './metrics.ts'

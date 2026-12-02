@@ -45,3 +45,27 @@ export function metricsTokenProblem(token: string | undefined, appEnv: AppEnv): 
   }
   return undefined
 }
+
+/** LLM_CONTROL_TOKEN from .env.example: fine locally, refused in production. */
+export const DEV_LLM_CONTROL_TOKEN = 'raditi-dev-llm-control'
+
+/**
+ * Why LLM_CONTROL_TOKEN — the Bearer of the private control channel core → llm (the probe of
+ * the pool's windows) — is unacceptable here, or undefined; never the value. It must differ from
+ * METRICS_TOKEN: the reader of /metrics (Prometheus) is not a caller of the channel (spec §19).
+ */
+export function llmControlTokenProblem(
+  token: string | undefined,
+  appEnv: AppEnv,
+  metricsToken: string | undefined,
+): string | undefined {
+  if (!isProduction(appEnv)) return undefined
+  if (token === undefined || token === DEV_LLM_CONTROL_TOKEN) {
+    return 'set a unique token in production (the dev placeholder is refused)'
+  }
+  if (token.length < MIN_METRICS_TOKEN_LENGTH) {
+    return `must be at least ${MIN_METRICS_TOKEN_LENGTH} characters in production`
+  }
+  if (token === metricsToken) return 'must differ from METRICS_TOKEN'
+  return undefined
+}

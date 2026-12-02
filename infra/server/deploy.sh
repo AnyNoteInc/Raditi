@@ -217,11 +217,12 @@ COMPOSE_PROFILES=$profiles compose run --rm seed || say "seed failed: web and co
   ANALYTICS_PASSWORD_FILE=$a MONITOR_PASSWORD_FILE=$m sh /docker-entrypoint-initdb.d/10-roles.sh >/dev/null;
   rc=$?; rm -f "$a" "$m"; exit $rc'
 
-# 6. Everything else; the runner reads its labels only at start. web and core are rendered again
-# first, so a key the owner set (SpeechKit, Web Push: docs/plan/75-chat-input-output.md, ВВ8, ВВ18)
-# reaches their app.env; the render replaces their SecretIDs, so both are recreated at once
-/usr/local/lib/raditi/platform-secrets.mjs render web core >/dev/null
-compose up -d --wait --no-deps --force-recreate web core
+# 6. Everything else; the runner reads its labels only at start. web, core and llm are rendered
+# again first, so a key the owner set (SpeechKit, Web Push: docs/plan/75-chat-input-output.md, ВВ8,
+# ВВ18) or a token a release added (LLM_CONTROL_TOKEN of core and llm, plan 112) reaches their
+# app.env; the render replaces their SecretIDs, so all three are recreated at once
+/usr/local/lib/raditi/platform-secrets.mjs render web core llm >/dev/null
+compose up -d --wait --no-deps --force-recreate web core llm
 # Grafana's files were rendered again in step 5: its mount of the old directory is gone; so were
 # those of the monitoring (plan 112), whose configs are files of the release besides
 compose up -d --wait --no-deps --force-recreate grafana prometheus alertmanager \

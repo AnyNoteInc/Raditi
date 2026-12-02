@@ -128,15 +128,16 @@ export class ExecStream {
    * The output fails with `error`; the agent counts as lost. `raw`: what a runner's `failed`
    * carried — read after its last accepted batch (plan 102, И5). Then the sealed log drops the
    * unfinished stderr line it holds (`ended`): the rest of that line never comes, and its start
-   * may be half of a secret no mask matches.
+   * may be half of a secret no mask matches. True when this call ended the stream.
    */
-  fail(error: unknown, raw?: RunnerRawOutput): void {
-    if (this.#closed) return
+  fail(error: unknown, raw?: RunnerRawOutput): boolean {
+    if (this.#closed) return false
     this.#closed = true
     this.#tell(raw)
     this.#tellRaw({ stderrCut: 'ended' })
     this.#ended.reject(error)
     this.#exit.resolve({ code: null, reason: 'lost' })
+    return true
   }
 
   /** The sealed log is evidence for the operator, never a reason to refuse output. */

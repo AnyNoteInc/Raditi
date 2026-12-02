@@ -409,18 +409,38 @@ test('render: Prometheus gets the metrics tokens, the exporters their read-only 
   const values = {
     ...kv(),
     web: { METRICS_TOKEN: 'w'.repeat(64) },
-    core: { METRICS_TOKEN: 'c'.repeat(64) },
+    core: { METRICS_TOKEN: 'c'.repeat(64), LLM_CONTROL_TOKEN: 'k'.repeat(64) },
     browser: { METRICS_TOKEN: 'b'.repeat(64) },
     monitoring: { pg_password: 'monitor', redis_password: 'exporter' },
   }
   const files = render(values)
-  // Never core's token: it opens the control channel core → llm too (spec §19)
+  // core's METRICS_TOKEN opens /metrics of core and llm; never the control channel's (spec §19)
   assert.deepEqual(files.prometheus, {
     uid: 65534,
-    files: { 'web-token': 'w'.repeat(64), 'browser-token': 'b'.repeat(64) },
+    files: {
+      'web-token': 'w'.repeat(64),
+      'core-token': 'c'.repeat(64),
+      'browser-token': 'b'.repeat(64),
+    },
   })
   for (const contents of Object.values(files.prometheus.files))
-    assert.notEqual(contents, 'c'.repeat(64))
+    assert.notEqual(contents, 'k'.repeat(64))
+  // The channel core → llm: one token on both ends, other than the metrics token
+  const env = (app) =>
+    Object.fromEntries(
+      files[app].files['app.env']
+        .trim()
+        .split('\n')
+        .map((line) => {
+          const at = line.indexOf('=')
+          return [line.slice(0, at), line.slice(at + 1)]
+        }),
+    )
+  assert.match(env('core').LLM_CONTROL_TOKEN, /k{64}/)
+  assert.equal(env('llm').LLM_CONTROL_TOKEN, env('core').LLM_CONTROL_TOKEN)
+  assert.match(env('llm').METRICS_TOKEN, /c{64}/)
+  for (const app of ['web', 'browser', 'mcp', 'preview'])
+    assert.doesNotMatch(files[app].files['app.env'], /k{64}/)
   assert.equal(files.postgres.files['monitor-password'], 'monitor')
   assert.deepEqual(files['postgres-exporter'], { uid: 65534, files: { password: 'monitor' } })
   // redis_exporter matches the key against redis://<user>@<address> of its flags
@@ -587,9 +607,10 @@ test('the host firewall keeps the bridge of the monitoring off public addresses'
 test('Prometheus reads the tokens from files, scrapes every service, and alerts in Russian', async () => {
   const config = await readFile(new URL('./prometheus/prometheus.yml', import.meta.url), 'utf8')
   assert.doesNotMatch(config, /credentials:/)
-  for (const file of ['web-token', 'browser-token'])
+  for (const file of ['web-token', 'core-token', 'browser-token'])
     assert.match(config, new RegExp(`credentials_file: /run/raditi/${file}`))
-  assert.doesNotMatch(config, /core-token|job_name: (core|llm)$/m)
+  for (const job of ['web', 'core', 'llm', 'browser'])
+    assert.match(config, new RegExp(`job_name: ${job}$`, 'm'))
   // A container outside compose is named by its Docker id, never by its task or session
   const rename =
     /source_labels: \[container_label_com_docker_compose_service, id\]\n\s+regex: '([^']+)'\n\s+target_label: name\n\s+replacement: container-\$1/.exec(
@@ -612,6 +633,8 @@ test('Prometheus reads the tokens from files, scrapes every service, and alerts 
     'alertmanager',
     'traefik',
     'web',
+    'core',
+    'llm',
     'browser',
     'telegram-proxy',
     'node',
@@ -701,4 +724,18 @@ test('the Telegram proxy shows Prometheus its pool and tunnels, never an address
   assert.match(text, /^raditi_telegram_proxy_tunnels_total 7$/m)
   assert.match(text, /^# TYPE raditi_telegram_proxy_failed_total counter$/m)
   assert.doesNotMatch(text, /\d+\.\d+\.\d+\.\d+/)
+})
+
+test('a release renders core and llm together: one LLM_CONTROL_TOKEN on both ends', async () => {
+  const deploy = await readFile(new URL('./deploy.sh', import.meta.url), 'utf8')
+  assert.match(deploy, /platform-secrets\.mjs render web core llm >\/dev\/null\n/)
+  assert.match(deploy, /compose up -d --wait --no-deps --force-recreate web core llm\n/)
+})
+
+test('the llm job never stores the label of a pool account (spec §19)', async () => {
+  const config = await readFile(new URL('./prometheus/prometheus.yml', import.meta.url), 'utf8')
+  const job = config.slice(config.indexOf('job_name: llm'), config.indexOf('job_name: browser'))
+  assert.match(job, /regex: raditi_llm_account_window_\.\+\n\s+action: drop/)
+  const alerts = await readFile(new URL('./prometheus/rules/alerts.yml', import.meta.url), 'utf8')
+  assert.doesNotMatch(alerts, /raditi_llm_account_window|by \(account\)/)
 })

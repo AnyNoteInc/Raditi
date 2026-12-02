@@ -3,6 +3,8 @@ import { MailDeliveryError } from '@repo/mail'
 import { UnrecoverableError, type Job } from 'bullmq'
 import { describe, expect, it, vi } from 'vitest'
 
+import { Registry } from '@prometheus-io/client'
+
 import { NotificationsProcessor } from './notifications.processor.ts'
 
 const job = (name: string, data: unknown) => ({ name, data, id: 'job-1' }) as unknown as Job
@@ -57,5 +59,22 @@ describe('NotificationsProcessor', () => {
         job('auth.welcome', { to: 'owner@example.ru', name: 'Ольга', appUrl: 'https://raditi.ru' }),
       ),
     ).rejects.toBe(failure)
+  })
+
+  it('counts every try of a letter by its result, with no address in a label', async () => {
+    const registry = new Registry()
+    const mailer = { sendMail: vi.fn().mockResolvedValueOnce(undefined) }
+    const processor = new NotificationsProcessor(mailer, registry)
+    await processor.process(
+      job('auth.verify_email', {
+        to: 'owner@example.ru',
+        url: 'https://raditi.ru/verify?token=t1',
+      }),
+    )
+    await expect(processor.process(job('auth.unknown', {}))).rejects.toThrow()
+    const text = await registry.metrics()
+    expect(text).toContain('raditi_notifications_total{channel="email",result="ok"} 1')
+    expect(text).toContain('raditi_notifications_total{channel="email",result="error"} 1')
+    expect(text).not.toMatch(/example\.ru|token/)
   })
 })

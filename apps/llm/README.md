@@ -17,7 +17,7 @@
 
 ## Что читает
 
-`APP_ENV`, `METRICS_TOKEN`; `DATABASE_URL`; `VAULT_ADDR` и AppRole (`VAULT_ROLE_ID`, `VAULT_SECRET_ID`) с одним правом `read` на `subs/`; `LLM_GATEWAY_PORT`, `LLM_GATEWAY_LISTEN_HOST`, `LLM_GATEWAY_CLIENTS`, `LLM_GATEWAY_HOSTS`; `LLM_EGRESS_*` (прокси узла выхода; без них шлюз ходит к Z.ai сам); `LLM_MAX_REQUESTS_PER_KEY`, `LLM_MAX_CALLS_PER_KEY_30S`, `LLM_MAX_CALLS_PER_KEY`; `LLM_PROVIDER_BUSY_RETRY_MS` (сколько шлюз сам повторяет 429 «занят», по умолчанию 120000, 0 — не повторять); вне production — подмена адреса провайдера `LLM_BACKEND_URL_ZAI_CODING` и `LLM_UPSTREAM_CA_FILE`. Redis, S3 и git не читает.
+`APP_ENV`, `METRICS_TOKEN` (`/metrics` и подробности `/health`), `LLM_CONTROL_TOKEN` (управляющий канал `core` → `llm`, не равен `METRICS_TOKEN`); `DATABASE_URL`; `VAULT_ADDR` и AppRole (`VAULT_ROLE_ID`, `VAULT_SECRET_ID`) с одним правом `read` на `subs/`; `LLM_GATEWAY_PORT`, `LLM_GATEWAY_LISTEN_HOST`, `LLM_GATEWAY_CLIENTS`, `LLM_GATEWAY_HOSTS`; `LLM_EGRESS_*` (прокси узла выхода; без них шлюз ходит к Z.ai сам); `LLM_MAX_REQUESTS_PER_KEY`, `LLM_MAX_CALLS_PER_KEY_30S`, `LLM_MAX_CALLS_PER_KEY`; `LLM_PROVIDER_BUSY_RETRY_MS` (сколько шлюз сам повторяет 429 «занят», по умолчанию 120000, 0 — не повторять); вне production — подмена адреса провайдера `LLM_BACKEND_URL_ZAI_CODING` и `LLM_UPSTREAM_CA_FILE`. Redis, S3 и git не читает.
 
 ## Команды
 

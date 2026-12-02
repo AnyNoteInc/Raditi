@@ -30,7 +30,12 @@ import {
   type LeadsTelegramConfig,
   type TelegramConfig,
 } from '@repo/telegram'
-import { DEV_METRICS_TOKEN, metricsTokenProblem } from '@repo/observability'
+import {
+  DEV_LLM_CONTROL_TOKEN,
+  DEV_METRICS_TOKEN,
+  llmControlTokenProblem,
+  metricsTokenProblem,
+} from '@repo/observability'
 import { sandboxConfigFromEnv, type SandboxConfig } from '@repo/sandbox-providers'
 import { storageConfigFromEnv, type StorageConfig } from '@repo/storage'
 import { vaultConfigFromEnv, type VaultConfig } from '@repo/vault'
@@ -73,6 +78,8 @@ export interface CoreConfig {
   metricsToken: string
   /** Private core → llm control channel; absence leaves unknown quota windows waiting. */
   llmControlUrl?: string
+  /** The Bearer of that channel, its own: never METRICS_TOKEN (spec §19). */
+  llmControlToken: string
   minTurnHeadroomPct?: number
   db: DbConfig
   storage: StorageConfig
@@ -249,6 +256,12 @@ const ownEnvSchema = z.object({
       .optional(),
   ),
   LLM_CONTROL_URL: envVar(z.string().optional()),
+  LLM_CONTROL_TOKEN: envVar(
+    z
+      .string()
+      .regex(/^\S+$/, 'must not contain whitespace (it is sent as a Bearer token)')
+      .optional(),
+  ),
   LLM_POOL_MIN_TURN_HEADROOM_PCT: envVar(z.coerce.number().gt(0).max(100).default(5)),
   // A waiting container is leased for its wait (docs/plan/70-turn-without-time-limit.md, ВР10).
   SANDBOX_WARM_MINUTES: envVar(z.coerce.number().int().min(0).max(10).default(10)),
@@ -290,6 +303,7 @@ export function loadConfig(env: Env): CoreConfig {
         'TURN_EXECUTOR',
         'REDIS_URL',
         'LLM_CONTROL_URL',
+        'LLM_CONTROL_TOKEN',
         'LLM_POOL_MIN_TURN_HEADROOM_PCT',
         'APP_URL',
         'BILLING_RENEWAL_NOTICE_DAYS',
@@ -307,7 +321,7 @@ export function loadConfig(env: Env): CoreConfig {
     ],
     // The token only with the worker it opens: the shared .env holds it for the worker too.
     [Boolean(env.BROWSER_WORKER_URL?.trim()), ['BROWSER_WORKER_TOKEN']],
-    // core serves /metrics and calls the pool probe of llm with it.
+    // core serves /metrics with it.
     [true, ['METRICS_TOKEN']],
     [
       (env.TURN_EXECUTOR?.trim() || (production ? 'runner' : 'local')) === 'runner',
@@ -417,6 +431,15 @@ export function loadConfig(env: Env): CoreConfig {
         )
       }
     }
+    // The token only with the channel it opens.
+    if (llmControlUrl !== undefined) {
+      const controlProblem = llmControlTokenProblem(
+        own.LLM_CONTROL_TOKEN,
+        appEnv,
+        own.METRICS_TOKEN,
+      )
+      if (controlProblem) problems.push(`LLM_CONTROL_TOKEN: ${controlProblem}`)
+    }
   }
   let browser: BrowserWorkerConfig | null = null
   if (own.BROWSER_WORKER_URL !== undefined) {
@@ -461,6 +484,7 @@ export function loadConfig(env: Env): CoreConfig {
     redisUrl: present(own.REDIS_URL),
     metricsToken: own.METRICS_TOKEN ?? DEV_METRICS_TOKEN,
     ...(llmControlUrl === undefined ? {} : { llmControlUrl }),
+    llmControlToken: own.LLM_CONTROL_TOKEN ?? DEV_LLM_CONTROL_TOKEN,
     minTurnHeadroomPct: own.LLM_POOL_MIN_TURN_HEADROOM_PCT,
     db: present(db),
     storage: present(storage),

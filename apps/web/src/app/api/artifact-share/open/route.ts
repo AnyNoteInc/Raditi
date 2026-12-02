@@ -6,6 +6,7 @@ import { withBodyLimit } from '@/server/body-limit'
 import { cabinetOnly } from '@/server/cabinet-only'
 import { withOriFactHeader } from '@/server/ori-fact-header'
 import { getServerCaller } from '@/trpc/server'
+import { withRouteMetrics } from '@/server/request-metrics'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -19,4 +20,6 @@ const open = withOriFactHeader((request: Request) =>
 )
 
 // The opening of access is a fact of the ORI: its answer names it to the edge (88.16а-2).
-export const POST = cabinetOnly(withBodyLimit(MAX_SHARE_BODY_BYTES, open))
+const post = cabinetOnly(withBodyLimit(MAX_SHARE_BODY_BYTES, open))
+
+export const POST = withRouteMetrics('/api/artifact-share/open', post)

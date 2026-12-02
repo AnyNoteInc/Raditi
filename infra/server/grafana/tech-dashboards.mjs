@@ -465,6 +465,57 @@ const overview = board(
       { w: 24, h: 7 },
       q('ALERTS{alertstate="firing"}', '', { instant: true, format: 'table' }),
     ),
+    row('Ходы (core)'),
+    stat(
+      'Самая старая задача в очереди',
+      {
+        unit: 's',
+        thresholds: [
+          [300, 'orange'],
+          [600, 'red'],
+        ],
+        desc: 'Сколько ждёт самая старая задача в статусе queued; алерт — 10 минут.',
+      },
+      qi('max(raditi_task_oldest_queued_age_seconds) or vector(0)'),
+    ),
+    stat(
+      'Задачи идут',
+      { desc: 'preparing и running.' },
+      qi('sum(raditi_tasks{status=~"preparing|running"}) or vector(0)'),
+    ),
+    stat(
+      'Ждут клиента',
+      { desc: 'awaiting_user и awaiting_approval.' },
+      qi('sum(raditi_tasks{status=~"awaiting_user|awaiting_approval"}) or vector(0)'),
+    ),
+    stat(
+      'Раннер был',
+      {
+        unit: 's',
+        thresholds: [
+          [60, 'orange'],
+          [120, 'red'],
+        ],
+        desc: 'Сколько секунд назад раннер песочниц обращался к core; алерт — 2 минуты.',
+      },
+      qi('time() - max(raditi_runner_last_seen_timestamp_seconds)'),
+    ),
+    stat(
+      'Заданий BullMQ ждут',
+      { thresholds: [[20, 'orange']] },
+      qi('sum(raditi_queue_jobs{state=~"waiting|prioritized"}) or vector(0)'),
+    ),
+    stat(
+      'Outbox: самое старое',
+      {
+        unit: 's',
+        thresholds: [
+          [300, 'orange'],
+          [600, 'red'],
+        ],
+      },
+      qi('max(raditi_outbox_oldest_pending_seconds) or vector(0)'),
+    ),
   ],
 )
 
@@ -1041,6 +1092,41 @@ const queues = board(
         `SELECT day AS time, trigger AS metric, max(late_p95_s) AS value FROM ops_scheduled_runs_daily WHERE $__timeFilter(day) GROUP BY 1, 2 ORDER BY 1`,
       ),
     ),
+    row('BullMQ и outbox по метрикам core'),
+    ts(
+      'Задания очередей по состоянию',
+      { stack: true },
+      q('sum by (queue, state) (raditi_queue_jobs{state!="completed"})', '{{queue}} {{state}}'),
+    ),
+    ts(
+      'Самое старое ждущее задание',
+      { unit: 's', thresholds: [[300, 'orange']] },
+      q('max by (queue) (raditi_queue_oldest_waiting_seconds)', '{{queue}}'),
+    ),
+    ts(
+      'Outbox: ждут и самое старое',
+      { desc: 'Число неотправленных событий и возраст самого старого, с.' },
+      q('max(raditi_outbox_pending)', 'ждут'),
+      q('max(raditi_outbox_oldest_pending_seconds)', 'самое старое, с'),
+    ),
+    ts(
+      'Outbox: доставки в час',
+      { stack: true },
+      q('sum by (result) (increase(raditi_outbox_deliveries_total[1h]))', '{{result}}'),
+    ),
+    ts(
+      'Уведомления по каналу',
+      { stack: true },
+      q(
+        'sum by (channel, result) (increase(raditi_notifications_total[1h]))',
+        '{{channel}} {{result}}',
+      ),
+    ),
+    ts(
+      'Telegram: обновления бота',
+      { stack: true },
+      q('sum by (result) (increase(raditi_telegram_updates_total[1h]))', '{{result}}'),
+    ),
   ],
 )
 
@@ -1169,6 +1255,64 @@ const turns = board(
       ),
       q('increase(raditi_turn_raw_log_batch_skipped_lines_total[1h])', 'отброшено строк'),
     ),
+    row('Ходы по метрикам core'),
+    ts(
+      'Задачи по статусам',
+      { stack: true, desc: 'Незавершённые статусы spec §7.' },
+      q(
+        'sum by (status) (raditi_tasks{status!~"done|failed|cancelled|rolled_back"})',
+        '{{status}}',
+      ),
+    ),
+    ts(
+      'Самая старая задача в очереди',
+      { unit: 's', thresholds: [[600, 'red']] },
+      q('max(raditi_task_oldest_queued_age_seconds)', 'возраст'),
+    ),
+    ts(
+      'Ожидание хода в очереди: p50 и p95',
+      { unit: 's', desc: 'От постановки хода в очередь до его старта.' },
+      q(
+        'histogram_quantile(0.5, sum by (le) (rate(raditi_turn_queue_wait_seconds_bucket[30m])))',
+        'p50',
+      ),
+      q(
+        'histogram_quantile(0.95, sum by (le) (rate(raditi_turn_queue_wait_seconds_bucket[30m])))',
+        'p95',
+      ),
+    ),
+    ts(
+      'Длительность хода p95 по исходу',
+      { unit: 's' },
+      q(
+        'histogram_quantile(0.95, sum by (le, outcome) (rate(raditi_turn_duration_seconds_bucket[1h])))',
+        '{{outcome}} p95',
+      ),
+    ),
+    ts(
+      'Ходы по исходу в час',
+      { bars: true, stack: true },
+      q('sum by (outcome) (increase(raditi_turn_duration_seconds_count[1h]))', '{{outcome}}'),
+    ),
+    ts(
+      'Вызовы инструментов агента в час',
+      { stack: true, desc: 'Имя инструмента — из закрытого списка, остальное — other.' },
+      q('topk(15, sum by (tool) (increase(raditi_tool_calls_total[1h])))', '{{tool}}'),
+    ),
+    ts(
+      'Неудачные вызовы инструментов в час',
+      { stack: true },
+      q('topk(15, sum by (tool) (increase(raditi_tool_calls_total{ok="false"}[1h])))', '{{tool}}'),
+    ),
+    ts(
+      'Быстрые правки артефактов',
+      { desc: 'План 98: число по исходу в час и p95 длительности, с.' },
+      q('sum by (result) (increase(raditi_artifact_edits_total[1h]))', '{{result}}'),
+      q(
+        'histogram_quantile(0.95, sum by (le) (rate(raditi_artifact_edit_seconds_bucket[1h])))',
+        'p95, с',
+      ),
+    ),
   ],
   { from: 'now-7d', refresh: '5m' },
 )
@@ -1176,7 +1320,7 @@ const turns = board(
 const sandbox = board(
   'raditi-tech-sandbox',
   'Песочница',
-  'Контейнеры ходов под gVisor: сколько их, память и CPU по видам, OOM, сеть; раннер и сторож как сервисы; место под Docker (план 112, §3.7). Тёплый пул, старт, снимки и выход в сеть — метрики этапа 2.',
+  'Контейнеры ходов под gVisor: сколько их, память и CPU по видам, OOM, сеть; раннер и сторож как сервисы; место под Docker (план 112, §3.7). Раннер, старт, тёплый пул и снимки — по метрикам core (этап 2).',
   [
     stat('Песочниц сейчас', {}, qi('sum(raditi:kind_containers{kind="sandbox"}) or vector(0)')),
     stat(
@@ -1261,6 +1405,80 @@ const sandbox = board(
       s(
         `SELECT hour AS time, driver AS metric, max(wait_p95_s) AS value FROM ops_turns_hourly WHERE $__timeFilter(hour) GROUP BY 1, 2 ORDER BY 1`,
       ),
+    ),
+    row('Раннер и песочницы по метрикам core'),
+    stat(
+      'Раннеров на связи',
+      {
+        thresholds: [
+          [0, 'red'],
+          [1, GREEN],
+        ],
+      },
+      qi('sum(raditi_runners_connected) or vector(0)'),
+    ),
+    stat(
+      'Раннер был',
+      {
+        unit: 's',
+        thresholds: [
+          [60, 'orange'],
+          [120, 'red'],
+        ],
+      },
+      qi('time() - max(raditi_runner_last_seen_timestamp_seconds)'),
+    ),
+    stat(
+      'Тёплый пул: попадания за сутки',
+      { unit: 'percentunit', decimals: 0 },
+      qi(
+        'sum(increase(raditi_sandbox_warm_total{result="hit"}[1d])) / sum(increase(raditi_sandbox_warm_total[1d]))',
+      ),
+    ),
+    ts(
+      'Старт песочницы: p50 и p95',
+      { unit: 's' },
+      q(
+        'histogram_quantile(0.5, sum by (le) (rate(raditi_sandbox_start_seconds_bucket[30m])))',
+        'p50',
+      ),
+      q(
+        'histogram_quantile(0.95, sum by (le) (rate(raditi_sandbox_start_seconds_bucket[30m])))',
+        'p95',
+      ),
+    ),
+    ts(
+      'Подготовка хода p95 по фазе',
+      { unit: 's' },
+      q(
+        'histogram_quantile(0.95, sum by (le, phase) (rate(raditi_turn_prepare_seconds_bucket[30m])))',
+        '{{phase}} p95',
+      ),
+    ),
+    ts(
+      'Снимки сессий: p95 по операции',
+      { unit: 's' },
+      q(
+        'histogram_quantile(0.95, sum by (le, op) (rate(raditi_snapshot_seconds_bucket[1h])))',
+        '{{op}} p95',
+      ),
+    ),
+    ts(
+      'Снимки сессий: размер p95',
+      { unit: 'bytes' },
+      q(
+        'histogram_quantile(0.95, sum by (le, op) (rate(raditi_snapshot_bytes_bucket[1h])))',
+        '{{op}} p95',
+      ),
+    ),
+    ts(
+      'Ошибки снимков и exec',
+      { bars: true, stack: true },
+      q(
+        'sum by (op, reason) (increase(raditi_snapshot_errors_total[1h]))',
+        'снимок {{op}} {{reason}}',
+      ),
+      q('sum by (reason) (increase(raditi_sandbox_exec_errors_total[1h]))', 'exec {{reason}}'),
     ),
   ],
   { from: 'now-24h' },
@@ -1398,6 +1616,32 @@ const browser = board(
         `SELECT hour AS time, 'время p95' AS metric, max(time_p95_s) AS value FROM ops_web_reads_hourly WHERE $__timeFilter(hour) GROUP BY 1 ORDER BY 1`,
       ),
     ),
+    row('Запуск и действия по метрикам воркера'),
+    ts(
+      'Запуск сессии: p50 и p95',
+      { unit: 's', thresholds: [[30, 'orange']] },
+      q(
+        'histogram_quantile(0.5, sum by (le) (rate(raditi_browser_session_start_seconds_bucket[30m])))',
+        'p50',
+      ),
+      q(
+        'histogram_quantile(0.95, sum by (le) (rate(raditi_browser_session_start_seconds_bucket[30m])))',
+        'p95',
+      ),
+    ),
+    ts(
+      'Действие агента p95 по инструменту',
+      { unit: 's' },
+      q(
+        'histogram_quantile(0.95, sum by (le, tool) (rate(raditi_browser_action_seconds_bucket[1h])))',
+        '{{tool}} p95',
+      ),
+    ),
+    ts(
+      'Закрытые сессии по причине',
+      { bars: true, stack: true },
+      q('sum by (reason) (increase(raditi_browser_sessions_closed_total[1h]))', '{{reason}}'),
+    ),
   ],
   { from: 'now-24h' },
 )
@@ -1525,6 +1769,41 @@ const model = board(
         'table',
       ),
     ),
+    row('Задержки и ответы провайдера (шлюз)'),
+    ts(
+      'До первого токена: p50 и p95',
+      { unit: 's', thresholds: [[30, 'orange']] },
+      q('histogram_quantile(0.5, sum by (le) (rate(raditi_llm_ttft_seconds_bucket[15m])))', 'p50'),
+      q('histogram_quantile(0.95, sum by (le) (rate(raditi_llm_ttft_seconds_bucket[15m])))', 'p95'),
+    ),
+    ts(
+      'Длительность вызова p95 по модели',
+      { unit: 's' },
+      q(
+        'histogram_quantile(0.95, sum by (le, model) (rate(raditi_llm_request_seconds_bucket[15m])))',
+        '{{model}} p95',
+      ),
+    ),
+    ts(
+      'Вызовы по исходу',
+      { stack: true },
+      q('sum by (outcome) (rate(raditi_llm_request_seconds_count[5m]))', '{{outcome}}'),
+    ),
+    ts(
+      'Ответы провайдера по статусу',
+      { stack: true, unit: 'reqps' },
+      q('sum by (status, signal) (rate(raditi_llm_upstream_total[5m]))', '{{status}} {{signal}}'),
+    ),
+    ts(
+      'Токены в секунду',
+      { stack: true },
+      q('sum by (kind) (rate(raditi_llm_tokens_total[5m]))', '{{kind}}'),
+    ),
+    ts(
+      'Токены в час по модели',
+      { stack: true },
+      q('sum by (model) (increase(raditi_llm_tokens_total[1h]))', '{{model}}'),
+    ),
   ],
   { from: 'now-24h' },
 )
@@ -1578,6 +1857,47 @@ const apps = board(
       q('increase(raditi_telegram_proxy_failed_total[1h])', 'отказов за час'),
     ),
     ts('Страницы', {}, q('sum by (state) (raditi_pages_trees)', 'сайтов {{state}}')),
+    row('web: процедуры tRPC, маршруты API, SSE, вебхуки'),
+    ts(
+      'tRPC: вызовы в секунду, топ 10',
+      { unit: 'reqps' },
+      q('topk(10, sum by (procedure) (rate(raditi_trpc_calls_total[5m])))', '{{procedure}}'),
+    ),
+    ts(
+      'tRPC: ошибки по коду',
+      { stack: true, unit: 'reqps' },
+      q(
+        'sum by (procedure, code) (rate(raditi_trpc_calls_total{code!="OK"}[5m])) > 0',
+        '{{procedure}} {{code}}',
+      ),
+    ),
+    ts(
+      'tRPC: p95 самых медленных процедур',
+      { unit: 's' },
+      q(
+        'topk(10, histogram_quantile(0.95, sum by (le, procedure) (rate(raditi_trpc_duration_seconds_bucket[15m]))))',
+        '{{procedure}}',
+      ),
+    ),
+    ts(
+      'Маршруты API: p95',
+      { unit: 's', desc: 'Шаблон маршрута App Router, не настоящий путь.' },
+      q(
+        'topk(10, histogram_quantile(0.95, sum by (le, route) (rate(raditi_http_request_duration_seconds_bucket[15m]))))',
+        '{{route}}',
+      ),
+    ),
+    ts(
+      'Маршруты API: 5xx',
+      { stack: true, unit: 'reqps' },
+      q('sum by (route) (rate(raditi_http_requests_total{status="5xx"}[5m])) > 0', '{{route}}'),
+    ),
+    ts('Открытые потоки SSE', {}, q('sum(raditi_sse_streams)', 'потоков')),
+    ts(
+      'Вебхуки по источнику и исходу',
+      { stack: true },
+      q('sum by (source, result) (increase(raditi_webhooks_total[1h]))', '{{source}} {{result}}'),
+    ),
   ],
 )
 

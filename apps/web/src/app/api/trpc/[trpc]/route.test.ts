@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+import { getMetricsRegistry } from '@/server/metrics'
 import { MAX_BATCH_SIZE } from '@/trpc/batch'
 
 // The route with a router of the test; the shop of the process is replaced, and the context
@@ -93,6 +94,10 @@ describe('tRPC route', () => {
         git: null,
         skills: null,
         builtinMcp: null,
+        observer: expect.objectContaining({
+          called: expect.any(Function),
+          streamOpened: expect.any(Function),
+        }),
       },
     ])
     const [context] = stand.contexts as [{ billing: unknown; chat: unknown }]
@@ -114,6 +119,10 @@ describe('tRPC route', () => {
         git: null,
         skills: null,
         builtinMcp: null,
+        observer: expect.objectContaining({
+          called: expect.any(Function),
+          streamOpened: expect.any(Function),
+        }),
       },
     ])
   })
@@ -140,5 +149,25 @@ describe('tRPC route', () => {
     expect((await call('shopDown')).status).toBe(503)
 
     expect(error.mock.calls).toEqual([['[trpc] query shopDown failed', stand.shopFailure]])
+  })
+
+  it('counts a path the router does not have as unknown, and the request under its template', async () => {
+    const registry = getMetricsRegistry()
+    const value = async (name: string, labels: Record<string, string>) =>
+      (await registry.getSingleMetric(name)?.get())?.values.find((sample) =>
+        Object.entries(labels).every(([key, label]) => sample.labels[key] === label),
+      )?.value ?? 0
+    const unknown = { procedure: 'unknown', code: 'NOT_FOUND' }
+    const requests = { route: '/api/trpc/[trpc]', method: 'GET', status: '4xx' }
+    const unknownBefore = await value('raditi_trpc_calls_total', unknown)
+    const requestsBefore = await value('raditi_http_requests_total', requests)
+
+    expect((await call('nothing.here')).status).toBe(404)
+
+    expect(await value('raditi_trpc_calls_total', unknown)).toBe(unknownBefore + 1)
+    expect(await value('raditi_http_requests_total', requests)).toBe(requestsBefore + 1)
+    const scrape = await registry.metrics()
+    expect(scrape).not.toContain('nothing.here')
+    expect(scrape).not.toContain('/api/trpc/nothing')
   })
 })

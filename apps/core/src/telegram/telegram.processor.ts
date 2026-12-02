@@ -1,5 +1,6 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq'
-import { Inject, Logger } from '@nestjs/common'
+import { Inject, Logger, Optional } from '@nestjs/common'
+import type { Registry } from '@prometheus-io/client'
 import {
   TELEGRAM_DELIVER_JOB,
   TELEGRAM_FORGET_JOB,
@@ -19,7 +20,13 @@ import { errorMessage, throttledLogger } from '@repo/observability'
 import { UnrecoverableError, type Job } from 'bullmq'
 import type { z } from 'zod'
 
+import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
+import {
+  notificationMetrics,
+  type NotificationSent,
+} from '../notifications/notification-metrics.ts'
 import type { TelegramJobs } from './telegram-jobs.ts'
+import { telegramPollMetrics, type TelegramPollResult } from './telegram-metrics.ts'
 import { TELEGRAM_JOBS } from './telegram.tokens.ts'
 
 function parsed<T>(schema: z.ZodType<T>, job: Job): T {
@@ -39,23 +46,30 @@ export class TelegramProcessor extends WorkerHost {
   readonly #logger = new Logger(TelegramProcessor.name)
   readonly #jobs: Pick<TelegramJobs, 'send' | 'deliver' | 'topic' | 'progress' | 'forget'>
   readonly #warn = throttledLogger((line) => this.#logger.warn(line))
+  readonly #sent: NotificationSent
 
   constructor(
     @Inject(TELEGRAM_JOBS)
     jobs: Pick<TelegramJobs, 'send' | 'deliver' | 'topic' | 'progress' | 'forget'>,
+    @Optional() @Inject(METRICS_REGISTRY) registry: Registry | null = null,
   ) {
     super()
     this.#jobs = jobs
+    this.#sent = notificationMetrics(registry)
   }
 
   async process(job: Job): Promise<void> {
     switch (job.name) {
-      case TELEGRAM_SEND_JOB:
-        await this.#jobs.send(parsed(telegramSendJobSchema, job))
+      case TELEGRAM_SEND_JOB: {
+        const send = parsed(telegramSendJobSchema, job)
+        await this.#counted(this.#jobs.send(send))
         return
-      case TELEGRAM_DELIVER_JOB:
-        await this.#jobs.deliver(parsed(telegramDeliverJobSchema, job))
+      }
+      case TELEGRAM_DELIVER_JOB: {
+        const deliver = parsed(telegramDeliverJobSchema, job)
+        await this.#counted(this.#jobs.deliver(deliver), (sent) => sent === 'sent')
         return
+      }
       case TELEGRAM_TOPIC_JOB:
         await this.#jobs.topic(parsed(telegramTopicJobSchema, job))
         return
@@ -67,6 +81,21 @@ export class TelegramProcessor extends WorkerHost {
         return
       default:
         throw new UnrecoverableError(`Unknown telegram job "${job.name}"`)
+    }
+  }
+
+  /**
+   * A message of the bot to a client (`raditi_notifications_total{channel="telegram"}`): every
+   * try, a retry counts again; a delivery with nothing to send is not a message.
+   */
+  async #counted<T>(sending: Promise<T>, told: (answer: T) => boolean = () => true): Promise<T> {
+    try {
+      const answer = await sending
+      if (told(answer)) this.#sent('telegram', 'ok')
+      return answer
+    } catch (error) {
+      this.#sent('telegram', 'error')
+      throw error
     }
   }
 
@@ -93,16 +122,27 @@ export class TelegramProcessor extends WorkerHost {
 export class TelegramPollProcessor extends WorkerHost {
   readonly #jobs: Pick<TelegramJobs, 'poll'>
   readonly #warn = throttledLogger((line) => new Logger(TelegramPollProcessor.name).warn(line))
+  readonly #polled: (result: TelegramPollResult) => void
 
-  constructor(@Inject(TELEGRAM_JOBS) jobs: Pick<TelegramJobs, 'poll'>) {
+  constructor(
+    @Inject(TELEGRAM_JOBS) jobs: Pick<TelegramJobs, 'poll'>,
+    @Optional() @Inject(METRICS_REGISTRY) registry: Registry | null = null,
+  ) {
     super()
     this.#jobs = jobs
+    this.#polled = telegramPollMetrics(registry)
   }
 
   async process(job: Job): Promise<void> {
     if (job.name !== TELEGRAM_POLL_JOB)
       throw new UnrecoverableError(`Unknown telegram poll job "${job.name}"`)
-    await this.#jobs.poll()
+    try {
+      await this.#jobs.poll()
+    } catch (error) {
+      this.#polled('error')
+      throw error
+    }
+    this.#polled('ok')
   }
 
   // The poll fails every tick while the proxies are away: one line a minute, not one a tick.

@@ -7,7 +7,13 @@ import { isAbsolute, join } from 'node:path'
 import { createSecureContext } from 'node:tls'
 import { fileURLToPath } from 'node:url'
 
-const secretNames = ['DATABASE_URL', 'VAULT_ROLE_ID', 'VAULT_SECRET_ID', 'METRICS_TOKEN']
+const secretNames = [
+  'DATABASE_URL',
+  'VAULT_ROLE_ID',
+  'VAULT_SECRET_ID',
+  'METRICS_TOKEN',
+  'LLM_CONTROL_TOKEN',
+]
 const tlsOverrides =
   /^(?:NODE_|SSL_CERT_|LLM_(?:BACKEND_|UPSTREAM_|EGRESS_|GATEWAY_HOSTS|GATEWAY_PORT|GATEWAY_LISTEN_HOST)|LLM_CONTROL_URL$)/
 class PreflightError extends Error {}
@@ -181,7 +187,7 @@ export function validateSecrets(settings, { now = Date.now() } = {}) {
     secretNames.some((name) => !env[name] || /[<>]/.test(env[name]))
   )
     fail(
-      'llm/app.env must contain exactly DATABASE_URL, VAULT_ROLE_ID, VAULT_SECRET_ID and METRICS_TOKEN',
+      'llm/app.env must contain exactly DATABASE_URL, VAULT_ROLE_ID, VAULT_SECRET_ID, METRICS_TOKEN and LLM_CONTROL_TOKEN',
     )
   const database = URL.parse(env.DATABASE_URL)
   if (
@@ -197,6 +203,11 @@ export function validateSecrets(settings, { now = Date.now() } = {}) {
   )
     fail('llm DATABASE_URL must use raditi at postgres:5432/raditi without connection overrides')
   if (env.METRICS_TOKEN.length < 32) fail('METRICS_TOKEN must contain at least 32 characters')
+  if (env.LLM_CONTROL_TOKEN.length < 32)
+    fail('LLM_CONTROL_TOKEN must contain at least 32 characters')
+  // The reader of /metrics (Prometheus) is no caller of the control channel (spec §19).
+  if (env.LLM_CONTROL_TOKEN === env.METRICS_TOKEN)
+    fail('LLM_CONTROL_TOKEN must differ from METRICS_TOKEN')
   const core = parseSettings(readRegular(join(base, 'core', 'app.env')), { secret: true })
   const coreDatabase = URL.parse(core.DATABASE_URL ?? '')
   if (
@@ -216,14 +227,24 @@ export function validateSecrets(settings, { now = Date.now() } = {}) {
     core.VAULT_SECRET_ID === env.VAULT_SECRET_ID
   )
     fail('llm must have an AppRole and SecretID separate from core')
-  if (core.METRICS_TOKEN !== env.METRICS_TOKEN)
-    fail('core and llm METRICS_TOKEN must match for the private control endpoint')
+  if (core.LLM_CONTROL_TOKEN !== env.LLM_CONTROL_TOKEN)
+    fail('core and llm LLM_CONTROL_TOKEN must match for the private control endpoint')
   // web faces the Internet. The firewall keeps its bridge away from :8084; its token must not
   // open the control endpoint or the gateway metrics either, should that boundary ever fail.
   const web = parseSettings(readRegular(join(base, 'web', 'app.env')), { secret: true })
-  if (!web.METRICS_TOKEN || web.METRICS_TOKEN === env.METRICS_TOKEN)
+  if (
+    !web.METRICS_TOKEN ||
+    web.METRICS_TOKEN === env.METRICS_TOKEN ||
+    web.METRICS_TOKEN === env.LLM_CONTROL_TOKEN
+  )
     fail('web METRICS_TOKEN must differ from the control token of core and llm')
-  if (Object.keys(core).some((name) => name.startsWith('LLM_') || name.startsWith('NODE_')))
+  // The channel's token is the one LLM_ setting core's secrets carry.
+  if (
+    Object.keys(core).some(
+      (name) =>
+        (name.startsWith('LLM_') && name !== 'LLM_CONTROL_TOKEN') || name.startsWith('NODE_'),
+    )
+  )
     fail('core/app.env must not override the static LLM control configuration or Node runtime')
   const caPem = readRegular(join(directory, 'egress-ca.pem'))
   const ca = certificates(caPem, now)

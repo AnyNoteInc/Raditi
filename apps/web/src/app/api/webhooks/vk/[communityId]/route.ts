@@ -5,6 +5,7 @@ import { vkCallbackSecret } from '@repo/domain'
 
 import { env } from '@/env'
 import { handleVkCallback } from '@/server/vk-callback'
+import { withRouteMetrics, withWebhookMetrics } from '@/server/request-metrics'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -13,7 +14,7 @@ export const dynamic = 'force-dynamic'
  * The Callback API of a connected VK community (docs/plan/99-vk-community.md, slice 99.6): the
  * confirmation of the server and the events of new comments.
  */
-export async function POST(
+async function post(
   request: Request,
   { params }: { params: Promise<{ communityId: string }> },
 ): Promise<Response> {
@@ -31,3 +32,8 @@ export async function POST(
     notify: (community, now) => enqueueVkCommentNotices(prisma, community, now),
   })
 }
+
+export const POST = withRouteMetrics(
+  '/api/webhooks/vk/[communityId]',
+  withWebhookMetrics('vk', post),
+)

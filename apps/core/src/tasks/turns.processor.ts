@@ -1,5 +1,5 @@
 import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq'
-import { Inject, Logger } from '@nestjs/common'
+import { Inject, Logger, Optional } from '@nestjs/common'
 import {
   AGENT_TURN_CANCEL_JOB,
   AGENT_TURN_JOB,
@@ -21,6 +21,7 @@ import { UnrecoverableError, type Job } from 'bullmq'
 import type { z } from 'zod'
 
 import { PassRunner } from './pass-runner.ts'
+import { PASS_METRICS, type PassMetrics } from './pass-metrics.ts'
 import { ChatDiagram } from './chat-diagram.ts'
 import { ArtifactNotify } from './artifact-notify.ts'
 import { ChatNotify } from './chat-notify.ts'
@@ -69,14 +70,20 @@ export class TurnsProcessor extends WorkerHost {
     @Inject(ChatNotify) private readonly notify: Pick<ChatNotify, 'run'>,
     @Inject(ArtifactNotify) private readonly artifactNotify: Pick<ArtifactNotify, 'run'>,
     @Inject(ChatDiagram) private readonly chatDiagram: Pick<ChatDiagram, 'run'>,
+    @Optional()
+    @Inject(PASS_METRICS)
+    private readonly metrics: Pick<PassMetrics, 'queueWaited'> | null = null,
   ) {
     super()
   }
 
   async process(job: Job): Promise<void> {
     switch (job.name) {
-      case AGENT_TURN_JOB:
-        return this.passes.run(parsed(agentTurnJobSchema, job))
+      case AGENT_TURN_JOB: {
+        const pass = parsed(agentTurnJobSchema, job)
+        this.#waited(job)
+        return this.passes.run(pass)
+      }
       case AGENT_TURN_CANCEL_JOB:
         return this.passes.cancel(parsed(agentTurnCancelJobSchema, job))
       case QUEUE_DRAIN_JOB:
@@ -95,6 +102,16 @@ export class TurnsProcessor extends WorkerHost {
         // A job this build does not know (left by another version) cannot succeed later.
         throw new UnrecoverableError(`Unknown ${AGENT_TURN_QUEUE} job "${job.name}"`)
     }
+  }
+
+  /**
+   * How long the job of a pass waited for a worker: from its addition, or from the end of its delay
+   * (a pass the pool sent back), to now. A job without its times (a test) tells nothing.
+   */
+  #waited(job: Job): void {
+    if (!this.metrics || typeof job.timestamp !== 'number') return
+    const since = job.timestamp + (typeof job.delay === 'number' ? job.delay : 0)
+    this.metrics.queueWaited((Date.now() - since) / 1_000)
   }
 
   @OnWorkerEvent('failed')

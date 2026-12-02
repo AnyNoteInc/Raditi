@@ -1327,3 +1327,58 @@ describe('the files the site gave to download (web_download, the owner’s decis
     expect(inbox.written.size).toBe(0)
   })
 })
+
+describe('the metrics of sessions and actions (plan 112, §3.8)', () => {
+  it('times a start that got ready, and one that failed', async () => {
+    const { counts, browsers, store, manager, ensured } = setup()
+    await ensured()
+    expect(counts.starts).toEqual([{ result: 'ok', ms: expect.any(Number) }])
+    browsers.failOpen = true
+    const row = store.open()
+    expect(
+      await codeOf(manager.ensure({ sessionId: row.id, taskId: row.taskId, takeControl: true })),
+    ).toBe('BROWSER_SESSION_UNAVAILABLE')
+    expect(counts.starts.map((start) => start.result)).toEqual(['ok', 'error'])
+    expect(counts.starts.every((start) => start.ms >= 0)).toBe(true)
+    // The failed start closed its session once, as an error of the browser.
+    expect(counts.closed).toEqual(['crashed'])
+  })
+
+  it('counts no start of a session closed while it started', async () => {
+    const { counts, store, manager } = setup()
+    const row = store.open()
+    let read = () => {}
+    store.sessionGate = new Promise((resolve) => (read = () => resolve(undefined)))
+    const ensuring = codeOf(
+      manager.ensure({ sessionId: row.id, taskId: row.taskId, takeControl: true }),
+    )
+    await settle()
+    const closing = manager.close(row.id, 'task_cancelled')
+    await settle()
+    store.sessionGate = null
+    read()
+    await closing
+    await ensuring
+    expect(counts.starts).toEqual([])
+  })
+
+  it('counts each close of a held session once, by its reason', async () => {
+    const { counts, manager, clock, ensured } = setup()
+    const done = await ensured()
+    await manager.close(done.row.id, 'task_done')
+    await manager.close(done.row.id, 'task_done')
+    await ensured()
+    clock.skew += 31 * 60_000
+    await manager.sweep()
+    expect(counts.closed).toEqual(['task_done', 'idle'])
+  })
+
+  it('times each action from its arrival to its answer', async () => {
+    const { counts, ensured, act } = setup()
+    const { row, browser } = await ensured()
+    browser.onAct = () => new Promise((resolve) => setTimeout(() => resolve(), 30))
+    await act(row, { tool: 'web_open', url: 'https://example.com/news' })
+    expect(counts.actions.at(-1)).toBe('web_open:ok')
+    expect(counts.actionMs.at(-1)).toBeGreaterThanOrEqual(25)
+  })
+})

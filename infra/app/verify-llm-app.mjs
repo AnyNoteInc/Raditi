@@ -258,8 +258,9 @@ async function main() {
   const authority = join(directory, 'authority')
   const password = randomBytes(24).toString('hex')
   const metricsToken = randomBytes(32).toString('hex')
+  const controlToken = randomBytes(32).toString('hex')
   const canary = `b14-secret-${randomUUID()}`
-  const fixtureTokenCanaries = [password, metricsToken, canary]
+  const fixtureTokenCanaries = [password, metricsToken, controlToken, canary]
   for (const name of ['postgres', 'vault-tls', 'egress-tls', 'secrets/llm', 'secrets/core'])
     await mkdir(join(directory, name), { recursive: true })
   for (const name of ['password', 'superuser-password'])
@@ -464,6 +465,7 @@ async function main() {
       VAULT_ROLE_ID: roleId,
       VAULT_SECRET_ID: secretId,
       METRICS_TOKEN: metricsToken,
+      LLM_CONTROL_TOKEN: controlToken,
     }),
     { mode: 0o444 },
   )
@@ -490,7 +492,7 @@ async function main() {
   // app.env, so the token never reaches a command line.
   const http = (path, method = 'GET', body, control = false) =>
     execute(
-      `const r=await fetch('http://127.0.0.1:8084'+${JSON.stringify(path)},{method:${JSON.stringify(method)},headers:{host:'127.0.0.1:8084','content-type':'application/json'${control ? ",authorization:'Bearer '+process.env.METRICS_TOKEN" : ''}},${body ? `body:${JSON.stringify(JSON.stringify(body))},` : ''}signal:AbortSignal.timeout(5000)});console.log(JSON.stringify({status:r.status,body:await r.text()}))`,
+      `const r=await fetch('http://127.0.0.1:8084'+${JSON.stringify(path)},{method:${JSON.stringify(method)},headers:{host:'127.0.0.1:8084','content-type':'application/json'${control ? ",authorization:'Bearer '+process.env.LLM_CONTROL_TOKEN" : ''}},${body ? `body:${JSON.stringify(JSON.stringify(body))},` : ''}signal:AbortSignal.timeout(5000)});console.log(JSON.stringify({status:r.status,body:await r.text()}))`,
     )
   await eventually(async () => (await http('/health')).status === 200, 60_000)
   assert.deepEqual(JSON.parse((await http('/health')).body), { status: 'ok' })
@@ -597,7 +599,7 @@ async function main() {
         input: JSON.stringify({
           url: `http://${privateIp}:${llmPort}/internal/subscriptions/probe`,
           host: `${privateIp}:${llmPort}`,
-          token: metricsToken,
+          token: controlToken,
           accountId: randomUUID(),
         }),
       },

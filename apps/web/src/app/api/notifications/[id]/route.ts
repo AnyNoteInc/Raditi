@@ -3,6 +3,7 @@ import { prisma } from '@repo/db'
 import { isDomainError } from '@repo/domain'
 import { readChatNotification } from '@repo/trpc'
 import { z } from 'zod'
+import { withRouteMetrics } from '@/server/request-metrics'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -15,7 +16,7 @@ const ids = z.uuid()
  * signed-in user it was sent to reads it; the cookie of the session comes with the request of the
  * worker, which runs on the origin of the cabinet.
  */
-export async function GET(
+async function get(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
 ): Promise<Response> {
@@ -33,3 +34,5 @@ export async function GET(
     throw error
   }
 }
+
+export const GET = withRouteMetrics('/api/notifications/[id]', get)

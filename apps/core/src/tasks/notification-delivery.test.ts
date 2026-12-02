@@ -95,14 +95,16 @@ function stand(
     }),
   }
   const logger = { log: vi.fn(), warn: vi.fn() }
+  const counted = vi.fn()
   const delivery = new NotificationDelivery({
     db: db as never,
     appUrl: 'https://raditi.example',
     push,
     logger,
     now: () => NOW,
+    sent: counted,
   })
-  return { db, delivery, sent, outbox, logger }
+  return { db, delivery, sent, outbox, logger, counted }
 }
 
 const chatNotice = (patch: Partial<Notice> = {}): Notice => ({
@@ -242,6 +244,12 @@ describe('NotificationDelivery', () => {
       where: { id: NOTICE },
       data: { pushed: 1 },
     })
+    // Every try of a push service is counted: the one that hung, the one that threw, the one sent.
+    expect(s.counted.mock.calls.sort()).toEqual([
+      ['push', 'error'],
+      ['push', 'error'],
+      ['push', 'ok'],
+    ])
   })
 
   it('writes a letter with a link only, at most once in half an hour per chat or task', async () => {

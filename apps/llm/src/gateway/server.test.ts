@@ -19,6 +19,7 @@ import type { LlmConfig } from '../config/llm-config.ts'
 import { EgressNotDelivered, type StreamingEgress } from '../egress/egress.ts'
 import {
   createLlmGateway,
+  metricStatus,
   providerBusyPause,
   type LlmGateway,
   type LlmGatewayOptions,
@@ -201,7 +202,13 @@ async function setup(
   runtime: Partial<
     Pick<
       LlmGatewayOptions,
-      'ready' | 'health' | 'metricsToken' | 'lifecycle' | 'backends' | 'providerBusy'
+      | 'ready'
+      | 'health'
+      | 'metricsToken'
+      | 'controlToken'
+      | 'lifecycle'
+      | 'backends'
+      | 'providerBusy'
     >
   > = {},
   wire: Wire = defaultWire,
@@ -390,7 +397,7 @@ describe('private core pool probe endpoint', () => {
     const { gateway, store, egress, credentials, logger } = await setup(
       (_request, response) => response.end(),
       {},
-      { lifecycle, metricsToken: token },
+      { lifecycle, controlToken: token },
     )
     const accountIds = [randomUUID(), randomUUID()]
     const result = await call(gateway, { path, headers, body: { accountIds } })
@@ -412,7 +419,7 @@ describe('private core pool probe endpoint', () => {
     const { gateway } = await setup(
       (_request, response) => response.end(),
       {},
-      { lifecycle, metricsToken: token },
+      { lifecycle, controlToken: token },
     )
     const accountIds = [randomUUID(), randomUUID()]
     const result = await call(gateway, { path, headers, body: { accountIds, stale: true } })
@@ -425,14 +432,20 @@ describe('private core pool probe endpoint', () => {
     expect(lifecycle.refreshAccount).toHaveBeenCalledTimes(2)
   })
 
-  it('requires the control bearer token and never accepts a turn key', async () => {
+  it('requires the control bearer token and never accepts a turn key or METRICS_TOKEN', async () => {
     const lifecycle = controlLifecycle()
+    const metricsToken = 'synthetic-metrics-token'
     const { gateway } = await setup(
       (_request, response) => response.end(),
       {},
-      { lifecycle, metricsToken: token },
+      { lifecycle, controlToken: token, metricsToken },
     )
-    for (const authorization of [`Bearer ${turnKey}`, 'Bearer invalid', '']) {
+    for (const authorization of [
+      `Bearer ${turnKey}`,
+      `Bearer ${metricsToken}`,
+      'Bearer invalid',
+      '',
+    ]) {
       expect(
         (
           await call(gateway, {
@@ -453,7 +466,7 @@ describe('private core pool probe endpoint', () => {
     const lifecycle = controlLifecycle()
     const { gateway } = await setup((_request, response) => response.end(), config, {
       lifecycle,
-      metricsToken: token,
+      controlToken: token,
     })
     expect(
       (await call(gateway, { path, headers, body: { accountIds: [randomUUID()] } })).status,
@@ -466,7 +479,7 @@ describe('private core pool probe endpoint', () => {
     const { gateway } = await setup(
       (_request, response) => response.end(),
       {},
-      { lifecycle, metricsToken: token, ready: () => false },
+      { lifecycle, controlToken: token, ready: () => false },
     )
     expect(
       (await call(gateway, { path, headers, body: { accountIds: [randomUUID()] } })).status,
@@ -479,7 +492,7 @@ describe('private core pool probe endpoint', () => {
     const { gateway } = await setup(
       (_request, response) => response.end(),
       {},
-      { lifecycle, metricsToken: token },
+      { lifecycle, controlToken: token },
     )
     const id = randomUUID()
     for (const payload of [
@@ -523,7 +536,7 @@ describe('private core pool probe endpoint', () => {
     const { gateway, logger } = await setup(
       (_request, response) => response.end(),
       {},
-      { lifecycle, metricsToken: token },
+      { lifecycle, controlToken: token },
     )
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const accountId = randomUUID()
@@ -2384,5 +2397,211 @@ describe('Z.ai streams the CLI cannot stop on', () => {
     expect((await send()).status).toBe(200)
     expect((await persisted).state).toBe('completed')
     expect(end).toHaveBeenCalledOnce()
+  })
+})
+
+describe('metrics of calls without an id in a label (plan 112, §3.9)', () => {
+  const metricsToken = 'synthetic-metrics-token'
+  const scrape = async (gateway: LlmGateway) =>
+    (
+      await call(gateway, {
+        method: 'GET',
+        path: '/metrics',
+        headers: { authorization: `Bearer ${metricsToken}` },
+      })
+    ).body
+  const finished = (req: IncomingMessage, res: ServerResponse) => {
+    req.resume()
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.end(defaultWire.delta + defaultWire.completed())
+  }
+  /** The value of the one sample of a metric with these labels, in whatever order they come. */
+  const sample = (metrics: string, name: string, labels: Record<string, string>) => {
+    const matches = metrics.split('\n').filter((line) => {
+      if (!line.startsWith(`${name}{`)) return false
+      const present = new Set(line.slice(name.length + 1, line.indexOf('}')).split(','))
+      return Object.entries(labels).every(([label, value]) => present.has(`${label}="${value}"`))
+    })
+    return matches.length === 1 ? Number(matches[0]!.split(' ').at(-1)) : undefined
+  }
+  const ids = [key.keyId, key.accountId, key.taskId, key.modelSlug, turnKeyHash(turnKey)]
+
+  it('times a finished call to its first byte and in full, and counts its response and tokens', async () => {
+    const { gateway, store } = await setup(finished, {}, { metricsToken })
+    expect((await call(gateway)).status).toBe(200)
+    await vi.waitFor(() => expect(store.finish).toHaveBeenCalledOnce())
+    await vi.waitFor(async () =>
+      expect(
+        sample(await scrape(gateway), 'raditi_llm_request_seconds_count', {
+          backend: 'zai-coding',
+          model: 'glm-5.3',
+          outcome: 'ok',
+        }),
+      ).toBe(1),
+    )
+    const metrics = await scrape(gateway)
+    expect(
+      sample(metrics, 'raditi_llm_ttft_seconds_count', { backend: 'zai-coding', model: 'glm-5.3' }),
+    ).toBe(1)
+    expect(
+      sample(metrics, 'raditi_llm_ttft_seconds_bucket', {
+        backend: 'zai-coding',
+        model: 'glm-5.3',
+        le: '120',
+      }),
+    ).toBe(1)
+    expect(
+      sample(metrics, 'raditi_llm_upstream_total', {
+        backend: 'zai-coding',
+        status: '200',
+        signal: 'none',
+      }),
+    ).toBe(1)
+    const usage = store.finish.mock.calls[0]![1].usage
+    for (const [kind, count] of [
+      ['input', usage.input],
+      ['output', usage.output],
+      ['cache_read', usage.cacheRead],
+    ] as const)
+      expect(
+        sample(metrics, 'raditi_llm_tokens_total', {
+          backend: 'zai-coding',
+          model: 'glm-5.3',
+          kind,
+        }),
+      ).toBe(count)
+    for (const id of ids) expect(metrics).not.toContain(id)
+  })
+
+  it('counts each answer of a busy provider with its status and signal, and a refusal by its outcome', async () => {
+    let tries = 0
+    const { gateway, store } = await setup(
+      (req, res) => {
+        req.resume()
+        tries += 1
+        if (tries <= 2) {
+          res.writeHead(429, { 'content-type': 'application/json' })
+          res.end(JSON.stringify({ error: { code: '1305', message: 'synthetic' } }))
+          return
+        }
+        // The first call goes on the third try; the next one meets a status of no known set.
+        if (tries === 3) {
+          finished(req, res)
+          return
+        }
+        res.writeHead(418, { 'content-type': 'application/json' })
+        res.end('{}')
+      },
+      {},
+      { metricsToken },
+    )
+    expect((await call(gateway)).status).toBe(200)
+    await vi.waitFor(() => expect(store.finish).toHaveBeenCalledOnce())
+    await vi.waitFor(async () =>
+      expect(
+        sample(await scrape(gateway), 'raditi_llm_upstream_total', {
+          backend: 'zai-coding',
+          status: '429',
+          signal: 'transient',
+        }),
+      ).toBe(2),
+    )
+    // An unknown status answers as its class.
+    expect((await call(gateway)).status).not.toBe(200)
+    await vi.waitFor(() => expect(store.finish).toHaveBeenCalledTimes(2))
+    await vi.waitFor(async () => {
+      const metrics = await scrape(gateway)
+      expect(
+        sample(metrics, 'raditi_llm_upstream_total', { backend: 'zai-coding', status: '4xx' }),
+      ).toBe(1)
+      expect(
+        sample(metrics, 'raditi_llm_request_seconds_count', {
+          backend: 'zai-coding',
+          model: 'glm-5.3',
+          outcome: 'provider_error',
+        }),
+      ).toBe(1)
+    })
+  })
+
+  it('times a refusal before admission as refused', async () => {
+    const { gateway } = await setup(finished, {}, { metricsToken, ready: () => false })
+    expect((await call(gateway)).status).toBe(503)
+    await vi.waitFor(async () =>
+      expect(
+        sample(await scrape(gateway), 'raditi_llm_request_seconds_count', {
+          backend: 'zai-coding',
+          model: 'glm-5.3',
+          outcome: 'refused',
+        }),
+      ).toBe(1),
+    )
+  })
+
+  it('folds a backend and a model the platform does not declare into other', async () => {
+    const unknownWire = {
+      ...defaultWire,
+      key: { ...otherKey, model: 'synthetic-unlisted-model' },
+      path: otherRoute,
+      userAgent: otherUserAgent,
+    }
+    const { gateway } = await setup(finished, {}, { metricsToken, ready: () => false }, unknownWire)
+    expect((await call(gateway, {}, unknownWire)).status).toBe(503)
+    await vi.waitFor(async () =>
+      expect(
+        sample(await scrape(gateway), 'raditi_llm_request_seconds_count', {
+          backend: 'other',
+          model: 'other',
+          outcome: 'refused',
+        }),
+      ).toBe(1),
+    )
+    expect(await scrape(gateway)).not.toContain('synthetic-unlisted-model')
+  })
+
+  it('times a call the client left in the middle of the stream as client_aborted', async () => {
+    const { gateway, store } = await setup(
+      (req, res) => {
+        req.resume()
+        res.writeHead(200, { 'content-type': 'text/event-stream' })
+        res.write(defaultWire.delta)
+      },
+      {},
+      { metricsToken },
+    )
+    const client = stream(gateway, () => client.destroy())
+    await vi.waitFor(() => expect(store.finish).toHaveBeenCalledOnce())
+    await vi.waitFor(async () => {
+      const metrics = await scrape(gateway)
+      expect(
+        sample(metrics, 'raditi_llm_request_seconds_count', {
+          backend: 'zai-coding',
+          model: 'glm-5.3',
+          outcome: 'client_aborted',
+        }),
+      ).toBe(1)
+      expect(
+        sample(metrics, 'raditi_llm_ttft_seconds_count', {
+          backend: 'zai-coding',
+          model: 'glm-5.3',
+        }),
+      ).toBe(1)
+      // No usage of the provider's own: an estimate is no token of the counter.
+      expect(metrics).not.toContain('raditi_llm_tokens_total{')
+    })
+  })
+
+  it('names a status from its known set, or by its class', () => {
+    expect([200, 429, 504, 418, 299, 302, 0, 700, 1.5].map(metricStatus)).toEqual([
+      '200',
+      '429',
+      '504',
+      '4xx',
+      '2xx',
+      '3xx',
+      'other',
+      'other',
+      'other',
+    ])
   })
 })

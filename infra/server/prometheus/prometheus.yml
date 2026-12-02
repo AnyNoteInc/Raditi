@@ -26,13 +26,28 @@ scrape_configs:
   - job_name: traefik
     static_configs: [{ targets: ['traefik:9000'] }]
 
-  # The apps, each by its own METRICS_TOKEN. Not core and llm: their METRICS_TOKEN also opens the
-  # control channel core → llm (POST /internal/subscriptions/probe), and spec §19 wants it split
-  # before it has a second holder — stage 2 of docs/plan/112-tech-dashboards.md
+  # The apps, each by its METRICS_TOKEN. core and llm share one: it opens their /metrics alone,
+  # the control channel core → llm has LLM_CONTROL_TOKEN (spec §19)
   - job_name: web
     metrics_path: /api/metrics
     authorization: { credentials_file: /run/raditi/web-token }
     static_configs: [{ targets: ['web:3000'], labels: { app: web } }]
+
+  - job_name: core
+    authorization: { credentials_file: /run/raditi/core-token }
+    static_configs: [{ targets: ['core:8081'], labels: { app: core } }]
+
+  # llm on its published port: the hairpin brings Prometheus from the gateway of core-egress,
+  # which LLM_GATEWAY_CLIENTS admits, under a Host of LLM_GATEWAY_HOSTS
+  - job_name: llm
+    authorization: { credentials_file: /run/raditi/core-token }
+    static_configs: [{ targets: ['10.10.0.10:8084'], labels: { app: llm } }]
+    # The windows of each account carry the account's label: never stored (spec §19); the pool's
+    # windows (raditi_llm_pool_window_remaining_ratio) stay
+    metric_relabel_configs:
+      - source_labels: [__name__]
+        regex: raditi_llm_account_window_.+
+        action: drop
 
   - job_name: browser
     authorization: { credentials_file: /run/raditi/browser-token }

@@ -36,6 +36,7 @@ const devEnv: Env = {
 }
 
 const PROD_METRICS_TOKEN = 'test-metrics-token-'.padEnd(32, 'x')
+const PROD_CONTROL_TOKEN = 'test-control-token-'.padEnd(32, 'x')
 const RUNNER_HASH = 'a'.repeat(64)
 
 const prodEnv = (overrides: Env = {}): Env => ({
@@ -483,9 +484,21 @@ describe('loadConfig — development', () => {
 describe('loadConfig — production', () => {
   it('leaves the control endpoint absent until an operator configures its private origin', () => {
     expect(loadConfig(prodEnv()).llmControlUrl).toBeUndefined()
-    expect(loadConfig(prodEnv({ LLM_CONTROL_URL: 'http://10.20.0.4:8084' })).llmControlUrl).toBe(
-      'http://10.20.0.4:8084',
-    )
+    const control = {
+      LLM_CONTROL_URL: 'http://10.20.0.4:8084',
+      LLM_CONTROL_TOKEN: PROD_CONTROL_TOKEN,
+    }
+    expect(loadConfig(prodEnv(control))).toMatchObject({
+      llmControlUrl: 'http://10.20.0.4:8084',
+      llmControlToken: PROD_CONTROL_TOKEN,
+    })
+    // The channel's own token: missing, or the reader's METRICS_TOKEN, it is refused.
+    expect(problemsOf(prodEnv({ ...control, LLM_CONTROL_TOKEN: undefined }))).toEqual([
+      'LLM_CONTROL_TOKEN: set a unique token in production (the dev placeholder is refused)',
+    ])
+    expect(problemsOf(prodEnv({ ...control, LLM_CONTROL_TOKEN: PROD_METRICS_TOKEN }))).toEqual([
+      'LLM_CONTROL_TOKEN: must differ from METRICS_TOKEN',
+    ])
     for (const origin of [
       'https://public.example',
       'http://8.8.8.8',

@@ -35,6 +35,7 @@ import type { AgentMailChanges } from './agent-mail-changes.ts'
 import type { ScheduleChanges } from './schedule-changes.ts'
 import type { LivePasses } from './live-passes.ts'
 import { readPassFacts } from './pass-facts.ts'
+import { turnDurationOutcomes, type PassMetrics, type TurnDurationOutcome } from './pass-metrics.ts'
 import type { TurnCapacity } from './turn-capacity.ts'
 import type { PassEnding, PassRef, PassSettlement, SettleAnswer } from './pass-settlement.ts'
 import { causeOf, failureFactsOf, feedFailureOf } from './turn-outcome.ts'
@@ -156,6 +157,8 @@ export interface PassRunnerDependencies {
   liveDocCheckMs?: number
   /** Counts what the pool told a pass (plan 71, §4.4): metrics without ids. */
   pool?: { limitsOut(): void }
+  /** The duration of the turns that ran (docs/plan/112-tech-dashboards.md, §3.6). */
+  metrics?: Pick<PassMetrics, 'turnEnded'>
 }
 
 /**
@@ -397,6 +400,7 @@ export class PassRunner {
     let refusesText: ((text: string) => 'turn_key' | 'client_value' | null) | null = null
     let evidence: MemoryPassEvidence | undefined
     let repository: CompletedTurn['repository']
+    const turnStarted = performance.now()
     try {
       const completed = await supervisor.run(plan.request, plan.policy, controller.signal, {
         onArmed: live.arm,
@@ -424,6 +428,11 @@ export class PassRunner {
       clearInterval(watch)
       await live.stop()
     }
+    if (ending && (turnDurationOutcomes as readonly string[]).includes(ending.kind))
+      this.deps.metrics?.turnEnded(
+        ending.kind as TurnDurationOutcome,
+        (performance.now() - turnStarted) / 1_000,
+      )
     if (!ending) {
       this.#logger.warn(
         `pass_left_to_recovery task=${job.taskId} turn=${plan.turn} cause=${cause ?? 'unknown'}`,
