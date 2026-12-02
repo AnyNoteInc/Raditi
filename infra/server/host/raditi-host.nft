@@ -14,7 +14,9 @@
 # rd-metrics (network metrics-host, docs/plan/112-tech-dashboards.md): Prometheus and Alertmanager
 # reach the private address 10.10.0.10 — llm, browser, node-exporter, telegram-proxy — and the
 # containers of Docker's subnets behind its published ports; no other address of the private
-# network, no public one: no metric leaves the server.
+# network, no public one: no metric leaves the server. Between the containers of the bridge
+# itself (Prometheus → Alertmanager, whose name may resolve to its address there) nothing is
+# dropped: Docker's pools on this server are 192.168.0.0/16 as well, not only 172.16.0.0/12.
 table inet raditi_host
 delete table inet raditi_host
 table inet raditi_host {
@@ -35,7 +37,7 @@ table inet raditi_host {
     type filter hook forward priority filter - 10; policy accept;
     iifname "rd-git" ip daddr { 0.0.0.0/8, 10.0.0.0/8, 100.64.0.0/10, 127.0.0.0/8, 169.254.0.0/16, 172.16.0.0/12, 192.168.0.0/16 } drop
     iifname "rd-git" ip6 daddr { ::1, fc00::/7, fe80::/10 } drop
-    iifname "rd-metrics" ip daddr != { 10.10.0.10, 172.16.0.0/12 } drop
+    iifname "rd-metrics" oifname != "rd-metrics" ip daddr != { 10.10.0.10, 172.16.0.0/12 } drop
     iifname "rd-metrics" meta nfproto ipv6 drop
   }
 }
