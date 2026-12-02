@@ -805,3 +805,11 @@ test('logs: what Alloy lets through has no address, no fact key and no container
   )
   assert.deepEqual(kept, ['X-Raditi-Fact'])
 })
+
+test('Alloy keeps its state on a volume of its own path, and a release removes its first one', async () => {
+  const compose = await readFile(new URL('./docker-compose.server.yml', import.meta.url), 'utf8')
+  assert.match(serviceOf('alloy'), /- alloy-data:\/alloy-data\n/)
+  assert.match(compose, /alloy-data: \{ name: '\$\{VOLUME_PREFIX:-raditi-app\}-alloy-state' \}/)
+  const deploy = await readFile(new URL('./deploy.sh', import.meta.url), 'utf8')
+  assert.match(deploy, /raditi-ci-ca "\$\{prefix:-raditi-app\}-alloy"; do/)
+})

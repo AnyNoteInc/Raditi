@@ -239,7 +239,8 @@ say "running"
 #   - stopped containers of this compose project (a one-off `compose run` left behind);
 #   - containers of previews of chats (label io.raditi.preview.owner=raditi): previews are gone;
 #   - networks of this compose project no container uses (preview-data, preview-out);
-#   - volumes of the removed services: Gitea and its deploy runner, the CA of the deploy jobs.
+#   - volumes of the removed services: Gitea and its deploy runner, the CA of the deploy jobs;
+#     and the first volume of Alloy (plan 112), which root without DAC_OVERRIDE could not write.
 project=$(sed -n 's/^name: *//p' "$app/docker-compose.yml" | head -n 1)
 project=${project:-raditi-app}
 removed=0
@@ -251,7 +252,7 @@ docker network prune -f --filter "label=com.docker.compose.project=$project" >/d
 docker network ls -q --filter "label=io.raditi.preview.owner=raditi" | xargs -r docker network rm >/dev/null 2>&1 || true
 prefix=$(sed -n 's/^VOLUME_PREFIX=//p' "$app/.env" | tail -n 1)
 for volume in "${prefix:-raditi-app}-gitea" "${prefix:-raditi-app}-gitea-config" \
-  "${prefix:-raditi-app}-gitea-runner" raditi-ci-ca; do
+  "${prefix:-raditi-app}-gitea-runner" raditi-ci-ca "${prefix:-raditi-app}-alloy"; do
   docker volume inspect "$volume" >/dev/null 2>&1 || continue
   docker volume rm "$volume" >/dev/null 2>&1 && say "volume $volume removed" || say "volume $volume is in use, kept"
 done

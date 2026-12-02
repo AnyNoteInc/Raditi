@@ -739,4 +739,6 @@ volumes:
   alertmanager-data: { name: '${VOLUME_PREFIX:-raditi-app}-alertmanager' }
   # The logs of 14 days and Alloy's place in the journal: losing them loses history only
   loki-data: { name: '${VOLUME_PREFIX:-raditi-app}-loki' }
-  alloy-data: { name: '${VOLUME_PREFIX:-raditi-app}-alloy' }
+  # Not `-alloy`: that volume began at /var/lib/alloy/data and kept the image's owner (473, 0770),
+  # which root without DAC_OVERRIDE cannot write; this one starts empty at /alloy-data, root's
+  alloy-data: { name: '${VOLUME_PREFIX:-raditi-app}-alloy-state' }
