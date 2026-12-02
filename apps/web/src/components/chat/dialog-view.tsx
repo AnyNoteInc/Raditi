@@ -1629,7 +1629,13 @@ export function DialogView({
           // with the page: stuck over the field, it would leave the feed a line to be read in (WCAG
           // 1.4.10), as the landing unpins its header there (DESIGN.md, «Шапка»).
           '@media (max-height: 420px)': { position: 'static' },
-          bgcolor: 'background.paper',
+          // Over a background of the look the head is clear from `lg`, where the feed scrolls in
+          // an area of its own below it (the owner's request of 02.12.2026); below `lg` the rows
+          // pass under the stuck head, which keeps the page's colour.
+          bgcolor:
+            layered || wallpaper
+              ? { xs: 'background.paper', lg: 'transparent' }
+              : 'background.paper',
           // From `lg` the head stands over the area of the feed, which scrolls under it, from edge
           // to edge of the dialog, at the top of the window — level with the strip of the panel's
           // tabs while the panel is open, «+» in its corner while it is closed (docs/plan/59, И4).
