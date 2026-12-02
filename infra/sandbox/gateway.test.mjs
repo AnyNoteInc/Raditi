@@ -9,6 +9,8 @@ import { test } from 'node:test'
 
 import {
   createGateway,
+  egressResults,
+  egressTally,
   gatewayEgressConfig,
   gatewayLimits,
   listenGatewayEgress,
@@ -1324,4 +1326,73 @@ test('a failure of the egress listener after it started closes it alone, never t
   assert.deepEqual(lines, ['Client egress listener failed'])
   assert.equal(egress.listening, false)
   assert.equal(gateway.listening, true)
+})
+
+test('the egress tally counts by the closed result alone and writes the counts at most once a delay', async () => {
+  const writes = []
+  const tally = egressTally({ write: (text) => writes.push(JSON.parse(text)), delayMs: 20 })
+  tally.count({ event: 'connect', host: 'api.example.ru:443', result: 'ok', ms: 5 })
+  tally.count({ event: 'connect', host: null, result: 'forbidden_host' })
+  tally.count({ event: 'request', result: 'method' })
+  // Whatever is not on the list is `other`: never a value of its own.
+  tally.count({ event: 'connect', result: 'evil.example.com' })
+  tally.count({ event: 'connect' })
+  tally.count(null)
+  assert.deepEqual(writes, [])
+  await realDelay(60)
+  assert.equal(writes.length, 1)
+  const [written] = writes
+  assert.deepEqual(Object.keys(written).sort(), [...egressResults].sort())
+  assert.equal(written.ok, 1)
+  assert.equal(written.forbidden_host, 1)
+  assert.equal(written.method, 1)
+  assert.equal(written.other, 3)
+  assert.doesNotMatch(JSON.stringify(written), /example/)
+  tally.count({ result: 'ok' })
+  tally.flush()
+  assert.equal(writes.at(-1).ok, 2)
+  // A failed write loses the metric only.
+  const failing = egressTally({
+    write: () => {
+      throw new Error('ENOSPC')
+    },
+  })
+  failing.count({ result: 'ok' })
+  assert.doesNotThrow(() => failing.flush())
+})
+
+test('every result the egress proxy logs is on the list of the tally', async () => {
+  const source = await readFile(new URL('./client-egress.mjs', import.meta.url), 'utf8')
+  const logged = new Set()
+  // The results are the last arguments of finish/fail/deny/done and the ternaries inside them.
+  for (const call of source.matchAll(/\b(?:finish|fail|deny|done)\(([^()]*)\)/g))
+    for (const literal of call[1].matchAll(/'([a-z]+(?:_[a-z]+)*)'/g)) logged.add(literal[1])
+  for (const literal of source.matchAll(/'raditi-egress': '([a-z_]+)'|result: '([a-z_]+)'/g))
+    logged.add(literal[1] ?? literal[2])
+  assert.ok(logged.size >= 10, `found ${[...logged]}`)
+  for (const result of logged) assert.ok(egressResults.includes(result), result)
+  assert.ok(egressResults.includes('other'))
+})
+
+test('the egress listener of the gateway counts what it refused through the log it is given', async (t) => {
+  const counted = []
+  const egress = await listenGatewayEgress(
+    {
+      listenHost: '127.0.0.1',
+      listenPort: 0,
+      allow: new Set(['api.example.ru:443']),
+      refused: [],
+      clientIp: null,
+    },
+    undefined,
+    { log: (entry) => counted.push(entry.result) },
+  )
+  t.after(() => egress.close())
+  const socket = connect(egress.address().port, '127.0.0.1')
+  socket.write('CONNECT other.example.ru:443 HTTP/1.1\r\nHost: other.example.ru:443\r\n\r\n')
+  let answer = ''
+  socket.on('data', (chunk) => (answer += chunk))
+  await once(socket, 'close')
+  assert.match(answer, /^HTTP\/1\.1 403/)
+  assert.deepEqual(counted, ['forbidden_host'])
 })

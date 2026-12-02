@@ -9,7 +9,8 @@ import { ReconcilerModule } from './reconciler/reconciler.module.ts'
 import { RunnerReconciler } from './reconciler/runner-reconciler.ts'
 import { RunnerLifecycle } from './runner-lifecycle.ts'
 import { SandboxModule } from './sandbox/sandbox.module.ts'
-import { WARM_SANDBOXES } from './sandbox/sandbox.tokens.ts'
+import type { RunnerStats } from './sandbox/runner-stats.ts'
+import { RUNNER_STATS, WARM_SANDBOXES } from './sandbox/sandbox.tokens.ts'
 import { SandboxRunner } from './sandbox-runner/sandbox-runner.ts'
 import { SandboxRunnerModule } from './sandbox-runner/sandbox-runner.module.ts'
 import { VmTokenModule } from './vm-token/vm-token.module.ts'
@@ -40,8 +41,15 @@ export class AppModule {
             reconciler: RunnerReconciler,
             transport: HttpRunnerTransport,
             warm: WarmSandboxes | null,
-          ) => new RunnerLifecycle(runner, reconciler, transport, warm),
-          inject: [SandboxRunner, RunnerReconciler, HttpRunnerTransport, WARM_SANDBOXES],
+            stats: RunnerStats,
+          ) => new RunnerLifecycle(runner, reconciler, transport, warm, stats),
+          inject: [
+            SandboxRunner,
+            RunnerReconciler,
+            HttpRunnerTransport,
+            WARM_SANDBOXES,
+            RUNNER_STATS,
+          ],
         },
       ],
     }

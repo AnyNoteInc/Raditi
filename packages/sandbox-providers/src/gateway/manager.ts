@@ -10,9 +10,17 @@ import {
 } from '@repo/domain'
 import type Docker from 'dockerode'
 
-import { bounded, commandError, createOwned, isMissing, startDetachedExec } from '../docker-api.ts'
+import {
+  bounded,
+  commandError,
+  createOwned,
+  execOutput,
+  isMissing,
+  startDetachedExec,
+} from '../docker-api.ts'
 import type { DockerGatewayManager } from '../gateway-types.ts'
 import { gatewayConfigSchema, type GatewayConfig } from './config.ts'
+import { EGRESS_COUNTS_BYTES, type GatewayEgressTally } from './egress-tally.ts'
 
 /** The variables of the client egress listener (infra/sandbox/client-egress.mjs, Р13). */
 const EGRESS_ENV = [
@@ -49,6 +57,10 @@ function egressEnv(
 /** The network guard opens the egress port next to the gateway's (runc). */
 const guardEgressEnv = (policy: GatewayPolicy): Partial<Record<'EGRESS_PORT', string>> =>
   hasEgress(policy) ? { EGRESS_PORT: String(SANDBOX_EGRESS_PORT) } : {}
+
+/** Where the proxy writes its egress counts (infra/sandbox/gateway.mjs, egressCountsPath). */
+const EGRESS_COUNTS_PATH = '/run/raditi-gateway/egress.json'
+const PROXY_USER = '10001:10001'
 
 const PREFIX = 'io.raditi.gateway.'
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
@@ -180,9 +192,71 @@ export function createDockerGatewayManager(
   configValue: GatewayConfig,
   docker: Docker,
   runtime: SandboxRuntime,
+  /**
+   * The egress counts of the gateways with client egress (docs/plan/112-tech-dashboards.md,
+   * 3.7): read from each proxy's own tmpfs through Docker on the tally's refresh() and once more
+   * before the gateway is removed. Absent — nothing is read.
+   */
+  egress?: GatewayEgressTally,
 ): DockerGatewayManager {
   const config = gatewayConfigSchema.parse(configValue)
   const runsc = runtime === 'runsc'
+
+  /** The counts file of one proxy, as text; a proxy that wrote none yet fails like any other. */
+  const readCounts = async (containerId: string) =>
+    (
+      await execOutput(docker.getContainer(containerId), {
+        cmd: ['/usr/bin/cat', EGRESS_COUNTS_PATH],
+        user: PROXY_USER,
+        maxBytes: EGRESS_COUNTS_BYTES,
+        timeoutMs: 3_000,
+      })
+    ).toString('utf8')
+
+  /** The proxy container of an attempt that carries exactly its own labels, if it is there. */
+  const proxiesOf = async (): Promise<Map<string, string>> => {
+    const rows = await bounded(
+      docker.listContainers({
+        all: true,
+        filters: { label: [`${PREFIX}owner=raditi`, `${PREFIX}role=proxy`] },
+      }),
+    )
+    const proxies = new Map<string, string>()
+    for (const row of rows) {
+      const resourceId = row.Labels?.[`${PREFIX}resourceId`]
+      if (resourceId && labelsMatch(row.Labels, ownLabels(resourceId)))
+        proxies.set(resourceId, row.Id)
+    }
+    return proxies
+  }
+
+  /** Every tracked gateway read once; one whose proxy is gone (the watchdog's) ends. */
+  const readEgress = async () => {
+    if (!egress) return
+    const tracked = egress.tracked()
+    if (tracked.length === 0) return
+    const proxies = await proxiesOf()
+    await Promise.all(
+      tracked.map(async (resourceId) => {
+        const proxyId = proxies.get(resourceId)
+        if (proxyId === undefined) return egress.ended(resourceId)
+        const text = await readCounts(proxyId).catch(() => null)
+        if (text !== null) egress.observe(resourceId, text)
+      }),
+    )
+  }
+  egress?.attach(readEgress)
+
+  /** The last counts of a gateway about to be removed; best effort. */
+  const readFinal = async (resourceId: string) => {
+    if (!egress?.tracks(resourceId)) return
+    try {
+      const proxyId = (await proxiesOf()).get(resourceId)
+      if (proxyId !== undefined) egress.observe(resourceId, await readCounts(proxyId))
+    } catch {
+      // Only the counts since the last read are lost.
+    }
+  }
 
   /** host-firewall.mjs in the host netns: runc, NET_ADMIN only, no Docker socket, no network. */
   const hostFirewall = async (resourceId: string, args: string[], signal?: AbortSignal) => {
@@ -235,6 +309,7 @@ export function createDockerGatewayManager(
 
   const releaseId = async (resourceId: string) => {
     if (!uuid.test(resourceId)) throw commandError()
+    await readFinal(resourceId)
     const own = ownLabels(resourceId)
     const filters = ownFilter(resourceId)
     type Owned = { Id: string; Labels?: Record<string, string> }
@@ -259,6 +334,7 @@ export function createDockerGatewayManager(
       )
       if (results.some((result) => result.status === 'rejected')) throw commandError()
     }
+    egress?.ended(resourceId)
     // The bridge is gone now; the sweep drops only rules whose bridge no longer exists. A failed
     // sweep is not a failed release: such a rule matches no interface, and the next install or
     // release sweeps it again.
@@ -343,7 +419,7 @@ export function createDockerGatewayManager(
           docker.createContainer({
             name: `raditi-gateway-proxy-${resourceId}`,
             Image: config.image,
-            User: '10001:10001',
+            User: PROXY_USER,
             Entrypoint: entrypoint('gateway.mjs'),
             Cmd: [],
             Labels: label('proxy'),
@@ -366,6 +442,8 @@ export function createDockerGatewayManager(
           (created) => created.remove({ force: true, v: true }),
           signal,
         )
+        // Before it starts: all it ever counts is this process's.
+        if (hasEgress(input.policy)) egress?.started(resourceId)
         await bounded(docker.getNetwork('bridge').connect({ Container: proxy.id }), 10_000, signal)
         await bounded(proxy.start(), 10_000, signal)
         await ready(proxy, '/run/raditi-gateway/ready', input.deadline, signal)
@@ -460,7 +538,7 @@ export function createDockerGatewayManager(
               [`${PREFIX}role`]: isGuard ? 'guard' : 'proxy',
             }) ||
             info.Config.Image !== (isGuard ? config.guardImage : config.image) ||
-            info.Config.User !== (isGuard ? '0:0' : '10001:10001') ||
+            info.Config.User !== (isGuard ? '0:0' : PROXY_USER) ||
             !service.ReadonlyRootfs ||
             service.Privileged ||
             service.PidMode ||
@@ -528,6 +606,8 @@ export function createDockerGatewayManager(
       } catch {
         return false
       }
+      // A gateway this process did not prepare (a turn adopted after a restart) counts from now.
+      if (hasEgress(policy)) egress?.adopted(resourceId)
       // Idempotent: puts back a rule that a firewalld reload or iptables-restore dropped since
       // prepare. Outside the try: a failed helper is an infrastructure fault, not a foreign
       // container, so callers see an error instead of a sandbox that silently vanished.

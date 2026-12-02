@@ -168,14 +168,18 @@ describe('warm containers of turns', () => {
       maxWaiting: 2,
     })
     const [a, b, c] = ['c1', 'c2', 'c3'].map((id) => fakeSandbox(id, `task-${id}`))
+    expect(warm.pool()).toEqual({ idle: 0, limit: 2 })
     expect(await warm.park(a!, 'k1')).toBe(true)
+    expect(warm.pool()).toEqual({ idle: 1, limit: 2 })
     await vi.advanceTimersByTimeAsync(1000)
     expect(await warm.park(b!, 'k2')).toBe(true)
     expect(await warm.park(c!, 'k3')).toBe(true)
     // The one that waited longest ends first.
     expect(a!.destroy).toHaveBeenCalledOnce()
     expect([a, b, c].map((sandbox) => warm.holds(sandbox!.id))).toEqual([false, true, true])
+    expect(warm.pool()).toEqual({ idle: 2, limit: 2 })
     await warm.close()
+    expect(warm.pool()).toEqual({ idle: 0, limit: 2 })
   })
 
   it('forgets a container recovery removed while it waited', async () => {

@@ -1,6 +1,10 @@
+import { Buffer } from 'node:buffer'
+import { Readable } from 'node:stream'
+
 import type Docker from 'dockerode'
 import { describe, expect, it, vi } from 'vitest'
 
+import { GatewayEgressTally } from './egress-tally.ts'
 import { bridgeName, createDockerGatewayManager } from './manager.ts'
 
 const digest = (name: string, fill: string) =>
@@ -38,6 +42,8 @@ function daemon({
     { options: Docker.NetworkCreateOptions; attached: Map<string, string> }
   >()
   const events: string[] = []
+  /** The egress counts file each container holds, by container id. */
+  const files = new Map<string, string>()
   let serial = 0
   const nextId = () => (++serial).toString(16).padStart(64, '0')
   const role = (options: Docker.ContainerCreateOptions) =>
@@ -110,10 +116,23 @@ function daemon({
         NetworkSettings: { Networks: structuredClone(joined) },
       }
     }),
-    exec: vi.fn(async () => ({
-      start: async () => undefined,
-      inspect: async () => ({ Running: false, ExitCode: 0 }),
-    })),
+    exec: vi.fn(async ({ Cmd }: { Cmd: string[] }) => {
+      if (Cmd[0] !== '/usr/bin/cat')
+        return {
+          start: async () => undefined,
+          inspect: async () => ({ Running: false, ExitCode: 0 }),
+        }
+      // The counts file of a proxy, framed as Docker frames a non-TTY exec's stdout.
+      const text = files.get(id)
+      events.push(`read ${role(containers.get(id)!.options)}`)
+      const body = Buffer.from(text ?? '')
+      const frame = Buffer.concat([Buffer.from([1, 0, 0, 0, 0, 0, 0, 0]), body])
+      frame.writeUInt32BE(body.length, 4)
+      return {
+        start: async () => Readable.from(text === undefined ? [] : [frame]),
+        inspect: async () => ({ Running: false, ExitCode: text === undefined ? 1 : 0 }),
+      }
+    }),
   })
   const client = {
     getImage: vi.fn(() => ({ inspect: async () => ({ Config: {} }) })),
@@ -167,6 +186,7 @@ function daemon({
     containers,
     networks,
     events,
+    files,
     attach,
     sandbox,
   }
@@ -469,5 +489,80 @@ describe('Docker gateway manager', () => {
         expect(await check(egressPolicy)).toBe(false)
       },
     )
+  })
+
+  describe('the egress counts of its proxies (plan 112, 3.7)', () => {
+    const open = { mode: 'gateway' as const, routes: ['llm' as const], internet: true as const }
+    const proxyOf = (fake: ReturnType<typeof daemon>, resourceId: string) =>
+      [...fake.containers].find(
+        ([, stored]) =>
+          stored.options.Labels?.[ROLE] === 'proxy' &&
+          stored.options.Labels?.['io.raditi.gateway.resourceId'] === resourceId,
+      )![0]
+
+    it('reads the counts of a proxy it prepared from zero, and once more before it removes it', async () => {
+      const fake = daemon()
+      const egress = new GatewayEgressTally()
+      const manager = createDockerGatewayManager(config, fake.client, 'runsc', egress)
+      const { resourceId } = await manager.prepare({ ...input(), policy: open })
+      expect(egress.tracked()).toEqual([resourceId])
+      const proxy = proxyOf(fake, resourceId)
+      // No file yet: nothing counted, nothing failed.
+      await egress.refresh()
+      expect(egress.totals().ok).toBe(0)
+      fake.files.set(proxy, JSON.stringify({ ok: 3, forbidden_host: 1 }))
+      await egress.refresh()
+      // The same counts read again add nothing.
+      await egress.refresh()
+      expect(egress.totals()).toMatchObject({ ok: 3, forbidden_host: 1 })
+      fake.files.set(proxy, JSON.stringify({ ok: 5, forbidden_host: 1 }))
+      fake.events.length = 0
+      await manager.release(resourceId)
+      expect(fake.events.slice(0, 2)).toEqual(['read proxy', 'remove proxy'])
+      expect(egress.totals()).toMatchObject({ ok: 5, forbidden_host: 1 })
+      expect(egress.tracked()).toEqual([])
+    })
+
+    it('reads no proxy without client egress, and ends one the watchdog removed', async () => {
+      const fake = daemon()
+      const egress = new GatewayEgressTally()
+      const manager = createDockerGatewayManager(config, fake.client, 'runsc', egress)
+      await manager.prepare(input())
+      expect(egress.tracked()).toEqual([])
+      const { resourceId } = await manager.prepare({ ...input(), policy: open })
+      await fake.raw.getContainer(proxyOf(fake, resourceId)).remove()
+      await egress.refresh()
+      expect(egress.tracked()).toEqual([])
+      expect(fake.events).not.toContain('read proxy')
+    })
+
+    it('takes the first reading of a proxy it found running as the base', async () => {
+      const fake = daemon()
+      const before = createDockerGatewayManager(config, fake.client, 'runsc')
+      const attachment = await before.prepare({ ...input(), policy: open })
+      const proxy = proxyOf(fake, attachment.resourceId)
+      fake.files.set(proxy, JSON.stringify({ ok: 40 }))
+      // A restarted runner: a new manager finds the gateway of an adopted turn.
+      const egress = new GatewayEgressTally()
+      const manager = createDockerGatewayManager(config, fake.client, 'runsc', egress)
+      const [networkId] = fake.networks.keys()
+      const sandbox = await fake.sandbox(attachment)
+      expect(
+        await manager.validate({
+          resourceId: attachment.resourceId,
+          labels,
+          deadline: Number(
+            fake.networks.get(networkId!)!.options.Labels!['io.raditi.gateway.deadline'],
+          ),
+          policy: open,
+          sandbox: await sandbox.info(),
+        }),
+      ).toBe(true)
+      await egress.refresh()
+      expect(egress.totals().ok).toBe(0)
+      fake.files.set(proxy, JSON.stringify({ ok: 42 }))
+      await egress.refresh()
+      expect(egress.totals().ok).toBe(2)
+    })
   })
 })

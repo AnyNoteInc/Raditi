@@ -15,12 +15,16 @@ import {
   runnerLimits,
   runnerTimings,
   runnerUnavailable,
+  sandboxEgressResults,
   TURN_PUBLICATION_GRACE_MS,
   type RunnerCandidatePart,
   type RunnerCommand,
   type RunnerOpenTasksRequest,
   type RunnerPollRequest,
+  type RunnerPollStats,
+  type RunnerPrepareTimings,
   type RunnerReport,
+  type SandboxEgressResult,
   type SandboxInfo,
   type SandboxLabels,
   type SiteLeaseFence,
@@ -88,6 +92,14 @@ interface RunnerSession {
   features: ReadonlySet<RunnerFeature>
   /** The turns its latest poll said it can run at once: its free places and its active turns. */
   slots: number
+  /** The warm pool its latest poll reported; absent — that poll carried no stats. */
+  warm?: RunnerPollStats['warm']
+  /**
+   * The highest egress counts any poll of the session reported (they are cumulative since the
+   * session began): core counts only what grows past them. Absent until its first poll with stats
+   * here, which only sets them — what came before was counted by an earlier core, if by any.
+   */
+  egress?: Record<SandboxEgressResult, number>
 }
 
 interface OpenCommand {
@@ -312,12 +324,15 @@ export class RunnerHub implements OnApplicationShutdown {
   presence(): RunnerPresence {
     let connected = 0
     let holding = false
+    const warm = { idle: 0, limit: 0 }
     for (const session of this.#sessions.values()) {
       if (session.gone) continue
       connected += 1
       if (session.polling > 0) holding = true
+      warm.idle += session.warm?.idle ?? 0
+      warm.limit += session.warm?.limit ?? 0
     }
-    return { connected, lastSeenAt: holding ? Date.now() : this.#lastSeenAt }
+    return { connected, lastSeenAt: holding ? Date.now() : this.#lastSeenAt, warm }
   }
 
   // --- Executor side ----------------------------------------------------------------------------
@@ -648,6 +663,7 @@ export class RunnerHub implements OnApplicationShutdown {
   ): Promise<{ commands: RunnerCommand[] }> {
     this.#assertServing()
     const session = this.#session(runnerId, request.runnerSession)
+    this.#takeStats(session, request.stats)
     session.inventory = request.inventory
     session.inventoryAt = performance.now()
     session.features = new Set(request.features ?? [])
@@ -719,11 +735,7 @@ export class RunnerHub implements OnApplicationShutdown {
         if (!open) return
         await this.#created(live, open, report.containerId)
         if (report.type === 'prepared') {
-          if (!open.settled && open.createdAt !== undefined)
-            this.deps.metrics?.preparePhase(
-              'workspace',
-              (performance.now() - open.createdAt) / 1000,
-            )
+          if (!open.settled) this.#observePrepared(open, report.timings)
           this.#settle(live, open, report)
         }
         return
@@ -1382,6 +1394,47 @@ export class RunnerHub implements OnApplicationShutdown {
     const warm =
       listed !== undefined && listed.labels.sessionId === sessionId && listed.labels.turn < turn
     metrics.warm(warm ? 'hit' : 'miss')
+  }
+
+  /**
+   * The workspace of a prepare as core timed it, and the steps within it as the runner did (an
+   * older runner reports none). Called once per prepare: a replayed report is settled already.
+   */
+  #observePrepared(open: OpenCommand, timings: RunnerPrepareTimings | undefined): void {
+    const metrics = this.deps.metrics
+    if (!metrics) return
+    if (open.createdAt !== undefined)
+      metrics.preparePhase('workspace', (performance.now() - open.createdAt) / 1000)
+    if (timings?.bundleMs !== undefined)
+      metrics.preparePhase('bundle_import', timings.bundleMs / 1000)
+    if (timings?.restoreMs !== undefined)
+      metrics.preparePhase('snapshot_restore', timings.restoreMs / 1000)
+    if (timings?.filesMs !== undefined) metrics.preparePhase('files', timings.filesMs / 1000)
+  }
+
+  /**
+   * The stats of a poll (docs/plan/112-tech-dashboards.md, 3.7). The warm pool stands until the
+   * next poll. The egress counts are cumulative over the runner session: only their growth past
+   * the highest counts seen of it is counted, so a poll repeated, two polls out of order or a
+   * runner restarted under a new session never count anything twice. A session's first counts
+   * here are its base: a runner that outlived a restart of core reports what the previous core
+   * counted. A retired session's polls are refused before this, and a new session starts anew.
+   */
+  #takeStats(session: RunnerSession, stats: RunnerPollStats | undefined): void {
+    if (!stats) {
+      session.warm = undefined
+      return
+    }
+    session.warm = stats.warm
+    const last = session.egress
+    const seen = {} as Record<SandboxEgressResult, number>
+    for (const result of sandboxEgressResults) {
+      const count = stats.egress[result] ?? 0
+      const before = last?.[result]
+      if (before !== undefined && count > before) this.deps.metrics?.egress(result, count - before)
+      seen[result] = Math.max(before ?? 0, count)
+    }
+    session.egress = seen
   }
 
   #ensureSweep(): void {

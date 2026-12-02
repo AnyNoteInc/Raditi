@@ -227,8 +227,21 @@ export type TurnAdoptInput = {
     }
 )
 
+/**
+ * How long the steps of a prepare took, in ms (docs/plan/112-tech-dashboards.md, 3.7): the import
+ * of the repository bundle, the restore of the previous snapshot — its download, decryption and
+ * unpacking — and the files of the turn. A step the turn did not have is absent.
+ */
+export interface TurnPrepareTimings {
+  bundleMs?: number
+  restoreMs?: number
+  filesMs?: number
+}
+
 export interface TurnExecution {
   readonly containerId: string
+  /** Of a freshly prepared turn only, for metrics; an executor that does not time them omits it. */
+  readonly prepareTimings?: TurnPrepareTimings
   /**
    * Start the agent; the caller asserted its fence right before. The agent has no time limit
    * (docs/plan/70-turn-without-time-limit.md, ВР1): it runs until it ends, is killed or loses

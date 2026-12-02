@@ -1,4 +1,5 @@
 import { Counter, Gauge, Histogram, type Registry } from '@prometheus-io/client'
+import { sandboxEgressResults, type SandboxEgressResult } from '@repo/domain'
 
 /**
  * The metrics of the sandbox side as core sees it (docs/plan/112-tech-dashboards.md, 3.7): the
@@ -13,11 +14,21 @@ export const warmResults = ['hit', 'miss'] as const
 export type WarmResult = (typeof warmResults)[number]
 
 /**
- * What core can time of a turn's preparation on a runner: until the runner reports the container
- * (`created`), and from then until it reports the turn prepared — the bundle, the restore of the
- * previous snapshot and the files, which only the runner tells apart.
+ * The phases of a turn's preparation on a runner. Core times two: until the runner reports the
+ * container (`sandbox_start`), and from then until it reports the turn prepared (`workspace`).
+ * Within `workspace` the runner times its steps itself and reports them with `prepared`
+ * (runnerPrepareTimingsSchema): the import of the repository bundle (`bundle_import`), the
+ * download, decryption and unpacking of the previous snapshot (`snapshot_restore`) and the files
+ * of the turn (`files`). A turn without a bundle or a snapshot observes no such phase; an older
+ * runner reports none of the three.
  */
-export const preparePhases = ['sandbox_start', 'workspace'] as const
+export const preparePhases = [
+  'sandbox_start',
+  'workspace',
+  'bundle_import',
+  'snapshot_restore',
+  'files',
+] as const
 export type PreparePhase = (typeof preparePhases)[number]
 
 export const snapshotOps = ['save', 'restore'] as const
@@ -32,12 +43,20 @@ export type SnapshotErrorReason = (typeof snapshotErrorReasons)[number]
 export const execErrorReasons = ['timeout', 'disconnected', 'refused', 'lost', 'other'] as const
 export type ExecErrorReason = (typeof execErrorReasons)[number]
 
+export const warmPoolStates = ['idle', 'limit'] as const
+export type WarmPoolState = (typeof warmPoolStates)[number]
+
 /** What the runner API knows of its runners at a scrape. */
 export interface RunnerPresence {
   /** Runner sessions core has not given up. */
   connected: number
   /** Unix time in ms of the latest poll of any runner; null before the first one. */
   lastSeenAt: number | null
+  /**
+   * The warm containers waiting on those runners and how many may wait, summed over the
+   * sessions whose latest poll carried stats (an older runner's carry none).
+   */
+  warm?: Record<WarmPoolState, number>
 }
 
 export interface SandboxMetrics {
@@ -46,6 +65,8 @@ export interface SandboxMetrics {
   sandboxStart(result: SandboxStartResult, seconds: number): void
   warm(result: WarmResult): void
   preparePhase(phase: PreparePhase, seconds: number): void
+  /** Egress results of the sandboxes' gateways a runner counted since core last heard of them. */
+  egress(result: SandboxEgressResult, count: number): void
   /** `bytes` only for a snapshot that was saved or read. */
   snapshot(op: SnapshotOp, result: SnapshotResult, seconds: number, bytes?: number): void
   snapshotError(op: SnapshotOp, reason: SnapshotErrorReason): void
@@ -106,6 +127,22 @@ function createSandboxMetrics(registry: Registry): SandboxMetrics {
       if (seen !== null && seen !== undefined) this.set(seen / 1000)
     },
   })
+  new Gauge({
+    name: 'raditi_sandbox_warm_pool',
+    help: 'Warm turn containers waiting on the connected runners (idle) and how many may wait (limit)',
+    labelNames: ['state'],
+    registers: [registry],
+    collect() {
+      const warm = runners?.().warm
+      for (const state of warmPoolStates) this.set({ state }, warm?.[state] ?? 0)
+    },
+  })
+  const egress = new Counter({
+    name: 'raditi_sandbox_egress_total',
+    help: 'Connections and requests of sandboxes through the egress proxy of their gateway, by its decision',
+    labelNames: ['result'],
+    registers: [registry],
+  })
   const start = new Histogram({
     name: 'raditi_sandbox_start_seconds',
     help: 'From the prepare of a turn sent to a runner to its container reported, or to its failure',
@@ -121,7 +158,7 @@ function createSandboxMetrics(registry: Registry): SandboxMetrics {
   })
   const prepare = new Histogram({
     name: 'raditi_turn_prepare_seconds',
-    help: 'Phases of the preparation of a turn on a runner; workspace holds the bundle, the restore and the files',
+    help: 'Phases of the preparation of a turn on a runner; workspace holds bundle_import, snapshot_restore and files, which the runner times',
     labelNames: ['phase'],
     buckets: prepareBuckets,
     registers: [registry],
@@ -157,6 +194,7 @@ function createSandboxMetrics(registry: Registry): SandboxMetrics {
   for (const op of snapshotOps)
     for (const reason of snapshotErrorReasons) snapshotErrors.inc({ op, reason }, 0)
   for (const reason of execErrorReasons) execErrors.inc({ reason }, 0)
+  for (const result of sandboxEgressResults) egress.inc({ result }, 0)
   return {
     watchRunners(source) {
       runners = source
@@ -169,6 +207,9 @@ function createSandboxMetrics(registry: Registry): SandboxMetrics {
     },
     preparePhase(phase, seconds) {
       prepare.observe({ phase }, seconds)
+    },
+    egress(result, count) {
+      if (count > 0) egress.inc({ result }, count)
     },
     snapshot(op, result, seconds, bytes) {
       snapshotSeconds.observe({ op, result }, seconds)

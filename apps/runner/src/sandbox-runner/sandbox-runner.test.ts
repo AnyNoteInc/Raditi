@@ -38,6 +38,7 @@ import { sampleDriverId } from '../testing/ids.ts'
 import { scriptedCore } from '../testing/scripted-core.ts'
 import {
   isTurnSnapshotUrl,
+  reportedTimings,
   SandboxRunner,
   type SandboxRunnerDependencies,
 } from './sandbox-runner.ts'
@@ -627,6 +628,59 @@ describe('SandboxRunner commands', () => {
     expect(journal.flatMap((batch) => batch.events)).toEqual(events)
     expect(journal[0]!.from).toEqual({ stdout: 0, stderr: 0 })
     expect(core.reports.at(-1)).toMatchObject({ exit: { code: 0, reason: 'exited' } })
+  })
+})
+
+describe('SandboxRunner metrics for core (docs/plan/112-tech-dashboards.md, 3.7)', () => {
+  it('reports the timings of the steps of a prepare with its prepared report', async () => {
+    const side = sandboxSide()
+    const core = scriptedCore()
+    startRunner(core.transport, side.executor)
+    await core.send(prepareCommand())
+    await vi.waitFor(() => expect(core.types()).toEqual(['created', 'prepared']))
+    const [, prepared] = core.reports
+    expect(prepared).toMatchObject({ type: 'prepared', timings: { filesMs: expect.any(Number) } })
+    expect(runnerReportSchema.safeParse(prepared).success).toBe(true)
+    // No repository and no earlier turn: neither step is named.
+    expect(prepared).not.toHaveProperty('timings.bundleMs')
+    expect(prepared).not.toHaveProperty('timings.restoreMs')
+  })
+
+  it('caps and rounds the timings, so a slow step never makes core refuse the report', () => {
+    expect(reportedTimings(undefined)).toBeUndefined()
+    expect(
+      reportedTimings({ bundleMs: 12.6, restoreMs: 5 * 60 * 60 * 1000, filesMs: Number.NaN }),
+    ).toEqual({ bundleMs: 13, restoreMs: 60 * 60 * 1000 })
+    expect(reportedTimings({ filesMs: -3 })).toEqual({ filesMs: 0 })
+  })
+
+  it('carries the stats of its VM in every poll, and leaves out stats the schema refuses', async () => {
+    const side = sandboxSide()
+    const core = scriptedCore()
+    let idle = 1
+    const { lines } = startRunner(core.transport, side.executor, {
+      stats: () => ({ warm: { idle, limit: 4 }, egress: { ok: 3, forbidden_host: 1 } }),
+    })
+    await core.send()
+    await vi.waitFor(() => expect(core.polls.length).toBeGreaterThanOrEqual(2))
+    expect(core.polls[0]!.stats).toEqual({
+      warm: { idle: 1, limit: 4 },
+      egress: { ok: 3, forbidden_host: 1 },
+    })
+    idle = -1
+    const polled = core.polls.length
+    await core.send()
+    await vi.waitFor(() => expect(core.polls.length).toBeGreaterThan(polled))
+    expect(core.polls.at(-1)).not.toHaveProperty('stats')
+    expect(lines).toEqual(['stats: invalid stats'])
+  })
+
+  it('sends no stats without a source of them, as before', async () => {
+    const side = sandboxSide()
+    const core = scriptedCore()
+    startRunner(core.transport, side.executor)
+    await vi.waitFor(() => expect(core.polls.length).toBeGreaterThanOrEqual(1))
+    expect(core.polls[0]).not.toHaveProperty('stats')
   })
 })
 

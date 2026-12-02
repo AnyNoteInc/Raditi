@@ -32,6 +32,7 @@ import {
   type TurnAgentExec,
   type TurnAttachState,
   type TurnExecution,
+  type TurnPrepareTimings,
   type TurnExecutor,
   type TurnOutputBatch,
   type TurnRawOutput,
@@ -151,12 +152,23 @@ export class LocalTurnExecutor implements TurnExecutor {
     if (warm && key) execution.warm = { pool: warm, key }
     await input.created(execution)
     signal.throwIfAborted()
+    // How long each step took, for metrics only (TurnPrepareTimings).
+    const timings: TurnPrepareTimings = {}
+    let stepAt = performance.now()
+    const step = () => {
+      const now = performance.now()
+      const ms = Math.round(now - stepAt)
+      stepAt = now
+      return ms
+    }
     if (input.bundle) {
       await (this.deps.importBundle ?? importBaseBundle)(sandbox, input.bundle)
       execution.importedBase = input.bundle.sandboxBaseSha
+      timings.bundleMs = step()
     } else {
       await makeEmptyWorkdir(sandbox)
       execution.importedBase = null
+      step()
     }
     if (input.restore) {
       signal.throwIfAborted()
@@ -170,6 +182,7 @@ export class LocalTurnExecutor implements TurnExecutor {
           { workdir: 'repository' },
         )
       else await this.deps.transport.restore(sandbox, home, { home: archive })
+      timings.restoreMs = step()
     }
     // Outside the working directory: nothing of them is captured.
     if (input.inbox?.length) await placeInbox(sandbox, input.inbox, signal)
@@ -188,6 +201,8 @@ export class LocalTurnExecutor implements TurnExecutor {
       signal.throwIfAborted()
       await sandbox.fs.write(file.path, Buffer.from(file.content), { mode })
     }
+    timings.filesMs = step()
+    execution.prepareTimings = timings
     return execution
   }
 
@@ -371,6 +386,8 @@ class LocalTurnExecution implements TurnExecution {
    * diffs against it and nothing else. null — prepared without a repository; undefined — adopted.
    */
   importedBase: string | null | undefined
+  /** How long the steps of its prepare took; absent for an adopted turn. */
+  prepareTimings?: TurnPrepareTimings
   /** Where a completed turn leaves its container. */
   warm: { pool: Pick<WarmSandboxes, 'park' | 'forget'>; key: string } | undefined
   /** Left to the next turn of the task: nothing of this execution may touch it any more. */

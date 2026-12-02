@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
 import { Registry } from '@prometheus-io/client'
-import { runnerReportSchema, type TurnAssignment, type TurnPlan } from '@repo/domain'
+import {
+  runnerReportSchema,
+  type RunnerPollStats,
+  type TurnAssignment,
+  type TurnPlan,
+} from '@repo/domain'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { sandboxMetrics } from '../metrics/sandbox-metrics.ts'
@@ -28,8 +33,17 @@ function fixture() {
   })
   hubs.push(hub)
   const session = randomUUID()
-  const poll = (inventory: Inventory = [], signal = AbortSignal.timeout(100)) =>
-    hub.poll('sandbox-1', { runnerSession: session, capacity: 4, inventory, active: [] }, signal)
+  const poll = (
+    inventory: Inventory = [],
+    signal = AbortSignal.timeout(100),
+    stats?: RunnerPollStats,
+    runnerSession = session,
+  ) =>
+    hub.poll(
+      'sandbox-1',
+      { runnerSession, capacity: 4, inventory, active: [], ...(stats ? { stats } : {}) },
+      signal,
+    )
   const report = (assignmentId: string, body: Record<string, unknown>) =>
     hub.report(
       'sandbox-1',
@@ -135,7 +149,11 @@ describe('RunnerHub metrics: the runners', () => {
     expect(await f.values('raditi_runner_last_seen_timestamp_seconds')).toEqual([
       { value: 0, labels: {} },
     ])
-    expect(f.hub.presence()).toEqual({ connected: 0, lastSeenAt: null })
+    expect(f.hub.presence()).toEqual({
+      connected: 0,
+      lastSeenAt: null,
+      warm: { idle: 0, limit: 0 },
+    })
   })
 
   it('counts a polling runner and its latest poll, and a held poll as seen now', async () => {
@@ -208,6 +226,140 @@ describe('RunnerHub metrics: the start of a turn container', () => {
     ).toBe(1)
     // The container was there: its start succeeded.
     expect(await f.counted('raditi_sandbox_start_seconds_count', { result: 'error' })).toBe(0)
+  })
+})
+
+describe('RunnerHub metrics: the steps of a prepare the runner timed', () => {
+  it('observes the bundle, the restore and the files a newer runner reports', async () => {
+    const f = fixture()
+    const { turn, answer, commandId } = await f.prepare()
+    await f.report(turn.id, { type: 'created', commandId, containerId: 'container-b' })
+    await f.report(turn.id, {
+      type: 'prepared',
+      commandId,
+      containerId: 'container-b',
+      timings: { bundleMs: 1500, restoreMs: 250, filesMs: 40 },
+    })
+    // A replay of the same report observes nothing more.
+    await f.report(turn.id, {
+      type: 'prepared',
+      commandId,
+      containerId: 'container-b',
+      timings: { bundleMs: 1500, restoreMs: 250, filesMs: 40 },
+    })
+    await answer
+    for (const phase of ['workspace', 'bundle_import', 'snapshot_restore', 'files'])
+      expect(await f.counted('raditi_turn_prepare_seconds_count', { phase })).toBe(1)
+    expect(await f.counted('raditi_turn_prepare_seconds_sum', { phase: 'bundle_import' })).toBe(1.5)
+  })
+
+  it('observes only the steps a turn had, and none of an older runner', async () => {
+    const f = fixture()
+    const first = await f.prepare()
+    await f.report(first.turn.id, {
+      type: 'created',
+      commandId: first.commandId,
+      containerId: 'container-b',
+    })
+    await f.report(first.turn.id, {
+      type: 'prepared',
+      commandId: first.commandId,
+      containerId: 'container-b',
+      timings: { filesMs: 10 },
+    })
+    await first.answer
+    const old = await f.prepare()
+    await f.report(old.turn.id, { type: 'created', commandId: old.commandId, containerId: 'c-c' })
+    await f.report(old.turn.id, { type: 'prepared', commandId: old.commandId, containerId: 'c-c' })
+    await old.answer
+    expect(await f.counted('raditi_turn_prepare_seconds_count', { phase: 'workspace' })).toBe(2)
+    expect(await f.counted('raditi_turn_prepare_seconds_count', { phase: 'files' })).toBe(1)
+    for (const phase of ['bundle_import', 'snapshot_restore'])
+      expect(await f.counted('raditi_turn_prepare_seconds_count', { phase })).toBe(0)
+  })
+})
+
+describe('RunnerHub metrics: the stats of the runners (warm pool, egress)', () => {
+  const stats = (egress: RunnerPollStats['egress'], idle = 1, limit = 4): RunnerPollStats => ({
+    warm: { idle, limit },
+    egress,
+  })
+  const egress = (f: ReturnType<typeof fixture>, result: string) =>
+    f.counted('raditi_sandbox_egress_total', { result })
+
+  it('takes an older runner’s poll without stats and counts nothing of it', async () => {
+    const f = fixture()
+    await f.poll()
+    for (const value of await f.values('raditi_sandbox_egress_total')) expect(value.value).toBe(0)
+    expect(f.hub.presence().warm).toEqual({ idle: 0, limit: 0 })
+    expect(await f.counted('raditi_sandbox_warm_pool', { state: 'limit' })).toBe(0)
+  })
+
+  it('takes the first counts of a session as its base and counts only their growth', async () => {
+    const f = fixture()
+    // The runner outlived a restart of core: what it counted before, that core counted.
+    await f.poll([], undefined, stats({ ok: 100, forbidden_host: 7 }))
+    expect(await egress(f, 'ok')).toBe(0)
+    await f.poll([], undefined, stats({ ok: 103, forbidden_host: 7, resolve: 2 }))
+    expect(await egress(f, 'ok')).toBe(3)
+    expect(await egress(f, 'resolve')).toBe(2)
+    expect(await egress(f, 'forbidden_host')).toBe(0)
+    // The same counts again — a repeated poll — add nothing.
+    await f.poll([], undefined, stats({ ok: 103, forbidden_host: 7, resolve: 2 }))
+    expect(await egress(f, 'ok')).toBe(3)
+    // An older poll answered late, then a newer one: nothing is counted twice.
+    await f.poll([], undefined, stats({ ok: 101, forbidden_host: 7, resolve: 2 }))
+    await f.poll([], undefined, stats({ ok: 104, forbidden_host: 7, resolve: 2 }))
+    expect(await egress(f, 'ok')).toBe(4)
+  })
+
+  it('starts a restarted runner’s new session from its own zero and refuses the retired one', async () => {
+    const f = fixture()
+    await f.poll([], undefined, stats({ ok: 50 }))
+    await f.poll([], undefined, stats({ ok: 60 }))
+    expect(await egress(f, 'ok')).toBe(10)
+    // A new session: the runner restarted, its counts start again.
+    const next = randomUUID()
+    await f.poll([], undefined, stats({ ok: 2 }), next)
+    await f.poll([], undefined, stats({ ok: 5 }), next)
+    expect(await egress(f, 'ok')).toBe(13)
+    // The retired session's poll is refused before its counts are read.
+    await expect(f.poll([], undefined, stats({ ok: 500 }))).rejects.toMatchObject({
+      status: 409,
+    })
+    expect(await egress(f, 'ok')).toBe(13)
+  })
+
+  it('sums the warm pool over the connected sessions and forgets a session that stopped', async () => {
+    const f = fixture()
+    await f.poll([], undefined, stats({}, 2, 4))
+    await f.hub.poll(
+      'sandbox-2',
+      {
+        runnerSession: randomUUID(),
+        capacity: 1,
+        inventory: [],
+        active: [],
+        stats: stats({}, 1, 8),
+      },
+      AbortSignal.timeout(50),
+    )
+    expect(f.hub.presence().warm).toEqual({ idle: 3, limit: 12 })
+    expect(await f.counted('raditi_sandbox_warm_pool', { state: 'idle' })).toBe(3)
+    expect(await f.counted('raditi_sandbox_warm_pool', { state: 'limit' })).toBe(12)
+    // The first runner restarted as an older one: its poll carries no stats.
+    await f.poll([], undefined, undefined, randomUUID())
+    expect(f.hub.presence().warm).toEqual({ idle: 1, limit: 8 })
+  })
+
+  it('labels the stats only from the closed lists, never an id', async () => {
+    const f = fixture()
+    await f.poll([], undefined, stats({ ok: 1 }))
+    await f.poll([], undefined, stats({ ok: 2, other: 1 }))
+    const text = await f.registry.metrics()
+    expect(text).not.toContain(f.session)
+    expect(text).not.toContain('sandbox-1')
+    expect(text).toContain('raditi_sandbox_egress_total{result="other"} 1')
   })
 })
 

@@ -1320,7 +1320,7 @@ const turns = board(
 const sandbox = board(
   'raditi-tech-sandbox',
   'Песочница',
-  'Контейнеры ходов под gVisor: сколько их, память и CPU по видам, OOM, сеть; раннер и сторож как сервисы; место под Docker (план 112, §3.7). Раннер, старт, тёплый пул и снимки — по метрикам core (этап 2).',
+  'Контейнеры ходов под gVisor: сколько их, память и CPU по видам, OOM, сеть; раннер и сторож как сервисы; место под Docker (план 112, §3.7). Раннер, старт, подготовка по фазам, тёплый пул, снимки и выход в сеть — по метрикам core и отчётам раннера (этап 2).',
   [
     stat('Песочниц сейчас', {}, qi('sum(raditi:kind_containers{kind="sandbox"}) or vector(0)')),
     stat(
@@ -1470,6 +1470,22 @@ const sandbox = board(
         'histogram_quantile(0.95, sum by (le, op) (rate(raditi_snapshot_bytes_bucket[1h])))',
         '{{op}} p95',
       ),
+    ),
+    stat(
+      'Тёплых песочниц ждут',
+      {
+        desc: 'Контейнеры законченных ходов, которые ждут следующего хода той же задачи, из предела.',
+      },
+      qi('sum(raditi_sandbox_warm_pool{state="idle"}) or vector(0)'),
+    ),
+    stat('Предел тёплых', {}, qi('sum(raditi_sandbox_warm_pool{state="limit"}) or vector(0)')),
+    ts(
+      'Выход песочниц в сеть по исходу',
+      {
+        stack: true,
+        desc: 'Соединения прокси выхода клиента (client-egress) в час: ok — пропущено, forbidden_* — запрещено правилами; хостов в метриках нет.',
+      },
+      q('sum by (result) (increase(raditi_sandbox_egress_total[1h])) > 0', '{{result}}'),
     ),
     ts(
       'Ошибки снимков и exec',

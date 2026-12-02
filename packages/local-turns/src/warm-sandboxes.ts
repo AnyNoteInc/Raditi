@@ -58,6 +58,11 @@ export class WarmSandboxes {
     this.#now = options.now ?? Date.now
   }
 
+  /** The containers waiting now, and how many may wait at once (metrics). */
+  pool(): { idle: number; limit: number } {
+    return { idle: this.#waiting.size, limit: this.#options.maxWaiting ?? WARM_MAX_WAITING }
+  }
+
   /**
    * Whether this process holds the container: waiting here, or taken by a turn it runs. Such a
    * container is no orphan, whatever its labels say (TurnReconciler).

@@ -13,6 +13,7 @@ import {
   runnerLimits,
   runnerPollRequestSchema,
   runnerPollResponseSchema,
+  runnerPollStatsSchema,
   runnerReportSchema,
   snapshotPartFiles,
   TURN_PUBLICATION_GRACE_MS,
@@ -24,6 +25,8 @@ import {
   type RunnerCommand,
   type RunnerFailureCode,
   type RunnerPollRequest,
+  type RunnerPollStats,
+  type RunnerPrepareTimings,
   type RunnerRawOutput,
   type RunnerReport,
   type runnerAssignmentPhases,
@@ -90,6 +93,11 @@ export interface SandboxRunnerDependencies {
    * by this process as well, and no reconcile removes it.
    */
   warm?: { holds(containerId: string): boolean }
+  /**
+   * What only the runner sees of its VM, for core's metrics (docs/plan/112-tech-dashboards.md,
+   * 3.7): its warm pool and the egress counts of its gateways. Absent — the poll carries none.
+   */
+  stats?: () => RunnerPollStats
   logger?: RunnerLogger
 }
 
@@ -101,6 +109,23 @@ const SEEN_COMMANDS = 1024
 const GONE_ASSIGNMENTS = 64
 
 const inventoryEntry = runnerPollRequestSchema.shape.inventory.element
+
+/**
+ * The timings of a prepare as the report carries them: whole ms, each capped at
+ * runnerLimits.prepareStepMs, so a slow step never makes core refuse the report itself.
+ */
+export function reportedTimings(
+  timings: TurnExecution['prepareTimings'],
+): RunnerPrepareTimings | undefined {
+  if (!timings) return undefined
+  const reported: RunnerPrepareTimings = {}
+  for (const key of ['bundleMs', 'restoreMs', 'filesMs'] as const) {
+    const ms = timings[key]
+    if (ms === undefined || !Number.isFinite(ms)) continue
+    reported[key] = Math.min(runnerLimits.prepareStepMs, Math.max(0, Math.round(ms)))
+  }
+  return reported
+}
 
 /** Only a code or a status: messages may carry storage or Docker details, never a secret. */
 const logged = (error: unknown): Error =>
@@ -402,16 +427,31 @@ export class SandboxRunner {
       // The last inventory stands in while Docker does not answer.
       this.#warn('container inventory', logged(error))
     }
+    const stats = this.#stats()
     return {
       runnerSession: this.session,
       // Its turns live while core renews them (docs/plan/70-turn-without-time-limit.md, ВР4).
       features: ['extend'],
+      ...(stats ? { stats } : {}),
       capacity: Math.max(0, this.deps.maxTurns - this.#held.size),
       inventory: this.#inventory,
       active: [...this.#held.values()]
         .slice(0, runnerLimits.capacity)
         .map((held) => ({ assignmentId: held.id, epoch: held.fence.epoch, phase: held.phase })),
     }
+  }
+
+  /** The stats of the poll; ones the schema refuses are left out, never the poll itself. */
+  #stats(): RunnerPollStats | undefined {
+    if (!this.deps.stats) return undefined
+    try {
+      const parsed = runnerPollStatsSchema.safeParse(this.deps.stats())
+      if (parsed.success) return parsed.data
+    } catch {
+      // As refused below.
+    }
+    this.#warn('stats', new Error('invalid stats'))
+    return undefined
   }
 
   /**
@@ -573,7 +613,12 @@ export class SandboxRunner {
       )
       ended.resolve()
       held.phase = 'prepared'
-      await answer({ type: 'prepared', containerId: execution.containerId })
+      const timings = reportedTimings(execution.prepareTimings)
+      await answer({
+        type: 'prepared',
+        containerId: execution.containerId,
+        ...(timings ? { timings } : {}),
+      })
     } catch (error) {
       held.phase = 'failed'
       const code = runnerFailureCode(error, 'SANDBOX_COMMAND_FAILED', passes.prepare)

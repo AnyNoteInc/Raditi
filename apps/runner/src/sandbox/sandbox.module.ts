@@ -4,7 +4,7 @@ import { Logger, Module } from '@nestjs/common'
 import { agentEventParser } from '@repo/agent-drivers'
 import { runnerOpenTasksResponseSchema, type SandboxProvider } from '@repo/domain'
 import { LocalTurnExecutor, WarmSandboxes } from '@repo/local-turns'
-import { createDockerSandboxProvider } from '@repo/sandbox-providers'
+import { createDockerSandboxProvider, GatewayEgressTally } from '@repo/sandbox-providers'
 import { fetchPresignedTransfer, SandboxSnapshotTransport } from '@repo/snapshots'
 
 import type { RunnerConfig } from '../config/config.ts'
@@ -14,8 +14,11 @@ import { HttpRunnerTransport } from '../core-api/core-client.ts'
 import { VmTokenModule } from '../vm-token/vm-token.module.ts'
 import { RUNNER_ID } from '../vm-token/vm-token.tokens.ts'
 import { runnerSandboxConfig } from './runner-sandbox-config.ts'
+import { RunnerStats } from './runner-stats.ts'
 import {
+  EGRESS_TALLY,
   RUNNER_SESSION,
+  RUNNER_STATS,
   SANDBOX_PROVIDER,
   TURN_EXECUTOR,
   WARM_SANDBOXES,
@@ -60,11 +63,12 @@ export function runnerWarmSandboxes(
   imports: [VmTokenModule, CoreApiModule],
   providers: [
     { provide: RUNNER_SESSION, useFactory: () => randomUUID() },
+    { provide: EGRESS_TALLY, useFactory: () => new GatewayEgressTally() },
     {
       provide: SANDBOX_PROVIDER,
-      useFactory: (config: RunnerConfig, runnerId: string) =>
-        createDockerSandboxProvider(runnerSandboxConfig(config, runnerId)),
-      inject: [RUNNER_CONFIG, RUNNER_ID],
+      useFactory: (config: RunnerConfig, runnerId: string, egress: GatewayEgressTally) =>
+        createDockerSandboxProvider(runnerSandboxConfig(config, runnerId), { egress }),
+      inject: [RUNNER_CONFIG, RUNNER_ID, EGRESS_TALLY],
     },
     {
       provide: WARM_SANDBOXES,
@@ -75,6 +79,12 @@ export function runnerWarmSandboxes(
         session: string,
       ) => runnerWarmSandboxes(config, sandboxes, transport, session),
       inject: [RUNNER_CONFIG, SANDBOX_PROVIDER, HttpRunnerTransport, RUNNER_SESSION],
+    },
+    {
+      provide: RUNNER_STATS,
+      useFactory: (egress: GatewayEgressTally, warm: WarmSandboxes | null) =>
+        new RunnerStats({ egress, warm }),
+      inject: [EGRESS_TALLY, WARM_SANDBOXES],
     },
     {
       provide: TURN_EXECUTOR,
@@ -90,6 +100,6 @@ export function runnerWarmSandboxes(
       inject: [SANDBOX_PROVIDER, WARM_SANDBOXES],
     },
   ],
-  exports: [SANDBOX_PROVIDER, TURN_EXECUTOR, WARM_SANDBOXES, RUNNER_SESSION],
+  exports: [SANDBOX_PROVIDER, TURN_EXECUTOR, WARM_SANDBOXES, RUNNER_SESSION, RUNNER_STATS],
 })
 export class SandboxModule {}
