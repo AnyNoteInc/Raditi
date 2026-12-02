@@ -131,11 +131,27 @@ groups:
         for: 10m
         labels: { severity: warning }
         annotations: { summary: 'В очереди {{ $labels.key }} ждут больше 20 заданий' }
+      # Not the queues of polling: their poll of Telegram runs once (every 5 s for leads, 2 s for
+      # the chat), and a failed one is kept an hour — the free proxies make a few of them a norm
       - alert: QueueFailedGrowing
-        expr: delta(redis_key_size{key=~"bull:.+:failed"}[30m]) > 5
+        expr: >-
+          delta(redis_key_size{key=~"bull:.+:failed", key!~"bull:(leads|telegram-updates):failed"}[30m])
+          > 5
         labels: { severity: warning }
         annotations:
           { summary: 'В {{ $labels.key }} за полчаса прибавилось больше 5 упавших заданий' }
+      # The polling itself: a failed poll is kept an hour, so the failed count is the failures of
+      # the last hour — more than half of 720 (leads) or 1800 (the chat): the bot hardly hears
+      - alert: TelegramPollsFailing
+        expr: >-
+          max(raditi_queue_jobs{queue="leads", state="failed"}) > 360
+          or max(raditi_queue_jobs{queue="telegram-updates", state="failed"}) > 900
+        for: 15m
+        labels: { severity: warning }
+        annotations:
+          {
+            summary: 'Больше половины опросов Telegram за час падают: бот заявок или чата почти не слышит Telegram',
+          }
 
   - name: raditi-apps
     rules:
