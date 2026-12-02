@@ -666,7 +666,6 @@ export function PageNoticeBar({
           </Button>
         ) : undefined
       }
-      anchorOrigin={{ vertical: 'bottom', horizontal: 'center' }}
     />
   )
 }

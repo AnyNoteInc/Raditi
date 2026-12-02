@@ -750,9 +750,12 @@ export function Composer({
           flexDirection: 'column',
           gap: 0.5,
           p: 1.25,
-          // A soft fill and no frame (owner's brief of 26.10.2026).
+          // A soft fill and no frame (owner's brief of 26.10.2026), over the page's own colour: the
+          // field stays opaque over «Фон в чате», where nothing backs it and the feed scrolls under.
           borderRadius: radius(28),
-          bgcolor: 'var(--mui-palette-action-hover)',
+          bgcolor: 'var(--mui-palette-background-paper)',
+          backgroundImage:
+            'linear-gradient(var(--mui-palette-action-hover), var(--mui-palette-action-hover))',
           transition: `box-shadow ${motionMs(160)} var(--raditi-ease-out)`,
           '&[data-dragging="true"]': {
             boxShadow: 'inset 0 0 0 2px var(--mui-palette-brand-accent)',
