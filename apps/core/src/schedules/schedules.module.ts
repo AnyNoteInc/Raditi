@@ -1,9 +1,11 @@
 import { Logger, Module } from '@nestjs/common'
+import type { Registry } from '@prometheus-io/client'
 import type { PrismaClient } from '@repo/db'
 import { PRISMA } from '@repo/service-runtime'
 
 import type { CoreConfig } from '../config/config.ts'
 import { CORE_CONFIG } from '../config/config.tokens.ts'
+import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
 import { notificationDeliveryOf } from '../tasks/notification-delivery.ts'
 import { ScheduleNotify } from './schedule-notify.ts'
 import { ScheduleScheduler } from './schedule-scheduler.ts'
@@ -22,13 +24,13 @@ import { SCHEDULE_NOTIFY, SCHEDULE_START, SCHEDULE_TICK } from './schedules.toke
   providers: [
     {
       provide: SCHEDULE_NOTIFY,
-      useFactory: async (prisma: PrismaClient, config: CoreConfig) =>
+      useFactory: async (prisma: PrismaClient, config: CoreConfig, registry: Registry) =>
         new ScheduleNotify({
           db: prisma,
-          delivery: await notificationDeliveryOf(prisma, config),
+          delivery: await notificationDeliveryOf(prisma, config, registry),
           logger: new Logger('ScheduleNotify'),
         }),
-      inject: [PRISMA, CORE_CONFIG],
+      inject: [PRISMA, CORE_CONFIG, METRICS_REGISTRY],
     },
     {
       provide: SCHEDULE_TICK,

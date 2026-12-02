@@ -164,6 +164,10 @@ export const runnerLimits = Object.freeze({
   /** The values of the client's variables of one turn (plan 53, Р13): a site has up to 64. */
   envValues: 256,
   events: agentOutputLimits.turnEvents,
+  /** One step of a prepare a runner times (runnerPrepareTimingsSchema); a longer one is capped. */
+  prepareStepMs: 60 * 60 * 1000,
+  /** Warm containers one runner may report waiting, or as its limit (runnerPollStatsSchema). */
+  warmContainers: 1024,
 })
 
 // --- Runner identity ---------------------------------------------------------------------------
@@ -486,6 +490,61 @@ const runnerContainerSchema = z
 export const runnerFeatures = ['extend'] as const
 export type RunnerFeature = (typeof runnerFeatures)[number]
 
+/**
+ * What the egress proxy of a turn's gateway (infra/sandbox/gateway.mjs, client-egress.mjs) decided
+ * of a connection or a request of the sandbox: `ok`, how it ended otherwise, or what refused it.
+ * `other` — anything the proxy logs beyond this list. A contract test holds the gateway's own
+ * list (egressResults) to this one. Never a host, an address or a path.
+ */
+export const sandboxEgressResults = [
+  'ok',
+  'client_closed',
+  'client_error',
+  'client_lingered',
+  'connect_timeout',
+  'connect_error',
+  'upstream_error',
+  'idle',
+  'busy',
+  'method',
+  'resolve',
+  'forbidden_client',
+  'forbidden_host',
+  'forbidden_address',
+  'forbidden_sni',
+  'forbidden_request',
+  'other',
+] as const
+export type SandboxEgressResult = (typeof sandboxEgressResults)[number]
+
+const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
+
+/**
+ * What only the runner sees of its VM (docs/plan/112-tech-dashboards.md, 3.7), carried by its
+ * polls for core's metrics. `warm` — the warm containers waiting for the next turn of their task
+ * now, and how many may wait at once (0 and 0 without the pool). `egress` — the egress results of
+ * its sandboxes' gateways since this runner session began: cumulative, so a lost poll loses
+ * nothing; core counts only the growth past the last value it saw of the session.
+ */
+export const runnerPollStatsSchema = z
+  .object({
+    warm: z
+      .object({
+        idle: z.number().int().nonnegative().max(runnerLimits.warmContainers),
+        limit: z.number().int().nonnegative().max(runnerLimits.warmContainers),
+      })
+      .strict(),
+    egress: z.partialRecord(z.enum(sandboxEgressResults), count),
+  })
+  .strict()
+export type RunnerPollStats = z.infer<typeof runnerPollStatsSchema>
+
+/**
+ * The poll. Fields added since the first protocol (`features`, `stats`) are optional: a newer
+ * core takes an older runner's poll. The other way round the strict schema of an older core
+ * refuses a field it does not know — the server deploys core before the runner (the runner's
+ * compose service depends on core's), so a runner never meets an older core there.
+ */
 export const runnerPollRequestSchema = z
   .object({
     /** A fresh uuid per process start: a restarted runner is a new session. */
@@ -498,6 +557,7 @@ export const runnerPollRequestSchema = z
         z.object({ assignmentId: uuid, epoch, phase: z.enum(runnerAssignmentPhases) }).strict(),
       )
       .max(runnerLimits.capacity),
+    stats: runnerPollStatsSchema.optional(),
   })
   .strict()
 export type RunnerPollRequest = z.infer<typeof runnerPollRequestSchema>
@@ -610,6 +670,20 @@ export const runnerRawOutputSchema = z
   })
 export type RunnerRawOutput = z.infer<typeof runnerRawOutputSchema>
 
+const stepMs = z.number().int().nonnegative().max(runnerLimits.prepareStepMs)
+
+/**
+ * The steps of a prepare as the runner timed them (TurnPrepareTimings), in whole ms, each capped
+ * at runnerLimits.prepareStepMs by the runner: `bundleMs` — the import of the turn's repository
+ * bundle (absent without one); `restoreMs` — the download, decryption and unpacking of the
+ * previous snapshot (absent without one); `filesMs` — the files of the turn: the client's, the
+ * project's, the skills and the driver's.
+ */
+export const runnerPrepareTimingsSchema = z
+  .object({ bundleMs: stepMs.optional(), restoreMs: stepMs.optional(), filesMs: stepMs.optional() })
+  .strict()
+export type RunnerPrepareTimings = z.infer<typeof runnerPrepareTimingsSchema>
+
 const report = <K extends string, T extends z.ZodRawShape>(type: K, shape: T) =>
   z
     .object({
@@ -632,7 +706,16 @@ export const runnerReportSchema = z
      * answer may wait for a destroy of the same assignment: commands keep arriving meanwhile.
      */
     report('created', { commandId: uuid, containerId: sandboxRef }),
-    report('prepared', { commandId: uuid, containerId: sandboxRef }),
+    /**
+     * `timings` — how long the steps of the prepare took on the runner (metrics only; optional,
+     * so an older runner's report passes, and like the poll's `stats` a field an older core
+     * refuses: core deploys first).
+     */
+    report('prepared', {
+      commandId: uuid,
+      containerId: sandboxRef,
+      timings: runnerPrepareTimingsSchema.optional(),
+    }),
     /** Answers adopt; a missing container answers it with `destroyed`, another one with CONFLICT. */
     report('adopted', { commandId: uuid, containerId: sandboxRef }),
     /** Answers launch or resume. */

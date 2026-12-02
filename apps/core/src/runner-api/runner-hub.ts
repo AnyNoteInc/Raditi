@@ -15,12 +15,16 @@ import {
   runnerLimits,
   runnerTimings,
   runnerUnavailable,
+  sandboxEgressResults,
   TURN_PUBLICATION_GRACE_MS,
   type RunnerCandidatePart,
   type RunnerCommand,
   type RunnerOpenTasksRequest,
   type RunnerPollRequest,
+  type RunnerPollStats,
+  type RunnerPrepareTimings,
   type RunnerReport,
+  type SandboxEgressResult,
   type SandboxInfo,
   type SandboxLabels,
   type SiteLeaseFence,
@@ -37,6 +41,7 @@ import {
 import { throttledLogger, type ThrottledLog } from '@repo/observability'
 import { z } from 'zod'
 
+import type { ExecErrorReason, RunnerPresence, SandboxMetrics } from '../metrics/sandbox-metrics.ts'
 import { ExecStream } from './exec-stream.ts'
 import { RunnerApiError } from './runner-api-error.ts'
 
@@ -87,6 +92,14 @@ interface RunnerSession {
   features: ReadonlySet<RunnerFeature>
   /** The turns its latest poll said it can run at once: its free places and its active turns. */
   slots: number
+  /** The warm pool its latest poll reported; absent — that poll carried no stats. */
+  warm?: RunnerPollStats['warm']
+  /**
+   * The highest egress counts any poll of the session reported (they are cumulative since the
+   * session began): core counts only what grows past them. Absent until its first poll with stats
+   * here, which only sets them — what came before was counted by an earlier core, if by any.
+   */
+  egress?: Record<SandboxEgressResult, number>
 }
 
 interface OpenCommand {
@@ -113,6 +126,9 @@ interface OpenCommand {
   readonly onDispatched?: () => void
   readonly onVacated?: () => void
   created?: Promise<void>
+  /** performance.now() when a prepare was sent, and when its container was reported (metrics). */
+  readonly sentAt?: number
+  createdAt?: number
 }
 
 /** A capture with a base: its turn has a repository, and the runner uploads its candidate. */
@@ -270,6 +286,8 @@ export interface RunnerHubDependencies {
    */
   openTasks?(runnerId: string, taskIds: readonly string[]): Promise<readonly string[]>
   logger?: { warn(message: string): void }
+  /** The sandbox metrics (docs/plan/112-tech-dashboards.md, 3.7); absent — nothing is counted. */
+  metrics?: SandboxMetrics
 }
 
 /**
@@ -293,10 +311,28 @@ export class RunnerHub implements OnApplicationShutdown {
   #sweep: NodeJS.Timeout | undefined
   #closed = false
   readonly #warn: ThrottledLog
+  /** Date.now() of the latest poll of any runner session: the heartbeat the alerts watch. */
+  #lastSeenAt: number | null = null
 
   constructor(private readonly deps: RunnerHubDependencies) {
     const logger = deps.logger ?? new Logger('RunnerHub')
     this.#warn = throttledLogger((line) => logger.warn(line))
+    deps.metrics?.watchRunners(() => this.presence())
+  }
+
+  /** The runners now: a poll held right now counts as seen now. No runner is named. */
+  presence(): RunnerPresence {
+    let connected = 0
+    let holding = false
+    const warm = { idle: 0, limit: 0 }
+    for (const session of this.#sessions.values()) {
+      if (session.gone) continue
+      connected += 1
+      if (session.polling > 0) holding = true
+      warm.idle += session.warm?.idle ?? 0
+      warm.limit += session.warm?.limit ?? 0
+    }
+    return { connected, lastSeenAt: holding ? Date.now() : this.#lastSeenAt, warm }
   }
 
   // --- Executor side ----------------------------------------------------------------------------
@@ -450,10 +486,15 @@ export class RunnerHub implements OnApplicationShutdown {
     this.#assertOpen()
     if (options.epoch !== undefined && options.epoch !== live.fence.epoch)
       return Promise.reject(superseded())
-    if (live.gone) return Promise.reject(execLost('The runner removed the turn container'))
+    if (live.gone) {
+      this.deps.metrics?.execError('lost')
+      return Promise.reject(execLost('The runner removed the turn container'))
+    }
     const session = this.#connected(live)
-    if (!session)
+    if (!session) {
+      this.deps.metrics?.execError('disconnected')
       return Promise.reject(runnerUnavailable('The sandbox runner of the turn is not connected'))
+    }
     options.signal?.throwIfAborted()
     const replyMs = clampMs(options.replyMs)
     const command = runnerCommandSchema.parse({
@@ -466,7 +507,8 @@ export class RunnerHub implements OnApplicationShutdown {
     const deferred = Promise.withResolvers<ReportOf<T>>()
     const onAbort = () => this.#reject(open, options.signal?.reason)
     const timer = setTimeout(
-      () => this.#reject(open, runnerUnavailable('The sandbox runner did not answer in time')),
+      () =>
+        this.#fail(open, runnerUnavailable('The sandbox runner did not answer in time'), 'timeout'),
       replyMs,
     )
     const open: OpenCommand = {
@@ -493,6 +535,7 @@ export class RunnerHub implements OnApplicationShutdown {
       ...(options.onCreated ? { onCreated: options.onCreated } : {}),
       ...(options.onDispatched ? { onDispatched: options.onDispatched } : {}),
       ...(options.onVacated ? { onVacated: options.onVacated } : {}),
+      ...(command.type === 'prepare' ? { sentAt: performance.now() } : {}),
     }
     live.commands.set(command.commandId, open)
     options.signal?.addEventListener('abort', onAbort, { once: true })
@@ -620,11 +663,13 @@ export class RunnerHub implements OnApplicationShutdown {
   ): Promise<{ commands: RunnerCommand[] }> {
     this.#assertServing()
     const session = this.#session(runnerId, request.runnerSession)
+    this.#takeStats(session, request.stats)
     session.inventory = request.inventory
     session.inventoryAt = performance.now()
     session.features = new Set(request.features ?? [])
     session.slots = request.capacity + request.active.length
     session.lastSeen = performance.now()
+    this.#lastSeenAt = Date.now()
     session.polling += 1
     const generation = ++session.generation
     wakeSession(session)
@@ -658,6 +703,7 @@ export class RunnerHub implements OnApplicationShutdown {
     } finally {
       session.polling -= 1
       session.lastSeen = performance.now()
+      this.#lastSeenAt = Date.now()
     }
   }
 
@@ -688,7 +734,10 @@ export class RunnerHub implements OnApplicationShutdown {
         const open = this.#answering(live, report.commandId, ['prepare'])
         if (!open) return
         await this.#created(live, open, report.containerId)
-        if (report.type === 'prepared') this.#settle(live, open, report)
+        if (report.type === 'prepared') {
+          if (!open.settled) this.#observePrepared(open, report.timings)
+          this.#settle(live, open, report)
+        }
         return
       }
       case 'adopted': {
@@ -769,11 +818,11 @@ export class RunnerHub implements OnApplicationShutdown {
         live.gone = true
         this.#vacate(live)
         const removed = execLost('The runner removed the turn container')
-        live.exec?.fail(removed)
+        if (live.exec?.fail(removed)) this.deps.metrics?.execError('lost')
         for (const open of [...live.commands.values()]) {
           if (open.command.type === 'destroy' || open.command.type === 'adopt')
             this.#settle(live, open, report)
-          else this.#reject(open, removed)
+          else this.#fail(open, removed, 'lost')
         }
         if (report.commandId) live.answered.add(report.commandId)
         return
@@ -789,13 +838,21 @@ export class RunnerHub implements OnApplicationShutdown {
           // A runner that fails a prepare before it reported a container has dropped the turn;
           // with one reported it holds the turn until that container is removed.
           if (open.command.type === 'prepare' && live.containerId === undefined) this.#vacate(live)
-          this.#reject(open, error)
+          // The restore runs on the runner: its failure reaches core only as this code.
+          if (
+            open.command.type === 'prepare' &&
+            report.code === 'SNAPSHOT_LOAD_FAILED' &&
+            !open.settled
+          )
+            this.deps.metrics?.snapshotError('restore', 'other')
+          this.#fail(open, error, 'refused')
           live.commands.delete(report.commandId)
           live.answered.add(report.commandId)
-        } else if (live.exec) live.exec.fail(error, report.raw)
-        else
+        } else if (live.exec) {
+          if (live.exec.fail(error, report.raw)) this.deps.metrics?.execError('refused')
+        } else
           for (const open of live.commands.values())
-            if (open.command.type !== 'destroy') this.#reject(open, error)
+            if (open.command.type !== 'destroy') this.#fail(open, error, 'refused')
         return
       }
     }
@@ -1005,7 +1062,11 @@ export class RunnerHub implements OnApplicationShutdown {
       if (open?.deadline !== undefined) {
         const remainingMs = Math.floor(open.deadline - now)
         if (remainingMs <= 0) {
-          this.#reject(open, runnerUnavailable('The turn ran out of time before a runner took it'))
+          this.#fail(
+            open,
+            runnerUnavailable('The turn ran out of time before a runner took it'),
+            'timeout',
+          )
           continue
         }
         queued = runnerCommandSchema.parse(
@@ -1052,7 +1113,7 @@ export class RunnerHub implements OnApplicationShutdown {
         missing.polls += 1
         if (now - missing.since >= runnerTimings.prepareMissingMs) {
           live.slot = false
-          this.#reject(open, runnerUnavailable('The sandbox runner did not take the prepare'))
+          this.#fail(open, runnerUnavailable('The sandbox runner did not take the prepare'), 'lost')
         } else if (!open.settled && missing.polls >= PREPARE_MISSED_POLLS) {
           missing.polls = 0
           session.queue.unshift(command)
@@ -1122,10 +1183,14 @@ export class RunnerHub implements OnApplicationShutdown {
     wakeSession(session)
     for (const [id, runner] of this.#reserved)
       if (runner.id === session.runnerId && runner.session === session.id) this.#reserved.delete(id)
+    // A core that stops leaves its turns to the next one: no call to a runner failed.
+    const failed = !this.#closed
     for (const live of this.#live.values()) {
       if (live.runner.id !== session.runnerId || live.runner.session !== session.id) continue
-      for (const open of live.commands.values()) this.#reject(open, error)
-      live.exec?.fail(error)
+      for (const open of live.commands.values())
+        if (failed) this.#fail(open, error, 'disconnected')
+        else this.#reject(open, error)
+      if (live.exec?.fail(error) && failed) this.deps.metrics?.execError('disconnected')
     }
   }
 
@@ -1253,6 +1318,10 @@ export class RunnerHub implements OnApplicationShutdown {
     if (live.containerId !== undefined && live.containerId !== containerId)
       throw RunnerApiError.of('BAD_REQUEST')
     live.containerId = containerId
+    if (open.createdAt === undefined) {
+      open.createdAt = performance.now()
+      this.#observeCreated(live, open, containerId)
+    }
     open.created ??= (async () => {
       await open.onCreated?.(containerId)
       const recorded = await this.deps.assignments.recordContainer({
@@ -1268,7 +1337,7 @@ export class RunnerHub implements OnApplicationShutdown {
   #settle(live: LiveAssignment, open: OpenCommand, report: RunnerReport): void {
     if (!open.settled) {
       if (!open.answers.includes(report.type)) {
-        this.#reject(open, conflict('The runner answered the command unexpectedly'))
+        this.#fail(open, conflict('The runner answered the command unexpectedly'), 'other')
       } else {
         open.settled = true
         open.cleanup()
@@ -1279,12 +1348,93 @@ export class RunnerHub implements OnApplicationShutdown {
     live.answered.add(open.command.commandId)
   }
 
-  /** Core stops waiting; the command stays known, so late reports are acknowledged. */
-  #reject(open: OpenCommand, error: unknown): void {
-    if (open.settled) return
+  /**
+   * Core stops waiting; the command stays known, so late reports are acknowledged. True when
+   * this call ended the wait.
+   */
+  #reject(open: OpenCommand, error: unknown): boolean {
+    if (open.settled) return false
     open.settled = true
     open.cleanup()
     open.reject(error)
+    return true
+  }
+
+  /**
+   * #reject for a call to the runner that failed — never for a cancel, a takeover or a stopping
+   * core: counted by `reason`, and a prepare without a container counts as a failed start.
+   */
+  #fail(open: OpenCommand, error: unknown, reason: ExecErrorReason): void {
+    if (!this.#reject(open, error)) return
+    const metrics = this.deps.metrics
+    if (!metrics) return
+    metrics.execError(reason)
+    if (open.sentAt !== undefined && open.createdAt === undefined)
+      metrics.sandboxStart('error', (performance.now() - open.sentAt) / 1000)
+  }
+
+  /**
+   * The container of a prepare is reported: how long its start took, and whether it is a warm
+   * one an earlier turn of the session left (docs/plan/93) — one the runner's last poll already
+   * listed under an earlier turn of the same session. Only counts leave here, never an id.
+   */
+  #observeCreated(live: LiveAssignment, open: OpenCommand, containerId: string): void {
+    const metrics = this.deps.metrics
+    const { command } = open
+    if (!metrics || command.type !== 'prepare') return
+    if (open.sentAt !== undefined) {
+      const seconds = (performance.now() - open.sentAt) / 1000
+      metrics.sandboxStart('ok', seconds)
+      metrics.preparePhase('sandbox_start', seconds)
+    }
+    const { sessionId, turn } = command.sandbox.labels
+    const listed = this.#connected(live)?.inventory.find(
+      (container) => container.containerId === containerId,
+    )
+    const warm =
+      listed !== undefined && listed.labels.sessionId === sessionId && listed.labels.turn < turn
+    metrics.warm(warm ? 'hit' : 'miss')
+  }
+
+  /**
+   * The workspace of a prepare as core timed it, and the steps within it as the runner did (an
+   * older runner reports none). Called once per prepare: a replayed report is settled already.
+   */
+  #observePrepared(open: OpenCommand, timings: RunnerPrepareTimings | undefined): void {
+    const metrics = this.deps.metrics
+    if (!metrics) return
+    if (open.createdAt !== undefined)
+      metrics.preparePhase('workspace', (performance.now() - open.createdAt) / 1000)
+    if (timings?.bundleMs !== undefined)
+      metrics.preparePhase('bundle_import', timings.bundleMs / 1000)
+    if (timings?.restoreMs !== undefined)
+      metrics.preparePhase('snapshot_restore', timings.restoreMs / 1000)
+    if (timings?.filesMs !== undefined) metrics.preparePhase('files', timings.filesMs / 1000)
+  }
+
+  /**
+   * The stats of a poll (docs/plan/112-tech-dashboards.md, 3.7). The warm pool stands until the
+   * next poll. The egress counts are cumulative over the runner session: only their growth past
+   * the highest counts seen of it is counted, so a poll repeated, two polls out of order or a
+   * runner restarted under a new session never count anything twice. A session's first counts
+   * here are its base: a runner that outlived a restart of core reports what the previous core
+   * counted. A retired session's polls are refused before this, and a new session starts anew.
+   */
+  #takeStats(session: RunnerSession, stats: RunnerPollStats | undefined): void {
+    if (!stats) {
+      session.warm = undefined
+      return
+    }
+    session.warm = stats.warm
+    const last = session.egress
+    const seen = {} as Record<SandboxEgressResult, number>
+    for (const result of sandboxEgressResults) {
+      const count = stats.egress[result] ?? 0
+      const before = last?.[result]
+      if (before !== undefined && count > before) this.deps.metrics?.egress(result, count - before)
+      seen[result] = Math.max(before ?? 0, count)
+    }
+    session.egress = seen
   }
 
   #ensureSweep(): void {

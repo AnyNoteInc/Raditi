@@ -16,13 +16,29 @@ install -d -m 0700 "$state"
 lines=$(mktemp "$state/lines.XXXXXX")
 trap 'rm -f "$lines"' EXIT INT TERM
 
+# A run that read and kept every new line marks itself for Prometheus (docs/plan/112-tech-dashboards.md)
+metrics=${METRICS_TEXTFILE_DIR:-/var/lib/raditi/metrics}
+succeeded() {
+  [ -d "$metrics" ] || return 0
+  {
+    echo '# HELP raditi_ori_ports_last_success_timestamp_seconds When ori-ports.sh last ran to its end'
+    echo '# TYPE raditi_ori_ports_last_success_timestamp_seconds gauge'
+    echo "raditi_ori_ports_last_success_timestamp_seconds $(date +%s)"
+  } >"$metrics/ori-ports.prom.$$" &&
+    chmod 0644 "$metrics/ori-ports.prom.$$" && mv "$metrics/ori-ports.prom.$$" "$metrics/ori-ports.prom" ||
+    rm -f "$metrics/ori-ports.prom.$$"
+}
+
 # JSON, not cat: Docker splits a line over 16 KB into parts (CONTAINER_PARTIAL_*), core joins them.
 set -- --no-pager --quiet --output=json --show-cursor "CONTAINER_NAME=$container"
 if [ -s "$cursor" ]; then set -- "$@" "--after-cursor=$(cat "$cursor")"; fi
 journalctl "$@" >"$lines"
 
 next=$(sed -n 's/^-- cursor: //p' "$lines" | tail -n 1)
-[ -n "$next" ] || exit 0
+if [ -z "$next" ]; then
+  succeeded
+  exit 0
+fi
 
 if grep -qF -e 'downstream_X-Raditi-Fact' -e 'CONTAINER_PARTIAL' "$lines"; then
   # COMPOSE_FILE in the app's .env names its files relative to the working directory (deploy.sh).
@@ -33,3 +49,4 @@ fi
 
 printf '%s\n' "$next" >"$cursor.new"
 mv "$cursor.new" "$cursor"
+succeeded

@@ -1,4 +1,4 @@
-import { appRouter, createContext } from '@repo/trpc'
+import { appRouter, createContext, type ProcedureObserver } from '@repo/trpc'
 import type { TRPCError } from '@trpc/server'
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch'
 
@@ -10,6 +10,7 @@ import { mcpServerServices } from '@/server/mcp-servers'
 import { withOriFactHeader } from '@/server/ori-fact-header'
 import { gitServices } from '@/server/git-services'
 import { paymentShop } from '@/server/payment-shop'
+import { requestMetrics, withRouteMetrics } from '@/server/request-metrics'
 import { skillServices } from '@/server/skill-services'
 import { refusedCrossOriginPost } from '@/server/trpc-origin'
 import { MAX_BATCH_SIZE } from '@/trpc/batch'
@@ -39,6 +40,15 @@ function appUrl(): string | null {
 // The fetch adapter of tRPC reads a body whole and has no limit of its own. A POST of another
 // origin — a published page is the same site as the cabinet — is refused first (plan 69, Ст3).
 // An action with a fact of the ORI names it to the edge in its answer (88.16а-2).
+// Every call of a procedure is counted under its path in the router; a path the router does not
+// have — a client can send any — reaches no procedure and is counted once as `unknown`.
+const procedures = Object.keys(appRouter._def.procedures)
+const isProcedure = (path: string | undefined) =>
+  path !== undefined && Object.hasOwn(appRouter._def.procedures, path)
+let observer: ProcedureObserver | undefined
+const procedureObserver = (): ProcedureObserver =>
+  (observer ??= requestMetrics().trpcObserver(procedures))
+
 const serve = withOriFactHeader((req) => {
   const app = appUrl()
   // Without the settings the origin cannot be checked: a POST is not taken unchecked.
@@ -60,8 +70,10 @@ const serve = withOriFactHeader((req) => {
         git: gitServices(),
         skills: skillServices(),
         builtinMcp: builtinMcpServices(),
+        observer: procedureObserver(),
       }),
     onError: ({ path, error, type }) => {
+      if (!isProcedure(path)) requestMetrics().trpcUnknown(type, error.code)
       const failure = failureToLog(error)
       if (failure === undefined) return
       console.error(`[trpc] ${type} ${path ?? '<unknown>'} failed`, failure)
@@ -71,4 +83,6 @@ const serve = withOriFactHeader((req) => {
 
 const handler = withBodyLimit(MAX_TRPC_BODY_BYTES, serve)
 
-export { handler as GET, handler as POST }
+const metered = withRouteMetrics('/api/trpc/[trpc]', handler)
+
+export { metered as GET, metered as POST }

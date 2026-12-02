@@ -43,6 +43,7 @@ import { CHARGE_LATER_EVENT } from '../tasks/pass-settlement.ts'
 import { agentWords } from '../tasks/turn-outcome.ts'
 import { textRefusal } from '../turns/text-refusal.ts'
 import { readWorkspaceEnvValuesToRefuse } from '../workspace-env/workspace-env-values.ts'
+import type { QuickEditMetrics } from './quick-edit-metrics.ts'
 import { canvasParts, documentParts } from './quick-edit-parts.ts'
 import { issueQuickKey, QUICK_DRIVER, type QuickKey } from './quick-key-issuer.ts'
 import { callQuickModel, QuickCallError, type QuickCallAnswer } from './quick-llm-client.ts'
@@ -65,6 +66,8 @@ export interface QuickEditRunnerDependencies {
   /** The backends of the gateway; only those that declare the platform's own calls are used. */
   backends: readonly LlmBackend[]
   fetch?: typeof fetch
+  /** How the edits ended and how long they took (docs/plan/112-tech-dashboards.md, §3.6). */
+  metrics?: QuickEditMetrics
 }
 
 interface Ending {
@@ -121,6 +124,7 @@ export class QuickEditRunner {
       if (issued !== null) await this.#revoke(issued.keyId)
     }
     await this.#settle(claimed, ending)
+    this.#deps.metrics?.ended(ending.state, (Date.now() - started) / 1_000)
     logger.log(
       `quick_edit_done id=${claimed.id} state=${ending.state} reason=${ending.reason ?? '-'} ` +
         `calls=${ending.calls} ms=${Date.now() - started}`,
@@ -179,6 +183,7 @@ export class QuickEditRunner {
           },
           ended('failed', 'platform'),
         )
+        this.#deps.metrics?.lost()
         count++
       } catch (error) {
         logger.warn(

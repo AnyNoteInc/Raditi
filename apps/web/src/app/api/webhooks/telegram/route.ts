@@ -5,12 +5,13 @@ import { env } from '@/env'
 import { chatServices } from '@/server/chat-services'
 import { handleTelegramIntake } from '@/server/telegram-intake'
 import { telegramMedia } from '@/server/telegram-media'
+import { withRouteMetrics, withWebhookMetrics } from '@/server/request-metrics'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /** The updates of the bot of the chat, posted by core (docs/plan/80-telegram.md). */
-export function POST(request: Request): Promise<Response> {
+function post(request: Request): Promise<Response> {
   const telegram = env.telegram()
   return handleTelegramIntake(request, {
     secret: telegram?.webhookSecret ?? null,
@@ -25,3 +26,5 @@ export function POST(request: Request): Promise<Response> {
     topicGone: (place) => handleTelegramTopicGone({ db: prisma }, place),
   })
 }
+
+export const POST = withRouteMetrics('/api/webhooks/telegram', withWebhookMetrics('telegram', post))

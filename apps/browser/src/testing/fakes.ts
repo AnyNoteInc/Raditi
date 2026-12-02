@@ -565,6 +565,10 @@ export const countingMetrics = () => {
     sent: 0,
     dropped: { replaced: 0, stale: 0 },
     actions: [] as string[],
+    /** Each action's time in milliseconds, in the order of `actions`; null when none was given. */
+    actionMs: [] as (number | null)[],
+    starts: [] as { result: string; ms: number }[],
+    closed: [] as string[],
     times: [] as string[],
   }
   const metrics: BrowserWorkerMetrics = {
@@ -574,8 +578,15 @@ export const countingMetrics = () => {
     framesDropped: (reason, count) => {
       counts.dropped[reason] += count
     },
-    action: (tool, result) => {
+    action: (tool, result, ms) => {
       counts.actions.push(`${tool}:${result}`)
+      counts.actionMs.push(ms ?? null)
+    },
+    sessionStarted: (result, ms) => {
+      counts.starts.push({ result, ms })
+    },
+    sessionClosed: (reason) => {
+      counts.closed.push(reason)
     },
     streamTime: (kind, ms) => {
       counts.times.push(`${kind}:${ms}`)

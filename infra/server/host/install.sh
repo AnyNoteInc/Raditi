@@ -52,6 +52,9 @@ echo br_netfilter >/etc/modules-load.d/raditi.conf
 # Units and helpers
 install -d -m 0755 "$lib" /etc/raditi
 install -d -m 0700 /etc/raditi/openbao /etc/raditi/runner
+# The textfile directory node-exporter reads (docs/plan/112-tech-dashboards.md): scripts of root
+# write their last success there
+install -d -m 0755 /var/lib/raditi /var/lib/raditi/metrics
 install -m 0755 "$here/internal-ca.sh" "$here/openbao-unseal.sh" "$here/vault-setup.sh" \
   "$here/platform-secrets.mjs" "$here/telegram-proxy.mjs" "$here/ori-ports.sh" "$lib/"
 for unit in raditi-net chrony-wait raditi-host-firewall openbao-unseal raditi-secrets raditi-telegram-proxy raditi-ori-ports; do

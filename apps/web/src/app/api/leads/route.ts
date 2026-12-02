@@ -3,12 +3,13 @@ import { prisma } from '@repo/db'
 import { env } from '@/env'
 import { withBodyLimit } from '@/server/body-limit'
 import { handleLeadRequest, MAX_LEAD_BODY_BYTES } from '@/server/leads'
+import { withRouteMetrics } from '@/server/request-metrics'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /** A lead from the landing (docs/plan/65-landing-platforms-leads.md). */
-export const POST = withBodyLimit(MAX_LEAD_BODY_BYTES, (request) => {
+const post = withBodyLimit(MAX_LEAD_BODY_BYTES, (request) => {
   const auth = env.auth()
   return handleLeadRequest(request, {
     prisma,
@@ -17,3 +18,5 @@ export const POST = withBodyLimit(MAX_LEAD_BODY_BYTES, (request) => {
     captchaServerKey: auth.captcha?.serverKey ?? null,
   })
 })
+
+export const POST = withRouteMetrics('/api/leads', post)

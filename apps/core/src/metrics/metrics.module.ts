@@ -1,13 +1,24 @@
+import { getQueueToken } from '@nestjs/bullmq'
 import { Module } from '@nestjs/common'
+import type { Registry } from '@prometheus-io/client'
+import type { PrismaClient } from '@repo/db'
+import { queueNames, type QueueName } from '@repo/domain'
+import { PRISMA } from '@repo/service-runtime'
+import type { Queue } from 'bullmq'
 
 import type { CoreConfig } from '../config/config.ts'
-import { CORE_CONFIG } from '../config/config.tokens.ts'
+import { BACKGROUND_JOBS, CORE_CONFIG } from '../config/config.tokens.ts'
+import { OutboxBacklogMetrics } from '../outbox/outbox-metrics.ts'
 import { MetricsController, MetricsTokenGuard } from './metrics.controller.ts'
-import { METRICS_TOKEN } from './metrics.tokens.ts'
+import { METRICS_REGISTRY, METRICS_TOKEN } from './metrics.tokens.ts'
+import { OpsMetricsRuntime } from './ops-metrics.runtime.ts'
+import { QueueMetrics } from './queue-metrics.ts'
+import { TaskMetrics } from './task-metrics.ts'
 
 /**
  * GET /metrics on the core port, with the core's token, over the registry of the process
- * (MetricsRegistryModule, global).
+ * (MetricsRegistryModule, global), and the gauges of the state of the platform — tasks, queues,
+ * outbox — counted in the background (docs/plan/112-tech-dashboards.md, §3.6).
  */
 @Module({
   controllers: [MetricsController],
@@ -18,6 +29,41 @@ import { METRICS_TOKEN } from './metrics.tokens.ts'
       inject: [CORE_CONFIG],
     },
     MetricsTokenGuard,
+    {
+      provide: OpsMetricsRuntime,
+      useFactory: (
+        prisma: PrismaClient,
+        registry: Registry,
+        background: boolean,
+        ...queues: Queue[]
+      ) => {
+        const byName = new Map<QueueName, Queue>()
+        queueNames.forEach((name, index) => {
+          const queue = queues[index]
+          if (queue) byName.set(name, queue)
+        })
+        const tasks = new TaskMetrics(prisma)
+        const outbox = new OutboxBacklogMetrics(prisma)
+        const jobs = new QueueMetrics(byName)
+        tasks.register(registry)
+        outbox.register(registry)
+        jobs.register(registry)
+        return new OpsMetricsRuntime(
+          [
+            { name: 'tasks', refresh: () => tasks.refresh() },
+            { name: 'outbox', refresh: () => outbox.refresh() },
+            { name: 'queues', refresh: () => jobs.refresh() },
+          ],
+          background,
+        )
+      },
+      inject: [
+        PRISMA,
+        METRICS_REGISTRY,
+        BACKGROUND_JOBS,
+        ...queueNames.map((name) => getQueueToken(name)),
+      ],
+    },
   ],
 })
 export class MetricsModule {}

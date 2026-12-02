@@ -23,6 +23,7 @@ export const testRoleConfig = (withEgress = false): LlmRoleConfig => ({
   db: { databaseUrl: 'postgresql://unused' },
   vault: { addr: 'http://unused' },
   metricsToken: 'test',
+  controlToken: 'test-control',
 })
 
 /**

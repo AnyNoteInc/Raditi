@@ -27,6 +27,7 @@ import {
   runnerRawOutputSchema,
   runnerReportSchema,
   runnerUnavailable,
+  sandboxEgressResults,
 } from './protocol.ts'
 
 const digest = 'a'.repeat(64)
@@ -477,6 +478,28 @@ describe('runner reports', () => {
     events,
   })
 
+  it('takes a prepared report with or without the timings of its steps, each bounded', () => {
+    const prepared = { ...base, type: 'prepared', commandId: ids.command, containerId: 'c1' }
+    const parse = (timings: unknown) => runnerReportSchema.safeParse({ ...prepared, timings })
+    expect(runnerReportSchema.safeParse(prepared).success).toBe(true)
+    expect(parse({}).success).toBe(true)
+    expect(parse({ bundleMs: 120, restoreMs: 3400, filesMs: 15 }).success).toBe(true)
+    expect(parse({ filesMs: 0 }).success).toBe(true)
+    expect(parse({ filesMs: runnerLimits.prepareStepMs }).success).toBe(true)
+    for (const bad of [
+      { filesMs: runnerLimits.prepareStepMs + 1 },
+      { filesMs: -1 },
+      { filesMs: 1.5 },
+      { startMs: 1 },
+    ])
+      expect(parse(bad).success).toBe(false)
+    // Only a prepared report carries them.
+    expect(
+      runnerReportSchema.safeParse({ ...prepared, type: 'created', timings: { filesMs: 1 } })
+        .success,
+    ).toBe(false)
+  })
+
   it('accepts every report kind', () => {
     for (const value of [
       { ...base, type: 'created', commandId: ids.command, containerId: 'c1' },
@@ -648,6 +671,32 @@ describe('runner poll and answers', () => {
     // What the runner can do beyond the first protocol (plan 70, ВР4); absent — nothing.
     expect(runnerPollRequestSchema.safeParse({ ...poll, features: ['extend'] }).success).toBe(true)
     expect(runnerPollRequestSchema.safeParse({ ...poll, features: ['other'] }).success).toBe(false)
+  })
+
+  it('takes a poll without stats, as an older runner sends it, and bounds the stats of a newer one', () => {
+    const poll = { runnerSession: ids.session, capacity: 1, inventory: [], active: [] }
+    const stats = { warm: { idle: 2, limit: 8 }, egress: { ok: 10, forbidden_host: 2 } }
+    const parsed = (value: unknown) =>
+      runnerPollRequestSchema.safeParse({ ...poll, ...(value as object) })
+    expect(parsed({}).success).toBe(true)
+    expect(parsed({ stats }).success).toBe(true)
+    // Every result of the closed list, and none at all.
+    const every = Object.fromEntries(sandboxEgressResults.map((result) => [result, 1]))
+    expect(parsed({ stats: { ...stats, egress: every } }).success).toBe(true)
+    expect(parsed({ stats: { ...stats, egress: {} } }).success).toBe(true)
+    for (const bad of [
+      { ...stats, egress: { 'example.com:443': 1 } },
+      { ...stats, egress: { ok: -1 } },
+      { ...stats, egress: { ok: 1.5 } },
+      { ...stats, warm: { idle: 1 } },
+      { ...stats, warm: { idle: -1, limit: 1 } },
+      { ...stats, warm: { idle: 1, limit: runnerLimits.warmContainers + 1 } },
+      { ...stats, warm: { ...stats.warm, host: 'x' } },
+      { ...stats, runner: 'sandbox-1' },
+      { warm: stats.warm },
+    ])
+      expect(parsed({ stats: bad }).success).toBe(false)
+    expect(sandboxEgressResults).toContain('other')
   })
 
   it('bounds an extension like any lease of a container', () => {

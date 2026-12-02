@@ -351,8 +351,9 @@ export class WorkerSession {
 
   /** The containers, the context on the start page and `ready` in the database. */
   async start(): Promise<void> {
-    const { runtime, browsers, store } = this.#context
+    const { runtime, browsers, store, metrics } = this.#context
     const spec = this.#spec
+    const startedAt = this.#context.now()
     try {
       const containers = runtime.start({
         sessionId: spec.id,
@@ -404,9 +405,14 @@ export class WorkerSession {
       if (shown !== null) this.#apply(browserPageShown(this.#control, shown))
       this.#publish()
       this.#syncFrames()
+      metrics.sessionStarted('ok', this.#context.now() - startedAt)
     } catch (error) {
       this.#context.warn('browser_session_start_failed', error)
-      if (this.live) await this.#end('failed', 'crashed', errorName(error))
+      // A start a close cancelled meanwhile is no failure of the worker's.
+      if (this.live) {
+        metrics.sessionStarted('error', this.#context.now() - startedAt)
+        await this.#end('failed', 'crashed', errorName(error))
+      }
       throw browserTaskError('BROWSER_SESSION_UNAVAILABLE')
     }
   }
@@ -425,6 +431,7 @@ export class WorkerSession {
   ): Promise<BrowserSessionStatus> {
     if (this.#closing) return this.#closing
     this.#status = status
+    this.#context.metrics.sessionClosed(reason)
     clearTimeout(this.#readyTimer)
     const viewers = [...this.#viewers.values()]
     this.#viewers.clear()
@@ -1033,10 +1040,11 @@ export class WorkerSession {
       const run = async () => {
         // In the order of the actions: the pass of this one is the pass the pages now serve.
         this.#readOnly = readOnly
-        const outcome: { result: 'ok' | BrowserTaskCode } = { result: 'ok' }
+        const outcome: { result: 'ok' | BrowserTaskCode; answeredAt?: number } = { result: 'ok' }
         const settle = (error: unknown) => {
           // The first outcome stands: a timeout already answered is not answered again.
           if (outcome.result !== 'ok') return
+          outcome.answeredAt ??= this.#context.now()
           outcome.result = browserCodeOf(error)
           // A failure of the worker's own (storage, the database) reaches the agent as a failed
           // action like a page's; the operator's log names it, never its message.
@@ -1059,7 +1067,9 @@ export class WorkerSession {
           )
           const refusals = this.#readOnlyRefusals
           try {
-            resolve(await this.#perform(browser, action, readOnly))
+            const result = await this.#perform(browser, action, readOnly)
+            outcome.answeredAt ??= this.#context.now()
+            resolve(result)
           } catch (error) {
             // The page went nowhere because what it sent was a write of a pass without the
             // client: the agent is told that, not that the site is closed to it.
@@ -1076,7 +1086,9 @@ export class WorkerSession {
             this.#touch()
           }
         } finally {
-          this.#context.metrics.action(action.tool, outcome.result)
+          // The time the agent waited: a page still busy after a timeout is not counted.
+          const answeredAt = outcome.answeredAt ?? this.#context.now()
+          this.#context.metrics.action(action.tool, outcome.result, answeredAt - queuedAt)
           if (outcome.result === 'BROWSER_SESSION_UNAVAILABLE' && this.live && !this.connected())
             void this.#end('lost', 'crashed')
         }

@@ -4,6 +4,7 @@
 import { createPrismaClient, dbConfigFromEnv } from '@repo/db'
 import { isDomainError, turnCredentialGrantSchema } from '@repo/domain'
 import { llmBackends } from '@repo/llm-backends'
+import { DEV_LLM_CONTROL_TOKEN } from '@repo/observability'
 import { createVaultSecretStore, vaultConfigFromEnv } from '@repo/vault'
 import { z } from 'zod'
 
@@ -170,7 +171,12 @@ async function main() {
     imageModelsOf: backendImageModels(llmBackends),
     ...(config.llmControlUrl === undefined
       ? {}
-      : { probeAccounts: createPoolProbeClient(config.llmControlUrl, env.METRICS_TOKEN) }),
+      : {
+          probeAccounts: createPoolProbeClient(
+            config.llmControlUrl,
+            env.LLM_CONTROL_TOKEN ?? DEV_LLM_CONTROL_TOKEN,
+          ),
+        }),
   })
   sweeper = new CredentialSweeper({ prisma: db, secrets, credentials })
   await db.$connect()

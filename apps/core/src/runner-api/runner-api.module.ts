@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common'
+import type { Registry } from '@prometheus-io/client'
 import type { PrismaClient } from '@repo/db'
 import type { SiteLeaseStore, TurnAssignmentStore } from '@repo/domain'
 import { PRISMA } from '@repo/service-runtime'
@@ -8,6 +9,8 @@ import { CORE_CONFIG } from '../config/config.tokens.ts'
 import { runnerCredentialAddress } from '../config/runner-tokens.ts'
 import { LeasesModule } from '../leases/leases.module.ts'
 import { SITE_LEASES, TURN_ASSIGNMENTS } from '../leases/leases.tokens.ts'
+import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
+import { sandboxMetrics } from '../metrics/sandbox-metrics.ts'
 import { openRunnerTasks } from '../turns/warm-turn-sandboxes.ts'
 import { RemoteTurnExecutor } from './remote-turn-executor.ts'
 import { RunnerApiServer } from './runner-api.server.ts'
@@ -28,16 +31,24 @@ import { RunnerHub } from './runner-hub.ts'
         assignments: TurnAssignmentStore,
         leases: SiteLeaseStore,
         prisma: PrismaClient | null,
+        registry: Registry | null,
       ) =>
         new RunnerHub({
           assignments,
           leases,
+          // The runners, starts, warm hits and failed calls (docs/plan/112-tech-dashboards.md).
+          ...(registry ? { metrics: sandboxMetrics(registry) } : {}),
           // The warm containers of the runners (docs/plan/93); without the database none waits.
           ...(prisma
             ? { openTasks: (runnerId, taskIds) => openRunnerTasks(prisma, runnerId, taskIds) }
             : {}),
         }),
-      inject: [TURN_ASSIGNMENTS, SITE_LEASES, { token: PRISMA, optional: true }],
+      inject: [
+        TURN_ASSIGNMENTS,
+        SITE_LEASES,
+        { token: PRISMA, optional: true },
+        { token: METRICS_REGISTRY, optional: true },
+      ],
     },
     {
       provide: RunnerApiServer,

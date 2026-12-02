@@ -1,0 +1,55 @@
+# Probe modules of blackbox (prometheus.yml, job blackbox; docs/plan/112-tech-dashboards.md, §3.12).
+# IPv4: the server has no IPv6 route. Redirects are not followed: an answer is an answer.
+modules:
+  # The platform: 2xx only
+  http_2xx:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      follow_redirects: false
+      valid_status_codes: [200, 204]
+
+  # A service outside, or a page that does not exist: any answer up to 4xx proves the path, DNS
+  # and TLS; 5xx and no answer do not
+  http_any:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      ip_protocol_fallback: false
+      follow_redirects: false
+      valid_status_codes: [200, 201, 204, 301, 302, 303, 307, 308, 400, 401, 403, 404, 405]
+
+  # llm answers 503 «degraded» when it cannot admit calls: that is a failed probe
+  llm_health:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      valid_status_codes: [200]
+
+  # OpenBao: 200 only when unsealed and active (429 standby and 503 sealed fail), TLS of the
+  # internal CA
+  vault:
+    prober: http
+    timeout: 10s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      valid_status_codes: [200]
+      tls_config:
+        ca_file: /etc/blackbox/internal-ca.pem
+        server_name: vault.raditi.internal
+
+  # Telegram through the host's telegram-proxy, the path core and Alertmanager take
+  telegram:
+    prober: http
+    timeout: 20s
+    http:
+      preferred_ip_protocol: ip4
+      follow_redirects: false
+      valid_status_codes: [200, 301, 302, 404]
+      proxy_url: http://10.10.0.10:3129

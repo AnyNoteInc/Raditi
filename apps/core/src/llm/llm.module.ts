@@ -78,7 +78,7 @@ export function loggedProbe(
         config.llmControlUrl === undefined
           ? null
           : loggedProbe(
-              createPoolProbeClient(config.llmControlUrl, config.metricsToken),
+              createPoolProbeClient(config.llmControlUrl, config.llmControlToken),
               new Logger('CoreCredentials'),
             ),
       inject: [CORE_CONFIG],

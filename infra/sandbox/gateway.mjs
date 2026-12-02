@@ -2,7 +2,7 @@
 import { createServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
 import { isIP } from 'node:net'
-import { writeFileSync } from 'node:fs'
+import { renameSync, writeFileSync } from 'node:fs'
 import { Transform } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 
@@ -305,17 +305,102 @@ export function gatewayEgressConfig(env) {
 }
 
 /**
+ * Every `result` the egress proxy (client-egress.mjs) logs, and `other` for anything beyond them:
+ * the closed list of sandboxEgressResults of @repo/domain, which a contract test holds this one to.
+ */
+export const egressResults = Object.freeze([
+  'ok',
+  'client_closed',
+  'client_error',
+  'client_lingered',
+  'connect_timeout',
+  'connect_error',
+  'upstream_error',
+  'idle',
+  'busy',
+  'method',
+  'resolve',
+  'forbidden_client',
+  'forbidden_host',
+  'forbidden_address',
+  'forbidden_sni',
+  'forbidden_request',
+  'other',
+])
+/**
+ * The egress counts of the turn (docs/plan/112-tech-dashboards.md, 3.7): in this container's own
+ * tmpfs, which the sandbox cannot reach. The runner reads the file through Docker — no port of
+ * its own — every minute and once more before it removes the gateway.
+ */
+export const egressCountsPath = '/run/raditi-gateway/egress.json'
+
+function writeEgressCounts(text) {
+  const temporary = `${egressCountsPath}.tmp`
+  writeFileSync(temporary, text, { mode: 0o600 })
+  // Atomic: a read never sees half a file.
+  renameSync(temporary, egressCountsPath)
+}
+
+/**
+ * The results of the egress proxy since the gateway started, by result alone: never a host, an
+ * address or anything the client sent. `count` takes an entry of the proxy's log; the file is
+ * written at most every `delayMs`, so a busy sandbox writes it no more often.
+ */
+export function egressTally({ write = writeEgressCounts, delayMs = 1_000 } = {}) {
+  const counts = Object.fromEntries(egressResults.map((result) => [result, 0]))
+  let timer = null
+  const flush = () => {
+    clearTimeout(timer)
+    timer = null
+    try {
+      write(JSON.stringify(counts))
+    } catch {
+      // A count not written is only a metric lost; the proxy goes on.
+    }
+  }
+  return {
+    count(entry) {
+      const result = entry?.result
+      const key =
+        typeof result === 'string' && result !== 'other' && egressResults.includes(result)
+          ? result
+          : 'other'
+      counts[key] += 1
+      if (timer === null) {
+        timer = setTimeout(flush, delayMs)
+        timer.unref?.()
+      }
+    },
+    counts: () => ({ ...counts }),
+    flush,
+  }
+}
+
+/**
  * Starts the egress listener of the turn apart from the gateway's own: a failure of it after it
  * listens — an accept that fails for want of descriptors, say — is logged and closes it alone,
- * so the routes of the model and of MCP stay up.
+ * so the routes of the model and of MCP stay up. `options` go to the proxy (its `log`).
  */
-export async function listenGatewayEgress(config, log = (line) => console.error(line)) {
-  const server = await listenClientEgress(config)
+export async function listenGatewayEgress(
+  config,
+  log = (line) => console.error(line),
+  options = {},
+) {
+  const server = await listenClientEgress(config, options)
   server.on('error', () => {
     log('Client egress listener failed')
     server.close()
   })
   return server
+}
+
+/** The proxy's log as before, each entry counted by its result. */
+function countedLog() {
+  const tally = egressTally()
+  return (entry) => {
+    tally.count(entry)
+    console.log(JSON.stringify(entry))
+  }
 }
 
 if (process.argv[1]?.endsWith('/gateway.mjs')) {
@@ -334,7 +419,7 @@ if (process.argv[1]?.endsWith('/gateway.mjs')) {
         server.once('error', reject)
         server.listen(8080, process.env.LISTEN_HOST, resolve)
       }),
-      ...(egress ? [listenGatewayEgress(egress)] : []),
+      ...(egress ? [listenGatewayEgress(egress, undefined, { log: countedLog() })] : []),
     ]
     Promise.all(listening).then(
       () => writeFileSync('/run/raditi-gateway/ready', 'ready\n', { mode: 0o600 }),

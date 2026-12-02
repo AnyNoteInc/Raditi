@@ -5,6 +5,8 @@ import {
   createMetricsRegistry,
   DEV_METRICS_TOKEN,
   metricsTokenProblem,
+  llmControlTokenProblem,
+  DEV_LLM_CONTROL_TOKEN,
   MIN_METRICS_TOKEN_LENGTH,
 } from './metrics.ts'
 
@@ -58,5 +60,26 @@ describe('metricsTokenProblem', () => {
       'must be at least 32 characters in production',
     )
     expect(metricsTokenProblem(prodToken, 'production')).toBeUndefined()
+  })
+})
+
+describe('llmControlTokenProblem', () => {
+  const token = 'k'.repeat(64)
+
+  it('accepts anything outside production', () => {
+    expect(llmControlTokenProblem(undefined, 'development', undefined)).toBeUndefined()
+    expect(
+      llmControlTokenProblem(DEV_LLM_CONTROL_TOKEN, 'test', DEV_LLM_CONTROL_TOKEN),
+    ).toBeUndefined()
+  })
+
+  it('wants a long unique token in production, other than METRICS_TOKEN', () => {
+    expect(llmControlTokenProblem(undefined, 'production', 'm'.repeat(64))).toMatch(/unique token/)
+    expect(llmControlTokenProblem(DEV_LLM_CONTROL_TOKEN, 'production', undefined)).toMatch(/unique/)
+    expect(llmControlTokenProblem('short', 'production', undefined)).toMatch(/at least 32/)
+    expect(llmControlTokenProblem(token, 'production', token)).toBe(
+      'must differ from METRICS_TOKEN',
+    )
+    expect(llmControlTokenProblem(token, 'production', 'm'.repeat(64))).toBeUndefined()
   })
 })

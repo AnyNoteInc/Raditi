@@ -7,7 +7,13 @@ import { RUNNER_CONFIG, RUNNER_OPTIONS } from '../config/config.tokens.ts'
 import { CoreApiModule } from '../core-api/core-api.module.ts'
 import { HttpRunnerTransport } from '../core-api/core-client.ts'
 import { SandboxModule } from '../sandbox/sandbox.module.ts'
-import { RUNNER_SESSION, TURN_EXECUTOR, WARM_SANDBOXES } from '../sandbox/sandbox.tokens.ts'
+import type { RunnerStats } from '../sandbox/runner-stats.ts'
+import {
+  RUNNER_SESSION,
+  RUNNER_STATS,
+  TURN_EXECUTOR,
+  WARM_SANDBOXES,
+} from '../sandbox/sandbox.tokens.ts'
 import { SandboxRunner } from './sandbox-runner.ts'
 
 /** The poll loop: core's commands, carried out by the local executor over the VM's Docker. */
@@ -23,12 +29,14 @@ import { SandboxRunner } from './sandbox-runner.ts'
         executor: TurnExecutor,
         session: string,
         warm: WarmSandboxes | null,
+        stats: RunnerStats,
       ) =>
         new SandboxRunner({
           transport,
           executor,
           session,
           ...(warm ? { warm } : {}),
+          stats: () => stats.snapshot(),
           maxTurns: config.maxTurns,
           ...(config.s3Origin === null ? {} : { s3Origin: config.s3Origin }),
           ...(options.onRetired ? { onRetired: options.onRetired } : {}),
@@ -40,6 +48,7 @@ import { SandboxRunner } from './sandbox-runner.ts'
         TURN_EXECUTOR,
         RUNNER_SESSION,
         WARM_SANDBOXES,
+        RUNNER_STATS,
       ],
     },
   ],

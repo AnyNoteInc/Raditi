@@ -168,6 +168,8 @@ try {
     DATABASE_URL: stack.databaseUrl,
     VAULT_ADDR: stack.vaultAddress,
     METRICS_TOKEN: metricsToken,
+    // The channel core → llm has its own token: METRICS_TOKEN opens no probe.
+    LLM_CONTROL_TOKEN: randomBytes(24).toString('hex'),
     LLM_GATEWAY_PORT: String(stack.llmPort),
     LLM_GATEWAY_LISTEN_HOST: '0.0.0.0',
     LLM_GATEWAY_CLIENTS: '127.0.0.1/32,172.16.0.0/12,192.168.0.0/16',

@@ -1,8 +1,10 @@
 import { Logger } from '@nestjs/common'
-import { Histogram, type Registry } from '@prometheus-io/client'
+import { Counter, Histogram, type Registry } from '@prometheus-io/client'
 import type { PrismaClient } from '@repo/db'
 import { agentOutputLimits, toolCallCodeSchema } from '@repo/domain'
 import { z } from 'zod'
+
+import { toolLabelOf } from './tool-metric-names.ts'
 
 // What a turn did, summed up when it ends (docs/plan/101-harness-reliability.md, С6, ОН17): the
 // model's steps and its largest context from token_usage, and how the tools went from the
@@ -144,9 +146,12 @@ export function auditCallsOf(rows: readonly unknown[]): AuditToolCall[] {
   return calls
 }
 
-/** The histograms of turn audits: `outcome` is the only label. */
+/**
+ * The histograms of turn audits — `outcome` is their only label — and the tool calls of the turn
+ * by tool (a closed list, `other` for the rest) and result.
+ */
 export interface TurnAuditMetrics {
-  observe(audit: TurnAudit): void
+  observe(audit: TurnAudit, calls?: readonly AuditToolCall[]): void
 }
 
 export function turnAuditMetrics(registry: Registry): TurnAuditMetrics {
@@ -172,8 +177,15 @@ export function turnAuditMetrics(registry: Registry): TurnAuditMetrics {
     'The share of research calls of a finished turn that failed or brought nothing',
     [0, 0.1, 0.25, 0.5, 0.75, 1],
   )
+  const tools = new Counter({
+    name: 'raditi_tool_calls_total',
+    help: 'Tool calls of the agent in finished turns, by tool (known names, else other) and result',
+    labelNames: ['tool', 'ok'],
+    registers: [registry],
+  })
   return {
-    observe(audit) {
+    observe(audit, calls = []) {
+      for (const call of calls) tools.inc({ tool: toolLabelOf(call.tool), ok: String(call.ok) })
       const labels = { outcome: audit.outcome }
       steps.observe(labels, audit.steps)
       context.observe(labels, audit.maxContext)
@@ -263,6 +275,7 @@ export class TurnAudits {
         AND o.ev->>'type' = 'tool_call'
       ORDER BY e.id, o.ord
       LIMIT ${TOOL_CALLS_MAX}`
+    const calls = auditCallsOf(rows.map((row) => row.call))
     const audit = turnAuditOf({
       turn: target.turn,
       outcome: target.outcome,
@@ -273,7 +286,7 @@ export class TurnAudits {
         reasoningTokens: usage?.reasoning_tokens ?? 0,
         costRub: usage?.cost_rub ?? null,
       },
-      calls: auditCallsOf(rows.map((row) => row.call)),
+      calls,
     })
     const inserted = await this.#db.$queryRaw<Array<{ id: bigint }>>`
       INSERT INTO task_events (task_id, turn_id, type, payload, client_visible)
@@ -283,7 +296,7 @@ export class TurnAudits {
         WHERE turn_id = ${target.turnId}::uuid AND type = 'turn.audit')
       RETURNING id`
     if (inserted.length === 0) return false
-    this.#metrics?.observe(audit)
+    this.#metrics?.observe(audit, calls)
     return true
   }
 }

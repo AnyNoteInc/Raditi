@@ -65,6 +65,7 @@ import { createLlmGateway } from './server.ts'
             },
           },
           metricsToken: config.metricsToken,
+          controlToken: config.controlToken,
           usageMetrics: usage,
           ready: () => readiness.ready(),
           health: () => readiness.health(),

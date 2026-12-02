@@ -57,6 +57,7 @@ function setup({ env = 'APP_REVISION=4b1d2c3\n', log = RECORD } = {}) {
     dumps: join(root, 'backups'),
     log: join(root, 'releases.log'),
     calls: join(root, 'calls'),
+    metrics: join(root, 'metrics'),
   }
   if (log !== null) writeFileSync(paths.log, log)
   const run = (fake = '') =>
@@ -68,6 +69,8 @@ function setup({ env = 'APP_REVISION=4b1d2c3\n', log = RECORD } = {}) {
         RELEASES_LOG: paths.log,
         FAKE: fake,
         FAKE_CALLS: paths.calls,
+        // Never the host's: a test that wants the textfile of Prometheus creates the directory
+        METRICS_TEXTFILE_DIR: paths.metrics,
       },
     })
   const calls = () => (existsSync(paths.calls) ? readFileSync(paths.calls, 'utf8') : '')
@@ -153,3 +156,23 @@ for (const [what, options, message] of [
     assert.equal(vm.calls(), '')
     assert.equal(existsSync(vm.dumps), false)
   })
+
+test('a usable dump tells Prometheus when and how big, where the host has its textfile directory', () => {
+  const vm = setup()
+  assert.equal(vm.run().status, 0)
+  assert.equal(existsSync(vm.metrics), false)
+  mkdirSync(vm.metrics)
+  const result = vm.run()
+  assert.equal(result.status, 0, result.stderr)
+  const text = readFileSync(join(vm.metrics, 'db-dump.prom'), 'utf8')
+  assert.match(text, /^raditi_db_dump_last_size_bytes 18$/m)
+  const at = Number(/^raditi_db_dump_last_success_timestamp_seconds (\d+)$/m.exec(text)?.[1])
+  assert.ok(Math.abs(at - Date.now() / 1000) < 60)
+  // node-exporter (nobody) reads it although the script runs with umask 077
+  assert.equal(statSync(join(vm.metrics, 'db-dump.prom')).mode & 0o777, 0o644)
+  assert.deepEqual(readdirSync(vm.metrics), ['db-dump.prom'])
+  // A dump that is not usable leaves the last success as it was
+  rmSync(join(vm.metrics, 'db-dump.prom'))
+  assert.notEqual(vm.run('empty').status, 0)
+  assert.deepEqual(readdirSync(vm.metrics), [])
+})

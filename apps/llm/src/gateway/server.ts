@@ -6,7 +6,9 @@ import { setTimeout as delay } from 'node:timers/promises'
 
 import {
   callSignalSchema,
+  chatModels,
   isDomainError,
+  llmBackendIds,
   llmClientOf,
   llmJsonLimits,
   parseLlmJson,
@@ -19,7 +21,7 @@ import {
   type SubscriptionCredential,
 } from '@repo/domain'
 import { createSseDecoder, emptyMeterResult, type SseEvent } from '@repo/llm-backends'
-import { Counter, Gauge, Registry } from '@prometheus-io/client'
+import { Counter, Gauge, Histogram, Registry } from '@prometheus-io/client'
 import { bearerTokenMatches, createMetricsRegistry } from '@repo/observability'
 import { z } from 'zod'
 import {
@@ -125,6 +127,8 @@ export interface LlmGatewayOptions {
   ready?: () => boolean
   health?: () => Promise<boolean>
   metricsToken?: string
+  /** The Bearer of the control channel core calls; without it the channel stays closed. */
+  controlToken?: string
   lifecycle?: GatewayLifecycle
   /** The metrics of the windows of the pool and of workspaces (plan 71), on this registry. */
   usageMetrics?: { register(registry: Registry): void }
@@ -200,6 +204,26 @@ function signalLine(signal: CallSignal | undefined): { signal?: string; code?: s
   const code = 'code' in value ? value.code : 'reason' in value ? value.reason : undefined
   return { signal: value.kind, ...(code === undefined ? {} : { code }) }
 }
+
+/**
+ * The labels of the gateway's metrics come from closed lists only (docs/plan/112, §3.9): a
+ * backend or model the platform does not declare, or a status outside the known set, is folded
+ * into `other` or its class, so no value a provider or a key carries can grow the series.
+ */
+const metricStatuses = new Set([
+  200, 400, 401, 403, 404, 408, 409, 413, 422, 429, 500, 502, 503, 504,
+])
+export function metricStatus(status: number): string {
+  if (metricStatuses.has(status)) return String(status)
+  return Number.isInteger(status) && status >= 100 && status <= 599
+    ? `${Math.floor(status / 100)}xx`
+    : 'other'
+}
+const metricBackends = new Set<string>(llmBackendIds)
+const metricBackend = (id: string): string => (metricBackends.has(id) ? id : 'other')
+/** The kind of a call's signal as a label: `none` without one, `invalid` when it broke the port. */
+const metricSignal = (signal: CallSignal | undefined): string =>
+  signal === undefined ? 'none' : (signalLine(signal).signal ?? signal.kind)
 
 function uniqueHeaders(raw: readonly string[], names: readonly string[]): boolean {
   const allowed = new Set(names)
@@ -352,6 +376,12 @@ export class LlmGateway {
   #closing = false
   #journalBlocked = 0
   #active = 0
+  /** The models of the platform (its chat models and those its backends take images on). */
+  readonly #models: ReadonlySet<string>
+  readonly #ttft: Histogram<'backend' | 'model'>
+  readonly #duration: Histogram<'backend' | 'model' | 'outcome'>
+  readonly #upstreamResponses: Counter<'backend' | 'status' | 'signal'>
+  readonly #tokens: Counter<'backend' | 'model' | 'kind'>
   #counters = {
     requests: 0,
     refusals: 0,
@@ -384,6 +414,36 @@ export class LlmGateway {
         this.set(active())
       },
     })
+    this.#ttft = new Histogram({
+      name: 'raditi_llm_ttft_seconds',
+      help: 'Time from a request to the first bytes of the provider stream sent to the client',
+      labelNames: ['backend', 'model'],
+      buckets: [0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 13, 20, 30, 45, 60, 90, 120],
+      registers: [this.#registry],
+    })
+    this.#duration = new Histogram({
+      name: 'raditi_llm_request_seconds',
+      help: 'Full duration of a gateway call of a known key, by outcome',
+      labelNames: ['backend', 'model', 'outcome'],
+      buckets: [0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 180, 300, 450, 600, 900],
+      registers: [this.#registry],
+    })
+    this.#upstreamResponses = new Counter({
+      name: 'raditi_llm_upstream_total',
+      help: 'Provider responses by HTTP status and call signal kind',
+      labelNames: ['backend', 'status', 'signal'],
+      registers: [this.#registry],
+    })
+    this.#tokens = new Counter({
+      name: 'raditi_llm_tokens_total',
+      help: 'Tokens the provider reported for gateway calls',
+      labelNames: ['backend', 'model', 'kind'],
+      registers: [this.#registry],
+    })
+    this.#models = new Set<string>([
+      ...chatModels,
+      ...options.backends.flatMap((backend) => backend.imageModels ?? []),
+    ])
     options.usageMetrics?.register(this.#registry)
     for (const client of options.config.clients)
       this.#clients.addSubnet(client.address, client.prefix, client.family)
@@ -440,6 +500,10 @@ export class LlmGateway {
       this.#shutdown.abort()
       this.#registry.clear()
     }
+  }
+
+  #metricModel(model: string): string {
+    return this.#models.has(model) ? model : 'other'
   }
 
   async #recordRefusal(keyId: string, reason: GatewayRefusal): Promise<void> {
@@ -551,6 +615,9 @@ export class LlmGateway {
     // The provider's stream reached its end: what closes the connection afterwards changes nothing.
     let ended = false
     let clientAborted = false
+    // The client went away, whatever the provider was doing then (the outcome of the metrics).
+    let clientLeft = false
+    let firstByteSeen = false
     let admitted = false
     let requestBytes = 0
     let field: string | undefined
@@ -582,6 +649,7 @@ export class LlmGateway {
           Date.now() - upstreamAt < limits.stallMs
         )
           clientAborted = true
+        if (!controller.signal.aborted) clientLeft = true
         controller.abort()
       }
     }
@@ -629,8 +697,8 @@ export class LlmGateway {
       }
       if (control) {
         if (
-          !this.options.metricsToken ||
-          !bearerTokenMatches(headers.get('authorization'), this.options.metricsToken)
+          !this.options.controlToken ||
+          !bearerTokenMatches(headers.get('authorization'), this.options.controlToken)
         )
           throw new Rejected(401, 'raditi_key')
         if (
@@ -953,6 +1021,11 @@ export class LlmGateway {
           upstream.headers,
           await errorJson(upstream, controller.signal),
         )
+        this.#upstreamResponses.inc({
+          backend: metricBackend(selected.backend.id),
+          status: metricStatus(upstream.status),
+          signal: metricSignal(refused),
+        })
         const pause = providerBusyPause(
           upstream.status,
           refused,
@@ -1059,7 +1132,18 @@ export class LlmGateway {
         if (responseBytes > limits.responseBytes) throw new Error('Upstream response limit')
         decoder.push(chunk)
         for (const event of pending.splice(0)) {
-          if (!response.write(event)) {
+          const drained = response.write(event)
+          if (!firstByteSeen) {
+            firstByteSeen = true
+            this.#ttft.observe(
+              {
+                backend: metricBackend(selected.backend.id),
+                model: this.#metricModel(key.model),
+              },
+              (Date.now() - started) / 1000,
+            )
+          }
+          if (!drained) {
             const stall = setTimeout(() => controller.abort(), limits.stallMs)
             try {
               await abortable(once(response, 'drain'), controller.signal)
@@ -1115,6 +1199,8 @@ export class LlmGateway {
           limits.platformRetryMs,
         )
     } finally {
+      // The call's own time: the journal and the pool that follow are not the provider's.
+      const elapsedSeconds = (Date.now() - started) / 1000
       const aborted = controller.signal.aborted && !ended
       controller.abort()
       clearTimeout(timer)
@@ -1174,6 +1260,37 @@ export class LlmGateway {
           }
           if (estimated) this.#counters.estimated += 1
           else this.#counters.completed += 1
+          const backend = metricBackend(selected.backend.id)
+          const model = this.#metricModel(call.model)
+          // A refused answer was counted as it came, in the loop of tries.
+          if (upstream && upstream.status < 400)
+            this.#upstreamResponses.inc({
+              backend,
+              status: metricStatus(upstream.status),
+              signal: metricSignal(finish.signal),
+            })
+          // What the provider itself reported: an estimate shows in `raditi_llm_estimated_total`.
+          if (providerMayCharge && meterResult.usage)
+            for (const [kind, count] of [
+              ['input', meterResult.usage.input],
+              ['output', meterResult.usage.output],
+              ['cache_read', meterResult.usage.cacheRead],
+            ] as const)
+              if (count > 0) this.#tokens.inc({ backend, model, kind }, count)
+          this.#duration.observe(
+            {
+              backend,
+              model,
+              outcome: aborted
+                ? clientLeft
+                  ? 'client_aborted'
+                  : 'timeout'
+                : platformFailure || finish.state === 'failed'
+                  ? 'provider_error'
+                  : 'ok',
+            },
+            elapsedSeconds,
+          )
           await this.#persist(call, finish)
           if (this.options.lifecycle) {
             try {
@@ -1206,6 +1323,14 @@ export class LlmGateway {
             }),
           )
         } else if (selected && key) {
+          this.#duration.observe(
+            {
+              backend: metricBackend(selected.backend.id),
+              model: this.#metricModel(key.model),
+              outcome: 'refused',
+            },
+            elapsedSeconds,
+          )
           this.#logger.log(
             JSON.stringify({
               event: 'llm_refusal',

@@ -3,6 +3,7 @@ import { toNextJsHandler } from 'better-auth/next-js'
 
 import { MAX_AUTH_BODY_BYTES, withBodyLimit } from '@/server/body-limit'
 import { withOriFactHeader } from '@/server/ori-fact-header'
+import { withRouteMetrics } from '@/server/request-metrics'
 
 export const runtime = 'nodejs'
 
@@ -12,4 +13,6 @@ export const runtime = 'nodejs'
 // A sign-up or a sign-in is a fact of the ORI: its answer names it to the edge (88.16а-2).
 const handler = withBodyLimit(MAX_AUTH_BODY_BYTES, withOriFactHeader(toNextJsHandler(auth).POST))
 
-export { handler as GET, handler as POST, handler as PATCH, handler as PUT, handler as DELETE }
+const metered = withRouteMetrics('/api/auth/[...all]', handler)
+
+export { metered as GET, metered as POST, metered as PATCH, metered as PUT, metered as DELETE }

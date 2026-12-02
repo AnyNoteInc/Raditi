@@ -44,6 +44,7 @@ import { ProjectTrash } from '../projects/project-trash.ts'
 import { PagePublications } from './page-publications.ts'
 import { LivePasses } from './live-passes.ts'
 import { PassRunner } from './pass-runner.ts'
+import { PASS_METRICS, passMetrics, type PassMetrics } from './pass-metrics.ts'
 import { PassSettlement } from './pass-settlement.ts'
 import { QueueDrain } from './queue-drain.ts'
 import { ArtifactNotify } from './artifact-notify.ts'
@@ -131,6 +132,12 @@ export const taskProviders: Provider[] = [
     inject: [PRISMA, BrowserSessions, METRICS_REGISTRY],
   },
   {
+    // The histograms of the passes (docs/plan/112-tech-dashboards.md, §3.6): no id in a label.
+    provide: PASS_METRICS,
+    useFactory: (registry: Registry): PassMetrics => passMetrics(registry),
+    inject: [METRICS_REGISTRY],
+  },
+  {
     provide: PassRunner,
     useFactory: (
       prisma: PrismaClient,
@@ -149,6 +156,7 @@ export const taskProviders: Provider[] = [
       workspace: GitWorkspaceService | null,
       poolProbe: PoolProbeClient | null,
       claimsAudit: ClaimsAudit,
+      metrics: PassMetrics,
     ) => {
       // What the pool told a pass (plan 71, §4.4): the limits of the agent out.
       const limitsOut = new Counter({
@@ -158,6 +166,7 @@ export const taskProviders: Provider[] = [
       })
       return new PassRunner({
         pool: { limitsOut: () => limitsOut.inc() },
+        metrics,
         db: prisma,
         supervisor,
         browser,
@@ -241,14 +250,15 @@ export const taskProviders: Provider[] = [
       { token: GIT_WORKSPACE, optional: true },
       { token: POOL_PROBE, optional: true },
       CLAIMS_AUDIT,
+      PASS_METRICS,
     ],
   },
   {
     // The channels of a notice: Web Push, letters, the bot (docs/plan/82-scheduled-tasks.md, Зп41).
     provide: NotificationDelivery,
-    useFactory: (prisma: PrismaClient, config: CoreConfig) =>
-      notificationDeliveryOf(prisma, config),
-    inject: [PRISMA, CORE_CONFIG],
+    useFactory: (prisma: PrismaClient, config: CoreConfig, registry: Registry) =>
+      notificationDeliveryOf(prisma, config, registry),
+    inject: [PRISMA, CORE_CONFIG, METRICS_REGISTRY],
   },
   {
     // A chat that waits for its client who is not looking (docs/plan/75-chat-input-output.md, ВВ6),

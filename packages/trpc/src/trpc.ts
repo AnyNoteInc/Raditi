@@ -6,6 +6,7 @@ import { initTRPC, TRPCError } from '@trpc/server'
 import superjson from 'superjson'
 
 import { CONSENT_REQUIRED, formatError, toTRPCError } from './errors.ts'
+import { isAsyncIterable, observedStream, type ProcedureObserver } from './observe.ts'
 import type { AccountSkillServices } from './services/account-skills.ts'
 import type { BuiltinMcpServices } from './services/builtin-mcp.ts'
 import type { ChatContext } from './services/chat/context.ts'
@@ -78,6 +79,11 @@ export interface Context {
    * server component): every procedure reads for itself.
    */
   memo?: Map<string, Promise<unknown>>
+  /**
+   * Who is told of every call and of the streams of subscriptions (web: its Prometheus metrics).
+   * Absent or null — a context made by hand or in a server component: nothing is told.
+   */
+  observer?: ProcedureObserver | null
 }
 
 export interface CreateContextOptions {
@@ -99,6 +105,8 @@ export interface CreateContextOptions {
   skills?: AccountSkillServices | null
   /** Defaults to null: no key of a built-in server is connected. */
   builtinMcp?: BuiltinMcpServices | null
+  /** Defaults to null: the calls are not observed. */
+  observer?: ProcedureObserver | null
 }
 
 export async function createContext({
@@ -111,6 +119,7 @@ export async function createContext({
   git = null,
   skills = null,
   builtinMcp = null,
+  observer = null,
 }: CreateContextOptions): Promise<Context> {
   const current = await getSessionFromHeaders(headers, auth)
   return {
@@ -125,6 +134,7 @@ export async function createContext({
     skills,
     builtinMcp,
     memo: new Map(),
+    observer,
   }
 }
 
@@ -188,9 +198,31 @@ const domainErrors = t.middleware(async ({ next }) => {
   return result
 })
 
+/**
+ * The outermost middleware: the observer of the context is told how each call ended — after a
+ * DomainError became its tRPC code — and how long it took; the stream of a subscription is
+ * wrapped so that the observer knows it is open while it is read.
+ */
+const observed = t.middleware(async ({ ctx, path, type, next }) => {
+  const observer = ctx.observer
+  if (!observer) return next()
+  const started = performance.now()
+  const result = await next()
+  observer.called({
+    path,
+    type,
+    code: result.ok ? 'OK' : result.error.code,
+    seconds: (performance.now() - started) / 1000,
+  })
+  if (result.ok && type === 'subscription' && isAsyncIterable(result.data)) {
+    return { ...result, data: observedStream(result.data, () => observer.streamOpened(path)) }
+  }
+  return result
+})
+
 export const router = t.router
 export const createCallerFactory = t.createCallerFactory
-export const publicProcedure = t.procedure.use(domainErrors)
+export const publicProcedure = t.procedure.use(observed).use(domainErrors)
 
 /**
  * A signed-in user. Used directly by consent.* and user.me — the consent page needs them before

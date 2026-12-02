@@ -4,6 +4,7 @@ import type { WarmSandboxes } from '@repo/local-turns'
 
 import type { HttpRunnerTransport } from './core-api/core-client.ts'
 import type { RunnerReconciler } from './reconciler/runner-reconciler.ts'
+import type { RunnerStats } from './sandbox/runner-stats.ts'
 import type { SandboxRunner } from './sandbox-runner/sandbox-runner.ts'
 
 /**
@@ -20,9 +21,12 @@ export class RunnerLifecycle implements OnApplicationBootstrap, OnApplicationShu
     private readonly transport: Pick<HttpRunnerTransport, 'close'>,
     /** The warm containers (docs/plan/93): the waiting ones go with the process. */
     private readonly warm: Pick<WarmSandboxes, 'close'> | null = null,
+    /** The reads of the gateways' egress counts for the polls' stats. */
+    private readonly stats: Pick<RunnerStats, 'start' | 'stop'> | null = null,
   ) {}
 
   onApplicationBootstrap(): void {
+    this.stats?.start()
     this.runner.start()
     this.reconciler.start()
   }
@@ -30,6 +34,7 @@ export class RunnerLifecycle implements OnApplicationBootstrap, OnApplicationShu
   async onApplicationShutdown(): Promise<void> {
     await this.reconciler.stop()
     await this.runner.stop()
+    this.stats?.stop()
     // Only the waiting containers: a container a turn took stays with it for recovery.
     await this.warm?.close()
     this.transport.close()

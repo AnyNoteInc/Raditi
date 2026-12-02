@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
+import { performance } from 'node:perf_hooks'
 
 import {
   badRequest,
@@ -40,6 +42,8 @@ import {
   type SnapshotSealBase,
   type TurnArchives,
 } from '@repo/snapshots'
+
+import type { SandboxMetrics, SnapshotErrorReason, SnapshotOp } from '../metrics/sandbox-metrics.ts'
 
 export interface LoadedSnapshot {
   manifest: SnapshotManifest
@@ -109,12 +113,34 @@ const ambiguous = (error: unknown): DomainError =>
  * the next object and never commits a manifest.
  */
 export class SnapshotService {
-  constructor(
-    private readonly storage: ObjectStorage,
-    private readonly secrets: SecretStore,
-  ) {}
+  private readonly storage: ObjectStorage
+  private readonly secrets: SecretStore
+  /** The first cause of a failure within one measured call: S3, or the keys and ciphers. */
+  readonly #fault = new AsyncLocalStorage<{ reason?: SnapshotErrorReason }>()
 
-  async save(
+  constructor(
+    storage: ObjectStorage,
+    secrets: SecretStore,
+    private readonly metrics?: Pick<SandboxMetrics, 'snapshot' | 'snapshotError'>,
+  ) {
+    this.storage = this.#blaming(storage, 's3')
+    this.secrets = this.#blaming(secrets, 'crypto')
+  }
+
+  save(
+    metadata: SnapshotMetadata,
+    parts: SnapshotParts<SealedElsewhere>,
+    signal?: AbortSignal,
+  ): Promise<SnapshotManifest> {
+    return this.#measure(
+      'save',
+      () => this.#save(metadata, parts, signal),
+      (manifest) => sizeOf(manifest.parts),
+      signal,
+    )
+  }
+
+  async #save(
     metadata: SnapshotMetadata,
     parts: SnapshotParts<SealedElsewhere>,
     signal?: AbortSignal,
@@ -195,7 +221,8 @@ export class SnapshotService {
       for (const name of snapshotPartNamesOf(base)) {
         const plaintext = archives[name]
         if (!plaintext) continue
-        const { body, sealed } = sealSnapshotPart(base, name, plaintext, dataKey)
+        const key = dataKey
+        const { body, sealed } = this.#crypto(() => sealSnapshotPart(base, name, plaintext, key))
         bodies[name] = body
         sealedParts[name] = snapshotPart(prefix, name, keyId, issued.ciphertext, sealed)
       }
@@ -281,8 +308,10 @@ export class SnapshotService {
         throw badRequest('Sealed part differs from its reservation')
       const part = snapshotPart(sealed.prefix, name, sealed.keyId, sealed.wrappedKey, stored)
       const body = await this.read(part.key, sizeBytes)
-      await openSnapshotParts(sealed.base, [{ part, body }], sealed.base.home, () =>
-        this.dataKey(sealed),
+      await this.#crypto(() =>
+        openSnapshotParts(sealed.base, [{ part, body }], sealed.base.home, () =>
+          this.dataKey(sealed),
+        ),
       )
       return { ...sealed, parts: { ...sealed.parts, [name]: part }, pending }
     } catch (error) {
@@ -326,21 +355,29 @@ export class SnapshotService {
     }
   }
 
-  async load(input: SnapshotReference): Promise<LoadedSnapshot> {
+  load(input: SnapshotReference): Promise<LoadedSnapshot> {
+    return this.#measure(
+      'restore',
+      () => this.#load(input),
+      ({ manifest }) => sizeOf(manifest.parts),
+    )
+  }
+
+  async #load(input: SnapshotReference): Promise<LoadedSnapshot> {
     const expected = parseReference(input)
     const prefix = turnSnapshotPrefix(expected.sessionId, expected.turn)
     try {
       const manifest = await this.readManifest(expected)
       // Every part is read and hash-checked before the single data key is unwrapped.
-      const stored = []
+      const stored: { part: SnapshotPart; body: Uint8Array }[] = []
       for (const part of manifest.parts) {
         // Keys are checked by the schema, derived again here to keep the trust boundary explicit.
         const body = await this.read(`${prefix}${snapshotPartFiles[part.name]}`, part.sizeBytes)
         stored.push({ part, body })
       }
       // The schema holds the parts to snapshotPartNamesOf(manifest): all three, or home alone.
-      const archives: TurnArchives = await openSnapshotParts(manifest, stored, expected.home, () =>
-        this.unwrap(manifest),
+      const archives: TurnArchives = await this.#crypto(() =>
+        openSnapshotParts(manifest, stored, expected.home, () => this.unwrap(manifest)),
       )
       return { manifest, archives }
     } catch (error) {
@@ -353,7 +390,15 @@ export class SnapshotService {
    * its data key on demand. No part is
    * read here; the executor checks each before any write.
    */
-  async restoreSource(input: SnapshotReference, ttlMs: number): Promise<TurnRestoreSource> {
+  restoreSource(input: SnapshotReference, ttlMs: number): Promise<TurnRestoreSource> {
+    return this.#measure(
+      'restore',
+      () => this.#restoreSource(input, ttlMs),
+      ({ manifest }) => sizeOf(manifest.parts.filter((part) => part.name === 'home')),
+    )
+  }
+
+  async #restoreSource(input: SnapshotReference, ttlMs: number): Promise<TurnRestoreSource> {
     const expected = parseReference(input)
     const prefix = turnSnapshotPrefix(expected.sessionId, expected.turn)
     try {
@@ -401,13 +446,100 @@ export class SnapshotService {
     if (source === null) throw notFound('Snapshot or snapshot part is missing')
     const chunks: Uint8Array[] = []
     let total = 0
-    for await (const chunk of source) {
-      total += chunk.byteLength
-      if (total > maxBytes) throw badRequest('Snapshot object exceeds its size limit')
-      chunks.push(chunk)
+    let over = false
+    try {
+      for await (const chunk of source) {
+        total += chunk.byteLength
+        over = total > maxBytes
+        if (over) break
+        chunks.push(chunk)
+      }
+    } catch (error) {
+      // The body broke off on its way from storage.
+      this.#blame('s3')
+      throw error
     }
+    if (over) throw badRequest('Snapshot object exceeds its size limit')
     return Buffer.concat(chunks, total)
   }
+
+  /**
+   * Times one save or restore and counts its failure by the first cause seen within it: S3, the
+   * keys and ciphers, a caller that stopped waiting (timeout), or anything else. Nothing of the
+   * snapshot's identity reaches a label.
+   */
+  async #measure<T>(
+    op: SnapshotOp,
+    run: () => Promise<T>,
+    bytes: (result: T) => number,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    if (!this.metrics) return run()
+    const fault: { reason?: SnapshotErrorReason } = {}
+    const started = performance.now()
+    const seconds = () => (performance.now() - started) / 1000
+    try {
+      const result = await this.#fault.run(fault, run)
+      this.metrics.snapshot(op, 'ok', seconds(), bytes(result))
+      return result
+    } catch (error) {
+      this.metrics.snapshot(op, 'error', seconds())
+      this.metrics.snapshotError(op, fault.reason ?? (signal?.aborted ? 'timeout' : 'other'))
+      throw error
+    }
+  }
+
+  /** Marks the measured call under way: its first failure came from `reason`. */
+  #blame(reason: SnapshotErrorReason): void {
+    const fault = this.#fault.getStore()
+    if (fault && fault.reason === undefined) fault.reason = reason
+  }
+
+  /** A cipher or hash step: its failure is blamed on crypto. */
+  #crypto<T>(step: () => T): T {
+    let result: T
+    try {
+      result = step()
+    } catch (error) {
+      this.#blame('crypto')
+      throw error
+    }
+    if (result instanceof Promise)
+      return result.catch((error: unknown) => {
+        this.#blame('crypto')
+        throw error
+      }) as T
+    return result
+  }
+
+  /** The port as it is, except that a failed call is blamed on `reason`. */
+  #blaming<P extends object>(port: P, reason: SnapshotErrorReason): P {
+    return new Proxy(port, {
+      get: (target, key) => {
+        const value: unknown = Reflect.get(target, key, target)
+        if (typeof value !== 'function') return value
+        return (...args: unknown[]) => {
+          try {
+            const result: unknown = value.apply(target, args)
+            return result instanceof Promise
+              ? result.catch((error: unknown) => {
+                  this.#blame(reason)
+                  throw error
+                })
+              : result
+          } catch (error) {
+            this.#blame(reason)
+            throw error
+          }
+        }
+      },
+    })
+  }
+}
+
+/** Bytes of the stored, encrypted parts. */
+function sizeOf(parts: readonly Pick<SnapshotPart, 'sizeBytes'>[]): number {
+  return parts.reduce((total, part) => total + part.sizeBytes, 0)
 }
 
 function snapshotPart(

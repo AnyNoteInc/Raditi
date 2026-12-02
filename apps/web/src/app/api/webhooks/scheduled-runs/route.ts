@@ -4,12 +4,13 @@ import { startScheduledRun } from '@repo/trpc'
 import { env } from '@/env'
 import { chatServices } from '@/server/chat-services'
 import { handleScheduleIntake } from '@/server/schedule-intake'
+import { withRouteMetrics, withWebhookMetrics } from '@/server/request-metrics'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 /** The runs of scheduled tasks, posted by core (docs/plan/82-scheduled-tasks.md, §4.3). */
-export function POST(request: Request): Promise<Response> {
+function post(request: Request): Promise<Response> {
   return handleScheduleIntake(request, {
     secret: env.web().scheduleIntakeSecret,
     start: async ({ runId }) => {
@@ -19,3 +20,8 @@ export function POST(request: Request): Promise<Response> {
     },
   })
 }
+
+export const POST = withRouteMetrics(
+  '/api/webhooks/scheduled-runs',
+  withWebhookMetrics('schedule', post),
+)

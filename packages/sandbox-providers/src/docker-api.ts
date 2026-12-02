@@ -255,3 +255,47 @@ export async function helperCommand(
     options.signal?.removeEventListener('abort', abort)
   }
 }
+
+/**
+ * The stdout of a short trusted command in a service container (not a sandbox): non-TTY, no
+ * stdin, at most `maxBytes`. Any failure — a non-zero exit included — is commandError().
+ */
+export async function execOutput(
+  container: Docker.Container,
+  options: { cmd: string[]; user: string; maxBytes: number; timeoutMs: number },
+): Promise<Buffer> {
+  let socket: Duplex | undefined
+  // The detached operation outlives a timeout of `bounded`: its own deadline ends the polling of
+  // inspect, so a command that never exits (a FIFO in place of a file) leaves no loop behind.
+  const deadline = Date.now() + options.timeoutMs
+  const operation = async () => {
+    const exec = await container.exec({
+      Cmd: options.cmd,
+      User: options.user,
+      Privileged: false,
+      Tty: false,
+      AttachStdin: false,
+      AttachStdout: true,
+      AttachStderr: true,
+    })
+    socket = (await exec.start({ hijack: true, stdin: false, Tty: false })) as Duplex
+    const frames = new DockerFrames(options.maxBytes)
+    for await (const chunk of socket) frames.push(Buffer.from(chunk as Uint8Array))
+    const output = frames.finish()
+    let info = await exec.inspect()
+    while (info.Running) {
+      if (Date.now() >= deadline) throw commandError()
+      await delay(20)
+      info = await exec.inspect()
+    }
+    if (info.ExitCode !== 0) throw commandError()
+    return output
+  }
+  try {
+    return await bounded(operation(), options.timeoutMs)
+  } catch {
+    throw commandError()
+  } finally {
+    socket?.destroy()
+  }
+}

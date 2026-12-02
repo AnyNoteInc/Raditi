@@ -38,6 +38,7 @@ import {
 } from './docker-api.ts'
 import { DockerSandbox } from './docker-sandbox.ts'
 import type { DockerGatewayManager, GatewayAttachment } from './gateway-types.ts'
+import type { GatewayEgressTally } from './gateway/egress-tally.ts'
 import { createDockerGatewayManager } from './gateway/manager.ts'
 
 const PREFIX = 'io.raditi.sandbox.'
@@ -205,7 +206,12 @@ function identity(info: Docker.ContainerInspectInfo): {
 export function createDockerSandboxProvider(
   config: SandboxConfig,
   /** Injection is trusted infrastructure, used by tests. */
-  options: { client?: Docker; gateway?: DockerGatewayManager } = {},
+  options: {
+    client?: Docker
+    gateway?: DockerGatewayManager
+    /** The egress counts of the gateways (GatewayEgressTally): only a runner reads them. */
+    egress?: GatewayEgressTally
+  } = {},
 ): SandboxProvider {
   if (config.runnerId !== undefined && !runnerIdSchema.safeParse(config.runnerId).success)
     throw badRequest('Invalid sandbox runner id')
@@ -214,7 +220,8 @@ export function createDockerSandboxProvider(
   const docker = options.client ?? localDocker(config.socketPath)
   const gateway =
     options.gateway ??
-    (config.gateway && createDockerGatewayManager(config.gateway, docker, config.runtime))
+    (config.gateway &&
+      createDockerGatewayManager(config.gateway, docker, config.runtime, options.egress))
 
   /** This provider's own turn container, unchanged since creation; its gateway is not checked. */
   const inspectOwned = (info: Docker.ContainerInspectInfo) => {

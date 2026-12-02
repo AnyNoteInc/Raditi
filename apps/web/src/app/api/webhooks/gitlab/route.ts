@@ -2,6 +2,7 @@ import { prisma } from '@repo/db'
 
 import { env } from '@/env'
 import { handleGitlabWebhook } from '@/server/git-webhooks'
+import { withRouteMetrics, withWebhookMetrics } from '@/server/request-metrics'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic'
  * The hook core made on a GitLab project (docs/plan/84-projects.md, ПР17; slice 84.26): a hint for
  * core, checked by the secrets derived from REPO_CONFIRM_SECRET.
  */
-export function POST(request: Request): Promise<Response> {
+function post(request: Request): Promise<Response> {
   return handleGitlabWebhook(request, {
     prisma,
     now: () => new Date(),
@@ -26,3 +27,5 @@ function rootSecret(): string | null {
     return null
   }
 }
+
+export const POST = withRouteMetrics('/api/webhooks/gitlab', withWebhookMetrics('gitlab', post))

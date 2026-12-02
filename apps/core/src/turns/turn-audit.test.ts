@@ -195,7 +195,37 @@ describe('TurnAudits', () => {
     const text = await registry.metrics()
     expect(text).toContain('raditi_turn_model_steps_count{outcome="completed"} 1')
     expect(text).toContain('raditi_turn_research_failed_ratio_count{outcome="completed"} 1')
+    // The tool calls by a closed list of tools and their result.
+    expect(text).toContain('raditi_tool_calls_total{tool="webfetch",ok="false"} 1')
+    expect(text).toContain('raditi_tool_calls_total{tool="search_web",ok="true"} 1')
     expect(text).not.toMatch(/task_id|turn_id/)
+  })
+
+  it('counts a tool the list does not know as other', async () => {
+    const registry = new Registry()
+    turnAuditMetrics(registry).observe(
+      {
+        v: 1,
+        turn: 1,
+        outcome: 'failed',
+        steps: 0,
+        maxContext: 0,
+        outputTokens: 0,
+        reasoningTokens: 0,
+        costRub: null,
+        toolCalls: 1,
+        badCalls: 0,
+        longestBadRun: 0,
+        researchCalls: 0,
+        researchFailed: 0,
+        researchFailedShare: null,
+        codes: {},
+      },
+      [{ tool: 'skill_of_a_client_9f3d2b8e', ok: true, fetched: false }],
+    )
+    const text = await registry.metrics()
+    expect(text).toContain('raditi_tool_calls_total{tool="other",ok="true"} 1')
+    expect(text).not.toContain('9f3d2b8e')
   })
 
   it('observes nothing when the turn has an audit already', async () => {
@@ -203,6 +233,7 @@ describe('TurnAudits', () => {
     const audits = new TurnAudits({ $queryRaw: db([]) }, { metrics: turnAuditMetrics(registry) })
     await expect(audits.write(target)).resolves.toBe(false)
     expect(await registry.metrics()).not.toContain('raditi_turn_model_steps_count')
+    expect(await registry.metrics()).not.toMatch(/raditi_tool_calls_total\{/)
   })
 
   it('logs a failure by the name of its error and never throws', async () => {

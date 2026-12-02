@@ -23,9 +23,11 @@ import {
   sandboxSide,
 } from '@repo/local-turns/testing'
 import { LocalTurnExecutor, WarmSandboxes } from '@repo/local-turns'
+import { Registry } from '@prometheus-io/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { hashRunnerToken, parseRunnerTokens } from '../config/runner-tokens.ts'
+import { sandboxMetrics, type SandboxMetrics } from '../metrics/sandbox-metrics.ts'
 import { sampleDriverId } from '../testing/ids.ts'
 import { loopbackTransport } from '../testing/runner-loopback.ts'
 import {
@@ -100,10 +102,15 @@ const open = async (assignments: MemoryTurnAssignments) =>
   }))!
 
 /** Core's runner API over real HTTP, with the VM token of runner `sandbox-1`. */
-async function core() {
+async function core({ metrics }: { metrics?: SandboxMetrics } = {}) {
   const assignments = new MemoryTurnAssignments()
   const leases = { assert: vi.fn(async () => true) }
-  const hub = new RunnerHub({ assignments, leases, logger: { warn: vi.fn() } })
+  const hub = new RunnerHub({
+    assignments,
+    leases,
+    logger: { warn: vi.fn() },
+    ...(metrics ? { metrics } : {}),
+  })
   const server = new RunnerApiServer(
     hub,
     new RunnerAuthenticator(parseRunnerTokens(`sandbox-1:${hashRunnerToken(token)}`).hashes),
@@ -312,6 +319,41 @@ describe('A chat without a site on the runner (docs/plan/61-chats-first.md, К16
       .mock.calls.find(([to]) => to === '/workspace/project/Бриф.md')!
     expect(Buffer.from(project[1])).toEqual(brief)
     expect(project[2]).toEqual({ mode: 0o444 })
+  })
+})
+
+describe('The metrics only a runner sees (docs/plan/112-tech-dashboards.md, 3.7)', () => {
+  it('carries the timings of a prepare and the stats of the VM from a runner to core over HTTP', async () => {
+    const registry = new Registry()
+    const c = await core({ metrics: sandboxMetrics(registry) })
+    const side = sandboxSide()
+    side.finish()
+    let ok = 40
+    const runner = new SandboxRunner({
+      transport: c.transport(),
+      executor: side.executor,
+      maxTurns: 1,
+      logger: { log: vi.fn(), warn: vi.fn(), error: vi.fn() },
+      stats: () => ({ warm: { idle: 1, limit: 4 }, egress: { ok, forbidden_sni: 1 } }),
+    })
+    runner.start()
+    closers.push(() => runner.stop())
+    const assignment = await open(c.assignments)
+    const execution = await c.executor.prepare(prepareInput(assignment.id), signal)
+    ok = 45
+    // The destroy answers a held poll; the runner polls again at once, with the new counts.
+    await execution.destroy('completed')
+    await vi.waitFor(async () =>
+      expect(await registry.metrics()).toContain('raditi_sandbox_egress_total{result="ok"} 5'),
+    )
+    const text = await registry.metrics()
+    // The counts the runner had at its first poll were its base: only the growth counts.
+    expect(text).toContain('raditi_sandbox_egress_total{result="forbidden_sni"} 0')
+    expect(text).toContain('raditi_sandbox_warm_pool{state="idle"} 1')
+    expect(text).toContain('raditi_sandbox_warm_pool{state="limit"} 4')
+    expect(text).toContain('raditi_turn_prepare_seconds_count{phase="files"} 1')
+    expect(text).toContain('raditi_turn_prepare_seconds_count{phase="workspace"} 1')
+    expect(text).not.toContain(runner.session)
   })
 })
 

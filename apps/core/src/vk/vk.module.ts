@@ -1,6 +1,7 @@
 import { createHmac } from 'node:crypto'
 
 import { Logger, Module } from '@nestjs/common'
+import type { Registry } from '@prometheus-io/client'
 import type { PrismaClient } from '@repo/db'
 import type { SecretStore } from '@repo/domain'
 import { PRISMA, SECRET_STORE } from '@repo/service-runtime'
@@ -8,6 +9,7 @@ import { VkHttpApi } from '@repo/vk'
 
 import type { CoreConfig } from '../config/config.ts'
 import { CORE_CONFIG } from '../config/config.tokens.ts'
+import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
 import { notificationDeliveryOf } from '../tasks/notification-delivery.ts'
 import { VkActions } from './vk-actions.ts'
 import { VkNotify } from './vk-notify.ts'
@@ -41,9 +43,12 @@ import { VK_ACTIONS, VK_NOTIFY } from './vk.tokens.ts'
     {
       // The notices of new comments (slice 99.6): by push and the bot, over chat_notifications.
       provide: VK_NOTIFY,
-      inject: [PRISMA, CORE_CONFIG],
-      useFactory: async (prisma: PrismaClient, config: CoreConfig) =>
-        new VkNotify({ db: prisma, delivery: await notificationDeliveryOf(prisma, config) }),
+      inject: [PRISMA, CORE_CONFIG, METRICS_REGISTRY],
+      useFactory: async (prisma: PrismaClient, config: CoreConfig, registry: Registry) =>
+        new VkNotify({
+          db: prisma,
+          delivery: await notificationDeliveryOf(prisma, config, registry),
+        }),
     },
     VkProcessor,
   ],

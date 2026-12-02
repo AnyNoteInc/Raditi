@@ -101,4 +101,25 @@ describe('TurnsProcessor', () => {
     // A pass has no time limit (plan 70, ВР8): the lock is not sized after one.
     expect(AGENT_TURN_LOCK_MS).toBe(5 * 60_000)
   })
+
+  it('observes how long the job of a pass waited for a worker, from the end of its delay', async () => {
+    const passes = { run: vi.fn(async () => {}), cancel: vi.fn(async () => {}) }
+    const metrics = { queueWaited: vi.fn() }
+    const none = { run: vi.fn() }
+    const worker = new TurnsProcessor(passes, none, none, none, none, metrics)
+    const now = Date.now()
+    await worker.process({
+      name: AGENT_TURN_JOB,
+      data: { taskId: TASK, attempt: 1, requestEventId: '7' },
+      timestamp: now - 65_000,
+      delay: 60_000,
+    } as unknown as Job)
+    expect(passes.run).toHaveBeenCalledOnce()
+    const [waited] = metrics.queueWaited.mock.calls[0]!
+    expect(waited).toBeGreaterThanOrEqual(5)
+    expect(waited).toBeLessThan(10)
+    // Another job of the queue is no pass: nothing observed.
+    await worker.process(job(QUEUE_DRAIN_JOB, { taskId: TASK, attempt: 2, turnNo: 3 }))
+    expect(metrics.queueWaited).toHaveBeenCalledOnce()
+  })
 })

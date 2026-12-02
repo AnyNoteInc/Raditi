@@ -1,4 +1,5 @@
 import { Logger } from '@nestjs/common'
+import type { Registry } from '@prometheus-io/client'
 import { enqueueTelegramSend, type PrismaClient } from '@repo/db'
 import {
   isArtifactNoticeKind,
@@ -10,6 +11,12 @@ import {
   type NotificationKind,
 } from '@repo/domain'
 import { enqueueNotification } from '@repo/notifications'
+
+import {
+  noNotificationMetrics,
+  notificationMetrics,
+  type NotificationSent,
+} from '../notifications/notification-metrics.ts'
 
 // The channels of a notice (docs/plan/75-chat-input-output.md, ВВ6–ВВ11; docs/plan/82-scheduled-
 // tasks.md, Зп37–Зп41): one row of `chat_notifications`, then Web Push to every browser the client
@@ -96,6 +103,8 @@ export interface NotificationDeliveryDependencies {
   push: PushSender | null
   logger?: { log(message: string): void; warn(message: string): void }
   now?: () => Date
+  /** Every try of a Web Push (`raditi_notifications_total{channel="push"}`). */
+  sent?: NotificationSent
 }
 
 const URGENT: ReadonlySet<NotificationKind> = new Set(urgentNotificationKinds)
@@ -103,10 +112,12 @@ const URGENT: ReadonlySet<NotificationKind> = new Set(urgentNotificationKinds)
 export class NotificationDelivery {
   readonly #logger: { log(message: string): void; warn(message: string): void }
   readonly #now: () => Date
+  readonly #sent: NotificationSent
 
   constructor(private readonly deps: NotificationDeliveryDependencies) {
     this.#logger = deps.logger ?? new Logger('NotificationDelivery')
     this.#now = deps.now ?? (() => new Date())
+    this.#sent = deps.sent ?? noNotificationMetrics
   }
 
   async deliver(notice: Notice): Promise<DeliveryAnswer> {
@@ -228,11 +239,13 @@ export class NotificationDelivery {
         'The push service did not answer in time',
       )
     } catch (error) {
+      this.#sent('push', 'error')
       this.#logger.warn(
         `chat_push_failed reason=${error instanceof Error ? error.name : 'unknown'}`,
       )
       return false
     }
+    this.#sent('push', answer === 'sent' ? 'ok' : 'error')
     if (answer === 'gone') {
       await db.pushSubscription.deleteMany({ where: { id: target.id } })
       return false
@@ -379,6 +392,8 @@ export async function notificationDeliveryOf(
     billing: { appUrl: string }
     webPush: { publicKey: string; privateKey: string } | null
   },
+  /** The registry of the process: the tries of Web Push are counted in it. */
+  registry?: Registry | null,
 ): Promise<NotificationDelivery> {
   const appUrl = config.billing.appUrl
   return new NotificationDelivery({
@@ -386,5 +401,6 @@ export async function notificationDeliveryOf(
     appUrl,
     push: config.webPush ? await webPushSender({ ...config.webPush, appUrl }) : null,
     logger: new Logger('NotificationDelivery'),
+    sent: notificationMetrics(registry),
   })
 }

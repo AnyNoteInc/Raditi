@@ -2,6 +2,8 @@
 export { CONSENT_REQUIRED } from './errors.ts'
 export { appRouter, createCaller, type AppRouter } from './router.ts'
 export { createContext, type BillingContext } from './trpc.ts'
+// What web is told of every call of a procedure and of the streams of subscriptions (plan 112).
+export type { ProcedureCall, ProcedureKind, ProcedureObserver } from './observe.ts'
 // What the procedures of a dialog reach outside the database; the app builds it (plan 53).
 export { type ChatContext, type ChatSecretWriter } from './services/chat/context.ts'
 // Where the signals of changed chats come from; web builds it from Redis (spec §7).

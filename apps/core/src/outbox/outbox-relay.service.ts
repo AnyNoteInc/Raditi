@@ -5,9 +5,11 @@ import {
   Inject,
   Injectable,
   Logger,
+  Optional,
   type OnApplicationBootstrap,
   type OnModuleDestroy,
 } from '@nestjs/common'
+import type { Registry } from '@prometheus-io/client'
 import { Prisma, type PrismaClient } from '@repo/db'
 import { withTimeout, type JobQueue } from '@repo/domain'
 import { errorMessage, throttledLogger } from '@repo/observability'
@@ -15,8 +17,10 @@ import { z } from 'zod'
 import { PRISMA } from '@repo/service-runtime'
 
 import { BACKGROUND_JOBS } from '../config/config.tokens.ts'
+import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
 import { JOB_QUEUE } from '../queue/queue.tokens.ts'
 import { isQueueName } from '../queue/queues.ts'
+import { outboxDeliveries, type OutboxDeliveries } from './outbox-metrics.ts'
 
 /**
  * The safety net of the wake (NOTIFY raditi_outbox): a pass every 10 s picks up what came
@@ -91,6 +95,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   readonly #prisma: PrismaClient
   readonly #queue: JobQueue
   readonly #background: boolean
+  readonly #delivered: OutboxDeliveries
   #pollTimer: NodeJS.Timeout | undefined
   #purgeTimer: NodeJS.Timeout | undefined
   #tick: Promise<number> | undefined
@@ -107,10 +112,12 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
     @Inject(PRISMA) prisma: PrismaClient,
     @Inject(JOB_QUEUE) queue: JobQueue,
     @Inject(BACKGROUND_JOBS) background: boolean,
+    @Optional() @Inject(METRICS_REGISTRY) registry: Registry | null = null,
   ) {
     this.#prisma = prisma
     this.#queue = queue
     this.#background = background
+    this.#delivered = registry ? outboxDeliveries(registry) : () => {}
   }
 
   onApplicationBootstrap(): void {
@@ -262,11 +269,13 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
   /** false when the enqueue failed. */
   async #publish(row: OutboxRow): Promise<boolean> {
     if (!isQueueName(row.topic)) {
+      this.#delivered(row.topic, 'error')
       await this.#fail(row, `Unknown topic "${row.topic}"`)
       return true
     }
     // enqueueOutbox always writes a payload; only publishing clears it.
     if (row.payload === null) {
+      this.#delivered(row.topic, 'error')
       await this.#fail(row, 'Payload is missing')
       return true
     }
@@ -281,6 +290,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
         `Enqueue to "${row.topic}" timed out`,
       )
     } catch (err) {
+      this.#delivered(row.topic, 'error')
       const attempts = row.attempts + 1
       const lastError = truncate(errorMessage(err))
       const exhausted = attempts >= OUTBOX_MAX_ATTEMPTS
@@ -297,6 +307,7 @@ export class OutboxRelayService implements OnApplicationBootstrap, OnModuleDestr
       return false
     }
 
+    this.#delivered(row.topic, 'ok')
     // The job carries the payload now; the row keeps no one-time links.
     await this.#settle(row, {
       status: 'published',

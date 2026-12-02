@@ -3,16 +3,12 @@
 groups:
   - name: raditi
     rules:
+      # core serves raditi_task_oldest_queued_age_seconds since stage 2 of
+      # docs/plan/112-tech-dashboards.md; the alerts of /release are gone (plan 83)
       - alert: TaskQueuedTooLong
         expr: max(raditi_task_oldest_queued_age_seconds) > 600
         for: 1m
         annotations: { summary: 'Задача ждёт в очереди дольше 10 минут' }
-      - alert: DeployFailed
-        expr: sum(increase(raditi_deploys_total{result="failed"}[15m])) > 0
-        annotations: { summary: 'Ошибка выкладки' }
-      - alert: DeployRolledBack
-        expr: sum(increase(raditi_deploys_total{result="rolled_back"}[15m])) > 0
-        annotations: { summary: 'Выкладка откатилась' }
       - alert: ServiceDown
         expr: up{job=~"postgres|redis|seaweedfs|openbao"} == 0
         for: 2m

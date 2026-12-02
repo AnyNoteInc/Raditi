@@ -11,6 +11,7 @@ import {
   type Sandbox,
   type SandboxInfo,
   type SnapshotManifest,
+  type TurnBundleSource,
   type TurnPrepareInput,
 } from '@repo/domain'
 import {
@@ -227,6 +228,39 @@ describe('a turn on the local executor: no repository (plan 57, Б4; plan 83)', 
     expect(ranGit(f.calls)).toBe(false)
     // The driver's files still come after the working directory.
     expect(f.writes).toEqual(['/agent-home/opencode/.config/opencode/opencode.json'])
+  })
+
+  it('times the steps of a prepare: the restore and the files, no bundle without a repository', async () => {
+    const f = await fixture()
+    const plain = await f.executor.prepare(f.input(), signal)
+    expect(Object.keys(plain.prepareTimings ?? {})).toEqual(['filesMs'])
+    const restored = await f.executor.prepare(f.input({ restore: f.restore }), signal)
+    expect(Object.keys(restored.prepareTimings ?? {}).sort()).toEqual(['filesMs', 'restoreMs'])
+    for (const ms of Object.values(restored.prepareTimings ?? {})) {
+      expect(Number.isInteger(ms)).toBe(true)
+      expect(ms).toBeGreaterThanOrEqual(0)
+    }
+  })
+
+  it('times the import of a bundle as a step of its own', async () => {
+    const f = await fixture()
+    const importBundle = vi.fn(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    const executor = new LocalTurnExecutor({
+      sandboxes: f.sandboxes,
+      parser: () => ({ parseEvent: () => [] }),
+      transport: new SandboxSnapshotTransport(),
+      transfer: f.transfer,
+      log: f.log,
+      importBundle,
+    })
+    const bundle = { sandboxBaseSha: 'b'.repeat(40) } as unknown as TurnBundleSource
+    const execution = await executor.prepare(f.input({ bundle }), signal)
+    expect(importBundle).toHaveBeenCalledOnce()
+    expect(execution.prepareTimings?.bundleMs).toBeGreaterThanOrEqual(15)
+    expect(execution.prepareTimings?.restoreMs).toBeUndefined()
+    expect(execution.prepareTimings?.filesMs).toBeGreaterThanOrEqual(0)
   })
 
   it('refuses a working directory that is not empty', async () => {

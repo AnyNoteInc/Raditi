@@ -50,12 +50,14 @@ const secret = {
   VAULT_ROLE_ID: 'synthetic-llm-role',
   VAULT_SECRET_ID: 'synthetic-llm-secret',
   METRICS_TOKEN: 'synthetic-metrics-token-at-least-thirty-two-characters',
+  LLM_CONTROL_TOKEN: 'synthetic-control-token-at-least-thirty-two-characters',
 }
 const core = {
   DATABASE_URL: secret.DATABASE_URL,
   VAULT_ROLE_ID: 'synthetic-core-role',
   VAULT_SECRET_ID: 'synthetic-core-secret',
-  METRICS_TOKEN: secret.METRICS_TOKEN,
+  METRICS_TOKEN: 'synthetic-core-metrics-token-of-thirty-two-characters',
+  LLM_CONTROL_TOKEN: secret.LLM_CONTROL_TOKEN,
 }
 // web keeps its own secrets; only the token that must differ matters here.
 const web = { METRICS_TOKEN: 'synthetic-web-metrics-token-of-thirty-two-characters' }
@@ -378,7 +380,9 @@ test('secret files reject extra privileges, foreign database routes and reused c
     { VAULT_ROLE_ID: core.VAULT_ROLE_ID },
     { VAULT_SECRET_ID: core.VAULT_SECRET_ID },
     { METRICS_TOKEN: 'too-short' },
-    { METRICS_TOKEN: 'another-token-that-is-at-least-thirty-two-characters' },
+    { LLM_CONTROL_TOKEN: 'too-short' },
+    { LLM_CONTROL_TOKEN: secret.METRICS_TOKEN },
+    { LLM_CONTROL_TOKEN: 'another-token-that-is-at-least-thirty-two-characters' },
   ]) {
     const { root, settings } = fixture()
     writeFileSync(join(root, 'llm', 'app.env'), dotenv({ ...secret, ...changes }, true))
@@ -399,6 +403,13 @@ test('the public web service never holds the token of the private control endpoi
   writeFileSync(
     join(root, 'web', 'app.env'),
     dotenv({ ...web, METRICS_TOKEN: secret.METRICS_TOKEN }, true),
+  )
+  assert.throws(() => validateSecrets(settings), {
+    message: 'web METRICS_TOKEN must differ from the control token of core and llm',
+  })
+  writeFileSync(
+    join(root, 'web', 'app.env'),
+    dotenv({ ...web, METRICS_TOKEN: secret.LLM_CONTROL_TOKEN }, true),
   )
   assert.throws(() => validateSecrets(settings), {
     message: 'web METRICS_TOKEN must differ from the control token of core and llm',

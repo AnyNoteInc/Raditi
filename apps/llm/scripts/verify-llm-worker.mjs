@@ -7,6 +7,7 @@ import { NestFactory } from '@nestjs/core'
 import { appLogger } from '@repo/app-bootstrap'
 import { dbConfigFromEnv } from '@repo/db'
 import { llmBackends } from '@repo/llm-backends'
+import { DEV_LLM_CONTROL_TOKEN } from '@repo/observability'
 import { PRISMA, SECRET_STORE } from '@repo/service-runtime'
 import { vaultConfigFromEnv } from '@repo/vault'
 import { z } from 'zod'
@@ -173,10 +174,15 @@ async function main() {
     .string()
     .regex(/^\S{24,4096}$/)
     .parse(env.METRICS_TOKEN)
+  // The dev placeholder of .env.example (22 characters) when the stand names none, as core's side
+  const controlToken = z
+    .string()
+    .regex(/^\S{16,4096}$/)
+    .parse(env.LLM_CONTROL_TOKEN ?? DEV_LLM_CONTROL_TOKEN)
   // The role as the product composes it (start.ts), without its signal hooks: this process
   // stops by the stand's word or its own signals.
   const app = await NestFactory.createApplicationContext(
-    AppModule.forRoot({ ...config, db: database, vault, metricsToken }),
+    AppModule.forRoot({ ...config, db: database, vault, metricsToken, controlToken }),
     { abortOnError: false, logger: appLogger(config.appEnv, 'llm') },
   )
   db = app.get(PRISMA)
