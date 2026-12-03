@@ -1,7 +1,19 @@
 import { spawn, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync } from 'node:fs'
-import { chmod, mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import {
+  chmod,
+  lstat,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  readlink,
+  rm,
+  stat,
+  symlink,
+  writeFile,
+} from 'node:fs/promises'
 import { createServer, type IncomingMessage, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -854,6 +866,13 @@ interface Behaviour {
     /** A command of the turn removes what the wrapper keeps out of the working copy. */
     dropHeld?: boolean
     /**
+     * A command of the turn copies what the wrapper keeps out back into the working copy, as
+     * `git restore` of the files `git status` lists as deleted would: `same` - as it is, a link as
+     * a link; `other-mode` - then makes each copied file executable; `dereferenced` - a link as
+     * the file it points to.
+     */
+    restoreHeld?: 'same' | 'other-mode' | 'dereferenced'
+    /**
      * A process the CLI starts and leaves behind, holding the CLI's stderr for up to this many
      * milliseconds: it watches the credential pipes and says how long they stayed on their paths.
      */
@@ -918,7 +937,11 @@ interface Launch {
     exportFile: boolean
     /** The working copy and the directory above it, after the wrapper ended. */
     repo: string[]
+    /** Each symbolic link at the top of the working copy and where it points. */
+    links: Record<string, string>
     aboveRepo: string[]
+    /** What the wrapper still keeps out of the working copy, recursively. */
+    held: string[]
     /** The session database as the snapshot would take it: its files, its rows and its bytes. */
     session: { files: string[]; rows: { data: string; raw: string }[]; bytes: Buffer } | null
   }
@@ -1232,6 +1255,7 @@ if (step.llm) {
 save();
 if (step.stderr) process.stderr.write(step.stderr);
 if (step.stdout) process.stdout.write(step.stdout);
+if (step.restoreHeld) { const held = path.join(process.cwd(), '..', '.raditi-opencode-held'); for (const name of fs.readdirSync(held)) { const to = path.join(process.cwd(), name); const from = path.join(held, name); if (!fs.lstatSync(from).isSymbolicLink()) fs.cpSync(from, to, { recursive: true, verbatimSymlinks: true }); else if (step.restoreHeld === 'dereferenced') fs.writeFileSync(to, fs.readFileSync(path.resolve(process.cwd(), fs.readlinkSync(from)))); else fs.symlinkSync(fs.readlinkSync(from), to); if (step.restoreHeld === 'other-mode' && fs.lstatSync(to).isFile()) fs.chmodSync(to, 0o755); } }
 if (step.plant) fs.writeFileSync(path.join(process.cwd(), step.plant), 'written by the turn');
 if (step.dropHeld) fs.rmSync(path.join(process.cwd(), '..', '.raditi-opencode-held'), { recursive: true });
 const end = () => { if (step.signal) process.kill(process.pid, step.signal); else process.exit(step.exit ?? 0); };
@@ -1330,7 +1354,13 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
           configMode: (await stat(join(paths.home, '.config/opencode'))).mode & 0o777,
           exportFile: (await readdir(paths.home)).some((name) => name.includes('export')),
           repo: (await readdir(paths.repo, { recursive: true })).sort(),
+          links: await links(paths.repo),
           aboveRepo: (await readdir(directory)).sort(),
+          held: (
+            await readdir(join(directory, '.raditi-opencode-held'), { recursive: true }).catch(
+              () => [],
+            )
+          ).sort(),
           session,
         },
       }
@@ -1341,6 +1371,13 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
       await chmod(join(paths.home, 'compaction-config/opencode'), 0o700).catch(() => {})
       await rm(directory, { recursive: true, force: true })
     }
+  }
+  const links = async (directory: string) => {
+    const found: Record<string, string> = {}
+    for (const name of await readdir(directory))
+      if ((await lstat(join(directory, name))).isSymbolicLink())
+        found[name] = await readlink(join(directory, name))
+    return found
   }
   const failure = (stdout: string) =>
     stdout
@@ -2181,6 +2218,81 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
     expect(added.code).toBe(0)
     expect(added.left.repo).toEqual(['opencode.json'])
     expect(added.left.aboveRepo).not.toContain('.raditi-opencode-held')
+  })
+
+  it("puts the site's OpenCode files back when the turn restored the same ones", async () => {
+    mcpAnswer = accept
+    const site = async (paths: { repo: string }) => {
+      await mkdir(join(paths.repo, '.claude', 'commands'), { recursive: true })
+      await writeFile(join(paths.repo, '.claude', 'commands', 'task.md'), 'the site has one')
+      await writeFile(join(paths.repo, '.claude', 'settings.json'), '{}')
+      await writeFile(join(paths.repo, 'opencode.json'), 'the site has one')
+    }
+    const result = await launch({}, { run: { restoreHeld: 'same' } }, site)
+    expect(result.stderr).toBe('')
+    expect(result.code).toBe(0)
+    expect(result.left.repo).toEqual([
+      '.claude',
+      '.claude/commands',
+      '.claude/commands/task.md',
+      '.claude/settings.json',
+      'opencode.json',
+    ])
+    expect(result.left.aboveRepo).not.toContain('.raditi-opencode-held')
+    // A restored copy with one more file is not the same: both stay, the turn fails.
+    const changed = await launch(
+      {},
+      { run: { restoreHeld: 'same', plant: '.claude/extra.md' } },
+      site,
+    )
+    expect(changed.code).toBe(1)
+    expect(failure(changed.stdout)).toEqual([
+      {
+        type: 'failed',
+        reason: 'RaditiWrapperError: The turn wrote an OpenCode file over one the site already has',
+      },
+    ])
+    expect(changed.left.repo).toContain('.claude/extra.md')
+    expect(changed.left.held).toEqual([
+      '.claude',
+      '.claude/commands',
+      '.claude/commands/task.md',
+      '.claude/settings.json',
+    ])
+  })
+
+  it('takes a restored file with another mode for the same one', async () => {
+    mcpAnswer = accept
+    const result = await launch({}, { run: { restoreHeld: 'other-mode' } }, async (paths) => {
+      await writeFile(join(paths.repo, 'opencode.json'), 'the site has one', { mode: 0o644 })
+    })
+    expect(result.code).toBe(0)
+    expect(result.left.repo).toEqual(['opencode.json'])
+    expect(result.left.held).toEqual([])
+  })
+
+  it('compares a symbolic link by where it points, never by the bytes behind it', async () => {
+    mcpAnswer = accept
+    const site = async (paths: { repo: string }) => {
+      await mkdir(join(paths.repo, 'config'))
+      await writeFile(join(paths.repo, 'config', 'opencode.json'), '{}')
+      await symlink('config/opencode.json', join(paths.repo, 'opencode.json'))
+    }
+    const linked = await launch({}, { run: { restoreHeld: 'same' } }, site)
+    expect(linked.code).toBe(0)
+    expect(linked.left.links).toEqual({ 'opencode.json': 'config/opencode.json' })
+    expect(linked.left.held).toEqual([])
+    // A file with the bytes the link points to is not the link.
+    const dereferenced = await launch({}, { run: { restoreHeld: 'dereferenced' } }, site)
+    expect(dereferenced.code).toBe(1)
+    expect(failure(dereferenced.stdout)).toEqual([
+      {
+        type: 'failed',
+        reason: 'RaditiWrapperError: The turn wrote an OpenCode file over one the site already has',
+      },
+    ])
+    expect(dereferenced.left.links).toEqual({})
+    expect(dereferenced.left.held).toEqual(['opencode.json'])
   })
 
   it('names the directories above the working copy: the CLI may walk up to them', async () => {
