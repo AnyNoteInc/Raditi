@@ -6,8 +6,9 @@ import IconButton from '@mui/material/IconButton'
 import Menu from '@mui/material/Menu'
 import MenuItem from '@mui/material/MenuItem'
 import Typography from '@mui/material/Typography'
+import { useQuery } from '@tanstack/react-query'
 import Link from 'next/link'
-import { useSelectedLayoutSegment } from 'next/navigation'
+import { useSearchParams, useSelectedLayoutSegment } from 'next/navigation'
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
@@ -25,12 +26,34 @@ import {
   CARD_SHADOW,
 } from '@/components/application/cabinet-shell'
 import { radius } from '@/lib/look'
+import { useTRPCClient } from '@/trpc/client'
 
-import { CHATS_HREF, NEW_CHAT_HREF, NEW_CHAT_SEGMENT } from './chat-address'
+import { CHATS_HREF, NEW_CHAT_SEGMENT, newChatHref, projectOfSearch } from './chat-address'
 import { chatsText, listText } from './chat-texts'
 import { rememberChatsGroup, type ChatsGroup } from './chats-group'
+import { dialogChatKey } from './dialog-actions'
 import { SearchDialog } from './search-dialog'
 import { ArchiveButton, DialogList, useChatsKnownEmpty } from './dialog-list'
+
+/**
+ * The project «Создать» starts a new chat in: the one the pill of a new chat chose (`?project=`),
+ * or the one of the chat in view, so a new chat stays in the project the client works in (owner's
+ * request of 03.12.2026). The chat is read from the cache the chat and the folders fill.
+ */
+function useNewChatProject(segment: string | null): string | null {
+  const client = useTRPCClient()
+  const addressed = projectOfSearch(useSearchParams().get('project') ?? undefined)
+  const openChat = segment === null || segment === NEW_CHAT_SEGMENT ? null : segment
+  const shown = useQuery({
+    queryKey: dialogChatKey(openChat),
+    queryFn: () => client.task.get.query({ taskId: openChat ?? '' }),
+    enabled: openChat !== null,
+    retry: false,
+    staleTime: Number.POSITIVE_INFINITY,
+  })
+  if (openChat === null) return addressed
+  return shown.data?.project?.id ?? null
+}
 
 const groupNames: Readonly<Record<ChatsGroup, string>> = {
   list: chatsText.groupList,
@@ -134,6 +157,7 @@ export function ChatsFrame({
   const [searching, setSearching] = useState(false)
   const empty = useChatsKnownEmpty()
   const { open: panelOpen } = useCabinetPanel()
+  const newChatProject = useNewChatProject(segment)
 
   // Below `md` a move between the list and an item hides the link that had the focus. The focus
   // then goes to the content instead of being dropped to the top of the document.
@@ -242,7 +266,7 @@ export function ChatsFrame({
         </Box>
         <Button
           component={Link}
-          href={NEW_CHAT_HREF}
+          href={newChatHref(newChatProject)}
           aria-current={segment === NEW_CHAT_SEGMENT ? 'page' : undefined}
           aria-label={chatsText.newChatLabel}
           variant="contained"

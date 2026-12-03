@@ -6,9 +6,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatsFrame } from './chats-frame'
 import type { DialogListPage } from './chat-types'
 
-const { listPage, folders, replace, mocks } = vi.hoisted(() => ({
+const { listPage, folders, getChat, replace, mocks } = vi.hoisted(() => ({
   listPage: vi.fn<(input: { cursor?: string }) => Promise<DialogListPage>>(),
   folders: vi.fn(),
+  getChat: vi.fn(),
   replace: vi.fn(),
   mocks: { segment: null as string | null, search: new URLSearchParams() },
 }))
@@ -23,7 +24,7 @@ vi.mock('@/trpc/client', () => ({
   useTRPCClient: () => ({
     task: {
       list: { query: listPage },
-      get: { query: vi.fn() },
+      get: { query: getChat },
       folders: { query: folders },
     },
   }),
@@ -40,6 +41,7 @@ vi.mock('@/trpc/client', () => ({
   }),
 }))
 
+const PROJECT_ID = '0199a3f2-0000-7000-8000-0000000000aa'
 const NOW = new Date()
 const chat: DialogListPage['items'][number] = {
   id: '0199a3f2-0000-7000-8000-000000000001',
@@ -89,6 +91,25 @@ describe('the frame of «Чаты»', () => {
     expect(screen.queryByRole('link', { name: 'К чатам' })).toBeNull()
     expect(await screen.findByText('Идеи для названия пекарни')).toBeTruthy()
     expect(screen.getByText('Содержимое')).toBeTruthy()
+  })
+
+  it('keeps the project of the pill in «Создать» of a new chat', () => {
+    mocks.search = new URLSearchParams({ project: PROJECT_ID })
+    showFrame('new')
+    expect(within(list()).getByRole('link', { name: 'Создать чат' }).getAttribute('href')).toBe(
+      `/chats/new?project=${PROJECT_ID}`,
+    )
+  })
+
+  it('keeps the project of the open chat in «Создать»', async () => {
+    getChat.mockResolvedValue({ project: { id: PROJECT_ID, name: 'Пекарня' } })
+    showFrame(chat.id)
+    await waitFor(() =>
+      expect(within(list()).getByRole('link', { name: 'Создать чат' }).getAttribute('href')).toBe(
+        `/chats/new?project=${PROJECT_ID}`,
+      ),
+    )
+    expect(getChat).toHaveBeenCalledWith({ taskId: chat.id })
   })
 
   it('marks «Создать» on its address and leaves the page heading to the content', () => {
