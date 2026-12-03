@@ -34,6 +34,9 @@ import {
         return new McpArtifactsService({
           store: postgresArtifactsStore(prisma),
           render: client ? (request) => client.render(request) : null,
+          // The diagrams of the sections a write gave a text, by the same worker
+          // (docs/plan/113-document-diagrams.md, СД11).
+          diagram: client ? (request) => client.diagram(request) : null,
         })
       },
     },

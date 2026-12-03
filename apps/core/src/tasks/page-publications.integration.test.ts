@@ -248,6 +248,30 @@ describe.skipIf(!enabled)('the pages of a turn with PostgreSQL', () => {
     expect(Buffer.from(served!.content!.bytes).toString()).not.toContain('Прайс')
   })
 
+  it('draws the diagrams of a Markdown file into its page as pictures (docs/plan/113, СД8)', async () => {
+    const task = await chat()
+    const page = await reserve(task.id, 'схема.md')
+    const markdown = '# Схема\n\n```mermaid\nflowchart LR\n  A --> B\n```\n'
+    const picture = () => ({ svg: '<svg/>', width: 40, height: 30 })
+    const diagrams = { pictures: vi.fn(async () => picture) }
+    await new ChatFiles({
+      db,
+      storage: { put },
+      logger: quiet,
+      pages: new PagePublications({ db, logger: quiet, diagrams }),
+    }).deliver({
+      taskId: task.id,
+      turn: 1,
+      outbox: await packOutbox([{ name: 'схема.md', bytes: markdown }]),
+    })
+    // The page's own workspace: the cache of its diagrams.
+    expect(diagrams.pictures).toHaveBeenCalledWith({ workspaceId, markdown })
+    const served = await servedFlat(db, page.slug)
+    const bytes = Buffer.from(served!.content!.bytes).toString()
+    expect(bytes).toBe(await readingPage({ title: 'Схема', markdown, diagrams: picture }))
+    expect(bytes).toContain('<figure data-diagram="mermaid">')
+  })
+
   it('tells the pages of a failed turn at once, and each closing once', async () => {
     const task = await chat()
     const page = await reserve(task.id, 'a.html')

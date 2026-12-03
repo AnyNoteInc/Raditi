@@ -3,6 +3,8 @@ import { Inject, Logger, Optional } from '@nestjs/common'
 import type { Registry } from '@prometheus-io/client'
 import {
   TELEGRAM_DELIVER_JOB,
+  TELEGRAM_DIAGRAM_JOB,
+  TELEGRAM_DIAGRAM_QUEUE,
   TELEGRAM_FORGET_JOB,
   TELEGRAM_PROGRESS_JOB,
   TELEGRAM_POLL_JOB,
@@ -11,6 +13,7 @@ import {
   TELEGRAM_SEND_JOB,
   TELEGRAM_TOPIC_JOB,
   telegramDeliverJobSchema,
+  telegramDiagramJobSchema,
   telegramForgetJobSchema,
   telegramProgressJobSchema,
   telegramSendJobSchema,
@@ -25,8 +28,18 @@ import {
   notificationMetrics,
   type NotificationSent,
 } from '../notifications/notification-metrics.ts'
-import type { TelegramJobs } from './telegram-jobs.ts'
-import { telegramPollMetrics, type TelegramPollResult } from './telegram-metrics.ts'
+import {
+  TELEGRAM_DIAGRAM_TRIES,
+  TELEGRAM_DIAGRAM_WAIT_MS,
+  TelegramDiagramPending,
+  type TelegramJobs,
+} from './telegram-jobs.ts'
+import {
+  telegramDiagramMetrics,
+  telegramPollMetrics,
+  type TelegramDiagramResult,
+  type TelegramPollResult,
+} from './telegram-metrics.ts'
 import { TELEGRAM_JOBS } from './telegram.tokens.ts'
 
 function parsed<T>(schema: z.ZodType<T>, job: Job): T {
@@ -36,12 +49,56 @@ function parsed<T>(schema: z.ZodType<T>, job: Job): T {
 }
 
 /**
- * Works the queue `telegram` (docs/plan/80-telegram.md): the messages of the bot, retried by the
- * queue's backoff.
- * Telegram takes about 30 messages a second from a bot: the worker keeps below it. Logs carry the
- * job name and id, never the words.
+ * Telegram takes about 30 messages a second from a bot. Its two queues of messages keep below it
+ * together: a limiter of BullMQ counts the jobs of its own queue only.
  */
-@Processor(TELEGRAM_QUEUE, { concurrency: 1, limiter: { max: 25, duration: 1_000 } })
+export const TELEGRAM_MESSAGES_PER_SECOND = 20
+export const TELEGRAM_DIAGRAMS_PER_SECOND = 5
+
+/** What a try of the picture of a diagram moves: the job and the counts of its results. */
+interface DiagramTry {
+  jobs: Pick<TelegramJobs, 'diagram'>
+  sent: NotificationSent
+  counted: (result: TelegramDiagramResult) => void
+}
+
+/**
+ * A try of the picture of a diagram (docs/plan/113-document-diagrams.md, СД15). Its last try — of
+ * the queue's, the last a picture is waited for (TELEGRAM_DIAGRAM_TRIES), or one past the wait of
+ * the whole row (TELEGRAM_DIAGRAM_WAIT_MS from `since`) — sends the text of a diagram still not
+ * drawn. A job without `since` waits from its own start, and hands it on. A wait for the picture
+ * is no failed message.
+ */
+async function diagramTry(job: Job, work: DiagramTry): Promise<void> {
+  const data = parsed(telegramDiagramJobSchema, job)
+  const diagram = { ...data, since: data.since ?? job.timestamp }
+  const tries = Math.min(job.opts?.attempts ?? 1, TELEGRAM_DIAGRAM_TRIES)
+  const last =
+    job.attemptsMade + 1 >= tries || Date.now() - diagram.since >= TELEGRAM_DIAGRAM_WAIT_MS
+  try {
+    const result = await work.jobs.diagram(diagram, last)
+    work.counted(result)
+    if (result !== 'skipped') work.sent('telegram', 'ok')
+  } catch (error) {
+    if (error instanceof TelegramDiagramPending) {
+      work.counted('pending')
+      throw error
+    }
+    work.counted('failed')
+    work.sent('telegram', 'error')
+    throw error
+  }
+}
+
+/**
+ * Works the queue `telegram` (docs/plan/80-telegram.md): the messages of the bot, retried by the
+ * queue's backoff, one at a time and under TELEGRAM_MESSAGES_PER_SECOND. Logs carry the job name
+ * and id, never the words.
+ */
+@Processor(TELEGRAM_QUEUE, {
+  concurrency: 1,
+  limiter: { max: TELEGRAM_MESSAGES_PER_SECOND, duration: 1_000 },
+})
 export class TelegramProcessor extends WorkerHost {
   readonly #logger = new Logger(TelegramProcessor.name)
   readonly #jobs: Pick<TelegramJobs, 'send' | 'deliver' | 'topic' | 'progress' | 'forget'>
@@ -110,6 +167,56 @@ export class TelegramProcessor extends WorkerHost {
   @OnWorkerEvent('error')
   onError(err: Error): void {
     this.#warn(`worker ${TELEGRAM_QUEUE}`, err)
+  }
+}
+
+/**
+ * Works the queue `telegram-diagrams` (docs/plan/113-document-diagrams.md, СД15): the pictures of
+ * the diagrams of answers. A try draws the PNG in the browser worker (up to 30 s) and uploads it
+ * (up to 60 s), so it has a worker of its own and never stands in front of the messages of the
+ * queue `telegram`. One at a time: the chain of a row is in order anyway — each job puts the next
+ * after its own was sent —, and a busy pool of the renderer is not asked twice at once.
+ */
+@Processor(TELEGRAM_DIAGRAM_QUEUE, {
+  concurrency: 1,
+  limiter: { max: TELEGRAM_DIAGRAMS_PER_SECOND, duration: 1_000 },
+})
+export class TelegramDiagramProcessor extends WorkerHost {
+  readonly #logger = new Logger(TelegramDiagramProcessor.name)
+  readonly #warn = throttledLogger((line) => this.#logger.warn(line))
+  readonly #diagram: DiagramTry
+
+  constructor(
+    @Inject(TELEGRAM_JOBS) jobs: Pick<TelegramJobs, 'diagram'>,
+    @Optional() @Inject(METRICS_REGISTRY) registry: Registry | null = null,
+  ) {
+    super()
+    this.#diagram = {
+      jobs,
+      sent: notificationMetrics(registry),
+      counted: telegramDiagramMetrics(registry),
+    }
+  }
+
+  async process(job: Job): Promise<void> {
+    if (job.name !== TELEGRAM_DIAGRAM_JOB)
+      throw new UnrecoverableError(`Unknown telegram diagram job "${job.name}"`)
+    await diagramTry(job, this.#diagram)
+  }
+
+  @OnWorkerEvent('failed')
+  onFailed(job: Job | undefined, err: Error): void {
+    // A picture not drawn yet: the next try looks again, nothing failed.
+    if (err instanceof TelegramDiagramPending) return
+    this.#logger.warn(
+      `Telegram diagram job ${job?.id ?? '?'} (attempt ${job?.attemptsMade ?? '?'}) ` +
+        `failed: ${errorMessage(err)}`,
+    )
+  }
+
+  @OnWorkerEvent('error')
+  onError(err: Error): void {
+    this.#warn(`worker ${TELEGRAM_DIAGRAM_QUEUE}`, err)
   }
 }
 

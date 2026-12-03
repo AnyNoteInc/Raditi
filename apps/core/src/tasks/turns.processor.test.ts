@@ -29,11 +29,20 @@ function processor() {
 }
 
 describe('TurnsProcessor', () => {
-  it('draws a diagram of an answer in the chat (docs/plan/91, Д5)', async () => {
+  it('draws a diagram of an answer in the chat by the job kept one release (docs/plan/91, Д5)', async () => {
     const { chatDiagram, processor: worker } = processor()
     const data = { taskId: TASK, row: '42', index: 0 }
     await worker.process(job('chat.diagram', data))
     expect(chatDiagram.run).toHaveBeenCalledWith(data)
+  })
+
+  it('draws no text of a diagram: that is the queue diagram-draws (docs/plan/113, СД3)', async () => {
+    const { processor: worker } = processor()
+    await expect(
+      worker.process(
+        job('diagram.draw', { workspaceId: TASK, engine: 'mermaid', source: 'flowchart LR' }),
+      ),
+    ).rejects.toBeInstanceOf(UnrecoverableError)
   })
 
   it('tells a reader of an artifact by its job (docs/plan/88, Ар54)', async () => {

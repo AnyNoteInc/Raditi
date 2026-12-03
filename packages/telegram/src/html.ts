@@ -177,6 +177,31 @@ export function markdownToTelegramParts(markdown: string, max = TELEGRAM_PART_CH
   return parts.filter((part) => part.trim() !== '')
 }
 
+/**
+ * Plain words, then a text as a block of code, as Telegram HTML cut into messages
+ * (docs/plan/113-document-diagrams.md, СД15: a diagram that was not drawn comes as its text). The
+ * words go with the first lines of the code while they fit; a long code is cut by lines, each part a
+ * block of its own. Nothing of either is markup, whatever it holds — fences included.
+ */
+export function codeTelegramParts(
+  lead: string,
+  code: string,
+  lang = '',
+  max = TELEGRAM_PART_CHARS,
+): string[] {
+  const language = /^[\w+-]{1,32}$/u.test(lang) ? lang : ''
+  const words = lead.trim()
+  // Short words ride with the code: each part of it gives them room.
+  const along = words !== '' && words.length + 2 <= max / 4
+  const parts = splitBlock(
+    { kind: 'code', lang: language, lines: code.replace(/\r\n?/g, '\n').split('\n') },
+    along ? max - words.length - 2 : max,
+  ).map(blockHtml)
+  if (words === '') return parts
+  if (along) return [`${escapeTelegramHtml(words)}\n\n${parts[0] ?? ''}`, ...parts.slice(1)]
+  return [...plainTelegramParts(words, max).map(escapeTelegramHtml), ...parts]
+}
+
 /** Plain words cut into messages of at most `max` characters, by lines where possible. */
 export function plainTelegramParts(
   text: string,

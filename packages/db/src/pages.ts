@@ -2669,6 +2669,11 @@ export interface ReadDocSection {
   markdown: string | null
   checked: boolean
   refusal: PageRefusalReason | null
+  /**
+   * The block's own revision (plan 88, Ар15): the cabinet keys the pictures of a section's diagrams
+   * by it, so a write of another section draws none of them anew (docs/plan/113, СД9).
+   */
+  rev: number
 }
 
 /**
@@ -2721,6 +2726,7 @@ export async function readChatDocument(
         checked: section.checkedTurn !== null,
         refusal: section.refusal as PageRefusalReason | null,
         markdown: own ? section.markdown : shown ? blockCheckedText(section) : null,
+        rev: section.rev,
       }
     }),
   }

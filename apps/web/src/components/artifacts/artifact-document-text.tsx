@@ -1,6 +1,8 @@
 import { ArtifactSectionMarkdown } from '@repo/doc-render/markdown'
+import { memo } from 'react'
 
 import { documentTexts } from './artifact-texts'
+import { useSectionDiagram, type SectionPlace } from './document-diagram'
 import type { CabinetArtifact } from './use-artifact'
 
 // The text of a document as it reads and as it downloads, without the editor of its sections: the
@@ -25,9 +27,24 @@ export const documentSx = {
   '& img': { maxWidth: '100%', height: 'auto', borderRadius: '8px' },
 } as const
 
-export function SectionText({ text }: { text: string }) {
-  return <ArtifactSectionMarkdown text={text} />
-}
+/**
+ * The text of a section. With its place — a current section as it reads — its diagrams are the
+ * pictures the server draws (docs/plan/113-document-diagrams.md, СД1); without one — the by-hand
+ * preview, the history — they stay code. Drawn again only when its text or its place change: the
+ * page draws itself again on every mark of presence and every selection, and the Markdown would
+ * mount its pictures anew each time.
+ */
+export const SectionText = memo(
+  function SectionText({ text, place }: { text: string; place?: SectionPlace }) {
+    const diagram = useSectionDiagram(text, place)
+    return <ArtifactSectionMarkdown text={text} diagram={diagram} />
+  },
+  (before, after) =>
+    before.text === after.text &&
+    before.place?.artifactId === after.place?.artifactId &&
+    before.place?.block === after.place?.block &&
+    before.place?.rev === after.place?.rev,
+)
 
 /**
  * The Markdown of a document as it reads now (docs/plan/93-artifacts-trim.md, АТ9: «Скачать →

@@ -43,11 +43,50 @@ describe('the kinds in the section of artifacts (docs/plan/93-artifacts-trim.md)
     const text = artifactsSection()
     for (const kind of ['document', 'canvas', 'slides', 'image'])
       expect(text).toContain(`- ${kind} (`)
-    for (const word of ['mockup', 'Mermaid', 'brand', 'sitemap', '`chart`', '`row`'])
+    // The removed «Схема» kind left no rule; a diagram is a block of a document now (plan 113).
+    for (const word of ['mockup', 'brand', 'sitemap', '`chart`', '`row`', '- diagram ('])
       expect(text).not.toContain(word)
     expect(text).toContain('raditi-settings')
     expect(text).toContain('Golos Text')
     expect(text.split('The frame is sandboxed')).toHaveLength(2)
+  })
+})
+
+describe('a diagram in a section of a document (docs/plan/113-document-diagrams.md, СД11, СД12)', () => {
+  it('says a section draws a mermaid or plantuml block by the rules of the answer, given once', async () => {
+    const { artifactsSection } = await import('./section.ts')
+    const { diagramRulesForAgent } = await import('./diagram-rules.ts')
+    const text = artifactsSection()
+    expect(text).toContain(
+      'A section may hold a diagram: a ```mermaid or ```plantuml block by the rules of «Answering the client», drawn as a picture for the client.',
+    )
+    // The rules themselves stand once in the instructions, in the answer to the client.
+    expect(text).not.toContain(diagramRulesForAgent)
+    expect(text).not.toContain('%%{init}%%')
+  })
+
+  it('tells what to do with `diagrams` of the answer of raditi_artifact_edit (СД11)', async () => {
+    const { artifactsSection } = await import('./section.ts')
+    const text = artifactsSection()
+    expect(text).toContain(
+      'The answer of `raditi_artifact_edit` lists in `diagrams` each diagram of the sections it wrote: one with `drawn: false` and an `error` has an error in its text — fix it (at its `line` when given) and write the section again;',
+    )
+  })
+
+  it('tells a diagram not drawn in time apart, and never asks to rewrite it (СД5, СД11)', async () => {
+    const { artifactsSection } = await import('./section.ts')
+    const text = artifactsSection()
+    // A timeout has no `error` in the answer of the tool, only `later: true`: the rule to fix and
+    // write again is bound to the error, and the timeout has its own rule.
+    expect(text).toContain(
+      'one with `later: true` was not drawn in time, which says nothing of its text — the platform draws it later: do not write it again for that.',
+    )
+    expect(text).not.toContain('one with `drawn: false` names its `line` and `error`')
+  })
+
+  it('says nothing of diagrams where no document can be made', async () => {
+    const { artifactsSection } = await import('./section.ts')
+    expect(artifactsSection([], ['canvas'])).not.toContain('```mermaid')
   })
 })
 

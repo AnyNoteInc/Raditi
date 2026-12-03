@@ -31,8 +31,12 @@ import {
   artifactRenderLimits,
   artifactSkeletonRefused,
   canvasThumbKey,
+  diagramLimits,
+  messageDiagrams,
   slidesThemeBlock,
   type ArtifactBatch,
+  type ArtifactDiagramRenderRequest,
+  type ArtifactDiagramRenderResponse,
   type ArtifactLayoutArguments,
   type ArtifactRenderArguments,
   type ArtifactRenderRequest,
@@ -51,6 +55,7 @@ import {
   type ArtifactReplyArguments,
   type ArtifactSaveVersionArguments,
   type ArtifactTrashArguments,
+  type MessageDiagram,
   artifactCommentsByOthers,
 } from '@repo/domain/artifacts'
 
@@ -145,6 +150,26 @@ export interface McpArtifactsStore {
     actor: Actor
   }): Promise<{ id: string; seq: number }>
   apply(batch: ArtifactBatch, actor: Actor): Promise<unknown>
+  /**
+   * The texts of these sections of a document as this chat reads them now — its own before the
+   * check (Ар19) —, in the order of the document, with the workspace of the artifact, whose cache of
+   * diagrams is read for them (docs/plan/113-document-diagrams.md, СД2, СД11). Null — not a
+   * document.
+   */
+  sectionTexts(
+    actor: Actor,
+    artifactId: string,
+    blocks: readonly string[],
+  ): Promise<{ workspaceId: string; texts: { block: string; text: string }[] } | null>
+  /**
+   * The kept picture or error of each of these diagrams in the cache of this workspace only, in
+   * their order (СД2). The store only reads the cache: a draw of text the platform has not checked
+   * goes back to the agent and is never kept (СД11).
+   */
+  keptDiagrams(
+    workspaceId: string,
+    diagrams: readonly MessageDiagram[],
+  ): Promise<(McpKeptDiagram | null)[]>
   claim(input: {
     artifactId: string
     block: string
@@ -324,6 +349,105 @@ const docSectionRefused = (issues: readonly { path: PropertyKey[]; message: stri
 export type McpFrameRenderer = (request: ArtifactRenderRequest) => Promise<ArtifactRenderResponse>
 
 /**
+ * The drawing of a diagram by the browser worker (`POST /v1/diagram`; docs/plan/91-chat-diagrams.md,
+ * plan 113, СД11). Null — the browser worker is not configured here.
+ */
+export type McpDiagramRenderer = (
+  request: ArtifactDiagramRenderRequest,
+) => Promise<ArtifactDiagramRenderResponse>
+
+/** A kept picture or error of a diagram, as the agent is told of it (СД2, СД11). */
+export type McpKeptDiagram = { ok: true } | { ok: false; line: number | null; message: string }
+
+/**
+ * A diagram of a section a write of the chat gave a text, as `raditi_artifact_edit` answers it
+ * (docs/plan/113-document-diagrams.md, СД11): its block, its order among the diagrams of the
+ * section's text, whether it is drawn, and when it is not, either the line and the words of an
+ * error of its text, or `later` — it was not drawn in time, which says nothing of the text.
+ */
+export interface McpWrittenDiagram {
+  block: string
+  index: number
+  drawn: boolean
+  /** The line of the diagram's text the engine named; null — it named none. */
+  line?: number | null
+  /** What is wrong with the text: the engine's words, or why it is not given to the engine. */
+  error?: string
+  /**
+   * Not drawn in time — the pool was cold or busy (СД5) — and never with `error`: the text may be
+   * right, and the platform draws the checked text later, so the agent must not rewrite it for this.
+   */
+  later?: true
+}
+
+/** A draw as the agent is told of it: a picture, an error of the text, or no verdict (СД5). */
+type DiagramOutcome = McpKeptDiagram | { ok: false; later: true }
+
+/**
+ * No diagram of a write starts drawing past this (СД11): each may wait the 30 s of the worker
+ * client, all within the 60 s of an MCP call of the CLI — as the frames of `artifact_layout` do.
+ */
+const DIAGRAMS_START_MS = artifactRenderLimits.layoutBatchStartMs
+
+/** One text within a call: the same diagram twice is drawn once. */
+const diagramTextKey = (diagram: MessageDiagram) => `${diagram.engine}\n${diagram.source.trimEnd()}`
+
+/** Why the renderer is not given a text: one of only blanks, or one past its bound; null — drawn. */
+function undrawable(source: string): string | null {
+  if (source.trim() === '') return 'The diagram is empty: nothing to draw'
+  if (source.length > artifactRenderLimits.diagramChars)
+    return `The diagram is longer than ${artifactRenderLimits.diagramChars} characters: it is not drawn`
+  return null
+}
+
+/**
+ * A render as the agent is told of it. A timeout is no verdict on the text (СД5): it is told apart,
+ * so that the agent does not rewrite a diagram that is right (СД11).
+ */
+function outcomeOf(result: ArtifactDiagramRenderResponse): DiagramOutcome {
+  if (result.ok) return { ok: true }
+  if (result.reason === 'timeout') return { ok: false, later: true }
+  return { ok: false, line: result.line, message: result.message }
+}
+
+/**
+ * The blocks of a batch whose text may hold a diagram now (СД11): one an insert or a replace gave
+ * a text with a fenced diagram, and any one an edit by quote changed — its text is known only
+ * once read. A block the server named (an insert without a key) is found in the answer of the
+ * batch. Empty — no text of this batch holds a diagram: nothing is read.
+ */
+export function diagramBlocksOf(ops: readonly ArtifactOp[], answer: unknown): string[] {
+  const named = new Set<string>()
+  const blocks = new Set<string>()
+  let unnamed = false
+  for (const op of ops) {
+    if (op.op === 'title') continue
+    if (op.block !== undefined) named.add(op.block)
+    if (op.op === 'edit') blocks.add(op.block)
+    else if (
+      (op.op === 'insert' || op.op === 'replace') &&
+      op.content !== undefined &&
+      messageDiagrams(op.content).length > 0
+    ) {
+      if (op.block === undefined) unnamed = true
+      else blocks.add(op.block)
+    }
+  }
+  if (unnamed) for (const block of answeredBlocks(answer)) if (!named.has(block)) blocks.add(block)
+  return [...blocks]
+}
+
+/** The blocks the answer of a batch says it wrote and did not delete. */
+function answeredBlocks(answer: unknown): string[] {
+  const blocks = (answer as { blocks?: unknown } | null)?.blocks
+  if (!Array.isArray(blocks)) return []
+  return blocks.flatMap((block: unknown) => {
+    const { key, state } = (block ?? {}) as { key?: unknown; state?: unknown }
+    return typeof key === 'string' && state !== 'deleted' ? [key] : []
+  })
+}
+
+/**
  * The refusal of a skeleton for a kind of frames (plan 101, Б6): what to do instead, with the
  * insert of the first frame as the agent writes it.
  */
@@ -414,15 +538,19 @@ class LayoutBudget {
 export class McpArtifactsService {
   readonly #store: McpArtifactsStore
   readonly #render: McpFrameRenderer | null
+  readonly #diagram: McpDiagramRenderer | null
   readonly #now: () => number
 
   constructor(deps: {
     store: McpArtifactsStore
     render?: McpFrameRenderer | null
+    /** The diagrams of the sections a write gave a text (СД11): the same worker as the frames. */
+    diagram?: McpDiagramRenderer | null
     now?: () => number
   }) {
     this.#store = deps.store
     this.#render = deps.render ?? null
+    this.#diagram = deps.diagram ?? null
     this.#now = deps.now ?? Date.now
   }
 
@@ -887,8 +1015,87 @@ export class McpArtifactsService {
       await this.#open(scope, args.artifactId, true)
       await this.#guardOthersText(scope, args.artifactId)
       const answer = await this.#store.apply(args, actorOf(scope))
-      return { ...(answer as object), ...(await this.#after(scope, args.artifactId)) }
+      const news = await this.#after(scope, args.artifactId)
+      // After the news: the tab beside the chat learns of the write before the drawing (СД11).
+      const diagrams = await this.#diagrams(
+        scope,
+        args.artifactId,
+        diagramBlocksOf(args.ops, answer),
+      )
+      return { ...(answer as object), ...news, ...(diagrams ? { diagrams } : {}) }
     })
+  }
+
+  /**
+   * The diagrams of the sections a write of the chat gave a text (docs/plan/113-document-diagrams.md,
+   * СД11): drawn now by the browser worker, at most `diagramLimits.perWrite` a call, so that the
+   * agent learns in the answer whether each one parsed and fixes the one that did not. A kept
+   * picture or error of the artifact's workspace answers without a draw. A new draw goes back to
+   * the agent only and is never kept: the text is this chat's own before the check (Ар19), and a
+   * write the check refuses — a secret or a value of a variable in a label — must leave nothing in
+   * the cache (rule 2); the cabinet and core draw the checked text themselves (СД6, СД8). A draw
+   * that throws (the worker down or busy) ends the drawing of the call, and what it did not reach
+   * is not listed. Null — nothing to tell: no worker here, or no diagram written.
+   */
+  async #diagrams(
+    scope: McpTurnAccess,
+    artifactId: string,
+    blocks: readonly string[],
+  ): Promise<McpWrittenDiagram[] | null> {
+    if (this.#diagram === null || blocks.length === 0) return null
+    const target = await this.#store.sectionTexts(actorOf(scope), artifactId, blocks)
+    if (target === null) return null
+    const written = target.texts
+      .flatMap(({ block, text }) =>
+        messageDiagrams(text).map((diagram, index) => ({ block, index, diagram })),
+      )
+      .slice(0, diagramLimits.perWrite)
+    if (written.length === 0) return null
+    const drawable = written.filter(({ diagram }) => undrawable(diagram.source) === null)
+    const kept = await this.#store.keptDiagrams(
+      target.workspaceId,
+      drawable.map(({ diagram }) => diagram),
+    )
+    const outcomes = new Map<string, DiagramOutcome>()
+    drawable.forEach(({ diagram }, at) => {
+      const found = kept[at]
+      if (found) outcomes.set(diagramTextKey(diagram), found)
+    })
+    const started = this.#now()
+    for (const { diagram } of drawable) {
+      const key = diagramTextKey(diagram)
+      if (outcomes.has(key)) continue
+      if (this.#now() - started > DIAGRAMS_START_MS) break
+      let result: ArtifactDiagramRenderResponse
+      try {
+        result = await this.#diagram({
+          workspaceId: target.workspaceId,
+          engine: diagram.engine,
+          source: diagram.source,
+        })
+      } catch {
+        break
+      }
+      outcomes.set(key, outcomeOf(result))
+    }
+    const told = written.flatMap(({ block, index, diagram }): McpWrittenDiagram[] => {
+      const refused = undrawable(diagram.source)
+      if (refused !== null) return [{ block, index, drawn: false, error: refused }]
+      const outcome = outcomes.get(diagramTextKey(diagram))
+      if (!outcome) return []
+      if (outcome.ok) return [{ block, index, drawn: true }]
+      if ('later' in outcome) return [{ block, index, drawn: false, later: true }]
+      return [
+        {
+          block,
+          index,
+          drawn: false,
+          line: outcome.line,
+          error: outcome.message.slice(0, 300) || 'The diagram is not drawn: its text has an error',
+        },
+      ]
+    })
+    return told.length > 0 ? told : null
   }
 
   claim(scope: McpTurnAccess, args: ArtifactClaimArguments): Promise<McpArtifactsAnswer> {
@@ -1138,7 +1345,19 @@ export class McpArtifactsService {
         actorOf(scope),
       )
       const news = await this.#after(scope, args.docId)
-      return { docId: args.docId, id: args.id, written: true, revision: news.seq, ...news }
+      const diagrams = await this.#diagrams(
+        scope,
+        args.docId,
+        messageDiagrams(args.markdown).length > 0 ? [args.id] : [],
+      )
+      return {
+        docId: args.docId,
+        id: args.id,
+        written: true,
+        revision: news.seq,
+        ...news,
+        ...(diagrams ? { diagrams } : {}),
+      }
     })
   }
 

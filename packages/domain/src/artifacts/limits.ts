@@ -167,6 +167,26 @@ export const artifactRenderLimits = Object.freeze({
 })
 
 /**
+ * The diagrams of documents and pages (docs/plan/113-document-diagrams.md): what core draws at once,
+ * what a page for reading carries, what a publication and a write of the agent wait for.
+ */
+export const diagramLimits = Object.freeze({
+  /**
+   * Diagrams core draws at once (СД4): the pool is 2 containers × 2 renders, shared with frames and
+   * exports — a document of ten diagrams would get `RENDER_BUSY` on most of them otherwise.
+   */
+  drawsAtOnce: 2,
+  /** The pictures of one page for reading, in base64 (СД7): the page itself is up to 2 MiB. */
+  pageBytes: MiB,
+  /** Diagrams a publication of the agent draws before its page (СД8); the rest stays code. */
+  publishDraws: 12,
+  /** How long a publication of the agent waits for its diagrams (СД8). */
+  publishMs: 45_000,
+  /** Diagrams `raditi_artifact_edit` draws after a write of a section (СД11). */
+  perWrite: 5,
+})
+
+/**
  * The frames `artifact_layout` may draw a turn for an artifact of `frames` frames (plan 101, С7):
  * clamp(2 × frames, 20, 120) — a deck of 22 slides is checked whole, twice where it is fixed.
  */

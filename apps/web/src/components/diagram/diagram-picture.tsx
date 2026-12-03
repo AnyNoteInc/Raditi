@@ -9,8 +9,10 @@ import { useMemo, useState } from 'react'
 import { radius } from '@/lib/look'
 import { downloadBlob, pictureFileName, svgDataUrl, svgToPng } from '@/lib/svg-picture'
 
-// A diagram of an answer in the chat the server drew, as the cabinet shows it (docs/plan/
-// 91-chat-diagrams.md, Д1): the clean SVG as `<img>` sized by its viewBox on white, «Скачать SVG», «Скачать PNG» and its text; no engine runs here.
+// A diagram the server drew — of an answer in the chat, of a document (docs/plan/
+// 113-document-diagrams.md, СД1) — as the cabinet shows it (docs/plan/91-chat-diagrams.md, Д1): the
+// clean SVG as `<img>` sized by its viewBox on white, «Скачать SVG», «Скачать PNG» and its text; no
+// engine runs here.
 
 /**
  * How often the cabinet asks again while core draws a diagram: every 1.5 s for the first minute,
@@ -37,6 +39,13 @@ export const diagramPictureText = Object.freeze({
   svg: 'Скачать SVG',
   png: 'Скачать PNG',
   text: 'Текст схемы',
+  slow: 'Схема рисуется дольше обычного. Пока — её текст, картинка появится сама.',
+  // A diagram of a document — a section of a «Документ», a `.md` file of a chat (plan 113, СД1).
+  documentAlt: 'Схема из документа',
+  fileName: 'Схема',
+  // A page published from the cabinet takes the pictures drawn so far (plan 113, СД8).
+  publishPending:
+    'Часть схем ещё рисуется — на странице они пока текстом. Опубликуйте ещё раз через минуту.',
 })
 
 export function DiagramDrawing() {

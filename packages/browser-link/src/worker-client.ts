@@ -27,6 +27,7 @@ import {
 } from '@repo/domain'
 import {
   ARTIFACT_DIAGRAM_PATH,
+  ARTIFACT_DIAGRAM_PNG_PATH,
   ARTIFACT_RENDER_PATH,
   artifactDiagramRenderRequestSchema,
   artifactDiagramRenderResponseSchema,
@@ -34,10 +35,15 @@ import {
   artifactRenderLimits,
   artifactRenderRequestSchema,
   artifactRenderResponseSchema,
+  diagramPngLimits,
+  diagramPngRequestSchema,
+  diagramPngResponseSchema,
   type ArtifactDiagramRenderRequest,
   type ArtifactDiagramRenderResponse,
   type ArtifactRenderRequest,
   type ArtifactRenderResponse,
+  type DiagramPngRequest,
+  type DiagramPngResponse,
 } from '@repo/domain/artifacts'
 import { z } from 'zod'
 
@@ -50,7 +56,7 @@ import { browserWorkerOrigin } from './worker-url.ts'
 // nor the worker's address nor anything the worker sent back ever reaches an error.
 
 export type BrowserWorkerOperation =
-  'ensure' | 'close' | 'verify' | 'list' | 'action' | 'render' | 'diagram'
+  'ensure' | 'close' | 'verify' | 'list' | 'action' | 'render' | 'diagram' | 'diagramPng'
 
 /** How long each call may take, end to end (the answer read included). */
 export interface BrowserWorkerTimeouts {
@@ -69,6 +75,11 @@ export interface BrowserWorkerTimeouts {
    * a free renderer.
    */
   diagramMs: number
+  /**
+   * The PNG of a kept diagram for Telegram (docs/plan/113-document-diagrams.md, СД15): 10 s of the
+   * page and the wait for a free renderer.
+   */
+  diagramPngMs: number
 }
 
 const COLD_START_MAX_MS = 90_000
@@ -83,6 +94,7 @@ export const browserWorkerTimeoutDefaults: Readonly<BrowserWorkerTimeouts> = Obj
   // The call of `artifact_layout` (20 s) and the wait for a free renderer.
   renderMs: artifactRenderCallMs + 15_000,
   diagramMs: artifactRenderLimits.diagramRenderMs + 15_000 + 5_000,
+  diagramPngMs: artifactRenderLimits.diagramRenderMs + 15_000 + 5_000,
 })
 
 /** The longest each call may be given: a slower call would outlive its caller. */
@@ -94,6 +106,7 @@ const timeoutMax: Readonly<BrowserWorkerTimeouts> = Object.freeze({
   actionMs: browserSessionTimings.toolCallBudgetMs,
   renderMs: 90_000,
   diagramMs: 60_000,
+  diagramPngMs: 60_000,
 })
 
 /**
@@ -103,6 +116,8 @@ const timeoutMax: Readonly<BrowserWorkerTimeouts> = Object.freeze({
 export const BROWSER_WORKER_RESPONSE_MAX_BYTES = 1024 * 1024
 /** The answer of a render: up to four JPEG strips in base64 (Ар32, up to 1.3 MiB of pictures). */
 export const BROWSER_RENDER_RESPONSE_MAX_BYTES = 8 * 1024 * 1024
+/** The answer of a PNG of a diagram: its base64 and the rest of the JSON (СД15). */
+export const BROWSER_DIAGRAM_PNG_RESPONSE_MAX_BYTES = diagramPngLimits.base64Chars + 1024
 
 /** What went wrong, in `DomainError.details`: no address, no token, nothing the worker sent. */
 export interface BrowserWorkerFailure {
@@ -164,6 +179,14 @@ export interface BrowserWorkerClient {
     request: ArtifactDiagramRenderRequest,
     options?: BrowserWorkerCallOptions,
   ): Promise<ArtifactDiagramRenderResponse>
+  /**
+   * `POST /v1/diagram/png`: a kept clean SVG drawn as PNG for Telegram
+   * (docs/plan/113-document-diagrams.md, СД15). A refusal `RENDER_*` rejects with that code.
+   */
+  diagramPng(
+    request: DiagramPngRequest,
+    options?: BrowserWorkerCallOptions,
+  ): Promise<DiagramPngResponse>
 }
 
 export type BrowserClosed = z.infer<typeof browserCloseResponseSchema>
@@ -221,12 +244,7 @@ export function createBrowserWorkerClient(
         signal,
       })
       status = response.status
-      answer = await readJson(
-        response,
-        operation === 'render'
-          ? BROWSER_RENDER_RESPONSE_MAX_BYTES
-          : BROWSER_WORKER_RESPONSE_MAX_BYTES,
-      )
+      answer = await readJson(response, responseMaxOf(operation))
     } catch {
       if (caller?.aborted) throw caller.reason
       // The exchange's own error names the address it failed to reach: it is dropped here.
@@ -321,7 +339,24 @@ export function createBrowserWorkerClient(
         callOptions,
       )
     },
+    async diagramPng(request, callOptions) {
+      const body = checked('diagramPng', diagramPngRequestSchema, request)
+      return call(
+        'diagramPng',
+        diagramPngResponseSchema,
+        ARTIFACT_DIAGRAM_PNG_PATH,
+        body,
+        callOptions,
+      )
+    },
   }
+}
+
+/** The largest answer an operation reads: the pictures are larger than the rest. */
+function responseMaxOf(operation: BrowserWorkerOperation): number {
+  if (operation === 'render') return BROWSER_RENDER_RESPONSE_MAX_BYTES
+  if (operation === 'diagramPng') return BROWSER_DIAGRAM_PNG_RESPONSE_MAX_BYTES
+  return BROWSER_WORKER_RESPONSE_MAX_BYTES
 }
 
 function timeoutsOf(given: Partial<BrowserWorkerTimeouts>): BrowserWorkerTimeouts {
@@ -382,8 +417,11 @@ function refusal(operation: BrowserWorkerOperation, status: number, answer: unkn
   if (parsed.success && status >= 400) {
     const { code } = parsed.data
     if (isTaskCode(code)) return codeError(code, { operation, failure: 'refused', status })
-    // The renderer's own refusals (busy, not configured) keep their codes at 503 too.
-    if (status < 500 || (operation === 'render' && code.startsWith('RENDER_')))
+    // The renderer's own refusals (busy, not configured) keep their codes at 5xx too.
+    if (
+      status < 500 ||
+      ((operation === 'render' || operation === 'diagramPng') && code.startsWith('RENDER_'))
+    )
       return new DomainError(code, 'The browser worker refused the request', status, {
         operation,
         failure: 'refused',

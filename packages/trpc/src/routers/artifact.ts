@@ -22,6 +22,7 @@ import {
   artifactGalleryFilters,
   artifactGallerySorts,
   moveArtifact,
+  readArtifactDiagram,
   resolveArtifactComment,
 } from '@repo/db'
 import { feedEventIdSchema } from '@repo/domain'
@@ -29,6 +30,7 @@ import { quickEditStates } from '@repo/domain/artifacts'
 import {
   artifactBlockKeySchema,
   artifactCommentBodySchema,
+  artifactDiagramPlaceSchema,
   artifactHoldReasons,
   artifactKinds,
   artifactCommentAnchorInputSchema,
@@ -44,6 +46,7 @@ import {
   artifactSignalLimits,
   artifactTitleSchema,
   artifactExportFormats,
+  diagramViewSchema,
 } from '@repo/domain/artifacts'
 import { enqueueNotification } from '@repo/notifications'
 import { TRPCError } from '@trpc/server'
@@ -946,6 +949,18 @@ export const artifactRouter = router({
         frame: input.frame,
       }),
     ),
+
+  /**
+   * The picture of a diagram in a section of a document (docs/plan/113-document-diagrams.md, СД1,
+   * СД6): the place of the diagram — the artifact, the block, its order in the block — never its
+   * text: the server reads the checked text itself, for a reader `artifact.read` admits. Kept —
+   * shown; none yet — core is asked to draw it (`drawing`: the cabinet asks again). No access, no
+   * block or no diagram there answer NOT_FOUND alike.
+   */
+  diagram: consentedProcedure
+    .input(artifactDiagramPlaceSchema)
+    .output(diagramViewSchema)
+    .query(({ ctx, input }) => readArtifactDiagram(ctx.prisma, { ...input, userId: ctx.user.id })),
 
   /**
    * The thumbnails of the screens of a canvas (§7.7, slice 88.15): an address of each drawn one,

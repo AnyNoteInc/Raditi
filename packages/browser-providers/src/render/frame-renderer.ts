@@ -3,6 +3,7 @@ import { Buffer } from 'node:buffer'
 import { artifactRenderLimits } from '@repo/domain/artifacts'
 import { chromium, type Browser, type CDPSession, type Route } from 'playwright-core'
 
+import { renderDiagramPng, type DiagramPngJob, type DiagramPngRaw } from './diagram-png.ts'
 import {
   createDiagramRenderer,
   type DiagramJob,
@@ -115,6 +116,11 @@ export interface FrameRenderer {
    * Mermaid or PlantUML drew, uncleaned.
    */
   diagram(job: DiagramJob): Promise<DiagramRawResult>
+  /**
+   * The PNG of a kept clean SVG for Telegram (docs/plan/113-document-diagrams.md, СД15), in a
+   * context of its own with scripts off.
+   */
+  diagramPng(job: DiagramPngJob): Promise<DiagramPngRaw>
   /** False after the browser went away: the pool replaces it. */
   connected(): boolean
   close(): Promise<void>
@@ -487,6 +493,7 @@ export async function createPlaywrightFrameRenderer(
   return {
     render: (job) => renderOn(browser, job),
     diagram: (job) => diagrams.render(job),
+    diagramPng: (job) => renderDiagramPng(browser, job),
     connected: () => browser.isConnected(),
     close: async () => {
       await diagrams.close()

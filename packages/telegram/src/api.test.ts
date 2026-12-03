@@ -415,3 +415,108 @@ describe('fetchFailure', () => {
     expect(fetchFailure('nothing')).toBe('FetchError')
   })
 })
+
+// The picture of a diagram (docs/plan/113-document-diagrams.md, СД15).
+describe('sendPhoto', () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 1, 2, 255])
+
+  /** The request as Telegram reads it: the fields and the file of the multipart body. */
+  async function formOf(call: Captured | undefined): Promise<FormData> {
+    const type = (call?.init?.headers as Record<string, string>)['content-type']!
+    expect(type).toMatch(/^multipart\/form-data; boundary=raditi-[0-9a-f-]{36}$/)
+    return new Response(call?.init?.body as Uint8Array<ArrayBuffer>, {
+      headers: { 'content-type': type },
+    }).formData()
+  }
+
+  it('posts the picture as a file of a multipart body with its caption, topic and keyboard', async () => {
+    const { calls, fetchFn } = capturingFetch({ ok: true, result: { message_id: 11 } })
+    const res = await createTelegramBotApi({ token: TOKEN, fetch: fetchFn }).sendPhoto(
+      '42',
+      { bytes: png, fileName: 'diagram-2.png' },
+      {
+        caption: 'Схема 2 <b>',
+        parseMode: 'HTML',
+        threadId: 7,
+        inlineKeyboard: [[{ text: 'Открыть', url: 'https://raditi.ru/chats/t1' }]],
+      },
+    )
+    expect(res).toEqual({ ok: true, result: { message_id: 11 } })
+    expect(calls[0]?.url).toBe(`https://api.telegram.org/bot${TOKEN}/sendPhoto`)
+    expect(calls[0]?.init?.method).toBe('POST')
+    expect(calls[0]?.init?.signal).toBeInstanceOf(AbortSignal)
+    const form = await formOf(calls[0])
+    expect(form.get('chat_id')).toBe('42')
+    expect(form.get('message_thread_id')).toBe('7')
+    expect(form.get('caption')).toBe('Схема 2 <b>')
+    expect(form.get('parse_mode')).toBe('HTML')
+    expect(JSON.parse(String(form.get('reply_markup')))).toEqual({
+      inline_keyboard: [[{ text: 'Открыть', url: 'https://raditi.ru/chats/t1' }]],
+    })
+    const photo = form.get('photo') as File
+    expect(photo.name).toBe('diagram-2.png')
+    expect(photo.type).toBe('image/png')
+    expect(new Uint8Array(await photo.arrayBuffer())).toEqual(png)
+  })
+
+  it('sends only the chat and the picture when nothing else is asked, through the proxy', async () => {
+    const { calls, fetchFn } = capturingFetch({ ok: true, result: { message_id: 1 } })
+    await createTelegramBotApi({
+      token: TOKEN,
+      fetch: fetchFn,
+      proxyUrl: 'http://egress.internal:3128',
+    }).sendPhoto(-100123, { bytes: png, fileName: 'diagram.png' })
+    expect(calls[0]?.init?.dispatcher).toBe(proxyAgentConstructor.mock.instances.at(-1))
+    const form = await formOf(calls[0])
+    expect([...form.keys()]).toEqual(['chat_id', 'photo'])
+    expect(form.get('chat_id')).toBe('-100123')
+  })
+
+  it.each([
+    ['an empty picture', { bytes: new Uint8Array(), fileName: 'a.png' }, {}],
+    [
+      'a picture over 10 MB',
+      { bytes: new Uint8Array(10 * 1024 * 1024 + 1), fileName: 'a.png' },
+      {},
+    ],
+    ['a name that could bend the header', { bytes: png, fileName: 'a".png\r\nX: y' }, {}],
+    [
+      'a caption over 1024 characters',
+      { bytes: png, fileName: 'a.png' },
+      { caption: 'я'.repeat(1025) },
+    ],
+  ])('refuses %s without a request', async (_what, photo, opts) => {
+    const { calls, fetchFn } = capturingFetch({ ok: true, result: { message_id: 1 } })
+    const res = await createTelegramBotApi({ token: TOKEN, fetch: fetchFn }).sendPhoto(
+      '42',
+      photo,
+      opts,
+    )
+    expect(res.ok).toBe(false)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('surfaces a refusal of Telegram and never the token', async () => {
+    const refused = capturingFetch(
+      { ok: false, error_code: 400, description: 'Bad Request: PHOTO_INVALID_DIMENSIONS' },
+      400,
+    )
+    expect(
+      await createTelegramBotApi({ token: TOKEN, fetch: refused.fetchFn }).sendPhoto('42', {
+        bytes: png,
+        fileName: 'a.png',
+      }),
+    ).toEqual({
+      ok: false,
+      description: 'Bad Request: PHOTO_INVALID_DIMENSIONS',
+      errorCode: 400,
+    })
+    const failing: TelegramFetch = (url) => Promise.reject(new Error(`request to ${url} failed`))
+    const res = await createTelegramBotApi({ token: TOKEN, fetch: failing }).sendPhoto('42', {
+      bytes: png,
+      fileName: 'a.png',
+    })
+    expect(res.ok).toBe(false)
+    expect(JSON.stringify(res)).not.toContain(TOKEN)
+  })
+})

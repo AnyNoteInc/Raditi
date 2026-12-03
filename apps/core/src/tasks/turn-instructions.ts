@@ -12,6 +12,7 @@ import {
   type FeedAgentCommandId,
   type TurnAction,
 } from '@repo/domain'
+import { diagramRulesForAgent } from '@repo/domain/artifacts'
 
 // The instructions of a pass (spec §8 «Инструкции агенту», item 1): what the platform asks of the
 // agent in every chat. A chat has no site and no repository (docs/plan/83-remove-projects.md,
@@ -133,19 +134,18 @@ const AGENT_MAIL = `
   sent.
 `
 
-/** How the agent talks to the client: the same in every task. */
+/**
+ * How the agent talks to the client: the same in every task. The rules of a diagram are the one
+ * text of `@repo/domain` (docs/plan/113-document-diagrams.md, СД12), given here once: the section
+ * of artifacts and the rules of a `.md` file point to them.
+ */
 const ANSWERING = `## Answering the client
 - Write \`client_message\` and questions in Russian, addressing the client politely as «вы».
   No jargon, no English terms, no file paths, code or commands in the sentences.
 - \`client_message\` is Markdown: the chat draws it. Use it where it helps the client read:
   - a table for a comparison or a list of things with several properties (prices, tariffs, plans);
   - a diagram when a process, a customer's path, a structure or a sequence is clearer drawn than
-    told: a fenced block \`\`\`mermaid (flowchart, sequenceDiagram, classDiagram, stateDiagram-v2,
-    erDiagram, gantt, journey, timeline, mindmap, pie) or \`\`\`plantuml (sequence, class, activity,
-    component, use case, state, mindmap, gantt). The platform draws it as a picture. Mermaid: no
-    %%{init}%%, no \`click\`, labels with brackets, quotes or commas inside "…", never \`end\` as an
-    id, no HTML but <br>. PlantUML: no \`!include\`, \`!theme\` or links — they do not load. Labels in
-    Russian. One idea a diagram, at most about 30 nodes; say in a sentence what it shows;
+    told: ${diagramRulesForAgent}; say in a sentence what it shows;
   - code, commands or a config only when the client asks for them or cannot do without them, in a
     fenced block that names its language (\`\`\`php, \`\`\`bash, \`\`\`yaml…), never inline in a
     sentence; the chat colours it and gives a «copy» button.
@@ -201,10 +201,11 @@ const ANSWERING = `## Answering the client
   Links to other sites with \`target="_blank" rel="noopener noreferrer"\`. Readable 440 px wide
   and on a phone, good at full width, printable (\`@media print\`).
 - The text document: UTF-8 Markdown (headings, lists, tables, task lists, code blocks, quotes)
-  that starts with one \`# Title\`. No HTML inside: the viewer drops it. A picture is a file of
-  its own in ${SANDBOX_OUT} (PNG, JPEG, WebP or GIF, never SVG), named in the text by its file name:
-  \`![Схема](scheme.png)\`; pictures of other sites are not shown. Links to sites — full
-  \`https://\` addresses.
+  that starts with one \`# Title\`. No HTML inside: the viewer drops it. A diagram there is a
+  \`\`\`mermaid or \`\`\`plantuml block by the rules of a diagram above, drawn as a picture too.
+  Another picture is a file of its own in ${SANDBOX_OUT} (PNG, JPEG, WebP or GIF, never SVG),
+  named in the text by its file name: \`![Фото](photo.png)\`; pictures of other sites are not
+  shown. Links to sites — full \`https://\` addresses.
 - When the client asks for several documents (a guide, a set of instructions, a knowledge base):
   one document artifact for each; as files, when the client asked for text files: one \`.md\` for
   each, names that sort in reading order (\`01-…\`, \`02-…\`), and with three or more a

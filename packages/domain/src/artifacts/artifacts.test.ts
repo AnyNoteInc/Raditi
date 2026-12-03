@@ -517,6 +517,10 @@ describe('the section of artifacts in the instructions of a pass (88.7)', () => 
     ])
     expect(text.startsWith('\n## Artifacts\n')).toBe(true)
     expect(text).toContain('- document (Документ): a long text to keep')
+    // A diagram of a document is a fenced block of a section (plan 113, СД12).
+    expect(text).toContain(
+      'a Markdown table inside a section, a diagram a mermaid or plantuml fenced block.\n',
+    )
     expect(text).toContain('- canvas (Холст)')
     expect(text).toContain('- slides (Презентация)')
     expect(text).toContain('- image (Изображение)')

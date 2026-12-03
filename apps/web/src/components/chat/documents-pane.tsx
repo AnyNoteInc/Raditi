@@ -38,6 +38,7 @@ import {
   AgentDocTitle,
   AgentDocumentView,
 } from './agent-document'
+import { useChatFileDiagram } from './chat-file-diagram'
 import { documentText } from './chat-texts'
 import { documentWindowHref, type DocumentTarget } from './document-target'
 import { taskFileHref } from './feed-file'
@@ -787,8 +788,32 @@ function MarkdownView({
     const target = area.current?.querySelector(`[id="${CSS.escape(id)}"]`)
     target?.scrollIntoView({ block: 'start' })
   }, [])
+  // The tab makes its handler anew on every draw; the text keeps one that calls the latest.
+  const followed = useRef(onDocument)
+  useEffect(() => {
+    followed.current = onDocument
+  }, [onDocument])
+  const follow = useCallback((name: string, at: string | null) => followed.current(name, at), [])
 
   const body = text.data?.readable ? text.data.text : null
+  // Its diagrams are pictures the server draws by their place in the file (docs/plan/113, СД1).
+  const diagram = useChatFileDiagram(body, { taskId, fileId })
+  // The text is drawn once per text: the contents follow the scroll and draw the view again, and
+  // the Markdown would mount its pictures anew each time.
+  const markdown = useMemo(
+    () =>
+      body === null ? null : (
+        <DocumentMarkdown
+          text={body}
+          documents={names}
+          imageSrc={imageSrc}
+          onDocument={follow}
+          onAnchor={scrollTo}
+          diagram={diagram}
+        />
+      ),
+    [body, names, imageSrc, follow, scrollTo, diagram],
+  )
   // The headings as drawn: their ids are the rules', never counted twice.
   useEffect(() => {
     const element = area.current
@@ -862,15 +887,7 @@ function MarkdownView({
             {text.data.text}
           </Box>
         ) : (
-          <Box sx={documentSx}>
-            <DocumentMarkdown
-              text={text.data.text}
-              documents={names}
-              imageSrc={imageSrc}
-              onDocument={onDocument}
-              onAnchor={scrollTo}
-            />
-          </Box>
+          <Box sx={documentSx}>{markdown}</Box>
         )}
       </Box>
       {contents && !showSource ? (

@@ -4,6 +4,8 @@ export const TELEGRAM_LIMITS = {
   messageTextMax: 4096,
   /** Media caption, characters. */
   captionMax: 1024,
+  /** sendPhoto uploaded as a file: bytes. */
+  photoMaxBytes: 10 * 1024 * 1024,
   /** Inline keyboard callback_data, bytes. */
   callbackDataMaxBytes: 64,
   /** setWebhook secret_token: 1–256 characters of A-Z, a-z, 0-9, _ and -. */

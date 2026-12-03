@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { artifactBlockKeySchema } from './blocks.ts'
 import { artifactRenderLimits } from './limits.ts'
 
 // The diagrams of chat answers (docs/plan/91-chat-diagrams.md; first made for the «Схема» artifact of
@@ -134,16 +135,24 @@ export interface MessageDiagram {
 
 const OPEN_FENCE = /^( {0,3})(`{3,}|~{3,})[ \t]*([^\s`]*)[^`]*$/
 
+/** A diagram fence found in a text: the diagram and the lines it takes, its fences included. */
+interface DiagramFence {
+  diagram: MessageDiagram
+  /** The line of the opening fence. */
+  first: number
+  /** The line of the closing fence; of an unclosed fence, the last line of the text. */
+  last: number
+}
+
 /**
- * The diagrams of an answer of the agent, in their order (docs/plan/91-chat-diagrams.md, Д4): the
- * fenced blocks of `mermaid`, `plantuml`, `puml` or `uml`, as CommonMark reads a fence — an opening
- * of three or more backticks or tildes indented by at most three spaces, a closing of the same
- * character at least as long, the indent of the opening taken off every line. A fence in a list or
- * a quote is not seen: its text then stays code in the chat.
+ * The one scan of the fences of a text, by lines without their ends (`messageDiagrams`,
+ * `replaceMessageDiagrams`): as CommonMark reads a fence — an opening of three or more backticks
+ * or tildes indented by at most three spaces, a closing of the same character at least as long,
+ * the indent of the opening taken off every line. A fence of another language is passed whole, so
+ * a diagram fence inside it is code.
  */
-export function messageDiagrams(text: string): MessageDiagram[] {
-  const lines = text.replace(/\r\n?/g, '\n').split('\n')
-  const found: MessageDiagram[] = []
+function diagramFences(lines: readonly string[]): DiagramFence[] {
+  const found: DiagramFence[] = []
   for (let i = 0; i < lines.length; i++) {
     const open = OPEN_FENCE.exec(lines[i]!)
     if (!open) continue
@@ -156,11 +165,57 @@ export function messageDiagrams(text: string): MessageDiagram[] {
     if (engine) {
       const strip = new RegExp(`^ {0,${indent!.length}}`)
       const body = lines.slice(i + 1, end).map((line) => line.replace(strip, ''))
-      found.push({ engine, source: body.join('\n') })
+      found.push({
+        diagram: { engine, source: body.join('\n') },
+        first: i,
+        last: Math.min(end, lines.length - 1),
+      })
     }
     i = end
   }
   return found
+}
+
+/**
+ * The diagrams of an answer of the agent, in their order (docs/plan/91-chat-diagrams.md, Д4): the
+ * fenced blocks of `mermaid`, `plantuml`, `puml` or `uml`. A fence in a list or a quote is not seen:
+ * its text then stays code in the chat.
+ */
+export function messageDiagrams(text: string): MessageDiagram[] {
+  return diagramFences(text.replace(/\r\n?/g, '\n').split('\n')).map((fence) => fence.diagram)
+}
+
+/**
+ * The text with each diagram of `messageDiagrams` — its whole fence, from the opening line to the
+ * closing one — replaced by what `replace` returns for it; every other character stays as it was,
+ * line ends included (docs/plan/113-document-diagrams.md, СД15: Telegram says «Схема N — картинкой
+ * ниже.» and sends the picture after the text). `raw` is the fence as written, to keep one.
+ */
+export function replaceMessageDiagrams(
+  text: string,
+  replace: (diagram: MessageDiagram, index: number, raw: string) => string,
+): string {
+  // Lines and their own ends: `split` with a group keeps the ends at the odd places.
+  const pieces = text.split(/(\r\n|\r|\n)/)
+  const lines = pieces.filter((_, at) => at % 2 === 0)
+  const ends = pieces.filter((_, at) => at % 2 === 1)
+  const fences = diagramFences(lines)
+  if (fences.length === 0) return text
+  /** Lines `from` to `to`, inclusive, with the ends between them but not the last one's. */
+  const written = (from: number, to: number) => {
+    let out = lines[from]!
+    for (let line = from + 1; line <= to; line++) out += ends[line - 1]! + lines[line]!
+    return out
+  }
+  let out = ''
+  let next = 0
+  for (const [index, fence] of fences.entries()) {
+    if (fence.first > next) out += written(next, fence.first - 1) + ends[fence.first - 1]!
+    out += replace(fence.diagram, index, written(fence.first, fence.last))
+    out += ends[fence.last] ?? ''
+    next = fence.last + 1
+  }
+  return next < lines.length ? out + written(next, lines.length - 1) : out
 }
 
 /**
@@ -178,6 +233,25 @@ export const diagramViewSchema = z.discriminatedUnion('state', [
   z.strictObject({ state: z.literal('failed'), line: z.number().int().positive().nullable() }),
 ])
 export type DiagramView = z.infer<typeof diagramViewSchema>
+
+/**
+ * The place of a diagram in a section of a document (docs/plan/113-document-diagrams.md, СД3, СД6):
+ * the cabinet names the artifact, the block and the order of the diagram in its checked text — never
+ * the text: the server reads it itself, so the cabinet is no open renderer.
+ */
+export const artifactDiagramPlaceSchema = z.strictObject({
+  artifactId: z.uuid(),
+  block: artifactBlockKeySchema,
+  /** The order among `messageDiagrams` of the block's text. */
+  index: z.number().int().min(0).max(49),
+  /**
+   * The revision of the block the cabinet shows: a key of its cache only, never read by the server.
+   * The cabinet keys a picture by the text of its diagram too: the check of an agent's write puts
+   * new text in at the same revision (plan 88, Ар11).
+   */
+  rev: z.number().int().min(0).optional(),
+})
+export type ArtifactDiagramPlace = z.infer<typeof artifactDiagramPlaceSchema>
 
 export const ARTIFACT_DIAGRAM_PATH = '/v1/diagram'
 
@@ -211,3 +285,41 @@ export const artifactDiagramRenderResponseSchema = z.discriminatedUnion('ok', [
   }),
 ])
 export type ArtifactDiagramRenderResponse = z.infer<typeof artifactDiagramRenderResponseSchema>
+
+/**
+ * A picture of a diagram as PNG (docs/plan/113-document-diagrams.md, СД15): Telegram shows no SVG,
+ * so the browser worker draws a kept clean SVG on white in a page without network — at most 2× and
+ * 4096 px the long side, padded to the proportions Telegram takes for a photo.
+ */
+export const ARTIFACT_DIAGRAM_PNG_PATH = '/v1/diagram/png'
+
+/** The bounds of the PNG of a diagram: the sides of a kept SVG, and the answer under 10 MB. */
+export const diagramPngLimits = Object.freeze({
+  /** The largest side of the SVG and of the PNG, in pixels. */
+  sidePx: 20_000,
+  /** The PNG in base64: about 10.5 MB of bytes, Telegram takes a photo of at most 10 MB. */
+  base64Chars: 14 * 1024 * 1024,
+})
+
+const pngSide = z.number().int().positive().max(diagramPngLimits.sidePx)
+
+/** `POST /v1/diagram/png` of `apps/browser`: a clean SVG of the cache and its size. */
+export const diagramPngRequestSchema = z.strictObject({
+  /**
+   * Whose picture it is. No page of the workspace is kept for it: each PNG is drawn in a context of
+   * its own, scripts off, closed after it.
+   */
+  workspaceId: z.uuid(),
+  svg: z.string().min(1).max(artifactRenderLimits.diagramSvgBytes),
+  width: pngSide,
+  height: pngSide,
+})
+export type DiagramPngRequest = z.infer<typeof diagramPngRequestSchema>
+
+export const diagramPngResponseSchema = z.strictObject({
+  png: z.base64().min(1).max(diagramPngLimits.base64Chars),
+  /** The size of the PNG, padding included. */
+  width: pngSide,
+  height: pngSide,
+})
+export type DiagramPngResponse = z.infer<typeof diagramPngResponseSchema>

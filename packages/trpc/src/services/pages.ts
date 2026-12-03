@@ -6,6 +6,7 @@ import {
   docVersions,
   hashPagePassword,
   listTreeFiles,
+  markdownDiagramPictures,
   pagePasswordProblem,
   publishClientPage,
   purgeDeletedPage,
@@ -16,6 +17,7 @@ import {
   updatePage,
   setPagePassword,
   takeDownPage,
+  type OutboxWriter,
   type PrismaClient,
 } from '@repo/db'
 import { markdownTitleOf, readingPage } from '@repo/doc-render'
@@ -44,6 +46,26 @@ import { readChatFile } from './chat/files.ts'
 // is a member of; a member reads them, the owner and an administrator set the password, take a
 // page down and put it back, delete it to the trash, return it and purge it. A page of another
 // workspace answers the same NOT_FOUND as one that is not there (Ст20).
+
+/**
+ * The page for reading of a text with the pictures of its diagrams kept so far
+ * (docs/plan/113-document-diagrams.md, СД7–СД9): the cabinet's server draws none itself
+ * (`web-no-role-runtime`), so the missing ones are asked of core, and how many are missing goes
+ * back — the tab asks again, «Опубликовать» tells the client. Drawn later, a published page does
+ * not change by itself.
+ */
+export async function readingPageWithDiagrams(
+  db: Pick<PrismaClient, 'chatDiagramRender'> & OutboxWriter,
+  input: { workspaceId: string; title: string; markdown: string; framed?: boolean },
+): Promise<{ html: string; diagramsPending: number }> {
+  const { workspaceId, ...page } = input
+  const { picture, pending } = await markdownDiagramPictures(db, {
+    workspaceId,
+    markdown: page.markdown,
+    enqueue: true,
+  })
+  return { html: await readingPage({ ...page, diagrams: picture }), diagramsPending: pending }
+}
 
 export interface CabinetPage {
   pageId: string
@@ -332,6 +354,11 @@ export interface CabinetDocument {
     state: 'pending' | 'unchecked' | 'shown'
     heading: string | null
     markdown: string | null
+    /**
+     * The block's own revision: the key of the pictures of its diagrams, so a write of another
+     * section draws none of them anew (docs/plan/113-document-diagrams.md, СД9).
+     */
+    rev: number
   }[]
   /** The page it is published as, if it is. */
   page: { pageId: string; state: string; version: number } | null
@@ -364,6 +391,7 @@ export async function cabinetDocument(
           : ('unchecked' as const),
     heading: section.heading,
     markdown: section.markdown,
+    rev: section.rev,
   }))
   const current =
     read.version > 0 ? await currentDocMarkdown(db, { workspaceId, documentId: read.id }) : null
@@ -447,7 +475,13 @@ export async function cabinetDocMarkdown(
     view,
     html:
       view === 'page'
-        ? await readingPage({ title: document.title, markdown: current.markdown })
+        ? (
+            await readingPageWithDiagrams(db, {
+              workspaceId: document.workspaceId,
+              title: document.title,
+              markdown: current.markdown,
+            })
+          ).html
         : null,
   }
 }
@@ -456,12 +490,14 @@ export async function cabinetDocMarkdown(
  * The finished document of the view `page` as the tab beside the chat shows it (docs/plan/74, Д1):
  * the page to read of its current version, drawn by `@repo/doc-render` from text core checked —
  * the page «Опубликовать по ссылке» gives, but for its links, which stay in the frame `srcdoc`.
- * null — no version yet, or the view is `text`.
+ * Its diagrams are the pictures kept so far; `diagramsPending` — how many are still drawn, and the
+ * tab asks again (docs/plan/113-document-diagrams.md, СД9). null — no version yet, or the view is
+ * `text`.
  */
 export async function cabinetDocPage(
   db: PrismaClient,
   input: { documentId: string; userId: string },
-): Promise<{ html: string; version: number } | null> {
+): Promise<{ html: string; version: number; diagramsPending: number } | null> {
   const document = await readableDocument(db, input.documentId, input.userId)
   if (document.view !== 'page') return null
   const current = await currentDocMarkdown(db, {
@@ -469,11 +505,14 @@ export async function cabinetDocPage(
     documentId: input.documentId,
   })
   if (current === null) return null
-  return {
-    // Shown in a frame `srcdoc`: its links must keep the frame on the document (`framed`).
-    html: await readingPage({ title: document.title, markdown: current.markdown, framed: true }),
-    version: current.version,
-  }
+  // Shown in a frame `srcdoc`: its links must keep the frame on the document (`framed`).
+  const page = await readingPageWithDiagrams(db, {
+    workspaceId: document.workspaceId,
+    title: document.title,
+    markdown: current.markdown,
+    framed: true,
+  })
+  return { ...page, version: current.version }
 }
 
 /** The versions of a document for the switch in the head of its view (owner, 14.11.2026). */
@@ -491,12 +530,19 @@ export async function cabinetDocVersions(
 
 /**
  * One version of a document as the view shows it: its Markdown, and the page to read of a `page`
- * document. null — no such version, or its text was not kept.
+ * document with the pictures of its diagrams kept so far — `diagramsPending` of them are still
+ * drawn (docs/plan/113-document-diagrams.md, СД9). null — no such version, or its text was not
+ * kept.
  */
 export async function cabinetDocVersion(
   db: PrismaClient,
   input: { documentId: string; userId: string; version: number },
-): Promise<{ version: number; markdown: string; html: string | null } | null> {
+): Promise<{
+  version: number
+  markdown: string
+  html: string | null
+  diagramsPending: number
+} | null> {
   const document = await readableDocument(db, input.documentId, input.userId)
   const markdown = await docVersionMarkdown(db, {
     workspaceId: document.workspaceId,
@@ -504,18 +550,16 @@ export async function cabinetDocVersion(
     version: input.version,
   })
   if (markdown === null) return null
-  return {
-    version: input.version,
-    markdown,
-    html:
-      document.view === 'page'
-        ? await readingPage({
-            title: markdownTitleOf(markdown) ?? document.title,
-            markdown,
-            framed: true,
-          })
-        : null,
-  }
+  const page =
+    document.view === 'page'
+      ? await readingPageWithDiagrams(db, {
+          workspaceId: document.workspaceId,
+          title: markdownTitleOf(markdown) ?? document.title,
+          markdown,
+          framed: true,
+        })
+      : { html: null, diagramsPending: 0 }
+  return { version: input.version, markdown, ...page }
 }
 
 // ———————————————————————————————— the client's own publications (Ст25, Ст32)
@@ -524,6 +568,11 @@ export interface ClientPublication {
   pageId: string
   url: string
   version: number
+  /**
+   * Diagrams of the page not drawn yet: they stand in it as code, and core was asked to draw
+   * them — «Опубликуйте ещё раз через минуту» (docs/plan/113-document-diagrams.md, СД8).
+   */
+  diagramsPending: number
 }
 
 const managerOnly = () =>
@@ -565,19 +614,23 @@ export async function publishDocumentPage(
   })
   if (current === null)
     throw new DomainError('DOC_NOT_READY', 'The document has no version yet', 409)
+  const { html, diagramsPending } = await readingPageWithDiagrams(db, {
+    workspaceId: document.workspaceId,
+    title: document.title,
+    markdown: current.markdown,
+  })
   const page = await publishClientPage(db, {
     workspaceId: document.workspaceId,
     taskId: document.taskId,
     title: document.title,
     target: { documentId: input.documentId },
-    bytes: checked(
-      encode(await readingPage({ title: document.title, markdown: current.markdown })),
-    ),
+    bytes: checked(encode(html)),
   })
   return {
     pageId: page.pageId,
     url: pageAddressUrl(page.slug, address, page.path),
     version: page.version,
+    diagramsPending,
   }
 }
 
@@ -618,12 +671,17 @@ export async function publishChatFilePage(
     throw new DomainError('PAGE_NOT_PUBLISHABLE', 'Only a .html or .md document is a page', 400)
   const bytes = checked(new Uint8Array(file.bytes))
   let served = bytes
+  let diagramsPending = 0
   if (kind === 'markdown') {
     const markdown = new TextDecoder().decode(bytes)
     // The heading is the file's own, which its turn's scan read (as core draws a `.md`, Ст11).
-    served = checked(
-      encode(await readingPage({ title: markdownTitleOf(markdown) ?? 'Документ', markdown })),
-    )
+    const page = await readingPageWithDiagrams(db, {
+      workspaceId: task.workspaceId,
+      title: markdownTitleOf(markdown) ?? 'Документ',
+      markdown,
+    })
+    served = checked(encode(page.html))
+    diagramsPending = page.diagramsPending
   }
   const { target } = input
   const page = await publishClientPage(db, {
@@ -640,6 +698,7 @@ export async function publishChatFilePage(
     pageId: page.pageId,
     url: pageAddressUrl(page.slug, address, page.path),
     version: page.version,
+    diagramsPending,
   }
 }
 

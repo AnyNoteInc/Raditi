@@ -14,6 +14,17 @@ const lifecycleJobs: DefaultJobOptions = {
   removeOnFail: { age: 7 * DAY },
 }
 
+/**
+ * A message of the bot of the chat (docs/plan/80-telegram.md): the pool of free proxies fails
+ * often, so a sending is retried for about two hours (10 s doubling, ten tries).
+ */
+const telegramMessages: DefaultJobOptions = {
+  attempts: 10,
+  backoff: { type: 'exponential', delay: 10_000 },
+  removeOnComplete: { age: DAY, count: 1_000 },
+  removeOnFail: { age: 7 * DAY },
+}
+
 /** Default job options per queue; `age` is in seconds. */
 export const queueJobDefaults: Record<QueueName, DefaultJobOptions> = {
   'agent-turns': lifecycleJobs,
@@ -34,18 +45,25 @@ export const queueJobDefaults: Record<QueueName, DefaultJobOptions> = {
     removeOnComplete: { age: DAY, count: 1_000 },
     removeOnFail: { age: 7 * DAY },
   },
-  // A message of the bot of the chat (docs/plan/80-telegram.md): the pool of free proxies fails
-  // often, so a sending is retried for about two hours (10 s doubling, ten tries). Job data of
-  // `telegram.send` holds the words of the message: a sent one leaves Redis within a day, a
-  // failed one after a week. The poll sets its own single attempt.
-  telegram: {
-    attempts: 10,
-    backoff: { type: 'exponential', delay: 10_000 },
-    removeOnComplete: { age: DAY, count: 1_000 },
-    removeOnFail: { age: 7 * DAY },
-  },
+  // A message of the bot of the chat (docs/plan/80-telegram.md). Job data of `telegram.send` holds
+  // the words of the message: a sent one leaves Redis within a day, a failed one after a week. The
+  // poll sets its own single attempt.
+  telegram: telegramMessages,
   // The poll of the bot's updates (docs/plan/80-telegram.md): one attempt, the next tick reads again.
   'telegram-updates': lifecycleJobs,
+  // The texts of diagrams to draw (docs/plan/113-document-diagrams.md, СД3): one try — a failed one
+  // is asked again by the next look in another window (`DIAGRAM_RETRY_MS`). Job data holds the
+  // text of a diagram, so a failed job leaves Redis within a day too, not after a week.
+  'diagram-draws': {
+    attempts: 1,
+    removeOnComplete: { age: DAY, count: 1_000 },
+    removeOnFail: { age: DAY },
+  },
+  // The picture of a diagram of an answer (docs/plan/113-document-diagrams.md, СД15): a message of
+  // the bot too, tried as the queue `telegram` tries one. Its worker waits for a picture not drawn
+  // yet only about five minutes a row (TELEGRAM_DIAGRAM_TRIES, TELEGRAM_DIAGRAM_WAIT_MS); the
+  // tries after are for Telegram and the proxies. Job data holds ids only.
+  'telegram-diagrams': telegramMessages,
   // The checks, lists and first fetch of git connections and repositories (docs/plan/84-projects.md,
   // §4.3): a failed job is put again by the client's «Обновить» or its next look, never by BullMQ.
   git: lifecycleJobs,

@@ -1,11 +1,22 @@
+import { Buffer } from 'node:buffer'
 import { randomUUID } from 'node:crypto'
 
-import type { PrismaClient } from '@repo/db'
+import {
+  chatDiagramSource,
+  diagramRenderOf,
+  drawableDiagram,
+  enqueueDiagramDraw,
+  keptDiagramView,
+  markdownDiagramPictures,
+  type ChatDiagramSource,
+  type PrismaClient,
+} from '@repo/db'
 import {
   agentEventSchema,
   feedAppearanceChangeText,
   feedArtifactTelegramText,
   feedRowMarkdown,
+  isDomainError,
   readFeedRow,
   telegramRowsToldAlone,
   type FeedItem,
@@ -13,14 +24,24 @@ import {
   type AgentEvent,
   type TaskStatus,
   type TelegramDeliverJob,
+  type TelegramDiagramJob,
   type TelegramForgetJob,
   type TelegramProgressJob,
   type TelegramSendJob,
   type TelegramTopicJob,
 } from '@repo/domain'
 import {
+  diagramPngRequestSchema,
+  messageDiagrams,
+  replaceMessageDiagrams,
+  type DiagramPngRequest,
+  type DiagramPngResponse,
+} from '@repo/domain/artifacts'
+import {
+  codeTelegramParts,
   escapeTelegramHtml,
   markdownToTelegramParts,
+  TELEGRAM_LIMITS,
   type InlineKeyboardButton,
   type TelegramApiResult,
   type TelegramBotApi,
@@ -73,12 +94,15 @@ export interface TelegramJobsDeps {
     | 'chatSession'
     | 'channelIdentity'
     | 'artifact'
+    | 'chatDiagramRender'
+    | 'outboxEvent'
   >
   bot: Pick<
     TelegramBotApi,
     | 'call'
     | 'getMe'
     | 'sendMessage'
+    | 'sendPhoto'
     | 'answerCallbackQuery'
     | 'createForumTopic'
     | 'deleteForumTopic'
@@ -88,6 +112,17 @@ export interface TelegramJobsDeps {
   >
   /** Puts the next edit of the message of the work in the queue `telegram`, `delayMs` later. */
   later: (job: TelegramProgressJob, delayMs: number) => Promise<void>
+  /**
+   * The PNG of a kept picture of a diagram, drawn by the browser worker
+   * (docs/plan/113-document-diagrams.md, СД15); null — no worker: the diagrams stay their text in
+   * the messages, as before.
+   */
+  diagrams: { png(request: DiagramPngRequest): Promise<DiagramPngResponse> } | null
+  /**
+   * Puts the picture of a diagram of a row in the queue `telegram-diagrams`, one job per diagram:
+   * a PNG drawn and uploaded never holds up the messages of the queue `telegram`.
+   */
+  queueDiagram: (job: TelegramDiagramJob) => Promise<void>
   /** The route `/api/webhooks/telegram` of web, and the secret it checks. */
   intake: { url: string; secret: string }
   /** APP_URL: the bot links to the chats of the cabinet under it. */
@@ -96,6 +131,34 @@ export interface TelegramJobsDeps {
   logger: TelegramLogger
   now?: () => Date
 }
+
+/**
+ * A picture of a diagram not drawn yet (СД15): the job is tried again by the queue's backoff while
+ * core draws it. Not a failure of Telegram: no warning, no error in the count of messages.
+ */
+export class TelegramDiagramPending extends Error {
+  constructor() {
+    super('The picture of the diagram is not drawn yet')
+    this.name = 'TelegramDiagramPending'
+  }
+}
+
+/**
+ * The tries a picture of a diagram waits for at most (СД15): the queue tries a message for about
+ * an hour and a half, but a diagram the worker did not draw in about five minutes (10 s doubling)
+ * comes as its text, and the next one of the row is not held behind it for hours.
+ */
+export const TELEGRAM_DIAGRAM_TRIES = 6
+
+/**
+ * How long a row waits for the pictures of its diagrams in all (docs/plan/113-document-diagrams.md,
+ * СД15), from when its text was sent (`since`): past it every try is the last, so a row of N
+ * diagrams no picture comes for gives its texts in about five minutes, not N times as long.
+ */
+export const TELEGRAM_DIAGRAM_WAIT_MS = 5 * 60 * 1000
+
+/** What became of the picture of a diagram: a photo, its error with the text, its text, none. */
+export type TelegramDiagramSent = 'photo' | 'error' | 'text' | 'skipped'
 
 /** A failure of Telegram: its description only, never the request. */
 export class TelegramFailure extends Error {
@@ -161,13 +224,47 @@ export function feedAppearanceTelegramText(
   return feedAppearanceChangeText(row)
 }
 
+/** «Схема N» of a row of `of` diagrams; of a row of one, «Схема». */
+const diagramName = (index: number, of: number) => (of === 1 ? 'Схема' : `Схема ${index + 1}`)
+const diagramObject = (index: number, of: number) => (of === 1 ? 'Схему' : `Схему ${index + 1}`)
+
 export const telegramJobText = {
   open: 'Открыть в кабинете',
   release: 'Посмотреть и выпустить',
   continue: 'Продолжить',
   topic: (title: string) => `Чат «${title}». Отвечу здесь.`,
   untitled: 'Новый чат',
+  // The diagrams of an answer (docs/plan/113-document-diagrams.md, СД15).
+  diagramLine: (index: number, of: number) => `${diagramName(index, of)} — картинкой ниже.`,
+  diagramCaption: diagramName,
+  diagramError: (index: number, of: number, line: number | null) =>
+    `${diagramObject(index, of)} не удалось нарисовать: ${line === null ? 'в тексте ошибка' : `ошибка в строке ${line}`}.`,
+  diagramText: (index: number, of: number) =>
+    `${diagramObject(index, of)} не получилось нарисовать. Её текст:`,
 } as const
+
+/** The diagrams of one row a chain of pictures takes at most: `telegramDiagramJobSchema`. */
+const MAX_ROW_DIAGRAMS = 50
+
+/**
+ * The agent's words of an answer row, where its diagrams are (СД13, СД15): a result and a question
+ * about the browser keep them as `message`, a question of the agent as `intro` — the text
+ * `chatDiagramSource` reads too. null — a row with no words of the agent.
+ */
+function answerTextOf(row: FeedItem): string | null {
+  if (row.type === 'feed.result') return row.message
+  if (row.type !== 'feed.question') return null
+  if (row.kind === 'agent') return row.intro
+  if (row.kind === 'browser') return row.message ?? null
+  return null
+}
+
+function withAnswerText(row: FeedItem, text: string): FeedItem {
+  if (row.type === 'feed.result') return { ...row, message: text }
+  if (row.type === 'feed.question' && row.kind === 'agent') return { ...row, intro: text }
+  if (row.type === 'feed.question' && row.kind === 'browser') return { ...row, message: text }
+  return row
+}
 
 /** The statuses of a chat whose pass goes on: the message of the work stands. */
 const WORKING: readonly TaskStatus[] = ['queued', 'preparing', 'running']
@@ -176,6 +273,13 @@ const WORKING: readonly TaskStatus[] = ['queued', 'preparing', 'running']
 const threadGone = (result: Extract<TelegramApiResult<unknown>, { ok: false }>) =>
   result.errorCode === 400 &&
   /thread not found|topic_deleted|TOPIC_ID_INVALID/i.test(result.description)
+
+/** Where the messages of a task's chat go in Telegram, and the workspace of the task. */
+interface Place {
+  chatId: string
+  threadId: number | undefined
+  workspaceId: string
+}
 
 const keyboardOf = (buttons: readonly (readonly TelegramButton[])[]): InlineKeyboardButton[][] =>
   buttons.map((row) =>
@@ -308,10 +412,11 @@ export class TelegramJobs {
   }
 
   /** The topic of a task's chat in Telegram, when it has one in this Telegram chat. */
-  async #placeOf(taskId: string): Promise<{ chatId: string; threadId: number | undefined } | null> {
+  async #placeOf(taskId: string): Promise<Place | null> {
     const task = await this.#deps.prisma.task.findUnique({
       where: { id: taskId },
       select: {
+        workspaceId: true,
         deletedAt: true,
         chatSession: { select: { channel: true, externalChatId: true, telegramTopicId: true } },
       },
@@ -327,7 +432,11 @@ export class TelegramJobs {
       select: { userId: true },
     })
     if (!linked) return null
-    return { chatId: session.externalChatId, threadId: session.telegramTopicId ?? undefined }
+    return {
+      chatId: session.externalChatId,
+      threadId: session.telegramTopicId ?? undefined,
+      workspaceId: task.workspaceId,
+    }
   }
 
   async #send(
@@ -401,7 +510,8 @@ export class TelegramJobs {
       at: event.createdAt.toISOString(),
     }))
     const artifactLines = await this.#artifactLines(job.taskId, rows)
-    const markdown = rows
+    const told = await this.#diagramLines(job.taskId, place.workspaceId, rows)
+    const markdown = told.rows
       // A chat has no site (docs/plan/83-remove-projects.md).
       .map(
         (row) =>
@@ -424,7 +534,54 @@ export class TelegramJobs {
         url: this.#chatLink(job.taskId),
       },
     ])
-    return this.#sendParts(place, parts, buttons)
+    const sent = await this.#sendParts(place, parts, buttons)
+    // The pictures go after the text it promised them in, never before nor without it.
+    if (sent === 'sent') for (const chain of told.chains) await this.#deps.queueDiagram(chain)
+    return sent
+  }
+
+  /**
+   * The answer rows with each diagram replaced by «Схема N — картинкой ниже.», and the first job of
+   * the pictures of each row (docs/plan/113-document-diagrams.md, СД15). The texts not drawn yet
+   * are asked for now, so the pictures are ready by the time their turn comes. Without a browser
+   * worker the rows stay as they are: a diagram is its text, as before. A blank diagram, and one
+   * past the 50 a row takes, stays as written.
+   */
+  async #diagramLines(
+    taskId: string,
+    workspaceId: string,
+    rows: readonly FeedItem[],
+  ): Promise<{ rows: FeedItem[]; chains: TelegramDiagramJob[] }> {
+    const chains: TelegramDiagramJob[] = []
+    if (this.#deps.diagrams === null) return { rows: [...rows], chains }
+    const out: FeedItem[] = []
+    for (const row of rows) {
+      const text = answerTextOf(row)
+      const of = text === null ? 0 : Math.min(messageDiagrams(text).length, MAX_ROW_DIAGRAMS)
+      if (text === null || of === 0) {
+        out.push(row)
+        continue
+      }
+      out.push(
+        withAnswerText(
+          row,
+          replaceMessageDiagrams(text, (diagram, index, raw) =>
+            index >= of || diagram.source.trim() === ''
+              ? raw
+              : telegramJobText.diagramLine(index, of),
+          ),
+        ),
+      )
+      await markdownDiagramPictures(this.#deps.prisma, {
+        workspaceId,
+        markdown: text,
+        now: this.#now(),
+        enqueue: true,
+      })
+      // The wait of the row starts with its text: each next job of the chain carries it on.
+      chains.push({ taskId, row: row.id, index: 0, of, since: this.#now().getTime() })
+    }
+    return { rows: out, chains }
   }
 
   /**
@@ -517,6 +674,109 @@ export class TelegramJobs {
         return 'skipped'
     }
     return 'sent'
+  }
+
+  /**
+   * The picture of a diagram of an answer row, after its text (docs/plan/113-document-diagrams.md,
+   * СД15): the kept SVG drawn as PNG by the browser worker and sent with «Схема N» under it. A text
+   * that did not parse comes as the line of its error and the text; a picture not drawn yet is asked
+   * of core and waited for by the queue's tries, and on the `last` one the text comes instead. Then
+   * the next diagram of the row. Logs carry ids, never words.
+   */
+  async diagram(job: TelegramDiagramJob, last: boolean): Promise<TelegramDiagramSent> {
+    const { prisma, diagrams, logger } = this.#deps
+    const place = await this.#placeOf(job.taskId)
+    if (place === null) return 'skipped'
+    const source = await chatDiagramSource(prisma, {
+      taskId: job.taskId,
+      row: job.row,
+      index: job.index,
+    })
+    let sent: TelegramDiagramSent | 'gone'
+    if (source === null) sent = 'skipped'
+    else if (diagrams === null || !drawableDiagram(source.source))
+      sent = await this.#diagramText(place, job, source)
+    else sent = await this.#diagramPicture(place, job, source, diagrams, last)
+    if (sent === 'gone') return 'skipped'
+    if (sent === 'text')
+      logger.log(`Telegram diagram ${job.taskId}/${job.row}/${job.index} was sent as its text`)
+    // A blank diagram of the row is passed over: the ones after it still come.
+    if (job.index + 1 < job.of) await this.#deps.queueDiagram({ ...job, index: job.index + 1 })
+    return sent
+  }
+
+  async #diagramPicture(
+    place: Place,
+    job: TelegramDiagramJob,
+    source: ChatDiagramSource,
+    diagrams: NonNullable<TelegramJobsDeps['diagrams']>,
+    last: boolean,
+  ): Promise<TelegramDiagramSent | 'gone'> {
+    const kept = keptDiagramView(await diagramRenderOf(this.#deps.prisma, source))
+    if (kept?.state === 'failed') {
+      const lead = telegramJobText.diagramError(job.index, job.of, kept.line)
+      const parts = codeTelegramParts(lead, source.source, source.engine)
+      return (await this.#sendParts(place, parts, [])) === 'sent' ? 'error' : 'gone'
+    }
+    if (kept === null) {
+      if (last) return this.#diagramText(place, job, source)
+      // One job per text and window: another diagram or the cabinet may have asked already.
+      await enqueueDiagramDraw(this.#deps.prisma, { ...source, now: this.#now() })
+      throw new TelegramDiagramPending()
+    }
+    const request: DiagramPngRequest = {
+      workspaceId: source.workspaceId,
+      svg: kept.svg,
+      width: kept.width,
+      height: kept.height,
+    }
+    // A picture the PNG's contract refuses (a side over 20 000 px) is refused on every try: its
+    // text at once, not after five minutes of retries.
+    if (!diagramPngRequestSchema.safeParse(request).success)
+      return this.#diagramText(place, job, source)
+    let png: Uint8Array
+    try {
+      const drawn = await diagrams.png(request)
+      png = new Uint8Array(Buffer.from(drawn.png, 'base64'))
+    } catch (error) {
+      // A PNG too large, and a request the worker refuses, are so on every try; the worker away
+      // may come back before the last one.
+      const final =
+        isDomainError(error) && (error.code === 'RENDER_TOO_LARGE' || error.code === 'BAD_REQUEST')
+      if (!last && !final) throw error
+      return this.#diagramText(place, job, source)
+    }
+    if (png.byteLength > TELEGRAM_LIMITS.photoMaxBytes) return this.#diagramText(place, job, source)
+    const photo = await this.#deps.bot.sendPhoto(
+      place.chatId,
+      { bytes: png, fileName: `diagram-${job.index + 1}.png` },
+      {
+        caption: telegramJobText.diagramCaption(job.index, job.of),
+        ...(place.threadId === undefined ? {} : { threadId: place.threadId }),
+      },
+    )
+    if (photo.ok) return 'photo'
+    if (place.threadId !== undefined && threadGone(photo)) {
+      await this.#topicGone(place.chatId, place.threadId)
+      return 'gone'
+    }
+    if (photo.errorCode === 403)
+      throw new UnrecoverableError(new TelegramFailure('sendPhoto', photo).message)
+    // Telegram refused the picture itself — its size or its proportions: the text tells as much.
+    if (photo.errorCode === 400 || photo.errorCode === 413)
+      return this.#diagramText(place, job, source)
+    throw new TelegramFailure('sendPhoto', photo)
+  }
+
+  /** A diagram without a picture: «Схему N не получилось нарисовать. Её текст:» and the text. */
+  async #diagramText(
+    place: Place,
+    job: TelegramDiagramJob,
+    source: ChatDiagramSource,
+  ): Promise<'text' | 'gone'> {
+    const lead = telegramJobText.diagramText(job.index, job.of)
+    const parts = codeTelegramParts(lead, source.source, source.engine)
+    return (await this.#sendParts(place, parts, [])) === 'sent' ? 'text' : 'gone'
   }
 
   /**

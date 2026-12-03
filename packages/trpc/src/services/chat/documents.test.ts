@@ -1,17 +1,19 @@
-import type { PrismaClient } from '@repo/db'
+import { diagramKey, type PrismaClient } from '@repo/db'
+import { documentViewLimits } from '@repo/domain'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { ChatContext } from './context.ts'
-import { issuePageView, readChatImage, readDocumentText } from './documents.ts'
+import { issuePageView, readChatImage, readDocumentDiagram, readDocumentText } from './documents.ts'
 import { pageKeys, readPageView } from './page-tokens.ts'
 
 const userId = 'user-1'
 const taskId = '0199a3f2-0000-7000-8000-0000000000b1'
 const fileId = '0199a3f2-0000-8000-8000-0000000000f1'
+const workspaceId = '0199a3f2-0000-7000-8000-0000000000a1'
 
 function setup(name: string, body: Uint8Array, task = true) {
   const db = {
-    task: { findFirst: vi.fn(async () => (task ? { id: taskId } : null)) },
+    task: { findFirst: vi.fn(async () => (task ? { id: taskId, workspaceId } : null)) },
     taskEvent: {
       findFirst: vi.fn(async () => ({
         payload: { v: 1, fileId, name, sizeBytes: body.byteLength },
@@ -102,5 +104,90 @@ describe('readChatImage (docs/plan/67, Д5)', () => {
     await expect(
       readChatImage(named.db, named.storage, { userId, taskId, fileId }),
     ).resolves.toBeNull()
+  })
+})
+
+describe('readDocumentDiagram (docs/plan/113, СД1, СД6)', () => {
+  const flow = 'flowchart LR\n  A --> B'
+  const text = `# Схема\n\n\`\`\`mermaid\n${flow}\n\`\`\`\n\n\`\`\`plantuml\nAlice -> Bob\n\`\`\`\n`
+  const now = new Date('2026-12-03T10:00:00Z')
+
+  function withCache(name: string, body: string | Uint8Array, kept: unknown = null, task = true) {
+    const { db, storage } = setup(
+      name,
+      typeof body === 'string' ? new TextEncoder().encode(body) : body,
+      task,
+    )
+    const cache = {
+      chatDiagramRender: { findUnique: vi.fn(async () => kept) },
+      outboxEvent: { createMany: vi.fn(async () => ({ count: 1 })) },
+    }
+    return { db: Object.assign(db, cache) as never, storage, cache }
+  }
+
+  it('asks core to draw the text it read itself, in the chat’s workspace, and shows a kept picture', async () => {
+    const drawing = withCache('схема.md', text)
+    await expect(
+      readDocumentDiagram(drawing.db, drawing.storage, { userId, taskId, fileId, index: 1, now }),
+    ).resolves.toEqual({ state: 'drawing' })
+    expect(drawing.cache.chatDiagramRender.findUnique).toHaveBeenCalledWith({
+      where: {
+        workspaceId_sourceSha256: {
+          workspaceId,
+          sourceSha256: diagramKey('plantuml', 'Alice -> Bob'),
+        },
+      },
+    })
+    const [written] = drawing.cache.outboxEvent.createMany.mock.calls[0] as unknown as [
+      { data: { type: string; payload: unknown }[] },
+    ]
+    expect(written.data[0]).toMatchObject({
+      type: 'diagram.draw',
+      payload: { workspaceId, engine: 'plantuml', source: 'Alice -> Bob' },
+    })
+
+    const drawn = withCache('схема.md', text, {
+      ok: true,
+      svg: '<svg/>',
+      width: 40,
+      height: 30,
+      errorLine: null,
+    })
+    await expect(
+      readDocumentDiagram(drawn.db, drawn.storage, { userId, taskId, fileId, index: 0, now }),
+    ).resolves.toEqual({ state: 'drawn', svg: '<svg/>', width: 40, height: 30 })
+    expect(drawn.cache.outboxEvent.createMany).not.toHaveBeenCalled()
+  })
+
+  it('answers NOT_FOUND for someone else’s chat, a file that is no Markdown, a place with no diagram', async () => {
+    for (const [name, index, task] of [
+      ['схема.md', 0, false],
+      ['схема.html', 0, true],
+      ['схема.md', 2, true],
+    ] as const) {
+      const { db, storage, cache } = withCache(name, text, null, task)
+      await expect(
+        readDocumentDiagram(db, storage, { userId, taskId, fileId, index, now }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+      expect(cache.outboxEvent.createMany).not.toHaveBeenCalled()
+    }
+    const binary = withCache('схема.md', Uint8Array.from([0xcf, 0xf0]))
+    await expect(
+      readDocumentDiagram(binary.db, binary.storage, { userId, taskId, fileId, index: 0, now }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+  })
+
+  it('draws no diagram a text shown in part cuts off, and does draw one closed before the cut', async () => {
+    const filler = 'а'.repeat(documentViewLimits.markdownBytes)
+    const cut = withCache(
+      'схема.md',
+      `\`\`\`mermaid\n${flow}\n\`\`\`\n\n\`\`\`mermaid\n${filler}\n\`\`\`\n`,
+    )
+    await expect(
+      readDocumentDiagram(cut.db, cut.storage, { userId, taskId, fileId, index: 1, now }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    await expect(
+      readDocumentDiagram(cut.db, cut.storage, { userId, taskId, fileId, index: 0, now }),
+    ).resolves.toEqual({ state: 'drawing' })
   })
 })

@@ -52,8 +52,9 @@ function parsed<T>(schema: z.ZodType<T>, job: Job): T {
 
 /**
  * Works the `agent-turns` queue: a pass of the agent, the client's «Отменить» of a pass, the queue
- * of a chat after its pass and the notice of a waiting chat. Every handler reads the state from PostgreSQL; the payload carries ids only, and so do
- * the logs.
+ * of a chat after its pass, the notice of a waiting chat. Every handler reads the state from
+ * PostgreSQL; the payload and the logs carry ids only. The texts of diagrams are drawn by
+ * DiagramDrawProcessor, in a queue of their own (docs/plan/113, СД3).
  */
 @Processor(AGENT_TURN_QUEUE, {
   concurrency: AGENT_TURN_CONCURRENCY,
@@ -96,6 +97,7 @@ export class TurnsProcessor extends WorkerHost {
         await this.artifactNotify.run(parsed(artifactNotifyJobSchema, job))
         return
       case CHAT_DIAGRAM_JOB:
+        // Kept one release for the jobs already queued (docs/plan/113, СД3).
         await this.chatDiagram.run(parsed(chatDiagramJobSchema, job))
         return
       default:

@@ -1,4 +1,7 @@
-import type { DiagramRawResult, FrameRenderer } from '@repo/browser-providers/render'
+import { Buffer } from 'node:buffer'
+
+import type { DiagramPngRaw, DiagramRawResult, FrameRenderer } from '@repo/browser-providers/render'
+import { diagramPngLimits, diagramPngResponseSchema } from '@repo/domain/artifacts'
 import { describe, expect, it, vi } from 'vitest'
 
 import { DiagramService } from './diagram-service.ts'
@@ -105,5 +108,48 @@ describe('the route of diagrams', () => {
       await service.render({ workspaceId, source: '@startuml\n\n@enduml', engine: 'plantuml' }),
     ).toMatchObject({ ok: false, reason: 'parse' })
     expect(diagram).not.toHaveBeenCalled()
+  })
+})
+
+// The PNG of a kept picture for Telegram (docs/plan/113-document-diagrams.md, СД15).
+describe('the route of the PNG of a diagram', () => {
+  function pngServiceWith(raw: DiagramPngRaw) {
+    const diagramPng = vi.fn(async () => raw)
+    const pool = {
+      run: async <T>(work: (renderer: FrameRenderer) => Promise<T>) =>
+        work({ diagramPng } as unknown as FrameRenderer),
+    }
+    return { service: new DiagramService(pool), diagramPng }
+  }
+  const request = { workspaceId, svg, width: 200, height: 80 }
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+  it('draws the SVG on a renderer of the pool and answers the PNG in base64 with its size', async () => {
+    const { service, diagramPng } = pngServiceWith({
+      ok: true,
+      png,
+      width: 432,
+      height: 192,
+      requests: 0,
+    })
+    const out = await service.png(request)
+    expect(diagramPng).toHaveBeenCalledWith({ svg, width: 200, height: 80 })
+    expect(out).toEqual({ png: Buffer.from(png).toString('base64'), width: 432, height: 192 })
+    expect(diagramPngResponseSchema.safeParse(out).success).toBe(true)
+  })
+
+  it('refuses with the codes of the renderer: a timeout, no picture, a PNG past the bound', async () => {
+    await expect(
+      pngServiceWith({ ok: false, reason: 'timeout', message: 'slow' }).service.png(request),
+    ).rejects.toMatchObject({ code: 'RENDER_TIMEOUT', httpStatus: 504 })
+    await expect(
+      pngServiceWith({ ok: false, reason: 'render', message: 'crashed' }).service.png(request),
+    ).rejects.toMatchObject({ code: 'RENDER_UNAVAILABLE', httpStatus: 503 })
+    const huge = new Uint8Array((diagramPngLimits.base64Chars / 4) * 3 + 3)
+    await expect(
+      pngServiceWith({ ok: true, png: huge, width: 4096, height: 4096, requests: 0 }).service.png(
+        request,
+      ),
+    ).rejects.toMatchObject({ code: 'RENDER_TOO_LARGE' })
   })
 })

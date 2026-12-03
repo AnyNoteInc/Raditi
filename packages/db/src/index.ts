@@ -708,9 +708,24 @@ export {
   type UserAppearanceState,
 } from './appearance.ts'
 export {
-  chatDiagramOf,
   chatDiagramSource,
   readChatDiagram,
-  saveChatDiagram,
+  type ChatDiagramSource,
   type ChatDiagramView,
 } from './chat-diagrams.ts'
+export {
+  DIAGRAM_RETRY_MS,
+  diagramKey,
+  diagramRenderOf,
+  diagramRendersOf,
+  diagramRetryWindow,
+  drawableDiagram,
+  enqueueDiagramDraw,
+  keptDiagramView,
+  markdownDiagramPictures,
+  saveDiagramRender,
+  type DiagramPicture,
+  type DiagramRenderKey,
+  type DiagramRenderRow,
+} from './diagram-renders.ts'
+export { readArtifactDiagram } from './document-diagrams.ts'

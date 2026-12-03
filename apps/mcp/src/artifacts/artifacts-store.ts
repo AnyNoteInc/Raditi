@@ -13,8 +13,11 @@ import {
   chatLastRevOf,
   claimArtifactBlock,
   createArtifact,
+  diagramKey,
+  diagramRendersOf,
   discardAgentArtifact,
   insertFeedEvent,
+  keptDiagramView,
   listChatArtifacts,
   readArtifact,
   readChatArtifactComments,
@@ -25,7 +28,7 @@ import {
   trashArtifact,
   type PrismaClient,
 } from '@repo/db'
-import { artifactNotFound } from '@repo/domain/artifacts'
+import { artifactKindSpecOf, artifactNotFound } from '@repo/domain/artifacts'
 
 import type { McpArtifactsStore } from './artifacts-service.ts'
 
@@ -111,6 +114,39 @@ export function postgresArtifactsStore(
       discardAgentArtifact(db, { artifactId, taskId, turnNo }),
     create: (input) => createArtifact(db, input),
     apply: (batch, actor) => applyArtifactOps(db, { batch, actor }),
+    // The diagrams a write of the chat gave its sections (docs/plan/113-document-diagrams.md, СД11):
+    // read as the chat reads them, looked up in the cache of the artifact's workspace — the one its
+    // readers' pictures come from (СД2, СД6), whichever workspace the chat is of. Nothing is written
+    // to the cache from here: that text is not checked yet (Ар19, rule 2).
+    sectionTexts: async (actor, artifactId, blocks) => {
+      const artifact = await db.artifact.findUnique({
+        where: { id: artifactId },
+        select: { workspaceId: true, kind: true },
+      })
+      if (!artifact || artifactKindSpecOf(artifact.kind)?.view !== 'markdown') return null
+      const wanted = new Set(blocks)
+      const { blocks: read } = await readArtifact(db, { artifactId, actor })
+      return {
+        workspaceId: artifact.workspaceId,
+        texts: read.flatMap((block) =>
+          block.kind === 'section' && wanted.has(block.key) && block.content !== null
+            ? [{ block: block.key, text: block.content }]
+            : [],
+        ),
+      }
+    },
+    keptDiagrams: async (workspaceId, diagrams) => {
+      const keys = diagrams.map(({ engine, source }) => diagramKey(engine, source))
+      const kept = await diagramRendersOf(db, { workspaceId, keys })
+      return keys.map((key) => {
+        const row = kept.get(key) ?? null
+        const view = keptDiagramView(row)
+        if (view?.state === 'drawn') return { ok: true as const }
+        if (view?.state === 'failed')
+          return { ok: false as const, line: view.line, message: row?.errorMessage ?? '' }
+        return null
+      })
+    },
     claim: (input) => claimArtifactBlock(db, input),
     saveVersion: (artifactId, actor) => saveArtifactVersion(db, { artifactId, actor }),
     placeholders: (artifactId) => artifactPlaceholders(db, artifactId),

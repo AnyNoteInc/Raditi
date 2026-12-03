@@ -5,6 +5,7 @@ import {
   documentLinkOf,
   documentSlug,
 } from '@repo/domain/tasks/chat-documents'
+import { diagramEngineOf, type DiagramEngine } from '@repo/domain/artifacts'
 import { pagePathSchema } from '@repo/domain/pages/path'
 import type { Element, ElementContent, Properties, Root, RootContent } from 'hast'
 
@@ -182,6 +183,23 @@ function image(node: Element, rules: DocumentRules): Element {
   return element('img', { src: address, alt, loading: 'lazy' }, [])
 }
 
+/**
+ * The engine of a fenced block of a diagram (docs/plan/113-document-diagrams.md, СД1): a `pre` whose
+ * `code` names `mermaid`, `plantuml`, `puml` or `uml` as its language; null — code. Read from the
+ * tree before the rules bind it: they drop the class of the language.
+ */
+function diagramOfPre(pre: Element): DiagramEngine | null {
+  const code = pre.children.find((child): child is Element => child.type === 'element')
+  if (code?.tagName !== 'code') return null
+  const classes = code.properties.className
+  for (const name of Array.isArray(classes) ? classes : []) {
+    const language = typeof name === 'string' && /^language-(.+)$/.exec(name)?.[1]
+    const engine = language ? diagramEngineOf(language) : null
+    if (engine) return engine
+  }
+  return null
+}
+
 /** The rehype plugin of the rules: `[rehypeDocumentRules, rules]`. */
 export function rehypeDocumentRules(rules: DocumentRules) {
   return (tree: Root) => {
@@ -212,6 +230,12 @@ export function rehypeDocumentRules(rules: DocumentRules) {
           ]
         if (HEADINGS.has(child.tagName))
           bound.properties.id = `${DOCUMENT_ANCHOR_PREFIX}${documentSlug(textOf(bound), seen)}`
+        // A block of a diagram is marked by its engine (СД1): the reader may draw a picture in its
+        // place; without one, `DocumentMarkdown` shows the code and drops the mark.
+        if (child.tagName === 'pre') {
+          const engine = diagramOfPre(child)
+          if (engine) bound.properties.dataDiagram = engine
+        }
         return [bound]
       })
     tree.children = bind(tree.children)

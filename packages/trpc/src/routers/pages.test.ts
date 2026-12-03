@@ -3,9 +3,11 @@ import { randomUUID } from 'node:crypto'
 import {
   applyPageVersion,
   createPrismaClient,
+  diagramKey,
   insertFeedEvent,
   purgeExpiredPages,
   reservePagePublication,
+  saveDiagramRender,
   servedPage,
   verifyPagePassword,
   type PrismaClient,
@@ -84,6 +86,15 @@ describe.skipIf(!databaseUrl)('pages router with PostgreSQL', () => {
   })
   afterAll(async () => {
     if (!db) return
+    // The diagrams these tests asked core to draw (docs/plan/113); their pictures go with the
+    // workspaces.
+    if (workspaces.length > 0)
+      await db.outboxEvent.deleteMany({
+        where: {
+          type: 'diagram.draw',
+          OR: workspaces.map((id) => ({ dedupeKey: { startsWith: `diagram.draw:${id}:` } })),
+        },
+      })
     await db.page.deleteMany({ where: { workspaceId: { in: workspaces } } })
     await db.auditLog.deleteMany({ where: { workspaceId: { in: workspaces } } })
     await db.pageTree.deleteMany({ where: { workspaceId: { in: workspaces } } })
@@ -498,6 +509,7 @@ describe.skipIf(!databaseUrl)('pages router with PostgreSQL', () => {
               writtenTaskId: task.id,
               writtenTurn: 1,
               checkedTurn: 1,
+              rev: 3,
             },
             {
               sectionKey: 'b',
@@ -523,6 +535,8 @@ describe.skipIf(!databaseUrl)('pages router with PostgreSQL', () => {
       ['b', 'unchecked', null],
       ['c', 'pending', null],
     ])
+    // The block's own revision: the key of the pictures of its diagrams (docs/plan/113, СД9).
+    expect(read.sections.map((each) => each.rev)).toEqual([3, 0, 0])
     expect(JSON.stringify(read)).not.toContain('не проверено')
     await expect(callerOf(await person()).pages.doc({ docId: document.id })).rejects.toMatchObject({
       code: 'NOT_FOUND',
@@ -934,5 +948,108 @@ describe.skipIf(!databaseUrl)('pages router with PostgreSQL', () => {
     await expect(callerOf(foreign.owner).pages.targets({ taskId: task.id })).rejects.toMatchObject({
       code: 'NOT_FOUND',
     })
+  })
+  it('draws the kept pictures of diagrams into a page document, tells how many are still drawn and asks core for them (plan 113, СД7–СД9)', async () => {
+    const { owner, workspace, task } = await workspaceWithPage()
+    const flow = 'flowchart LR\n  A --> B'
+    const markdown = `# Схема\n\n\`\`\`mermaid\n${flow}\n\`\`\`\n\n\`\`\`plantuml\nAlice -> Bob\n\`\`\`\n`
+    const document = await documentWithVersion(workspace.id, task.id, markdown)
+    await db.artifact.update({ where: { id: document.id }, data: { view: 'page' } })
+    // The version keeps its text too (14.11.2026): the switch of versions draws it.
+    await db.artifactVersion.update({
+      where: { documentId_no: { documentId: document.id, no: 1 } },
+      data: { markdown },
+    })
+    const caller = callerOf(owner)
+    const asked = async () =>
+      (
+        await db.outboxEvent.findMany({
+          where: {
+            type: 'diagram.draw',
+            dedupeKey: { startsWith: `diagram.draw:${workspace.id}:` },
+          },
+          select: { payload: true },
+        })
+      ).map((row) => (row.payload as { source: string }).source)
+
+    // None drawn yet: the page shows both as code, and core is asked for both.
+    const first = await caller.pages.docPage({ docId: document.id, version: 1 })
+    expect(first).toMatchObject({ version: 1, diagramsPending: 2 })
+    expect(first!.html).not.toContain('<figure data-diagram')
+    expect(new Set(await asked())).toEqual(new Set([flow, 'Alice -> Bob']))
+
+    // One drawn: it stands in the page as a picture, the other stays code and pending.
+    await saveDiagramRender(db, {
+      workspaceId: workspace.id,
+      key: diagramKey('mermaid', flow),
+      engine: 'mermaid',
+      result: { ok: true, svg: '<svg/>', width: 40, height: 30, type: 'flowchart-v2' },
+    })
+    const second = await caller.pages.docPage({ docId: document.id, version: 1 })
+    expect(second).toMatchObject({ diagramsPending: 1 })
+    expect(second!.html).toContain('<figure data-diagram="mermaid">')
+    expect(second!.html).toContain('Alice -&gt; Bob')
+    expect(await caller.pages.docVersion({ docId: document.id, version: 1 })).toMatchObject({
+      diagramsPending: 1,
+    })
+    const download = await cabinetDocMarkdown(db, { documentId: document.id, userId: owner.id })
+    expect(download?.html).toContain('<figure data-diagram="mermaid">')
+
+    // A wrong text is final: kept as an error, it is no longer pending, and stays code.
+    await saveDiagramRender(db, {
+      workspaceId: workspace.id,
+      key: diagramKey('plantuml', 'Alice -> Bob'),
+      engine: 'plantuml',
+      result: { ok: false, reason: 'parse', line: 1, message: 'Syntax Error?' },
+    })
+    expect(await caller.pages.docPage({ docId: document.id, version: 1 })).toMatchObject({
+      diagramsPending: 0,
+    })
+    const published = await caller.pages.publishDoc({ docId: document.id })
+    expect(published.diagramsPending).toBe(0)
+    const served = await servedFlat(db, new URL(published.url).hostname.split('.')[0]!)
+    const bytes = Buffer.from(served!.content!.bytes).toString()
+    expect(bytes).toContain('<figure data-diagram="mermaid">')
+    expect(bytes).not.toContain('<figure data-diagram="plantuml">')
+    // A document shown as text has no page: nothing is pending there.
+    await db.artifact.update({ where: { id: document.id }, data: { view: 'text' } })
+    expect(await caller.pages.docVersion({ docId: document.id, version: 1 })).toMatchObject({
+      html: null,
+      diagramsPending: 0,
+    })
+  })
+
+  it('publishes a .md of the chat with the pictures kept so far, and tells the rest (plan 113, СД8)', async () => {
+    const { owner, task } = await workspaceWithPage()
+    const flow = 'flowchart LR\n  C --> D'
+    const md = await chatFile(task.id, 'схема.md', `# Схема\n\n\`\`\`mermaid\n${flow}\n\`\`\`\n`)
+    const page = await callerOf(owner).pages.publishFile({
+      taskId: task.id,
+      fileId: md,
+      target: NEW,
+    })
+    expect(page.diagramsPending).toBe(1)
+    await saveDiagramRender(db, {
+      workspaceId: task.workspaceId,
+      key: diagramKey('mermaid', flow),
+      engine: 'mermaid',
+      result: { ok: true, svg: '<svg/>', width: 40, height: 30, type: 'flowchart-v2' },
+    })
+    const again = await callerOf(owner).pages.publishFile({
+      taskId: task.id,
+      fileId: md,
+      target: { pageId: page.pageId, expectedVersion: page.version },
+    })
+    expect(again).toMatchObject({ pageId: page.pageId, version: 2, diagramsPending: 0 })
+    const served = await servedFlat(db, new URL(again.url).hostname.split('.')[0]!)
+    expect(Buffer.from(served!.content!.bytes).toString()).toContain(
+      '<figure data-diagram="mermaid">',
+    )
+    // A page of HTML has no diagrams of ours.
+    const html = await chatFile(task.id, 'a.html', '<!doctype html><p>Цены</p>')
+    expect(
+      (await callerOf(owner).pages.publishFile({ taskId: task.id, fileId: html, target: NEW }))
+        .diagramsPending,
+    ).toBe(0)
   })
 })

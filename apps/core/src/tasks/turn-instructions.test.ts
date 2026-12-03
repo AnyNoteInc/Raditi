@@ -5,6 +5,7 @@ import {
   SANDBOX_TOOLS_HOME,
   SANDBOX_WORKSPACE_TMPFS_BYTES,
 } from '@repo/domain'
+import { diagramRulesForAgent } from '@repo/domain/artifacts'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -488,6 +489,43 @@ describe('files for the client (docs/plan/66-chat-visuals.md, В8–В11; docs/p
       expect(text).not.toContain('no kind of artifact fits')
       // The old rule made every document a Word file.
       expect(text).not.toContain('is there to build .docx and .xlsx files')
+    }
+  })
+})
+
+describe('the rules of a diagram (docs/plan/113-document-diagrams.md, СД12)', () => {
+  const flat = (text: string) => text.replace(/\n {2}/g, ' ')
+  const kinds = () => [
+    openTaskInstructions({ skills: [] }, { browser: false, inbox: null }),
+    openTaskInstructions({ skills: [] }, { browser: true, inbox: null }),
+    openTaskInstructions({ skills: [] }, { browser: false, inbox: null, repository: true }),
+  ]
+
+  it('gives the one text of the domain once, in the answer to the client', () => {
+    for (const text of kinds()) {
+      expect(text.split(diagramRulesForAgent)).toHaveLength(2)
+      expect(text).toContain(
+        `is clearer drawn than\n    told: ${diagramRulesForAgent}; say in a sentence what it shows;`,
+      )
+      expect(text.indexOf(diagramRulesForAgent)).toBeLessThan(
+        text.indexOf('## Files for the client'),
+      )
+    }
+  })
+
+  it('keeps the limits of the chat with the answer, not with the rules', () => {
+    for (const text of kinds())
+      expect(text).toContain('at most one\n  diagram and one table, about 15 rows')
+  })
+
+  it('says a diagram of a `.md` file is drawn as a picture too, and a picture is a file', () => {
+    for (const text of kinds()) {
+      const rule = flat(text.slice(text.indexOf('- The text document:')))
+      expect(rule).toContain(
+        'A diagram there is a ```mermaid or ```plantuml block by the rules of a diagram above, drawn as a picture too.',
+      )
+      expect(rule).toContain('Another picture is a file of its own')
+      expect(text).not.toContain('![Схема](scheme.png)')
     }
   })
 })

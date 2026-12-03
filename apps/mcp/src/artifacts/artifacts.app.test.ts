@@ -21,6 +21,7 @@ import {
   McpArtifactsService,
   type McpArtifactsStore,
   type McpChatArtifactAccess,
+  type McpDiagramRenderer,
   type McpFrameRenderer,
 } from './artifacts-service.ts'
 import { MCP_ARTIFACTS } from './artifacts.tokens.ts'
@@ -122,6 +123,11 @@ function fakeStore(
       title: null,
       repeated: false,
     })),
+    // No diagram is written by default (plan 113, СД11): a document without one.
+    sectionTexts: vi.fn<S['sectionTexts']>(async () => null),
+    keptDiagrams: vi.fn<S['keptDiagrams']>(async (_workspaceId, diagrams) =>
+      diagrams.map(() => null),
+    ),
     claim: vi.fn<S['claim']>(async () => ({ until: new Date('2026-11-20T10:02:00Z') })),
     saveVersion: vi.fn<S['saveVersion']>(async () => ({ no: 2 })),
     placeholders: vi.fn<S['placeholders']>(async () => 0),
@@ -174,7 +180,7 @@ function fakeStore(
 async function start(
   store: McpArtifactsStore,
   scope: McpTurnAccess = base,
-  options: { worker?: boolean; render?: McpFrameRenderer } = {},
+  options: { worker?: boolean; render?: McpFrameRenderer; diagram?: McpDiagramRenderer } = {},
 ) {
   const access: McpAccessStore = {
     authenticate: async (value) => (value === token ? scope : null),
@@ -197,6 +203,7 @@ async function start(
       new McpArtifactsService({
         store,
         ...(options.render ? { render: options.render } : {}),
+        ...(options.diagram ? { diagram: options.diagram } : {}),
       }),
     )
   if (options.worker) builder = builder.overrideProvider(MCP_WEB).useValue({ call: vi.fn() })
@@ -859,6 +866,46 @@ describe('the artifacts of a workspace through the gateway (plan 88, 88.6)', () 
     })
     expect(rows).toEqual([
       { type: 'feed.doc_touch', payload: { v: 1, docId: artifactId, revision: 5 } },
+    ])
+  })
+
+  it('tells in the answer whether each diagram the write gave a section is drawn (plan 113, СД11)', async () => {
+    const { store } = fakeStore()
+    const content = 'Как идёт заказ:\n\n```mermaid\nflowchart LR\n  A --> B{Оплачено?\n```'
+    store.sectionTexts.mockResolvedValue({
+      workspaceId: base.workspaceId,
+      texts: [{ block: 'intro', text: content }],
+    })
+    const diagram = vi.fn<McpDiagramRenderer>(async () => ({
+      ok: false as const,
+      reason: 'parse' as const,
+      line: 2,
+      message: "Parse error on line 2: Expecting 'DIAMOND_STOP', got 'NEWLINE'",
+    }))
+    const server = await start(store, base, { diagram })
+    const res = await post(
+      server,
+      call('artifact_edit', {
+        artifactId,
+        opId: 'd1',
+        ops: [{ op: 'replace', block: 'intro', ifRev: 3, content }],
+      }),
+    )
+    expect(answer(res)).toMatchObject({
+      seq: 7,
+      diagrams: [
+        {
+          block: 'intro',
+          index: 0,
+          drawn: false,
+          line: 2,
+          error: "Parse error on line 2: Expecting 'DIAMOND_STOP', got 'NEWLINE'",
+        },
+      ],
+    })
+    // The cache of the artifact's workspace is read; what was drawn goes to the agent only.
+    expect(store.keptDiagrams).toHaveBeenCalledWith(base.workspaceId, [
+      { engine: 'mermaid', source: 'flowchart LR\n  A --> B{Оплачено?' },
     ])
   })
 

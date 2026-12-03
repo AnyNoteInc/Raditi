@@ -38,6 +38,7 @@ import {
 } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { AgentMarkdown } from '@/components/chat/agent-markdown'
 import { DictationButton, withDictatedWords } from '@/components/chat/dictation-button'
 import { useTRPC, useTRPCClient } from '@/trpc/client'
 import { radius } from '@/lib/look'
@@ -51,29 +52,57 @@ import { ArtifactCommentDispatch } from './artifact-comment-dispatch'
 import { ArtifactQuickEdit, useQuickEdits } from './artifact-quick-edit'
 import type { CabinetArtifact } from './use-artifact'
 
-function selectionQuote(root: HTMLElement, selected: Selection | null): ArtifactQuoteAnchor | null {
+/** The element of a node, or the element a text node stands in. */
+const elementOf = (node: Node): Element | null =>
+  node instanceof Element ? node : node.parentElement
+
+/**
+ * The first `max` UTF-16 units of a text — what the schema counts — never half of a pair of
+ * surrogates: the quote must stay well-formed. A start of a quote is still in the section's text.
+ */
+function quoteStart(text: string, max: number): string {
+  if (text.length <= max) return text
+  const cut = text.slice(0, max)
+  return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+}
+
+/**
+ * The quote of a selection in a section: its words as the server's `artifactSectionText` has them.
+ * An element with `data-quote-text` — the picture of a diagram (docs/plan/113-document-diagrams.md,
+ * СД10) — is its text, never the words of its buttons: a selection that touches it, or lies in it,
+ * quotes the whole text of the diagram. A diagram's text may be far longer than a quote may be, so
+ * the quote is its first `commentChars`: the selection still gets its note.
+ */
+export function selectionQuote(
+  root: HTMLElement,
+  selected: Selection | null,
+): ArtifactQuoteAnchor | null {
   if (!selected || selected.isCollapsed || selected.rangeCount !== 1) return null
   const range = selected.getRangeAt(0)
-  const start = range.startContainer
-  const section = (start instanceof Element ? start : start.parentElement)?.closest<HTMLElement>(
-    '[data-quote-block]',
-  )
+  const section = elementOf(range.startContainer)?.closest<HTMLElement>('[data-quote-block]')
   if (!section || !root.contains(section) || !section.contains(range.endContainer)) return null
 
   const pieces: string[] = []
   const collect = (node: Node) => {
+    const own = node instanceof Element ? node.getAttribute('data-quote-text') : null
+    if (own !== null) {
+      pieces.push(' ', own, ' ')
+      return
+    }
     if (node.nodeType === Node.TEXT_NODE) pieces.push(node.textContent ?? '')
     const separates = node instanceof Element && separatesSectionText(node.localName)
     if (separates) pieces.push(' ')
     node.childNodes.forEach(collect)
     if (separates) pieces.push(' ')
   }
-  collect(range.cloneContents())
+  const within = elementOf(range.commonAncestorContainer)?.closest('[data-quote-text]')
+  if (within && section.contains(within)) collect(within)
+  else collect(range.cloneContents())
   const anchor = artifactQuoteAnchorSchema.safeParse({
     kind: 'quote',
     block: section.dataset.quoteBlock,
     rev: Number(section.dataset.quoteRev),
-    quote: pieces.join(''),
+    quote: quoteStart(pieces.join(''), artifactLimits.commentChars),
   })
   return anchor.success ? anchor.data : null
 }
@@ -92,6 +121,16 @@ export function useArtifactQuote(enabled: boolean) {
 }
 
 const failed = 'Не удалось сохранить заметку. Попробуйте ещё раз.'
+
+/**
+ * A reply of the agent — to a note, or of a quick edit — reads as its answers in the chat do, in the
+ * size of the notes: Markdown without pictures of diagrams, which have no place in the chat to be
+ * drawn by (docs/plan/113-document-diagrams.md, СД13).
+ */
+const agentReplySx = {
+  '& > div': { fontSize: 'inherit', lineHeight: 1.6 },
+  '& > div p, & > div ul, & > div ol, & > div table, & > div blockquote': { my: 0.75 },
+} as const
 
 /**
  * Threads other people see (docs/plan/88-artifacts.md, Э10а, 88.17а) are open here: the page says
@@ -497,7 +536,13 @@ export function ArtifactComments({
                           key={id}
                           component="li"
                           variant="body2"
-                          sx={{ py: 0.5, whiteSpace: 'pre-wrap' }}
+                          // The agent's words are its Markdown (docs/plan/113, СД13); a person's
+                          // are their text, line by line.
+                          sx={
+                            byAgent
+                              ? { py: 0.5, ...agentReplySx }
+                              : { py: 0.5, whiteSpace: 'pre-wrap' }
+                          }
                         >
                           {(byAgent || comment.shared) && (
                             <Typography
@@ -509,7 +554,7 @@ export function ArtifactComments({
                               {byAgent ? 'Агент' : own ? 'Вы' : authorName || 'Пользователь'}
                             </Typography>
                           )}
-                          {text}
+                          {byAgent ? <AgentMarkdown text={text} /> : text}
                         </Typography>
                       ))}
                     </Box>

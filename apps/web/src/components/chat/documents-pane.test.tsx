@@ -14,8 +14,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
 
-const { pageView, text, readDoc } = vi.hoisted(() => ({
+const { pageView, text, readDoc, diagram } = vi.hoisted(() => ({
   readDoc: vi.fn(),
+  // The picture of a diagram of a `.md` file (docs/plan/113-document-diagrams.md, СД1).
+  diagram: vi.fn(async (_input: unknown): Promise<unknown> => ({ state: 'drawing' })),
   pageView:
     vi.fn<
       (input: { taskId: string; fileId: string }) => Promise<{ url: string; expiresAt: string }>
@@ -37,6 +39,17 @@ vi.mock('@/trpc/client', () => ({
         queryOptions: (input: { taskId: string; fileId: string }) => ({
           queryKey: ['document.text', input] as QueryKey,
           queryFn: () => text(input),
+        }),
+      },
+      diagram: {
+        queryOptions: (input: unknown) => ({
+          queryKey: ['document.diagram', input] as QueryKey,
+          queryFn: async () => {
+            const out = await diagram(input)
+            // The server's NOT_FOUND, thrown by the query and not by the mock.
+            if (out === 'NOT_FOUND') throw new Error('NOT_FOUND')
+            return out
+          },
         }),
       },
     },
@@ -90,6 +103,20 @@ const TEXTS: Record<string, string> = {
   [uuid(1)]: '# Оглавление\n\n- [Цены](02-цены.md#доставка)\n- [Нет такого](09-нет.md)',
   [uuid(2)]: '# Цены\n\n## Доставка\n\nБесплатно.\n\n![Схема](схема.png)',
   [uuid(4)]: '# Цены, вторая версия',
+  [uuid(7)]: [
+    '# Заказ',
+    '',
+    '```mermaid',
+    'flowchart LR',
+    '  A --> B',
+    '```',
+    '',
+    '```plantuml',
+    'Клиент -> Магазин',
+    '```',
+  ].join('\n'),
+  // A file with Windows line ends, as a README of a repository may have.
+  [uuid(8)]: ['# Заказ', '', '```mermaid', 'flowchart LR', '  A --> B', '```'].join('\r\n'),
 }
 
 beforeEach(() => {
@@ -165,6 +192,58 @@ describe('«Документы» (docs/plan/67-agent-documents.md, Д4–Д7)', 
     // «Обновить» asks a fresh address.
     fireEvent.click(screen.getByRole('button', { name: 'Обновить' }))
     await waitFor(() => expect(pageView).toHaveBeenCalledTimes(2))
+  })
+
+  it('draws the diagrams of a .md file by their place in it (docs/plan/113, СД1)', async () => {
+    diagram.mockImplementation(async (input) =>
+      (input as { index: number }).index === 0
+        ? {
+            state: 'drawn',
+            svg: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"/>',
+            width: 320,
+            height: 120,
+          }
+        : 'NOT_FOUND',
+    )
+    const { container } = render(
+      wrap(
+        <DocumentsPane
+          taskId={TASK_ID}
+          rows={[...rows, file(7, 'заказ.md')]}
+          target={{ name: 'заказ.md', fileId: uuid(7), seq: 1 }}
+        />,
+      ),
+    )
+    expect(await screen.findByRole('img', { name: 'Схема из документа' })).toBeTruthy()
+    expect(diagram).toHaveBeenCalledWith({ taskId: TASK_ID, fileId: uuid(7), index: 0 })
+    expect(diagram).toHaveBeenCalledWith({ taskId: TASK_ID, fileId: uuid(7), index: 1 })
+    // The server found no second diagram: it stays code.
+    await waitFor(() =>
+      expect(container.querySelector('pre code')?.textContent).toBe('Клиент -> Магазин\n'),
+    )
+    diagram.mockReset()
+  })
+
+  it('draws the diagrams of a .md file with CRLF line ends too (docs/plan/113, СД1)', async () => {
+    diagram.mockResolvedValue({
+      state: 'drawn',
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"/>',
+      width: 320,
+      height: 120,
+    })
+    const { container } = render(
+      wrap(
+        <DocumentsPane
+          taskId={TASK_ID}
+          rows={[...rows, file(8, 'readme.md')]}
+          target={{ name: 'readme.md', fileId: uuid(8), seq: 1 }}
+        />,
+      ),
+    )
+    expect(await screen.findByRole('img', { name: 'Схема из документа' })).toBeTruthy()
+    expect(diagram).toHaveBeenCalledWith({ taskId: TASK_ID, fileId: uuid(8), index: 0 })
+    expect(container.querySelector('pre code')).toBeNull()
+    diagram.mockReset()
   })
 
   it('says a document is not UTF-8 and offers to download it', async () => {

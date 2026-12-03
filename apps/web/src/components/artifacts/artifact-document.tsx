@@ -703,7 +703,11 @@ export function ArtifactDocument({
                     data-quote-block={canAnchor ? block.key : undefined}
                     data-quote-rev={canAnchor ? block.rev : undefined}
                   >
-                    <SectionText text={block.content} />
+                    {/* Its diagrams are pictures by its place (docs/plan/113, СД1). */}
+                    <SectionText
+                      text={block.content}
+                      place={{ artifactId: artifact.id, block: block.key, rev: block.rev }}
+                    />
                   </Box>
                 )}
                 {canAnchor && quote && quote.block === block.key && quote.rev === block.rev && (
