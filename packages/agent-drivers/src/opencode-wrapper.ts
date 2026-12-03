@@ -417,7 +417,9 @@ process.exit(accepted ? 0 : 1);
  *    \`.claude\` — so that no version of the CLI imports code of the repository into the process
  *    that holds both credentials. They are moved as they are, a symbolic link as a link; a file of
  *    these names that a command of the turn writes stays, as any other change, and the next turn
- *    hides it again. No CLI process starts while one of the names is in the working copy or in a
+ *    hides it again. Where the site has its own, the turn fails — unless the turn's copy is the
+ *    same as the site's: \`git status\` lists the hidden files as deleted, and an agent restores
+ *    them. No CLI process starts while one of the names is in the working copy or in a
  *    directory above it, nor over places OpenCode 2 loads from with no switch against them —
  *    \`/etc/opencode\`, \`~/.agents\`, \`~/.claude\`, \`~/.opencode\` — nor over anything in its
  *    configuration directories but what the driver wrote. Those directories are read-only.
@@ -481,7 +483,7 @@ process.exit(accepted ? 0 : 1);
 export function opencodeWrapper(settings: OpencodeWrapperSettings): string {
   return `import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
+import { chmodSync, closeSync, constants, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, readSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs';
 import { createServer, request } from 'node:http';
 import os from 'node:os';
 import { dirname, join } from 'node:path';
@@ -672,16 +674,50 @@ const hide = () => {
   }
 };
 /**
+ * The same kind and the same bytes, a directory entry for entry. The mode is not compared: a
+ * command that restores the file (\`git restore\`) writes it with the mode its umask gives.
+ */
+const same = (one, other) => {
+  const a = lstatSync(one);
+  const b = lstatSync(other);
+  if (a.isSymbolicLink() || b.isSymbolicLink())
+    return a.isSymbolicLink() && b.isSymbolicLink() && readlinkSync(one) === readlinkSync(other);
+  if (a.isDirectory() || b.isDirectory()) {
+    if (!a.isDirectory() || !b.isDirectory()) return false;
+    const names = readdirSync(one).sort();
+    const others = readdirSync(other).sort();
+    return names.length === others.length &&
+      names.every((name, index) => name === others[index] && same(join(one, name), join(other, name)));
+  }
+  return a.isFile() && b.isFile() && a.size === b.size && readFileSync(one).equals(readFileSync(other));
+};
+/**
  * Puts the hidden files back and says what kept it from that, if anything. A file the turn wrote
- * where a hidden one belongs is not replaced, and neither of the two is thrown away.
+ * where a hidden one belongs is not replaced, and neither of the two is thrown away — unless the
+ * two are the same: the turn saw the site's file missing (\`git status\` lists it as deleted) and
+ * restored it, which changes nothing. The turn's copy is moved next to the hidden one before it
+ * is compared, so that what is compared is what is removed even if a process of the turn is
+ * still writing into the working copy; a copy that cannot be read is not the same.
  */
 const reveal = () => {
   if (!hidden) return;
   let problem;
   try {
     for (const name of held.splice(0)) {
-      if (present(join(settings.workdir, name))) problem = 'The turn wrote an OpenCode file over one the site already has';
-      else renameSync(join(holding, name), join(settings.workdir, name));
+      const place = join(settings.workdir, name);
+      if (present(place)) {
+        const turns = join(holding, '.turn-' + name);
+        renameSync(place, turns);
+        let equal = false;
+        try { equal = same(turns, join(holding, name)); } catch {}
+        if (!equal) {
+          renameSync(turns, place);
+          problem = 'The turn wrote an OpenCode file over one the site already has';
+          continue;
+        }
+        rmSync(turns, { recursive: true });
+      }
+      renameSync(join(holding, name), place);
     }
     if (problem === undefined) rmSync(holding, { recursive: true, force: true });
   } catch {
