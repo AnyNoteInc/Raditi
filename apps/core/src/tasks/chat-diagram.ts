@@ -1,23 +1,21 @@
-import { Logger } from '@nestjs/common'
-import { chatDiagramOf, chatDiagramSource, saveChatDiagram, type PrismaClient } from '@repo/db'
+import { chatDiagramSource, type PrismaClient } from '@repo/db'
 import type { ChatDiagramJob } from '@repo/domain'
 
-import type { DiagramDraw } from './diagram-draw.ts'
+import type { DiagramRenders } from './diagram-renders.ts'
 
-// A diagram of an answer in the chat the cabinet asked for (docs/plan/91-chat-diagrams.md, Д3–Д5):
-// the text of the row of the feed drawn by the browser worker on the page of the chat's workspace,
-// by its engine, and kept by the hash of the engine and the text. A picture kept already, or a row
-// gone, is nothing to do; a worker that did not answer fails the job, and the queue tries again.
+// A diagram of an answer in the chat the cabinet asked for by the old job `chat.diagram`
+// (docs/plan/91-chat-diagrams.md, Д3–Д5): the text of the row of the feed, drawn and kept by
+// DiagramRenders like every diagram. The cabinet's server puts `diagram.draw` with the text now
+// (docs/plan/113-document-diagrams.md, СД3); this job stays one release for the jobs already queued.
+// A row gone or a place with no diagram is nothing to do.
 
 export interface ChatDiagramDeps {
-  db: Pick<PrismaClient, 'taskEvent' | 'chatDiagramRender'>
-  /** The browser worker; null — not configured: the chat keeps saying «рисуем». */
-  draw: DiagramDraw | null
+  db: Pick<PrismaClient, 'taskEvent'>
+  renders: Pick<DiagramRenders, 'keep'>
 }
 
 /** Plain class: the stand loads it from its sources. */
 export class ChatDiagram {
-  readonly #logger = new Logger('ChatDiagram')
   readonly #deps: ChatDiagramDeps
 
   constructor(deps: ChatDiagramDeps) {
@@ -25,16 +23,10 @@ export class ChatDiagram {
   }
 
   async run(job: ChatDiagramJob): Promise<void> {
-    const { db, draw } = this.#deps
-    if (draw === null) {
-      this.#logger.warn('A diagram of the chat was asked for, and no browser worker draws it')
-      return
-    }
+    const { db, renders } = this.#deps
     const diagram = await chatDiagramSource(db, job)
     if (diagram === null) return
-    if (await chatDiagramOf(db, diagram)) return
-    const { workspaceId, source, engine } = diagram
-    const result = await draw({ workspaceId, source, engine })
-    await saveChatDiagram(db, { ...diagram, result })
+    const { workspaceId, engine, source } = diagram
+    await renders.keep({ workspaceId, engine, source })
   }
 }

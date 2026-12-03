@@ -6,10 +6,12 @@ import {
   chatArtifactAccess,
   collectOriFactKeys,
   createPrismaClient,
+  diagramKey,
   exportOriJournals,
   listChatArtifacts,
   recordOriFact,
   recordOriFactPorts,
+  saveDiagramRender,
   sweepOriJournals,
   type PrismaClient,
   type User,
@@ -53,6 +55,14 @@ describe.skipIf(!databaseUrl)('PostgreSQL: access of other users to an artifact'
         where: {
           type: 'artifact.notify',
           OR: artifacts.map(({ id }) => ({ payload: { path: ['artifactId'], equals: id } })),
+        },
+      })
+    // The diagrams this suite asked core to draw; their pictures go with the workspaces.
+    if (workspaces.length > 0)
+      await db.outboxEvent.deleteMany({
+        where: {
+          type: 'diagram.draw',
+          OR: workspaces.map(({ id }) => ({ dedupeKey: { startsWith: `diagram.draw:${id}:` } })),
         },
       })
     await db.artifact.deleteMany({ where: owned })
@@ -664,5 +674,110 @@ describe.skipIf(!databaseUrl)('PostgreSQL: access of other users to an artifact'
     expect(sent.some((row) => row.userId === editor.id && row.kind === 'artifact_comment')).toBe(
       false,
     )
+  })
+  it('draws a diagram of a section for whoever may read it, never the agent’s text before the check (plan 113, СД6)', async () => {
+    const { owner, stranger, as, artifactId } = await shared()
+    const flow = 'flowchart LR\n  A --> B'
+    const section = (text: string) => `Процесс:\n\n\`\`\`mermaid\n${text}\n\`\`\``
+    await as.owner.artifact.write({
+      batch: {
+        artifactId,
+        opId: randomUUID(),
+        ops: [
+          {
+            op: 'insert',
+            block: 'flow',
+            after: 's1',
+            kind: 'section',
+            content: section(flow),
+            props: { heading: 'Схема' },
+          },
+        ],
+      },
+    })
+    const { workspaceId } = await db.artifact.findUniqueOrThrow({
+      where: { id: artifactId },
+      select: { workspaceId: true },
+    })
+    const draws = () =>
+      db.outboxEvent.findMany({
+        where: { type: 'diagram.draw', dedupeKey: { startsWith: `diagram.draw:${workspaceId}:` } },
+        select: { payload: true },
+      })
+    const outsider = callerOf(stranger)
+    const place = { artifactId, block: 'flow', index: 0 }
+
+    // Not drawn yet: the owner is told «drawing», and core is asked to draw the text it read.
+    expect(await as.owner.artifact.diagram(place)).toEqual({ state: 'drawing' })
+    expect(await as.owner.artifact.diagram({ ...place, rev: 7 })).toEqual({ state: 'drawing' })
+    const asked = (await draws()).map((row) => row.payload)
+    // Once a window of two minutes: twice only when the two asks fell on its edge.
+    expect(asked.length).toBeGreaterThanOrEqual(1)
+    expect(asked.length).toBeLessThanOrEqual(2)
+    for (const payload of asked)
+      expect(payload).toEqual({ workspaceId, engine: 'mermaid', source: flow })
+    // A stranger, a place with no diagram and a block that is not there answer as one.
+    for (const [caller, at] of [
+      [outsider, place],
+      [as.owner, { ...place, index: 1 }],
+      [as.owner, { ...place, block: 's1' }],
+      [as.owner, { ...place, block: 'missing' }],
+    ] as const)
+      await expect(caller.artifact.diagram(at)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+
+    // Drawn: the owner and a recipient who «Смотрит» get the picture; a stranger still nothing.
+    await saveDiagramRender(db, {
+      workspaceId,
+      key: diagramKey('mermaid', flow),
+      engine: 'mermaid',
+      result: { ok: true, svg: '<svg/>', width: 40, height: 30, type: 'flowchart-v2' },
+    })
+    const drawn = { state: 'drawn', svg: '<svg/>', width: 40, height: 30 }
+    expect(await as.owner.artifact.diagram(place)).toEqual(drawn)
+    await expect(as.viewer.artifact.diagram(place)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    const { token } = await as.owner.artifact.shareLink({ artifactId, role: 'view', term: null })
+    await as.viewer.artifact.shareOpen({ token })
+    expect(await as.viewer.artifact.diagram(place)).toEqual(drawn)
+    await expect(outsider.artifact.diagram(place)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+
+    // A section deleted takes its diagram with it.
+    const flowRev = (await as.owner.artifact.read({ artifactId })).blocks.find(
+      (b) => b.key === 'flow',
+    )!.rev
+    await as.owner.artifact.write({
+      batch: {
+        artifactId,
+        opId: randomUUID(),
+        ops: [{ op: 'delete', block: 'flow', ifRev: flowRev }],
+      },
+    })
+    await expect(as.owner.artifact.diagram(place)).rejects.toMatchObject({ code: 'NOT_FOUND' })
+    // The agent writes a diagram into the other section: until core checks it, nobody sees it.
+    const { id: taskId } = await db.task.create({
+      data: {
+        workspaceId,
+        createdById: owner.id,
+        status: 'running',
+        turnNo: 1,
+        modelClass: 'standard',
+      },
+      select: { id: true },
+    })
+    const s1 = (await as.owner.artifact.read({ artifactId })).blocks.find((b) => b.key === 's1')!
+    await applyArtifactOps(db, {
+      batch: {
+        artifactId,
+        opId: randomUUID(),
+        ops: [{ op: 'replace', block: 's1', ifRev: s1.rev, content: section('A --> Агент') }],
+      },
+      actor: { kind: 'agent', taskId, turnNo: 1 },
+      now: new Date(Date.now() + 60_000),
+    })
+    await expect(as.owner.artifact.diagram({ ...place, block: 's1' })).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    })
+    expect(JSON.stringify(await draws())).not.toContain('Агент')
+
+    await db.task.delete({ where: { id: taskId } })
   })
 })

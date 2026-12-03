@@ -1,10 +1,17 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import type { Element, Root } from 'hast'
 import { describe, expect, it } from 'vitest'
 
 import { sectionMarkdownProblem } from '@repo/domain/pages'
 
-import { DocumentMarkdown } from './document-markdown.ts'
+import {
+  ArtifactSectionMarkdown,
+  artifactSectionText,
+  DocumentMarkdown,
+  documentMarkdownElement,
+} from './document-markdown.ts'
+import { rehypeDocumentRules } from './rules.ts'
 
 const rules = {
   documents: new Set(['02-цены.md', 'Сводка.html']),
@@ -129,5 +136,126 @@ describe('the rules of a text document (docs/plan/67-agent-documents.md, Д6)', 
         refused: heading,
       })
     }
+  })
+})
+
+// docs/plan/113-document-diagrams.md, СД1, СД10: a block of a diagram is a picture where the reader
+// has one, and code — the very HTML of before — where it has none.
+describe('the blocks of diagrams', () => {
+  const FLOW = 'flowchart LR\n  A --> B'
+  const fenced = (language: string, body = FLOW) => `\`\`\`${language}\n${body}\n\`\`\``
+
+  /** What the tab draws with a picture for every block it is asked about, and what it was asked. */
+  const withPictures = (text: string) => {
+    const asked: { engine: string; source: string }[] = []
+    const html = renderToStaticMarkup(
+      createElement(DocumentMarkdown, {
+        text,
+        ...rules,
+        diagram: (diagram) => {
+          asked.push(diagram)
+          return createElement('figure', { 'data-picture': diagram.engine })
+        },
+      }),
+    )
+    return { html, asked }
+  }
+
+  it('marks only the blocks of mermaid, plantuml, puml and uml', () => {
+    for (const [language, engine] of [
+      ['mermaid', 'mermaid'],
+      ['Mermaid', 'mermaid'],
+      ['plantuml', 'plantuml'],
+      ['puml', 'plantuml'],
+      ['uml', 'plantuml'],
+    ] as const)
+      expect(withPictures(fenced(language)).asked).toEqual([{ engine, source: `${FLOW}\n` }])
+    for (const language of ['', 'js', 'text', 'mermaidx', 'graphviz', 'html'])
+      expect(withPictures(fenced(language)).asked).toEqual([])
+    // Inline code and an indented block name no language.
+    expect(withPictures('`mermaid` и\n\n    flowchart LR').asked).toEqual([])
+  })
+
+  it('marks the tree itself: the rules read the language before they drop its class', () => {
+    const code = (language: string): Element => ({
+      type: 'element',
+      tagName: 'code',
+      properties: { className: [`language-${language}`] },
+      children: [{ type: 'text', value: `${FLOW}\n` }],
+    })
+    const tree: Root = {
+      type: 'root',
+      children: ['puml', 'js'].map((language) => ({
+        type: 'element',
+        tagName: 'pre',
+        properties: {},
+        children: [code(language)],
+      })),
+    }
+    rehypeDocumentRules({ documents: new Set(), imageSrc: () => null, documentLinks: false })(tree)
+    const [diagram, js] = tree.children as Element[]
+    expect(diagram!.properties).toEqual({ dataDiagram: 'plantuml' })
+    expect(js!.properties).toEqual({})
+    expect((diagram!.children[0] as Element).properties).toEqual({})
+  })
+
+  it('draws code without a picture: no mark, the HTML of before', () => {
+    const text = `Схема:\n\n${fenced('mermaid')}\n\n${fenced('js', 'const a = 1')}`
+    const before = drawn(text)
+    expect(before).toContain('<pre><code>flowchart LR\n  A --&gt; B\n</code></pre>')
+    expect(before).toContain('<pre><code>const a = 1\n</code></pre>')
+    expect(before).not.toContain('data-diagram')
+    const none = renderToStaticMarkup(
+      createElement(DocumentMarkdown, { text, ...rules, diagram: () => null }),
+    )
+    expect(none).toBe(before)
+  })
+
+  it('puts the picture in place of the block, and leaves other code as it was', () => {
+    const { html } = withPictures(
+      `Схема:\n\n${fenced('mermaid')}\n\n${fenced('js', 'const a = 1')}`,
+    )
+    expect(html).toContain('<figure data-picture="mermaid"></figure>')
+    expect(html).not.toContain('flowchart')
+    expect(html).toContain('<pre><code>const a = 1\n</code></pre>')
+    const section = renderToStaticMarkup(
+      createElement(ArtifactSectionMarkdown, {
+        text: fenced('uml'),
+        diagram: ({ engine }) => createElement('figure', { 'data-picture': engine }),
+      }),
+    )
+    expect(section).toBe('<figure data-picture="plantuml"></figure>')
+  })
+
+  // The page for reading renders the tree without the hook of the component (СД7): the same HTML.
+  it('draws the very HTML of the component as a plain element, without its hook', () => {
+    const text = `[Цены](02-цены.md) и [раздел](#схема)\n\n${fenced('mermaid')}\n\n${fenced('js')}`
+    const diagram = ({ engine }: { engine: string }) =>
+      createElement('figure', { 'data-picture': engine })
+    expect(
+      renderToStaticMarkup(documentMarkdownElement({ text, ...rules, diagram, treeLinks: true })),
+    ).toBe(
+      renderToStaticMarkup(
+        createElement(DocumentMarkdown, { text, ...rules, diagram, treeLinks: true }),
+      ),
+    )
+  })
+
+  it('keeps the text of a diagram in the text of a section: a note quotes it', () => {
+    expect(artifactSectionText(`До\n\n${fenced('mermaid')}\n\nПосле`)).toContain(FLOW)
+  })
+
+  it('lets nothing harmful through a block of a diagram when no picture is given', () => {
+    const text = [
+      HARMFUL,
+      fenced('mermaid', '<svg onload=alert(1)><image href="data:image/svg+xml;base64,PHN2Zz4="/>'),
+      fenced('plantuml', '<style>body{}</style> <span class="x" style="color:red">'),
+    ].join('\n\n')
+    const html = drawn(text)
+    expect(html).not.toMatch(/<script|<iframe|<form|<svg|<image|<style|onerror=|javascript:/i)
+    expect(html).not.toMatch(/<figure|<img[^>]*data:image\/svg|data-diagram/)
+    // Inside a tag: the words of the code are text, escaped.
+    expect(html).not.toMatch(/<[^>]*\s(?:style|class|onload)=/)
+    expect(html).toContain('<pre><code>&lt;svg onload=alert(1)&gt;')
   })
 })

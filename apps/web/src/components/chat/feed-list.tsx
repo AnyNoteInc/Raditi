@@ -99,8 +99,9 @@ import type { FeedHeadState } from './feed-state'
 import { useMinuteNow } from './use-minute-now'
 
 // The rows of a dialog and its live block (feed design, «Экраны, которых нет на макетах»; plan
-// 53, R9). The client's words stand on the right, everything else on the left. Every text is
-// set as text: what the client or the agent wrote is never markup.
+// 53, R9). The client's words stand on the right, everything else on the left. What the client
+// wrote is set as text; the agent's answers, questions and messages are its Markdown
+// (AgentMarkdown, docs/plan/113-document-diagrams.md, СД13) — never HTML.
 
 /** What the rows can ask the dialog to do. */
 export interface FeedActions {
@@ -809,6 +810,9 @@ function QuestionCard({
   }
   if (row.kind === 'browser')
     return <BrowserQuestionCard row={row} open={open} withSite={withSite} actions={actions} />
+  // The agent's words are its Markdown, as its answer (docs/plan/113-document-diagrams.md, СД13):
+  // the diagrams of the intro are drawn by the server at the place of the row, which reads the
+  // intro itself; a question has no place of its own, and its diagrams stay code.
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
       <Card
@@ -816,18 +820,14 @@ function QuestionCard({
         title={feedCardTitle.question}
         tone={open ? 'primary.main' : 'text.primary'}
       >
-        <Paragraph>{row.intro}</Paragraph>
+        <AgentMarkdown text={row.intro} place={placeOf(row, actions)} />
         {row.questions.length === 1 ? (
-          <Paragraph>{row.questions[0]!.text}</Paragraph>
+          <AgentMarkdown text={row.questions[0]!.text} />
         ) : (
           <Box component="ol" sx={{ m: 0, pl: 3, display: 'grid', gap: 0.5 }}>
             {row.questions.map((question, index) => (
-              <Box
-                component="li"
-                key={index}
-                sx={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}
-              >
-                {question.text}
+              <Box component="li" key={index} sx={questionItemSx}>
+                <AgentMarkdown text={question.text} />
               </Box>
             ))}
           </Box>
@@ -836,6 +836,18 @@ function QuestionCard({
     </Box>
   )
 }
+
+/** Where the agent's words of a row stand in the chat: its diagrams are drawn by the server. */
+function placeOf(row: { id: string }, actions: FeedActions) {
+  return actions.taskId ? { taskId: actions.taskId, row: row.id } : undefined
+}
+
+/**
+ * A question in the list of several: the blocks of its Markdown as close as the items are, not
+ * as far apart as the paragraphs of an answer. The first and the last block of the item keep no
+ * margin (AgentMarkdown's own rule, which outranks this one).
+ */
+const questionItemSx = { '& > div > :is(p, ul, ol, blockquote)': { my: 0.5 } } as const
 
 /**
  * A question of a task in the browser (docs/plan/57-browser-tasks.md, Б23): the agent asks the
@@ -894,7 +906,8 @@ function BrowserQuestionCard({
         actions={button ?? undefined}
       >
         <Paragraph>{nbsp(feedBrowserQuestionTextOf(row.reason, withSite))}</Paragraph>
-        {row.message ? <Paragraph>{row.message}</Paragraph> : null}
+        {/* The agent's own words under the platform's: its Markdown, as its answer (СД13). */}
+        {row.message ? <AgentMarkdown text={row.message} place={placeOf(row, actions)} /> : null}
       </Card>
       {open && row.reason === 'login' ? (
         <Typography variant="body2" color="text.secondary">
@@ -1090,10 +1103,7 @@ const RowView = memo(function RowView({
           }
           locked={approval}
         >
-          <AgentMarkdown
-            text={row.message}
-            place={actions.taskId ? { taskId: actions.taskId, row: row.id } : undefined}
-          />
+          <AgentMarkdown text={row.message} place={placeOf(row, actions)} />
           <Sentences
             parts={[
               site,

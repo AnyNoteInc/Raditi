@@ -17,6 +17,7 @@ import {
   type PageLeftReason,
 } from '@repo/domain'
 
+import type { DiagramRenders } from './diagram-renders.ts'
 import { pageLinkWarnings } from './page-links.ts'
 
 // What a turn asked of the pages of its workspace besides versions (docs/plan/73-pages-sites.md,
@@ -34,6 +35,11 @@ export interface PageChangesDependencies {
     '$transaction' | 'page' | 'pageReservation' | 'task' | 'taskEvent' | 'taskTurn'
   >
   logger?: { log(message: string): void; warn(message: string): void }
+  /**
+   * The pictures of the diagrams of an edited `.md` page (docs/plan/113-document-diagrams.md, СД8);
+   * absent or null — they stay code, as before.
+   */
+  diagrams?: Pick<DiagramRenders, 'pictures'> | null
 }
 
 /** The text after an edit, or null: an `old` found no time, or more than once (editPageText). */
@@ -151,15 +157,15 @@ export class PageChanges {
       })
       const text = editedText(source.text, payload.edits ?? [])
       if (text === null) return this.#left(change, 'changed', where)
-      if (refusesText(text) !== null) return this.#left(change, 'refused', where)
+      // The text is checked whole before its diagrams are drawn: a refused edit leaves no picture,
+      // error or job of its text behind (docs/plan/113-document-diagrams.md, СД8; rule 2).
+      if (refusesText(text) !== null || !checkPageContent(encode(text)).ok)
+        return this.#left(change, 'refused', where)
       const markdown = source.format === 'markdown'
       const bytes = markdown
-        ? encode(
-            await readingPage({ title: markdownTitleOf(text) ?? change.title, markdown: text }),
-          )
+        ? encode(await this.#readingPage(markdownTitleOf(text) ?? change.title, text, where))
         : encode(text)
-      if (!checkPageContent(bytes).ok || !checkPageContent(encode(text)).ok)
-        return this.#left(change, 'refused', where)
+      if (!checkPageContent(bytes).ok) return this.#left(change, 'refused', where)
       try {
         const { version } = await applyPageEdit(db, {
           reservationId: change.id,
@@ -212,6 +218,19 @@ export class PageChanges {
       },
     })
     logger?.log(`page_edited task=${where.taskId} turn=${where.turn} version=${version}`)
+  }
+
+  /** The page for reading of an edited text, its diagrams drawn first when missing (СД8). */
+  async #readingPage(
+    title: string,
+    markdown: string,
+    where: { workspaceId: string },
+  ): Promise<string> {
+    const picture = await this.#deps.diagrams?.pictures({
+      workspaceId: where.workspaceId,
+      markdown,
+    })
+    return readingPage({ title, markdown, ...(picture ? { diagrams: picture } : {}) })
   }
 
   /** A change closed undone, and told, by whoever closes it. */

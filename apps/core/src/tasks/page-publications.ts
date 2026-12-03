@@ -15,6 +15,7 @@ import {
   type PageLinkWarning,
 } from '@repo/domain'
 
+import type { DiagramRenders } from './diagram-renders.ts'
 import { pageLinkWarnings } from './page-links.ts'
 
 // The pages a turn published (docs/plan/69-pages.md, Ст6, Ст8, Ст23): `page_publish` reserved
@@ -25,7 +26,8 @@ import { pageLinkWarnings } from './page-links.ts'
 // A reservation is closed and its row written in one transaction: whoever closes it tells it,
 // once, and a reservation already closed is never told again. A `.md` file and a document are
 // drawn into a page for reading by @repo/doc-render (Ст11) once, here: the page server only
-// serves its bytes.
+// serves its bytes. Its diagrams are drawn first and stand in it as pictures
+// (docs/plan/113-document-diagrams.md, СД7, СД8).
 
 export interface PagePublicationsDependencies {
   db: Pick<
@@ -41,11 +43,18 @@ export interface PagePublicationsDependencies {
     | 'taskEvent'
   >
   logger?: { log(message: string): void; warn(message: string): void }
+  /**
+   * The pictures of the diagrams of a page for reading (docs/plan/113-document-diagrams.md, СД8);
+   * absent or null — they stay code, as before.
+   */
+  diagrams?: Pick<DiagramRenders, 'pictures'> | null
 }
 
 export interface FileReservation {
   id: string
   pageId: string
+  /** The workspace of its page: the cache of its diagrams (docs/plan/113, СД2). */
+  workspaceId?: string
   /** The host of its site (docs/plan/73-pages-sites.md, Дер11). */
   slug: string
   /** Its path in the site: `/` for a home page. */
@@ -81,6 +90,7 @@ export class PagePublications {
       include: {
         page: {
           select: {
+            workspaceId: true,
             path: true,
             treeId: true,
             kind: true,
@@ -95,6 +105,7 @@ export class PagePublications {
         {
           id: row.id,
           pageId: row.pageId,
+          workspaceId: row.page.workspaceId,
           slug: row.page.tree.name ?? row.page.tree.slug,
           path: row.page.path,
           treeId: row.page.treeId,
@@ -146,7 +157,11 @@ export class PagePublications {
     let content = bytes
     if (reservation.kind === 'markdown') {
       const markdown = new TextDecoder().decode(bytes)
-      content = await drawn(markdownTitleOf(markdown) ?? 'Документ', markdown)
+      content = await this.#drawn(
+        markdownTitleOf(markdown) ?? 'Документ',
+        markdown,
+        reservation.workspaceId,
+      )
       const own = checkPageContent(content)
       if (!own.ok) {
         logger?.warn(
@@ -205,6 +220,7 @@ export class PagePublications {
         include: {
           page: {
             select: {
+              workspaceId: true,
               path: true,
               treeId: true,
               kind: true,
@@ -217,6 +233,7 @@ export class PagePublications {
         const reservation: FileReservation = {
           id: row.id,
           pageId: row.pageId,
+          workspaceId: row.page.workspaceId,
           slug: row.page.tree.name ?? row.page.tree.slug,
           path: row.page.path,
           treeId: row.page.treeId,
@@ -244,7 +261,11 @@ export class PagePublications {
         })
         if (!document?.content) continue
         // Its title and sections passed the end of a turn; the page drawn of them is checked too.
-        const bytes = await drawn(document.title, document.content.markdown)
+        const bytes = await this.#drawn(
+          document.title,
+          document.content.markdown,
+          row.page.workspaceId,
+        )
         const verdict = checkPageContent(bytes)
         if (!verdict.ok) {
           logger?.warn(`page_refused task=${taskId} turn=${row.turnNo} reason=${verdict.reason}`)
@@ -380,6 +401,19 @@ export class PagePublications {
     }
   }
 
+  /**
+   * The page for reading of a text, drawn by the very rules of the cabinet's tab (Ст11), with the
+   * pictures of its diagrams, drawn now when missing (docs/plan/113-document-diagrams.md, СД8).
+   */
+  async #drawn(title: string, markdown: string, workspaceId?: string): Promise<Uint8Array> {
+    const { diagrams } = this.#deps
+    const picture =
+      diagrams && workspaceId ? await diagrams.pictures({ workspaceId, markdown }) : undefined
+    return new TextEncoder().encode(
+      await readingPage({ title, markdown, ...(picture ? { diagrams: picture } : {}) }),
+    )
+  }
+
   async #row(
     reservation: FileReservation,
     version: number,
@@ -417,9 +451,4 @@ export class PagePublications {
       },
     })
   }
-}
-
-/** The page for reading of a text: drawn by the very rules of the cabinet's tab (Ст11). */
-async function drawn(title: string, markdown: string): Promise<Uint8Array> {
-  return new TextEncoder().encode(await readingPage({ title, markdown }))
 }

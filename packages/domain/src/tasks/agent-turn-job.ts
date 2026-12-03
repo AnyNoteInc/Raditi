@@ -1,5 +1,7 @@
 import { z } from 'zod'
 
+import { diagramEngineSchema } from '../artifacts/diagram.ts'
+import { artifactRenderLimits } from '../artifacts/limits.ts'
 import type { QueueName } from '../ports/job-queue.ts'
 import { feedEventIdSchema } from './client-feed.ts'
 
@@ -98,7 +100,9 @@ export type ArtifactNotifyJob = z.infer<typeof artifactNotifyJobSchema>
 
 /**
  * A diagram of an answer in the chat to draw (docs/plan/91-chat-diagrams.md, Д4, Д5): the row of
- * the feed and the place of the diagram in its text. core reads the text itself. Ids only.
+ * the feed and the place of the diagram in its text. core reads the text itself. Ids only. Kept one
+ * release for the jobs already queued (docs/plan/113-document-diagrams.md, СД3): the chat puts
+ * `diagram.draw` now.
  */
 export const CHAT_DIAGRAM_JOB = 'chat.diagram'
 export const chatDiagramJobSchema = z.strictObject({
@@ -108,6 +112,24 @@ export const chatDiagramJobSchema = z.strictObject({
   index: z.number().int().min(0).max(49),
 })
 export type ChatDiagramJob = z.infer<typeof chatDiagramJobSchema>
+
+/**
+ * A text of a diagram to draw and keep (docs/plan/113-document-diagrams.md, СД3): of an answer of
+ * the chat, a section of a document or a file `.md`. Put only by the server — tRPC or core — after it
+ * checked the reader's access, from a text it read itself: the cabinet never sends one. One job per
+ * text of a workspace and window (`DIAGRAM_RETRY_MS` of `@repo/db`). It runs in a queue of its own,
+ * `diagram-draws`, as many at once as core draws (СД4), and its text leaves Redis within a day,
+ * drawn or failed.
+ */
+export const DIAGRAM_DRAW_QUEUE = 'diagram-draws' satisfies QueueName
+export const DIAGRAM_DRAW_JOB = 'diagram.draw'
+export const diagramDrawJobSchema = z.strictObject({
+  /** The page of this workspace draws it (plan 91, Д2): a script that ever ran draws no other's. */
+  workspaceId: z.uuid(),
+  engine: diagramEngineSchema,
+  source: z.string().min(1).max(artifactRenderLimits.diagramChars),
+})
+export type DiagramDrawJob = z.infer<typeof diagramDrawJobSchema>
 
 export const CHAT_NOTIFY_JOB = 'chat.notify'
 export const CHAT_NOTIFY_DELAY_MS = 45_000

@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+
 import { z } from 'zod'
 
 import { TELEGRAM_LIMITS } from './limits.ts'
@@ -38,6 +40,23 @@ export interface SendMessageOptions {
   replyToMessageId?: number
   /** A topic of a private chat with topics (Bot API 9.3) or of a forum. */
   threadId?: number
+}
+
+export interface SendPhotoOptions {
+  /** Words under the picture, at most 1024 characters. */
+  caption?: string
+  /** Plain caption by default; with 'HTML' the caller escapes <, > and &. */
+  parseMode?: 'HTML'
+  /** A topic of a private chat with topics (Bot API 9.3) or of a forum. */
+  threadId?: number
+  inlineKeyboard?: InlineKeyboardButton[][]
+}
+
+/** A picture sent as a file of the request: its bytes and the name Telegram is told. */
+export interface TelegramPhoto {
+  bytes: Uint8Array
+  /** Letters, digits, `.`, `_` and `-` only, e.g. `diagram-1.png`. */
+  fileName: string
 }
 
 export const DEFAULT_ALLOWED_UPDATES = ['message', 'callback_query', 'my_chat_member'] as const
@@ -100,6 +119,9 @@ const TOKEN_PATTERN = /^\d+:[A-Za-z0-9_-]+$/
 const METHOD_PATTERN = /^[A-Za-z]+$/
 const DEFAULT_TIMEOUT_MS = 10_000
 const DOWNLOAD_TIMEOUT_MS = 120_000
+/** A photo of up to 10 MB goes up through the free proxies: a longer wait than for words. */
+const PHOTO_TIMEOUT_MS = 60_000
+const FILE_NAME_PATTERN = /^[A-Za-z0-9_.-]{1,64}$/
 /** `file_path` of getFile: `voice/file_3.oga` — nothing that could leave the file URL. */
 const FILE_PATH_PATTERN = /^[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_.-]{1,128}$/
 
@@ -122,6 +144,16 @@ export interface TelegramBotApi {
     chatId: number | string,
     text: string,
     opts?: SendMessageOptions,
+  ): Promise<TelegramApiResult<{ message_id: number }>>
+  /**
+   * A picture with a caption (docs/plan/113-document-diagrams.md, СД15): the bytes go up as a file
+   * of a `multipart/form-data` request, through the same proxy. JPEG, PNG or WebP of at most 10 MB,
+   * sides within 1:20 and adding up to 10 000 px.
+   */
+  sendPhoto(
+    chatId: number | string,
+    photo: TelegramPhoto,
+    opts?: SendPhotoOptions,
   ): Promise<TelegramApiResult<{ message_id: number }>>
   /**
    * Updates after `offset` (exclusive of the ones confirmed by it), without waiting: a short
@@ -178,18 +210,13 @@ export function createTelegramBotApi(options: TelegramBotApiOptions): TelegramBo
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   const transport = createTelegramTransport(options.proxyUrl, options.fetch)
 
-  async function call<T>(
+  /** One request of the Bot API: its answer read as the envelope of Telegram and `schema`. */
+  async function request<T>(
     method: string,
-    body: Record<string, unknown> | undefined,
+    init: TelegramRequestInit,
     schema: z.ZodType<T>,
   ): Promise<TelegramApiResult<T>> {
     if (!METHOD_PATTERN.test(method)) return { ok: false, description: 'Invalid method name' }
-    const init: TelegramRequestInit = {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      signal: AbortSignal.timeout(timeoutMs),
-    }
     if (transport.dispatcher) init.dispatcher = transport.dispatcher
 
     let res: Response
@@ -223,6 +250,23 @@ export function createTelegramBotApi(options: TelegramBotApiOptions): TelegramBo
     const result = schema.safeParse(e.result)
     if (!result.success) return { ok: false, description: 'Unexpected Telegram response' }
     return { ok: true, result: result.data }
+  }
+
+  function call<T>(
+    method: string,
+    body: Record<string, unknown> | undefined,
+    schema: z.ZodType<T>,
+  ): Promise<TelegramApiResult<T>> {
+    return request(
+      method,
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        signal: AbortSignal.timeout(timeoutMs),
+      },
+      schema,
+    )
   }
 
   return {
@@ -278,6 +322,35 @@ export function createTelegramBotApi(options: TelegramBotApiOptions): TelegramBo
       }
       if (opts.threadId !== undefined) body.message_thread_id = opts.threadId
       return call('sendMessage', body, sentMessageSchema)
+    },
+
+    async sendPhoto(chatId, photo, opts = {}) {
+      if (photo.bytes.byteLength === 0 || photo.bytes.byteLength > TELEGRAM_LIMITS.photoMaxBytes)
+        return { ok: false, description: 'Photo must be 1 byte to 10 MB' }
+      if (!FILE_NAME_PATTERN.test(photo.fileName))
+        return { ok: false, description: 'Invalid photo file name' }
+      if (opts.caption !== undefined && opts.caption.length > TELEGRAM_LIMITS.captionMax)
+        return {
+          ok: false,
+          description: `Caption must be at most ${TELEGRAM_LIMITS.captionMax} characters`,
+        }
+      const fields: [string, string][] = [['chat_id', String(chatId)]]
+      if (opts.threadId !== undefined) fields.push(['message_thread_id', String(opts.threadId)])
+      if (opts.caption !== undefined && opts.caption !== '') fields.push(['caption', opts.caption])
+      if (opts.parseMode) fields.push(['parse_mode', opts.parseMode])
+      if (opts.inlineKeyboard)
+        fields.push(['reply_markup', JSON.stringify({ inline_keyboard: opts.inlineKeyboard })])
+      const form = multipartForm(fields, { name: 'photo', ...photo })
+      return request(
+        'sendPhoto',
+        {
+          method: 'POST',
+          headers: { 'content-type': form.contentType },
+          body: form.body,
+          signal: AbortSignal.timeout(PHOTO_TIMEOUT_MS),
+        },
+        sentMessageSchema,
+      )
     },
 
     getUpdates(opts) {
@@ -391,6 +464,41 @@ export function createTelegramBotApi(options: TelegramBotApiOptions): TelegramBo
       return { ok: true, result: { bytes, path } }
     },
   }
+}
+
+/**
+ * A `multipart/form-data` body written out as bytes: the fields, then one file. Not `FormData`: the
+ * proxy path goes through undici's own fetch, which takes only a `FormData` of its own version, and
+ * bytes go through any fetch alike. The boundary is random, so no caption or picture holds it.
+ */
+function multipartForm(
+  fields: readonly (readonly [string, string])[],
+  file: { name: string; fileName: string; bytes: Uint8Array; type?: string },
+): { body: Uint8Array<ArrayBuffer>; contentType: string } {
+  const boundary = `raditi-${randomUUID()}`
+  const encoder = new TextEncoder()
+  const chunks: Uint8Array[] = []
+  for (const [name, value] of fields)
+    chunks.push(
+      encoder.encode(
+        `--${boundary}\r\nContent-Disposition: form-data; name="${name}"\r\n\r\n${value}\r\n`,
+      ),
+    )
+  chunks.push(
+    encoder.encode(
+      `--${boundary}\r\nContent-Disposition: form-data; name="${file.name}"; filename="${file.fileName}"\r\n` +
+        `Content-Type: ${file.type ?? 'image/png'}\r\n\r\n`,
+    ),
+    file.bytes,
+    encoder.encode(`\r\n--${boundary}--\r\n`),
+  )
+  const body = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0))
+  let at = 0
+  for (const chunk of chunks) {
+    body.set(chunk, at)
+    at += chunk.byteLength
+  }
+  return { body, contentType: `multipart/form-data; boundary=${boundary}` }
 }
 
 /**

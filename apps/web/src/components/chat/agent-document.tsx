@@ -15,6 +15,7 @@ import type { AppRouter } from '@repo/trpc'
 import type { inferRouterOutputs } from '@trpc/server'
 import {
   createContext,
+  memo,
   useContext,
   useEffect,
   useEffectEvent,
@@ -24,6 +25,7 @@ import {
 } from 'react'
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
+import { useSectionDiagram, type SectionPlace } from '@/components/artifacts/document-diagram'
 import { useTRPC } from '@/trpc/client'
 import { prefersCalmScroll } from '@/lib/look'
 
@@ -210,19 +212,120 @@ const proseSx = {
   '& table': { display: 'block', overflowX: 'auto', borderCollapse: 'collapse', fontSize: 14 },
   '& th, & td': { border: 1, borderColor: '#e0d2bf', px: 1.25, py: 0.75, textAlign: 'left' },
   '& img': { maxWidth: '100%', height: 'auto', borderRadius: '8px' },
+  // The words around a picture of a diagram are the sheet's, light in either theme (plan 113, СД9).
+  '& [data-document-diagram] .MuiTypography-root': { color: '#6b5544' },
 } as const
 
 const noDocuments: ReadonlySet<string> = new Set()
 const noImage = () => null
 
-function Markdown({ text }: { text: string }) {
+/**
+ * The Markdown of the document. A section with its place shows its diagrams as the pictures the
+ * server draws (docs/plan/113-document-diagrams.md, СД1, СД9); an earlier version, one text without
+ * places, keeps them code. Drawn again only when its text or its place change — the place carries
+ * the block's own revision — so a write of another section mounts none of its pictures anew.
+ */
+const Markdown = memo(
+  function Markdown({ text, place }: { text: string; place?: SectionPlace }) {
+    const diagram = useSectionDiagram(text, place)
+    return (
+      <DocumentMarkdown
+        text={text}
+        documents={noDocuments}
+        imageSrc={noImage}
+        documentLinks={false}
+        diagram={diagram}
+      />
+    )
+  },
+  (before, after) =>
+    before.text === after.text &&
+    before.place?.artifactId === after.place?.artifactId &&
+    before.place?.block === after.place?.block &&
+    before.place?.rev === after.place?.rev,
+)
+
+/**
+ * How often a page that still waits for pictures of its diagrams is asked again (СД9): the server
+ * puts them on it as core draws them. Slower than one picture (`diagramPollDelay`): each answer is
+ * the whole page, up to 2 MiB with its pictures — every 5 s for the first minute, then every 30 s
+ * for half an hour; false — no more asks.
+ */
+export function pagePollDelay(polls: number): number | false {
+  if (polls < 12) return 5_000
+  if (polls < 12 + 60) return 30_000
+  return false
+}
+
+const pagePolls = {
+  refetchInterval: (query: {
+    state: { data: { diagramsPending: number } | null | undefined; dataUpdateCount: number }
+  }) =>
+    (query.state.data?.diagramsPending ?? 0) > 0
+      ? pagePollDelay(query.state.dataUpdateCount)
+      : false,
+  // Every answer renders the view again, an unchanged one too: the frame takes the page it holds
+  // back once the asks are over (`useFramedPage`), and the count of asks is read while rendering.
+  notifyOnChangeProps: ['data', 'error', 'isError', 'isPending', 'dataUpdatedAt'] as (
+    'data' | 'error' | 'isError' | 'isPending' | 'dataUpdatedAt'
+  )[],
+} as const
+
+/** An answer of a page to read; `html` null — a version shown as text, with no frame. */
+export interface FramedPage {
+  version: number
+  html: string | null
+  diagramsPending: number
+}
+
+/**
+ * The page a frame shows (СД9): a frame of an opaque origin loads anew with each new page, and the
+ * reader is back at its top. So a page that still waits for pictures is kept while they come one
+ * by one: the frame takes the latest answer once it is another version, carries every picture, or
+ * the asks are over — not each picture as it comes.
+ */
+export function framedPage<P extends FramedPage>(
+  shown: P | undefined,
+  latest: P | undefined,
+  askedAgain: boolean,
+): P | undefined {
+  if (shown === undefined || latest === undefined) return latest
+  if (latest.version !== shown.version || latest.diagramsPending === 0 || !askedAgain) return latest
+  return shown
+}
+
+/**
+ * The page the frame shows of the answers of a query of pages (`framedPage`); `polls` — the answers
+ * so far, as `pagePolls` counts them.
+ */
+function useFramedPage<P extends FramedPage>(latest: P | undefined, polls: number): P | undefined {
+  const [held, setHeld] = useState(latest)
+  const askedAgain = (latest?.diagramsPending ?? 0) > 0 && pagePollDelay(polls) !== false
+  const shown = framedPage(held, latest, askedAgain)
+  // Kept from the render before: set while rendering, as React keeps a value of the last render.
+  if (shown !== held) setHeld(shown)
+  return shown
+}
+
+/** The place of a checked section: its diagrams are asked by it (СД9). */
+const sectionPlace = (
+  doc: AgentDocument,
+  section: AgentDocument['sections'][number],
+): SectionPlace => ({ artifactId: doc.docId, block: section.key, rev: section.rev })
+
+/** A section core checked: its heading and its text, its diagrams as pictures by its place. */
+function ShownSection({
+  doc,
+  section,
+}: {
+  doc: AgentDocument
+  section: AgentDocument['sections'][number]
+}) {
   return (
-    <DocumentMarkdown
-      text={text}
-      documents={noDocuments}
-      imageSrc={noImage}
-      documentLinks={false}
-    />
+    <Box component="section" data-doc-section="shown">
+      <Box component="h2">{section.heading}</Box>
+      <Markdown text={section.markdown ?? ''} place={sectionPlace(doc, section)} />
+    </Box>
   )
 }
 
@@ -258,12 +361,7 @@ function LiveSections({ doc }: { doc: AgentDocument }) {
         <Box component="h1">{doc.title}</Box>
         {doc.sections.map((section, index) => {
           if (section.state === 'shown')
-            return (
-              <Box component="section" key={section.key} data-doc-section="shown">
-                <Box component="h2">{section.heading}</Box>
-                <Markdown text={section.markdown ?? ''} />
-              </Box>
-            )
+            return <ShownSection key={section.key} doc={doc} section={section} />
           const now = section.state === 'unchecked' || index === firstPending
           return (
             <Box
@@ -314,7 +412,13 @@ function LiveSections({ doc }: { doc: AgentDocument }) {
 /** An earlier version (owner's request of 14.11.2026): its text, or its page to read. */
 function EarlierVersion({ doc, version }: { doc: AgentDocument; version: number }) {
   const trpc = useTRPC()
-  const read = useQuery(trpc.pages.docVersion.queryOptions({ docId: doc.docId, version }))
+  const queryClient = useQueryClient()
+  const options = trpc.pages.docVersion.queryOptions({ docId: doc.docId, version })
+  const read = useQuery({ ...options, ...pagePolls })
+  const framed = useFramedPage(
+    read.data ?? undefined,
+    queryClient.getQueryState(options.queryKey)?.dataUpdateCount ?? 0,
+  )
   if (read.isError)
     return (
       <Box sx={{ p: 3 }}>
@@ -333,13 +437,13 @@ function EarlierVersion({ doc, version }: { doc: AgentDocument; version: number 
         <Typography color="text.secondary">{agentDocTexts.versionGone}</Typography>
       </Box>
     )
-  if (read.data.html !== null)
+  if (framed?.html != null)
     return (
       <Box sx={{ flex: '1 1 0', minHeight: 0, position: 'relative' }}>
         <Box
           component="iframe"
-          key={read.data.version}
-          srcDoc={read.data.html}
+          key={framed.version}
+          srcDoc={framed.html}
           title={agentDocTexts.frame(doc.title)}
           sandbox="allow-popups allow-popups-to-escape-sandbox"
           referrerPolicy="no-referrer"
@@ -428,16 +532,21 @@ function VersionSwitch({
   )
 }
 
-/** The finished version as text (Д1, `text`): the cabinet draws its Markdown. */
+/**
+ * The finished version as text (Д1, `text`): the cabinet draws its sections — all of them checked
+ * and the very text of the version — each by its place, so its diagrams stay the pictures they were
+ * while it was written (docs/plan/113-document-diagrams.md, СД1, СД9).
+ */
 function TextVersion({ doc }: { doc: AgentDocument }) {
-  const markdown = [
-    `# ${doc.title}`,
-    ...doc.sections.map((section) => `## ${section.heading ?? ''}\n\n${section.markdown ?? ''}`),
-  ].join('\n\n')
   return (
     <Box sx={sheetSx}>
       <Box sx={proseSx}>
-        <Markdown text={markdown} />
+        <Box component="h1">{doc.title}</Box>
+        {doc.sections.map((section) =>
+          section.state === 'shown' ? (
+            <ShownSection key={section.key} doc={doc} section={section} />
+          ) : null,
+        )}
       </Box>
     </Box>
   )
@@ -450,14 +559,20 @@ function TextVersion({ doc }: { doc: AgentDocument }) {
  */
 function PageVersion({ doc }: { doc: AgentDocument }) {
   const trpc = useTRPC()
-  const page = useQuery(trpc.pages.docPage.queryOptions({ docId: doc.docId, version: doc.version }))
+  const queryClient = useQueryClient()
+  const options = trpc.pages.docPage.queryOptions({ docId: doc.docId, version: doc.version })
+  const page = useQuery({ ...options, ...pagePolls })
+  const framed = useFramedPage(
+    page.data ?? undefined,
+    queryClient.getQueryState(options.queryKey)?.dataUpdateCount ?? 0,
+  )
   if (page.isError)
     return (
       <Box sx={{ p: 3 }}>
         <Typography color="text.secondary">{agentDocTexts.failed}</Typography>
       </Box>
     )
-  if (!page.data)
+  if (!framed)
     return page.isPending ? (
       <Box sx={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
         <BrandProgress size={28} aria-label={agentDocTexts.loading} />
@@ -469,8 +584,8 @@ function PageVersion({ doc }: { doc: AgentDocument }) {
     <Box sx={{ flex: '1 1 0', minHeight: 0, position: 'relative' }}>
       <Box
         component="iframe"
-        key={`${page.data.version}:${doc.revision}`}
-        srcDoc={page.data.html}
+        key={`${framed.version}:${doc.revision}`}
+        srcDoc={framed.html}
         title={agentDocTexts.frame(doc.title)}
         sandbox="allow-popups allow-popups-to-escape-sandbox"
         referrerPolicy="no-referrer"

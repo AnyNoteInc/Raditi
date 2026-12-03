@@ -18,6 +18,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { diagramPictureText } from '@/components/diagram/diagram-picture'
 import { useTRPC } from '@/trpc/client'
 
 import { ArtifactHeadButton } from './artifact-head'
@@ -67,6 +68,8 @@ export const publishTexts = Object.freeze({
   confirm: 'Опубликовать',
   update: 'Обновить',
   close: 'Закрыть',
+  // Its diagrams not drawn yet are code on the page (docs/plan/113-document-diagrams.md, СД8).
+  diagramsPending: diagramPictureText.publishPending,
 })
 
 /**
@@ -86,7 +89,12 @@ export function ArtifactPublishButton({
   const [open, setOpen] = useState<{ live: PublicationRow | null } | null>(null)
   const [other, setOther] = useState(false)
   const [versionNo, setVersionNo] = useState<number | ''>('')
-  const [result, setResult] = useState<{ ok: boolean; text: string; url?: string } | null>(null)
+  const [result, setResult] = useState<{
+    ok: boolean
+    text: string
+    url?: string
+    diagramsPending?: number
+  } | null>(null)
   const titleId = useId()
   const owner = artifactRoleAtLeast(artifact.role, 'owner')
   const kind = artifactKindSpecOf(artifact.kind)?.publish ?? null
@@ -217,6 +225,9 @@ export function ArtifactPublishButton({
                 )}
               </Alert>
             )}
+            {(result?.diagramsPending ?? 0) > 0 && (
+              <Alert severity="info">{publishTexts.diagramsPending}</Alert>
+            )}
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2 }}>
             <Button onClick={() => setOpen(null)}>
@@ -244,6 +255,7 @@ export function ArtifactPublishButton({
                             ? publishTexts.updated
                             : publishTexts.done,
                         url: answer.url,
+                        diagramsPending: answer.diagramsPending,
                       })
                       void queryClient.invalidateQueries({
                         queryKey: trpc.pages.artifactPublication.queryKey({

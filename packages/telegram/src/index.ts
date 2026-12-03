@@ -2,12 +2,14 @@ export { DEFAULT_ALLOWED_UPDATES, createTelegramBotApi } from './api.ts'
 export type {
   InlineKeyboardButton,
   SendMessageOptions,
+  SendPhotoOptions,
   TelegramCallbackQuery,
   TelegramApiResult,
   TelegramBotApi,
   TelegramBotApiOptions,
   TelegramBotUser,
   TelegramForumTopic,
+  TelegramPhoto,
   TelegramUpdate,
   TelegramWebhookInfo,
 } from './api.ts'
@@ -22,6 +24,7 @@ export {
   verifyWebhookSecret,
 } from './secret.ts'
 export {
+  codeTelegramParts,
   escapeTelegramHtml,
   markdownToTelegramParts,
   plainTelegramParts,

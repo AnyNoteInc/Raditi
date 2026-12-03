@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
-import { escapeTelegramHtml, markdownToTelegramParts, plainTelegramParts } from './html.ts'
+import {
+  codeTelegramParts,
+  escapeTelegramHtml,
+  markdownToTelegramParts,
+  plainTelegramParts,
+} from './html.ts'
 
 describe('markdownToTelegramParts', () => {
   it('turns the markup of the agent into the tags Telegram takes', () => {
@@ -66,5 +71,42 @@ describe('plainTelegramParts', () => {
 describe('escapeTelegramHtml', () => {
   it('escapes the three characters Telegram parses', () => {
     expect(escapeTelegramHtml('a<b>&c')).toBe('a&lt;b&gt;&amp;c')
+  })
+})
+
+// A diagram that was not drawn comes as its text (docs/plan/113-document-diagrams.md, СД15).
+describe('codeTelegramParts', () => {
+  it('puts the words and the code in one message, nothing of either as markup', () => {
+    expect(
+      codeTelegramParts(
+        'Схему 2 не удалось нарисовать: ошибка в строке 3.',
+        'flowchart LR\n  A[<b>Заказ</b>] --> B{Оплата?}\n```\n  B -->|да| C',
+        'mermaid',
+      ),
+    ).toEqual([
+      'Схему 2 не удалось нарисовать: ошибка в строке 3.\n\n' +
+        '<pre><code class="language-mermaid">flowchart LR\n  A[&lt;b&gt;Заказ&lt;/b&gt;] --&gt; B{Оплата?}\n```\n  B --&gt;|да| C</code></pre>',
+    ])
+  })
+
+  it('cuts a long code by lines, each part a block of its own, and drops a language that is no word', () => {
+    const code = Array.from({ length: 30 }, (_, at) => `  A${at} --> B${at}`).join('\n')
+    const parts = codeTelegramParts('Её текст:', code, 'mer"maid', 200)
+    expect(parts.length).toBeGreaterThan(2)
+    expect(parts[0]!.startsWith('Её текст:\n\n<pre><code>')).toBe(true)
+    for (const part of parts) {
+      expect(part).toMatch(/<pre><code>[^<]*<\/code><\/pre>$/)
+      expect(part.length).toBeLessThanOrEqual(300)
+    }
+    const lines = parts
+      .map((part) => /<pre><code>([^<]*)<\/code><\/pre>$/.exec(part)![1])
+      .join('\n')
+    expect(lines.replace(/&gt;/g, '>')).toBe(code)
+  })
+
+  it('gives the code alone without words', () => {
+    expect(codeTelegramParts('  ', 'A -> B', 'plantuml')).toEqual([
+      '<pre><code class="language-plantuml">A -&gt; B</code></pre>',
+    ])
   })
 })

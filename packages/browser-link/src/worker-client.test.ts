@@ -507,4 +507,69 @@ describe('the diagrams of chat answers (docs/plan/91-chat-diagrams.md)', () => {
     })
     expect(calls).toHaveLength(0)
   })
+
+  it('ends a draw at the deadline of a publication, its own timeout still holding (docs/plan/113-document-diagrams.md, СД8)', async () => {
+    const { client } = workerWith(silent, { timeouts: { diagramMs: 50 } })
+    const deadline = new Error('the publication ran out of its time')
+    const controller = new AbortController()
+    const pending = client.diagram(request, { signal: controller.signal })
+    controller.abort(deadline)
+    await expect(pending).rejects.toBe(deadline)
+    // A deadline further than the call's own timeout: the timeout ends it, as without one.
+    const late = client.diagram(request, { signal: new AbortController().signal })
+    await expect(late).rejects.toMatchObject({
+      code: 'BROWSER_SESSION_UNAVAILABLE',
+      details: { operation: 'diagram', failure: 'timeout' },
+    })
+  })
+})
+
+// The PNG of a kept diagram for Telegram (docs/plan/113-document-diagrams.md, СД15).
+describe('the PNG of a diagram', () => {
+  const request = {
+    workspaceId: '0196abcd-0000-7000-8000-0000000000bb',
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 5" width="10" height="5"/>',
+    width: 10,
+    height: 5,
+  }
+  const drawn = { png: 'iVBORw0KGgo=', width: 52, height: 42 }
+
+  it('posts the SVG to /v1/diagram/png and reads the PNG and its size', async () => {
+    const { client, calls } = workerWith(() => json(drawn))
+    await expect(client.diagramPng(request)).resolves.toEqual(drawn)
+    expect(calls[0]!.url).toBe(`${BASE_URL}/v1/diagram/png`)
+    expect(calls[0]!.init.method).toBe('POST')
+    expect(JSON.parse(String(calls[0]!.init.body))).toEqual(request)
+    // A PNG larger than an answer of the other calls is still read.
+    const large = { ...drawn, png: 'A'.repeat(BROWSER_WORKER_RESPONSE_MAX_BYTES + 4) }
+    await expect(clientOf(json(large)).diagramPng(request)).resolves.toEqual(large)
+  })
+
+  it('keeps the codes of the renderer, and refuses a request past the contract before any call', async () => {
+    const busy = workerWith(() => json({ code: 'RENDER_BUSY' }, 503)).client
+    await expect(busy.diagramPng(request)).rejects.toMatchObject({ code: 'RENDER_BUSY' })
+    const late = workerWith(() => json({ code: 'RENDER_TIMEOUT' }, 504)).client
+    await expect(late.diagramPng(request)).rejects.toMatchObject({ code: 'RENDER_TIMEOUT' })
+    const odd = workerWith(() => json({ ...drawn, png: 'не base64' })).client
+    await expect(odd.diagramPng(request)).rejects.toMatchObject({
+      code: 'BROWSER_SESSION_UNAVAILABLE',
+    })
+    const { client, calls } = workerWith(() => json(drawn))
+    for (const wrong of [
+      { ...request, width: 0 },
+      { ...request, svg: '' },
+      { ...request, source: 'flowchart LR' },
+    ])
+      await expect(client.diagramPng(wrong as never)).rejects.toMatchObject({ code: 'BAD_REQUEST' })
+    expect(calls).toHaveLength(0)
+  })
+
+  it('gives up a worker that does not answer in time', async () => {
+    const { client } = workerWith(silent, { timeouts: { diagramPngMs: 20 } })
+    await expect(client.diagramPng(request)).rejects.toMatchObject({
+      code: 'BROWSER_SESSION_UNAVAILABLE',
+      details: { operation: 'diagramPng', failure: 'timeout' },
+    })
+    expect(browserWorkerTimeoutDefaults.diagramPngMs).toBe(30_000)
+  })
 })

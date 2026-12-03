@@ -71,6 +71,9 @@ const publicationOutput = z.strictObject({
   pageId: z.uuid(),
   url: z.url(),
   version: z.number().int().min(1),
+  // Diagrams of the page not drawn yet, shown as code: «Опубликуйте ещё раз через минуту»
+  // (docs/plan/113-document-diagrams.md, СД8).
+  diagramsPending: z.number().int().min(0),
 })
 
 export const pagesRouter = router({
@@ -138,6 +141,8 @@ export const pagesRouter = router({
             state: z.enum(['pending', 'unchecked', 'shown']),
             heading: z.string().nullable(),
             markdown: z.string().nullable(),
+            // The block's own revision: the key of its pictures of diagrams (docs/plan/113, СД9).
+            rev: z.number().int().min(0),
           }),
         ),
         page: z
@@ -182,9 +187,19 @@ export const pagesRouter = router({
    * Д1): its page to read; null — no version yet, or the view is `text`.
    */
   docPage: consentedProcedure
-    // The version names what the tab shows: every version is read once, never an older page.
+    // The version names what the tab shows: every version is read once, never an older page —
+    // and again only while its diagrams are drawn (docs/plan/113, СД9).
     .input(z.strictObject({ docId: z.uuid(), version: z.number().int().min(1) }))
-    .output(z.strictObject({ html: z.string(), version: z.number().int().min(1) }).nullable())
+    .output(
+      z
+        .strictObject({
+          html: z.string(),
+          version: z.number().int().min(1),
+          // Its diagrams still drawn: the tab asks again (docs/plan/113, СД9).
+          diagramsPending: z.number().int().min(0),
+        })
+        .nullable(),
+    )
     .query(({ ctx, input }) =>
       cabinetDocPage(ctx.prisma, { documentId: input.docId, userId: ctx.user.id }),
     ),
@@ -214,6 +229,8 @@ export const pagesRouter = router({
           version: z.number().int().min(1),
           markdown: z.string(),
           html: z.string().nullable(),
+          // The diagrams of its page still drawn (docs/plan/113, СД9); 0 without a page.
+          diagramsPending: z.number().int().min(0),
         })
         .nullable(),
     )

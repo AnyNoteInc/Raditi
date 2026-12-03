@@ -1,5 +1,6 @@
 'use client'
 
+import Alert from '@mui/material/Alert'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
@@ -10,6 +11,7 @@ import Typography from '@mui/material/Typography'
 import { useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 
+import { diagramPictureText } from '@/components/diagram/diagram-picture'
 import { useTRPC } from '@/trpc/client'
 
 /** The words of the client's own publication of a page (docs/plan/69-pages.md, Ст25, Ст32). */
@@ -28,10 +30,14 @@ export const publishTexts = Object.freeze({
   copied: 'Скопировано',
   open: 'Открыть',
   close: 'Закрыть',
+  // Its diagrams not drawn yet are code on the page (docs/plan/113-document-diagrams.md, СД8).
+  diagramsPending: diagramPictureText.publishPending,
 })
 
 type Outcome =
-  { kind: 'done'; url: string; version: number } | { kind: 'failed'; message: string } | null
+  | { kind: 'done'; url: string; version: number; diagramsPending: number }
+  | { kind: 'failed'; message: string }
+  | null
 
 /**
  * A publication the client starts and its outcome in a dialog: the address and «Скопировать
@@ -47,14 +53,17 @@ export function usePagePublish() {
   // A second press before the first re-rendered is the same publication, not a second version.
   const running = useRef(false)
 
-  async function publish(run: () => Promise<{ url: string; version: number }>) {
+  /** `diagramsPending` — the diagrams of the page still drawn: the client is told to publish again. */
+  async function publish(
+    run: () => Promise<{ url: string; version: number; diagramsPending?: number }>,
+  ) {
     if (running.current) return
     running.current = true
     setPending(true)
     setCopied(false)
     try {
-      const { url, version } = await run()
-      setOutcome({ kind: 'done', url, version })
+      const { url, version, diagramsPending = 0 } = await run()
+      setOutcome({ kind: 'done', url, version, diagramsPending })
     } catch (error) {
       const message = error instanceof Error && error.message ? error.message : publishTexts.failed
       setOutcome({ kind: 'failed', message })
@@ -90,6 +99,11 @@ export function usePagePublish() {
         {outcome?.kind === 'done' ? (
           <>
             <Typography sx={{ mb: 1 }}>{publishTexts.done(outcome.version)}</Typography>
+            {outcome.diagramsPending > 0 ? (
+              <Alert severity="info" sx={{ mb: 1 }}>
+                {publishTexts.diagramsPending}
+              </Alert>
+            ) : null}
             <Link
               href={outcome.url}
               target="_blank"

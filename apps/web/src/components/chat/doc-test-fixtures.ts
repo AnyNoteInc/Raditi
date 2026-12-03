@@ -21,9 +21,24 @@ export const sampleDoc = (
           state: 'shown',
           heading: 'Итог',
           markdown: 'Три **главные** причины.',
+          rev: 2,
         },
-        { key: 'method', intent: 'Как мерили', state: 'unchecked', heading: null, markdown: null },
-        { key: 'sources', intent: 'Источники', state: 'pending', heading: null, markdown: null },
+        {
+          key: 'method',
+          intent: 'Как мерили',
+          state: 'unchecked',
+          heading: null,
+          markdown: null,
+          rev: 1,
+        },
+        {
+          key: 'sources',
+          intent: 'Источники',
+          state: 'pending',
+          heading: null,
+          markdown: null,
+          rev: 0,
+        },
       ]
     : [
         {
@@ -32,6 +47,7 @@ export const sampleDoc = (
           state: 'shown',
           heading: 'Итог',
           markdown: 'Три **главные** причины.',
+          rev: 2,
         },
         {
           key: 'method',
@@ -39,6 +55,7 @@ export const sampleDoc = (
           state: 'shown',
           heading: 'Как мерили',
           markdown: 'Пять замеров.',
+          rev: 2,
         },
         {
           key: 'sources',
@@ -46,6 +63,7 @@ export const sampleDoc = (
           state: 'shown',
           heading: 'Источники',
           markdown: 'PageSpeed.',
+          rev: 2,
         },
       ],
   page: null,
@@ -60,8 +78,22 @@ export const trpcMock = (fns: {
   publishDoc?: Call
   readVersions?: Call
   readVersion?: Call
+  /** The picture of a diagram of a section (docs/plan/113-document-diagrams.md, СД9). */
+  readDiagram?: (input: unknown) => unknown
 }) => ({
+  useTRPCClient: () => ({
+    artifact: {
+      diagram: {
+        query: async (input: unknown) => fns.readDiagram?.(input) ?? { state: 'drawing' },
+      },
+    },
+  }),
   useTRPC: () => ({
+    artifact: {
+      diagram: {
+        queryKey: (input: unknown) => ['artifact', 'diagram', input],
+      },
+    },
     pages: {
       doc: {
         queryKey: (input: { docId: string }) => ['pages', 'doc', input.docId],

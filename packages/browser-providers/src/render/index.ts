@@ -1,4 +1,5 @@
 // The renderer of frames of artifacts (docs/plan/88-artifacts.md, Ар32; slices 88.15 and 88.15б).
+export * from './diagram-png.ts'
 export * from './diagram-renderer.ts'
 export * from './diagram-svg.ts'
 export * from './fonts.ts'

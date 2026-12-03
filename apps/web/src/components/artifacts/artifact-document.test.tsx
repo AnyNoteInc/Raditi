@@ -11,24 +11,28 @@ import type { ArtifactPresence, CabinetArtifact } from './use-artifact'
 // section opens in its editor only once it is held for the person; one an agent writes waits,
 // or is taken back; a save that met another change merges, and where it cannot — «Разошлись».
 
-const { hold, release, take, write, listNotes, resolveNote, replyToNote } = vi.hoisted(() => ({
-  replyToNote: vi.fn(async (_input: unknown, _options: { signal: AbortSignal }) => ({
-    id: 'reply',
-  })),
-  listNotes: vi.fn<() => Promise<unknown[]>>(async () => []),
-  resolveNote: vi.fn(async (_input: unknown) => undefined),
-  hold: vi.fn(async (_input: unknown) => ({ rev: 3, until: '2026-11-20T10:00:30.000Z' })),
-  release: vi.fn(async (_input: unknown) => undefined),
-  take: vi.fn(async (_input: unknown) => ({ rev: 4 })),
-  write: vi.fn(async (_input: unknown) => ({
-    artifactId: ARTIFACT,
-    opId: 'x',
-    seq: 9,
-    blocks: [{ key: 'dostavka', rev: 4, state: 'applied' as const }],
-    title: null,
-    repeated: false,
-  })),
-}))
+const { hold, release, take, write, listNotes, resolveNote, replyToNote, diagram } = vi.hoisted(
+  () => ({
+    // The picture of a diagram of a section (docs/plan/113, СД1).
+    diagram: vi.fn(async (_input: unknown): Promise<unknown> => ({ state: 'drawing' })),
+    replyToNote: vi.fn(async (_input: unknown, _options: { signal: AbortSignal }) => ({
+      id: 'reply',
+    })),
+    listNotes: vi.fn<() => Promise<unknown[]>>(async () => []),
+    resolveNote: vi.fn(async (_input: unknown) => undefined),
+    hold: vi.fn(async (_input: unknown) => ({ rev: 3, until: '2026-11-20T10:00:30.000Z' })),
+    release: vi.fn(async (_input: unknown) => undefined),
+    take: vi.fn(async (_input: unknown) => ({ rev: 4 })),
+    write: vi.fn(async (_input: unknown) => ({
+      artifactId: ARTIFACT,
+      opId: 'x',
+      seq: 9,
+      blocks: [{ key: 'dostavka', rev: 4, state: 'applied' as const }],
+      title: null,
+      repeated: false,
+    })),
+  }),
+)
 
 const ARTIFACT = '019f1a21-1800-7f00-8abc-000000000001'
 
@@ -56,11 +60,17 @@ vi.mock('@/trpc/client', () => {
         queryKey: () => ['artifact', 'quickEdits'],
         queryOptions: () => ({ queryKey: ['artifact', 'quickEdits'], queryFn: async () => [] }),
       },
+      diagram: { queryKey: (input: unknown) => ['artifact', 'diagram', input] },
     },
   }
   return {
     useTRPC: () => trpc,
-    useTRPCClient: () => ({ artifact: { addCommentReply: { mutate: replyToNote } } }),
+    useTRPCClient: () => ({
+      artifact: {
+        addCommentReply: { mutate: replyToNote },
+        diagram: { query: (input: unknown) => diagram(input) },
+      },
+    }),
   }
 })
 
@@ -466,6 +476,69 @@ describe('the document of an artifact (88.10)', () => {
       expect(screen.queryByText('Уточнить адрес')).toBeNull()
     } finally {
       reply.resolve({ id: 'reply' })
+      listNotes.mockReset()
+    }
+  })
+
+  it('shows a diagram of a section as the picture asked by its place (docs/plan/113, СД1)', async () => {
+    diagram.mockResolvedValueOnce({
+      state: 'drawn',
+      svg: '<svg xmlns="http://www.w3.org/2000/svg" width="320" height="120"/>',
+      width: 320,
+      height: 120,
+    })
+    show(artifact({ content: 'Путь заказа:\n\n```mermaid\nflowchart LR\n  A --> B\n```\n' }))
+    expect(await screen.findByRole('img', { name: 'Схема из документа' })).toBeTruthy()
+    expect(diagram).toHaveBeenCalledWith({
+      artifactId: ARTIFACT,
+      block: 'dostavka',
+      rev: 3,
+      index: 0,
+    })
+    // The picture stands in the text of the section notes quote: by its own text.
+    expect(document.querySelector('[data-quote-block] [data-quote-text]')).not.toBeNull()
+  })
+
+  it('shows a reply of the agent to a note as its Markdown, a person’s as their text (СД13)', async () => {
+    listNotes.mockResolvedValue([
+      {
+        id: 'note',
+        anchor: { kind: 'quote', block: 'dostavka', rev: 3, quote: 'Звоним за полчаса.' },
+        body: 'Сравните **тарифы**',
+        shared: true,
+        author: { name: 'Анна', own: true },
+        resolved: false,
+        moved: false,
+        replies: [
+          {
+            id: 'agent',
+            body: 'Сравнил:\n\n| Тариф | Цена |\n| --- | --- |\n| Базовый | **990 ₽** |',
+            createdAt: '2026-11-20T10:00:00.000Z',
+            byAgent: true,
+            authorName: '',
+            own: false,
+          },
+          {
+            id: 'person',
+            body: 'Спасибо, **понятно**',
+            createdAt: '2026-11-20T10:01:00.000Z',
+            byAgent: false,
+            authorName: 'Анна',
+            own: true,
+          },
+        ],
+      },
+    ])
+    try {
+      show(artifact())
+      const replies = await screen.findByRole('list', { name: 'Ответы на заметку' })
+      const table = within(replies).getByRole('table')
+      expect(within(table).getByRole('columnheader', { name: 'Тариф' })).toBeTruthy()
+      expect(within(table).getByText('990 ₽').tagName).toBe('STRONG')
+      // A person's words are not Markdown, and the note itself is their text.
+      expect(within(replies).getByText('Спасибо, **понятно**')).toBeTruthy()
+      expect(screen.getByText('Сравните **тарифы**')).toBeTruthy()
+    } finally {
       listNotes.mockReset()
     }
   })

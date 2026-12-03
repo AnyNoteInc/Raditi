@@ -1,11 +1,13 @@
+import { diagramViewSchema } from '@repo/domain/artifacts'
 import { z } from 'zod'
 
 import { chatContextOf } from '../services/chat/context.ts'
-import { issuePageView, readDocumentText } from '../services/chat/documents.ts'
+import { issuePageView, readDocumentDiagram, readDocumentText } from '../services/chat/documents.ts'
 import { consentedProcedure, router } from '../trpc.ts'
 
 // The documents the agent made in a chat (docs/plan/67-agent-documents.md, Д3, Д5): the address of
-// a page in the frame, and the text of a Markdown document the cabinet draws.
+// a page in the frame, the text of a Markdown document the cabinet draws, and the pictures of its
+// diagrams (docs/plan/113-document-diagrams.md, СД1).
 
 const fileInput = z.strictObject({ taskId: z.uuid(), fileId: z.uuid() })
 
@@ -31,6 +33,20 @@ export const documentRouter = router({
     )
     .query(({ ctx, input }) =>
       readDocumentText(ctx.prisma, chatContextOf(ctx).storage(), {
+        userId: ctx.user.id,
+        ...input,
+      }),
+    ),
+  /**
+   * The picture of a diagram of a Markdown document of the chat (docs/plan/113, СД1, СД6): its
+   * order among the diagrams of the text; the server reads the text itself. Kept — shown; none
+   * yet — core is asked to draw it (`drawing`: the cabinet asks again).
+   */
+  diagram: consentedProcedure
+    .input(fileInput.extend({ index: z.number().int().min(0).max(49) }))
+    .output(diagramViewSchema)
+    .query(({ ctx, input }) =>
+      readDocumentDiagram(ctx.prisma, chatContextOf(ctx).storage(), {
         userId: ctx.user.id,
         ...input,
       }),

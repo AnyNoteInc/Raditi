@@ -1737,7 +1737,8 @@ describe.skipIf(!databaseUrl)('PostgreSQL: artifacts in the cabinet', () => {
     expect(await caller.pages.artifactPublication({ artifactId: id })).toBeNull()
     // No version yet: the current text becomes one, and that is what goes out.
     const first = await caller.pages.publishArtifact({ artifactId: id, versionNo: null })
-    expect(first).toMatchObject({ version: 1, versionNo: 1 })
+    // No diagram in it: nothing is left for core to draw (docs/plan/113, СД8).
+    expect(first).toMatchObject({ version: 1, versionNo: 1, diagramsPending: 0 })
     expect(first.url).toMatch(/^http:\/\/[a-z0-9-]+\.pages\.localhost:3110\/$/)
     const page = await db.pageContent.findUniqueOrThrow({ where: { pageId: first.pageId } })
     expect(Buffer.from(page.bytes).toString('utf8')).toContain('Правила возврата')

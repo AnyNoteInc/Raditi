@@ -1,17 +1,25 @@
 import { z } from 'zod'
 
 import { chatNotifyKinds } from '../tasks/agent-turn-job.ts'
+import { feedEventIdSchema } from '../tasks/client-feed.ts'
 
 /**
  * Telegram, the second channel of the chat (docs/plan/80-telegram.md). Telegram does not reach the
  * server, so core reads the bot's updates (`telegram.poll`) and hands each to web, which answers in
  * the chat services and writes what the bot says to the outbox; core sends it (`telegram.send`),
- * the endings of passes (`telegram.deliver`) and opens the topic of a chat (`telegram.topic`).
- * Job data carries ids, and the words of a message only for `telegram.send`.
+ * the endings of passes (`telegram.deliver`), the pictures of their diagrams (`telegram.diagram`)
+ * and opens the topic of a chat (`telegram.topic`). Job data carries ids, and the words of a
+ * message only for `telegram.send`.
  */
 export const TELEGRAM_QUEUE = 'telegram'
 /** The poll of the updates has a queue of its own: a slow update never holds up the replies. */
 export const TELEGRAM_POLL_QUEUE = 'telegram-updates'
+/**
+ * The pictures of diagrams have a queue of their own (docs/plan/113-document-diagrams.md, СД15): a
+ * try draws a PNG in the browser worker and uploads it, up to a minute and a half, and never holds
+ * up the replies, deliveries and progress of the queue `telegram`.
+ */
+export const TELEGRAM_DIAGRAM_QUEUE = 'telegram-diagrams'
 export const TELEGRAM_POLL_JOB = 'telegram.poll'
 export const TELEGRAM_SEND_JOB = 'telegram.send'
 export const TELEGRAM_DELIVER_JOB = 'telegram.deliver'
@@ -20,6 +28,8 @@ export const TELEGRAM_TOPIC_JOB = 'telegram.topic'
 export const TELEGRAM_PROGRESS_JOB = 'telegram.progress'
 /** A chat deleted in the cabinet: its topic in Telegram goes with it. */
 export const TELEGRAM_FORGET_JOB = 'telegram.forget'
+/** The picture of a diagram of an answer, after its text (docs/plan/113-document-diagrams.md, СД15). */
+export const TELEGRAM_DIAGRAM_JOB = 'telegram.diagram'
 
 /** A chat id of Telegram as a string: a private chat is the positive id of its user. */
 export const telegramChatIdSchema = z.string().regex(/^-?\d{1,20}$/)
@@ -108,3 +118,29 @@ export const telegramForgetJobSchema = z.strictObject({
   threadId: z.number().int().positive(),
 })
 export type TelegramForgetJob = z.infer<typeof telegramForgetJobSchema>
+
+/**
+ * The picture of a diagram told in Telegram (docs/plan/113-document-diagrams.md, СД15): the row of
+ * the feed — a `feed.result`, a question of the agent or one about the browser — and the order of
+ * the diagram among `messageDiagrams` of its text. Ids only: core reads the text itself. The
+ * diagrams of a row go one after another: each job puts the next one once its own was sent.
+ */
+export const telegramDiagramJobSchema = z
+  .strictObject({
+    taskId: z.uuid(),
+    row: feedEventIdSchema,
+    index: z.number().int().min(0).max(49),
+    /** The diagrams of the row: «Схема N» counts them, the last one puts no next job. */
+    of: z.number().int().min(1).max(50),
+    /**
+     * When the chain of the row started, epoch ms: the row waits for its pictures about five
+     * minutes in all, not each of its diagrams anew. Absent — the job's own start counts.
+     */
+    since: z.number().int().positive().optional(),
+  })
+  .refine((job) => job.index < job.of, 'index past the diagrams of the row')
+export type TelegramDiagramJob = z.infer<typeof telegramDiagramJobSchema>
+
+/** One job per diagram of a row: a delivery tried again never sends a picture twice. */
+export const telegramDiagramJobId = (job: Pick<TelegramDiagramJob, 'taskId' | 'row' | 'index'>) =>
+  `${TELEGRAM_DIAGRAM_JOB}:${job.taskId}:${job.row}:${job.index}`

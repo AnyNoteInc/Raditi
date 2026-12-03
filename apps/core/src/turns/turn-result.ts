@@ -8,29 +8,96 @@ import {
   type TurnResult,
 } from '@repo/domain'
 
-/** A fenced block: its body ends at the next fence, whatever the lines around it. */
-const FENCED = /```(?:json)?[ \t]*\r?\n?([\s\S]*?)```/gi
+/** A fenced code block of CommonMark, by its place in a text. */
+export interface FencedBlock {
+  /** The offset of its opening fence. */
+  start: number
+  /** The offset after its closing fence; the end of the text for a block never closed. */
+  end: number
+  /** The first word of its info string, in lower case: `json`, `mermaid`; empty — none. */
+  language: string
+  /** The lines between its fences. */
+  body: string
+  closed: boolean
+}
+
+/** A line that opens a block: up to three spaces, then three backticks or tildes or more. */
+const OPENING_FENCE = /^ {0,3}(`{3,}|~{3,})([\s\S]*)$/
+/** A line that may close one: the same kind of fence and nothing after it but white space. */
+const CLOSING_FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*$/
+
+/**
+ * The fenced code blocks of a text, as CommonMark — and so the chat — reads them (plan 113, СД14):
+ * a fence starts a line, after up to three spaces; the info string of a backtick fence holds no
+ * backtick; a block is closed by a line of the same character at least as long and nothing else,
+ * or runs to the end of the text. A fence inside a line is no fence — nor one inside a string of
+ * JSON, where a line break is the two characters `\n`. One pass, line by line.
+ */
+export function fencedBlocks(text: string): FencedBlock[] {
+  const blocks: FencedBlock[] = []
+  let open: { start: number; fence: string; language: string; from: number } | null = null
+  for (let offset = 0; offset <= text.length;) {
+    const newline = text.indexOf('\n', offset)
+    const lineEnd = newline < 0 ? text.length : newline
+    const next = lineEnd + 1
+    const line = text.slice(offset, lineEnd).replace(/\r$/, '')
+    if (open) {
+      const fence = CLOSING_FENCE.exec(line)?.[1]
+      if (fence && fence[0] === open.fence[0] && fence.length >= open.fence.length) {
+        const { start, language, from } = open
+        blocks.push({ start, end: lineEnd, language, body: text.slice(from, offset), closed: true })
+        open = null
+      }
+    } else {
+      const [, fence, info] = OPENING_FENCE.exec(line) ?? []
+      if (fence && info !== undefined && !(fence[0] === '`' && info.includes('`'))) {
+        const language = (info.trim().split(/\s/, 1)[0] ?? '').toLowerCase()
+        open = { start: offset, fence, language, from: next }
+      }
+    }
+    offset = next
+  }
+  if (open) {
+    const { start, language, from } = open
+    blocks.push({ start, end: text.length, language, body: text.slice(from), closed: false })
+  }
+  return blocks
+}
+
+/** The text without its fenced code blocks: what of it is prose (plan 113, СД14). */
+export function withoutFencedBlocks(text: string): string {
+  let prose = ''
+  let from = 0
+  for (const block of fencedBlocks(text)) {
+    prose += text.slice(from, block.start)
+    from = block.end
+  }
+  return prose + text.slice(from)
+}
+
+/** A block a model puts its result object in: no language, or `json`. */
+const resultBlock = (block: FencedBlock) => block.language === '' || block.language === 'json'
 
 /**
  * The one JSON candidate of a final message that wraps its result in prose or a code fence: the
- * body of its only fenced block, else everything from its first `{` to its last `}`. undefined
- * when the message has no candidate or more than one to choose from: several fenced blocks, or
- * a fenced block and braces outside it — what a message quotes in a block never outranks the
- * object next to it. One pass over a message the event schema already bounds; whether the
- * candidate is a result is not decided here.
+ * body of its only closed block without a language or of `json`, else everything from its first
+ * `{` to its last `}`. undefined when the message has no candidate or more than one to choose
+ * from: several such blocks, or one and braces outside it — what a message quotes in a block
+ * never outranks the object next to it. Only a fence that starts a line is a block (plan 113,
+ * СД14): an object whose `client_message` holds a diagram carries its fences inside a string,
+ * on one line, and is the bare candidate. One pass over a message the event schema already
+ * bounds; whether the candidate is a result is not decided here.
  */
 export function resultCandidate(message: string): string | undefined {
-  const fenced = [...message.matchAll(FENCED)]
+  const fenced = fencedBlocks(message).filter((block) => block.closed && resultBlock(block))
   if (fenced.length > 1) return undefined
   const [block] = fenced
-  const outside = block
-    ? message.slice(0, block.index) + message.slice(block.index + block[0].length)
-    : message
+  const outside = block ? message.slice(0, block.start) + message.slice(block.end) : message
   const start = outside.indexOf('{')
   const end = outside.lastIndexOf('}')
   const bare = start >= 0 && end > start ? outside.slice(start, end + 1) : undefined
   if (!block) return bare
-  return bare === undefined ? block[1]!.trim() : undefined
+  return bare === undefined ? block.body.trim() : undefined
 }
 
 /**
@@ -95,12 +162,19 @@ export function readTurnResult(
 /** What may follow the final message of a turn that ended cleanly. */
 const AFTER_ANSWER = new Set<AgentEvent['type']>(['draft', 'usage', 'completed'])
 
+/** A brace: what a result object, whole or broken, is made of. */
+const hasBrace = (text: string) => text.includes('{') || text.includes('}')
+
 /**
  * The result of a turn whose model answered the client in plain words and wrote no result object
  * (plan 111, БМ10): GLM-4.7-Flash often does. Taken only from a turn without a repository, as an
  * answer that changed nothing: the turn completed, reported no failure and no file change, and
- * its last message — after which the agent did nothing more — holds no brace (a broken object is
- * still a refusal) and fits a client message. undefined otherwise.
+ * its last message — after which the agent did nothing more — fits a client message and holds no
+ * brace outside its fenced code blocks (a broken object is still a refusal). The braces of a
+ * diagram or of code in a fenced block are not prose: a decision `B{…}` of Mermaid or a class of
+ * PlantUML no longer costs the client the answer (plan 113, СД14). A block without a language or
+ * of `json` is where a model puts its result object, so a brace there still refuses the answer.
+ * undefined otherwise.
  */
 function proseAnswer(events: readonly AgentEvent[]): TurnResult | undefined {
   const index = events.findLastIndex((event) => event.type === 'message')
@@ -111,7 +185,9 @@ function proseAnswer(events: readonly AgentEvent[]): TurnResult | undefined {
   if (events.some((event) => event.type === 'failed' || event.type === 'file_change'))
     return undefined
   const text = (events[index] as Extract<AgentEvent, { type: 'message' }>).text.trim()
-  if (text.includes('{') || text.includes('}')) return undefined
+  if (hasBrace(withoutFencedBlocks(text))) return undefined
+  if (fencedBlocks(text).some((block) => resultBlock(block) && hasBrace(block.body)))
+    return undefined
   const parsed = turnResultSchema.safeParse({
     summary: 'The agent answered in words without a result object',
     change_type: 'none',

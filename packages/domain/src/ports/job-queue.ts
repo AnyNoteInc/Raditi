@@ -15,6 +15,9 @@ export const queueNames = [
   // The bot of the chat in Telegram: its updates in, its messages out (docs/plan/80-telegram.md).
   'telegram',
   'telegram-updates',
+  // The pictures of the diagrams of answers in Telegram, apart from its messages
+  // (docs/plan/113-document-diagrams.md, СД15).
+  'telegram-diagrams',
   // The git connections and repositories of projects: their checks, lists and first fetch
   // (docs/plan/84-projects.md, §4.3; slice 84.17).
   'git',
@@ -26,6 +29,9 @@ export const queueNames = [
   'vk',
   // Quick edits of artifact notes: one model call of core each (docs/plan/98-quick-edits.md).
   'artifact-edits',
+  // The texts of diagrams core draws and keeps (docs/plan/113-document-diagrams.md, СД3, СД4):
+  // apart from the passes, so a draw waiting for its place never holds a worker of `agent-turns`.
+  'diagram-draws',
 ] as const
 export type QueueName = (typeof queueNames)[number]
 

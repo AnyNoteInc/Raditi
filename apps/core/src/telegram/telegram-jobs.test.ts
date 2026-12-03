@@ -1,10 +1,22 @@
+import { Buffer } from 'node:buffer'
+
+import { DomainError } from '@repo/domain'
+import type { DiagramPngRequest, DiagramPngResponse } from '@repo/domain/artifacts'
 import { UnrecoverableError } from 'bullmq'
 import { describe, expect, it, vi } from 'vitest'
 
-import { TELEGRAM_UPDATE_TRIES, TelegramJobs, type TelegramJobsDeps } from './telegram-jobs.ts'
+import {
+  TELEGRAM_UPDATE_TRIES,
+  TelegramDiagramPending,
+  TelegramJobs,
+  type TelegramJobsDeps,
+} from './telegram-jobs.ts'
 
 const TASK = '019a8f00-0000-7000-8000-000000000001'
 const TURN = '019a8f00-0000-7000-8000-000000000002'
+const WORKSPACE = '019a8f00-0000-7000-8000-000000000003'
+/** The 8 bytes of the signature of a PNG and four more. */
+const PNG_BASE64 = 'iVBORw0KGgoAAQID'
 
 type Update = { update_id: number }
 
@@ -36,6 +48,24 @@ function harness(options: {
     errorCode?: number
     description?: string
   }
+  /**
+   * The browser worker drawing the PNG of a kept diagram (docs/plan/113, СД15); null — none
+   * configured. Absent — one that answers a small PNG.
+   */
+  png?: ((request: DiagramPngRequest) => Promise<DiagramPngResponse>) | null
+  /** The row `chatDiagramSource` reads (a `feed.result` or a `feed.question`); absent — none. */
+  diagramRow?: { type: string; payload: unknown } | null
+  /** The kept pictures and errors of the diagrams, by nothing: every key finds them. */
+  kept?: {
+    ok: boolean
+    svg: string | null
+    width: number | null
+    height: number | null
+    errorLine: number | null
+  } | null
+  photo?: () => { ok: boolean; errorCode?: number; description?: string }
+  /** The clock of core; absent — the real one. */
+  now?: Date
 }) {
   const taken = new Set((options.taken ?? []).map(BigInt))
   const session =
@@ -53,6 +83,9 @@ function harness(options: {
   const later: { chain?: string; tick?: number }[] = []
   const gone: unknown[] = []
   const sent: { chatId: string; text: string; threadId?: number; keyboard?: unknown }[] = []
+  const photos: { chatId: string; bytes: Uint8Array; fileName: string; opts: unknown }[] = []
+  const outbox: { type: string; payload: unknown; dedupeKey?: string }[] = []
+  const queued: unknown[] = []
   const posted: number[] = []
   const prisma = {
     telegramUpdate: {
@@ -68,6 +101,7 @@ function harness(options: {
     },
     task: {
       findUnique: vi.fn(async () => ({
+        workspaceId: WORKSPACE,
         deletedAt: null,
         title: 'Заголовок',
         chatSession: session,
@@ -81,13 +115,18 @@ function harness(options: {
     },
     taskTurn: { findUnique: vi.fn(async () => ({ id: TURN })) },
     taskEvent: {
-      findFirst: vi.fn(async ({ where }: { where: { type: string } }) =>
-        where.type === 'turn.output'
+      findFirst: vi.fn(async ({ where }: { where: { type: string | { in: string[] } } }) => {
+        // The row of a diagram (`chatDiagramSource`): an answer of the agent.
+        if (typeof where.type === 'object')
+          return options.diagramRow
+            ? { ...options.diagramRow, task: { workspaceId: WORKSPACE } }
+            : null
+        return where.type === 'turn.output'
           ? options.output === undefined
             ? null
             : { payload: { events: options.output } }
-          : { createdAt: new Date(Date.now() - 65_000) },
-      ),
+          : { createdAt: new Date(Date.now() - 65_000) }
+      }),
       findMany: vi.fn(async () =>
         (options.events ?? []).map((event) => ({
           ...event,
@@ -99,6 +138,24 @@ function harness(options: {
       findUnique: vi.fn(async () => (options.unlinked ? null : { userId: 'u1' })),
     },
     artifact: { findMany: vi.fn(async () => options.artifacts ?? []) },
+    chatDiagramRender: {
+      findUnique: vi.fn(async () => options.kept ?? null),
+      findMany: vi.fn(async ({ where }: { where: { sourceSha256: { in: string[] } } }) =>
+        options.kept
+          ? where.sourceSha256.in.map((key) => ({ ...options.kept, sourceSha256: key }))
+          : [],
+      ),
+    },
+    outboxEvent: {
+      createMany: vi.fn(
+        async ({ data }: { data: { type: string; payload: unknown; dedupeKey?: string }[] }) => {
+          // A row of the same key is skipped, as `skipDuplicates` does.
+          const fresh = data.filter((row) => !outbox.some((had) => had.dedupeKey === row.dedupeKey))
+          outbox.push(...fresh)
+          return { count: fresh.length }
+        },
+      ),
+    },
     chatSession: {
       update: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         if (session) Object.assign(session, data)
@@ -159,6 +216,23 @@ function harness(options: {
         return { ok: true as const, result: { message_id: sent.length } }
       },
     ),
+    sendPhoto: vi.fn(
+      async (
+        chatId: number | string,
+        photo: { bytes: Uint8Array; fileName: string },
+        opts: Record<string, unknown> = {},
+      ) => {
+        const answer = options.photo?.() ?? { ok: true }
+        if (!answer.ok)
+          return {
+            ok: false as const,
+            description: answer.description ?? 'Bad Request',
+            errorCode: answer.errorCode,
+          }
+        photos.push({ chatId: String(chatId), ...photo, opts })
+        return { ok: true as const, result: { message_id: 100 + photos.length } }
+      },
+    ),
     answerCallbackQuery: vi.fn(async () => ({ ok: true as const, result: true })),
     editMessageText: vi.fn(async (_chat: string, messageId: number, text: string) => {
       const answer = options.edit?.(text) ?? { ok: true }
@@ -206,8 +280,31 @@ function harness(options: {
     later: async (job) => {
       later.push(job)
     },
+    diagrams:
+      options.png === null
+        ? null
+        : { png: vi.fn(options.png ?? (async () => ({ png: PNG_BASE64, width: 52, height: 42 }))) },
+    queueDiagram: async (job) => {
+      queued.push(job)
+    },
+    ...(options.now === undefined ? {} : { now: () => options.now! }),
   })
-  return { jobs, prisma, bot, sent, posted, taken, session, edits, deleted, later, gone }
+  return {
+    jobs,
+    prisma,
+    bot,
+    sent,
+    photos,
+    outbox,
+    queued,
+    posted,
+    taken,
+    session,
+    edits,
+    deleted,
+    later,
+    gone,
+  }
 }
 
 describe('TelegramJobs.poll', () => {
@@ -701,5 +798,316 @@ describe('TelegramJobs.forget', () => {
       errorCode: 400,
     } as never)
     expect(await h.jobs.forget({ chatId: '42', threadId: 9 })).toBe('skipped')
+  })
+})
+
+// A diagram in Telegram as a picture (docs/plan/113-document-diagrams.md, СД15).
+describe('the diagrams of an answer in Telegram', () => {
+  const flow = 'flowchart LR\n  A[Заявка] --> B{Есть товар?}'
+  const answer = [
+    'Вот как идёт заказ:',
+    '',
+    '```mermaid',
+    flow,
+    '```',
+    '',
+    'И кто кому пишет:',
+    '',
+    '```plantuml',
+    'Клиент -> Магазин : Заказ',
+    '```',
+  ].join('\n')
+  const resultRow = (message: string) => ({
+    id: 7n,
+    type: 'feed.result',
+    payload: {
+      v: 1,
+      turn: 2,
+      message,
+      site: 'none',
+      next: 'done',
+      filesChanged: null,
+      changeType: 'content',
+      needsApproval: false,
+      risk: 'low',
+    },
+  })
+  const question = {
+    id: 8n,
+    type: 'feed.question',
+    payload: {
+      v: 1,
+      kind: 'agent',
+      turn: 2,
+      intro: `Так подойдёт?\n\n\`\`\`mermaid\n${flow}\n\`\`\``,
+      questions: [{ text: 'Оставить так?', options: ['Да', 'Нет'] }],
+    },
+  }
+  const pass = { taskId: TASK, kind: 'answered' as const, attempt: 1, turnNo: 2 }
+
+  const NOW = new Date('2026-12-03T10:00:00Z')
+
+  it('says where each diagram is, asks core to draw them and puts the pictures after the text', async () => {
+    const h = harness({ events: [resultRow(answer), question], now: NOW })
+    expect(await h.jobs.deliver(pass)).toBe('sent')
+    const text = h.sent.map((sent) => sent.text).join('\n')
+    expect(text).toContain('Вот как идёт заказ:')
+    expect(text).toContain('Схема 1 — картинкой ниже.')
+    expect(text).toContain('И кто кому пишет:')
+    expect(text).toContain('Схема 2 — картинкой ниже.')
+    // A question of the agent with its one diagram.
+    expect(text).toContain('Так подойдёт?\n\nСхема — картинкой ниже.')
+    expect(text).not.toMatch(/flowchart|Клиент -&gt;|<pre>/)
+    // Each row waits for its pictures from when its text was sent (СД15).
+    expect(h.queued).toEqual([
+      { taskId: TASK, row: '7', index: 0, of: 2, since: NOW.getTime() },
+      { taskId: TASK, row: '8', index: 0, of: 1, since: NOW.getTime() },
+    ])
+    // Not drawn yet: core is asked to draw each text once, in this window.
+    expect(h.outbox.map((row) => [row.type, (row.payload as { engine: string }).engine])).toEqual([
+      ['diagram.draw', 'mermaid'],
+      ['diagram.draw', 'plantuml'],
+    ])
+    expect(h.outbox[0]!.payload).toEqual({
+      workspaceId: WORKSPACE,
+      engine: 'mermaid',
+      source: flow,
+    })
+  })
+
+  it('puts no picture when the text did not get through', async () => {
+    const h = harness({
+      events: [resultRow(answer)],
+      send: () => ({ ok: false, errorCode: 502, description: 'Bad Gateway' }),
+    })
+    await expect(h.jobs.deliver(pass)).rejects.toThrow('sendMessage')
+    expect(h.queued).toEqual([])
+    const gone = harness({
+      events: [resultRow(answer)],
+      session: { externalChatId: '42', telegramTopicId: 9 },
+      send: () => ({
+        ok: false,
+        errorCode: 400,
+        description: 'Bad Request: message thread not found',
+      }),
+    })
+    expect(await gone.jobs.deliver(pass)).toBe('skipped')
+    expect(gone.queued).toEqual([])
+  })
+
+  it('leaves the diagrams as their text without a browser worker, as before', async () => {
+    const h = harness({ events: [resultRow(answer)], png: null })
+    await h.jobs.deliver(pass)
+    const text = h.sent.map((sent) => sent.text).join('\n')
+    expect(text).toContain('<pre><code class="language-mermaid">flowchart LR')
+    expect(text).not.toContain('картинкой ниже')
+    expect(h.queued).toEqual([])
+    expect(h.outbox).toEqual([])
+  })
+
+  it('asks for nothing a cache already holds, and leaves a blank diagram as written', async () => {
+    const h = harness({
+      events: [
+        resultRow('Пусто:\n\n```mermaid\n\n```\n\nСхема:\n\n```mermaid\nflowchart LR\n  A\n```'),
+      ],
+      kept: { ok: true, svg: '<svg/>', width: 10, height: 5, errorLine: null },
+      now: NOW,
+    })
+    await h.jobs.deliver(pass)
+    const text = h.sent.map((sent) => sent.text).join('\n')
+    expect(text).toContain('Схема 2 — картинкой ниже.')
+    expect(text).not.toContain('Схема 1 — картинкой ниже.')
+    expect(h.outbox).toEqual([])
+    expect(h.queued).toEqual([{ taskId: TASK, row: '7', index: 0, of: 2, since: NOW.getTime() }])
+  })
+
+  const kept = {
+    ok: true,
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 5" width="10" height="5"/>',
+    width: 10,
+    height: 5,
+    errorLine: null,
+  }
+  const diagramRow = { type: 'feed.result', payload: resultRow(answer).payload }
+
+  it('sends the PNG of a kept picture with «Схема N» under it, to the topic, and no next of the last', async () => {
+    const png = vi.fn(async () => ({ png: PNG_BASE64, width: 52, height: 42 }))
+    const h = harness({
+      session: { externalChatId: '42', telegramTopicId: 9 },
+      diagramRow,
+      kept,
+      png,
+    })
+    expect(await h.jobs.diagram({ taskId: TASK, row: '7', index: 1, of: 2 }, false)).toBe('photo')
+    expect(png).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE,
+      svg: kept.svg,
+      width: 10,
+      height: 5,
+    })
+    expect(h.photos).toHaveLength(1)
+    expect(h.photos[0]).toMatchObject({
+      chatId: '42',
+      fileName: 'diagram-2.png',
+      opts: { caption: 'Схема 2', threadId: 9 },
+    })
+    expect(Buffer.from(h.photos[0]!.bytes).toString('base64')).toBe(PNG_BASE64)
+    expect(h.sent).toEqual([])
+    expect(h.queued).toEqual([])
+  })
+
+  it('puts the next diagram of the row once one was sent, with the start of the wait of the row', async () => {
+    const h = harness({ diagramRow, kept })
+    const since = NOW.getTime()
+    expect(await h.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 2, since }, false)).toBe(
+      'photo',
+    )
+    expect(h.photos[0]!.opts).toMatchObject({ caption: 'Схема 1' })
+    expect(h.queued).toEqual([{ taskId: TASK, row: '7', index: 1, of: 2, since }])
+  })
+
+  it('sends the line of the error and the text of a diagram that did not parse', async () => {
+    const h = harness({
+      diagramRow,
+      kept: { ok: false, svg: null, width: null, height: null, errorLine: 2 },
+    })
+    expect(await h.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 2 }, false)).toBe('error')
+    expect(h.photos).toEqual([])
+    expect(h.sent).toHaveLength(1)
+    expect(h.sent[0]!.text).toBe(
+      'Схему 1 не удалось нарисовать: ошибка в строке 2.\n\n' +
+        '<pre><code class="language-mermaid">flowchart LR\n  A[Заявка] --&gt; B{Есть товар?}</code></pre>',
+    )
+    expect(h.queued).toEqual([{ taskId: TASK, row: '7', index: 1, of: 2 }])
+    const lineless = harness({
+      diagramRow: question,
+      kept: { ok: false, svg: null, width: null, height: null, errorLine: null },
+    })
+    await lineless.jobs.diagram({ taskId: TASK, row: '8', index: 0, of: 1 }, false)
+    expect(lineless.sent[0]!.text).toMatch(
+      /^Схему не удалось нарисовать: в тексте ошибка\.\n\n<pre>/,
+    )
+  })
+
+  it('asks core to draw a picture not kept yet and waits for it by a retry', async () => {
+    const h = harness({ diagramRow })
+    await expect(
+      h.jobs.diagram({ taskId: TASK, row: '7', index: 1, of: 2 }, false),
+    ).rejects.toBeInstanceOf(TelegramDiagramPending)
+    expect(h.outbox).toHaveLength(1)
+    expect(h.outbox[0]).toMatchObject({
+      type: 'diagram.draw',
+      payload: { workspaceId: WORKSPACE, engine: 'plantuml', source: 'Клиент -> Магазин : Заказ' },
+    })
+    expect(h.sent).toEqual([])
+    expect(h.photos).toEqual([])
+    expect(h.queued).toEqual([])
+  })
+
+  it('sends the text of a diagram still not drawn on the last try, then the next one', async () => {
+    const h = harness({ diagramRow })
+    expect(await h.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 2 }, true)).toBe('text')
+    expect(h.outbox).toEqual([])
+    expect(h.sent[0]!.text).toBe(
+      'Схему 1 не получилось нарисовать. Её текст:\n\n' +
+        '<pre><code class="language-mermaid">flowchart LR\n  A[Заявка] --&gt; B{Есть товар?}</code></pre>',
+    )
+    expect(h.queued).toEqual([{ taskId: TASK, row: '7', index: 1, of: 2 }])
+  })
+
+  it('tries the PNG again while the worker is away, and sends the text on the last try', async () => {
+    const away = async () => {
+      throw new Error('worker away')
+    }
+    const h = harness({ diagramRow, kept, png: away })
+    await expect(
+      h.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 1 }, false),
+    ).rejects.toThrow('worker away')
+    expect(h.sent).toEqual([])
+    expect(await h.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 1 }, true)).toBe('text')
+    expect(h.sent[0]!.text).toMatch(/^Схему не получилось нарисовать\. Её текст:/)
+  })
+
+  it('sends the text at once of a picture wider than a PNG is drawn, never asking the worker', async () => {
+    const png = vi.fn(async () => ({ png: PNG_BASE64, width: 52, height: 42 }))
+    const h = harness({ diagramRow, kept: { ...kept, width: 22_000 }, png })
+    expect(await h.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 2 }, false)).toBe('text')
+    expect(png).not.toHaveBeenCalled()
+    expect(h.sent[0]!.text).toMatch(/^Схему 1 не получилось нарисовать\. Её текст:/)
+    expect(h.queued).toEqual([{ taskId: TASK, row: '7', index: 1, of: 2 }])
+  })
+
+  it('sends the text at once of a picture the worker refuses as a wrong request or too large', async () => {
+    for (const refusal of [
+      new DomainError('BAD_REQUEST', 'Invalid diagram PNG request', 400),
+      new DomainError('RENDER_TOO_LARGE', 'The browser worker refused the request', 413),
+    ]) {
+      const h = harness({
+        diagramRow,
+        kept,
+        png: async () => {
+          throw refusal
+        },
+      })
+      expect(await h.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 1 }, false)).toBe('text')
+      expect(h.sent[0]!.text).toMatch(/^Схему не получилось нарисовать\. Её текст:/)
+    }
+    // A busy renderer may be free by the next try.
+    const busy = harness({
+      diagramRow,
+      kept,
+      png: async () => {
+        throw new DomainError('RENDER_BUSY', 'The browser worker refused the request', 503)
+      },
+    })
+    await expect(
+      busy.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 1 }, false),
+    ).rejects.toThrow('refused')
+    expect(busy.sent).toEqual([])
+  })
+
+  it('sends the text of a picture Telegram refused, and gives up a client who blocked the bot', async () => {
+    const refused = harness({
+      diagramRow,
+      kept,
+      photo: () => ({
+        ok: false,
+        errorCode: 400,
+        description: 'Bad Request: PHOTO_INVALID_DIMENSIONS',
+      }),
+    })
+    expect(await refused.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 1 }, false)).toBe(
+      'text',
+    )
+    const blocked = harness({
+      diagramRow,
+      kept,
+      photo: () => ({ ok: false, errorCode: 403, description: 'Forbidden: bot was blocked' }),
+    })
+    await expect(
+      blocked.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 1 }, false),
+    ).rejects.toBeInstanceOf(UnrecoverableError)
+  })
+
+  it('sends nothing to a chat no longer in Telegram, and passes over a diagram that is gone', async () => {
+    const unlinked = harness({ diagramRow, kept, unlinked: true })
+    expect(await unlinked.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 2 }, false)).toBe(
+      'skipped',
+    )
+    expect(unlinked.queued).toEqual([])
+    const missing = harness({ diagramRow: null, kept })
+    expect(await missing.jobs.diagram({ taskId: TASK, row: '7', index: 0, of: 2 }, false)).toBe(
+      'skipped',
+    )
+    expect(missing.photos).toEqual([])
+    expect(missing.queued).toEqual([{ taskId: TASK, row: '7', index: 1, of: 2 }])
+  })
+
+  it('sends the text when the browser worker is gone since the text was sent', async () => {
+    const h = harness({ diagramRow, kept, png: null })
+    expect(await h.jobs.diagram({ taskId: TASK, row: '7', index: 1, of: 2 }, false)).toBe('text')
+    expect(h.sent[0]!.text).toContain(
+      '<pre><code class="language-plantuml">Клиент -&gt; Магазин : Заказ',
+    )
   })
 })

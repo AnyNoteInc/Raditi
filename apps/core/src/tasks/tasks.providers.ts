@@ -50,6 +50,7 @@ import { QueueDrain } from './queue-drain.ts'
 import { ArtifactNotify } from './artifact-notify.ts'
 import { ChatDiagram } from './chat-diagram.ts'
 import type { DiagramDraw } from './diagram-draw.ts'
+import { DiagramRenders } from './diagram-renders.ts'
 import { ChatNotify } from './chat-notify.ts'
 import { NotificationDelivery, notificationDeliveryOf } from './notification-delivery.ts'
 import { ScheduleChanges } from './schedule-changes.ts'
@@ -57,6 +58,7 @@ import { ScheduleNotify } from '../schedules/schedule-notify.ts'
 import { TaskSweep, TaskSweepRuntime } from './task-sweep.ts'
 import { TurnCapacity } from './turn-capacity.ts'
 import { TurnsProcessor } from './turns.processor.ts'
+import { DiagramDrawProcessor } from './diagram-draw.processor.ts'
 import { TurnFacts } from './turn-facts.ts'
 import { createClaimsAudit, type ClaimsAudit } from '../claims-audit/claims-audit.ts'
 import { CLAIMS_AUDIT } from '../claims-audit/claims-audit.tokens.ts'
@@ -83,21 +85,37 @@ function turnFactsOf(prisma: PrismaClient, config: CoreConfig): TurnFacts {
 }
 
 /**
- * The passes of chats, the worker of `agent-turns` and the sweep of chats, over the turn engine
- * (TurnsModule).
+ * The browser worker drawing the diagrams of chat answers, documents and pages (plan 91, Д5;
+ * plan 113, СД3); null — it is not configured.
  */
-/** The browser worker drawing the diagrams of chat answers (plan 91, Д5); null — it is not configured. */
 function diagramDrawOf(config: CoreConfig): DiagramDraw | null {
   if (!config.browser) return null
   const client = createBrowserWorkerClient({
     baseUrl: config.browser.url,
     token: config.browser.token,
   })
-  return (request) => client.diagram(request)
+  // A publication passes its deadline (docs/plan/113-document-diagrams.md, СД8).
+  return (request, options) => client.diagram(request, options)
 }
 
+/**
+ * The passes of chats, the worker of `agent-turns` and the sweep of chats, over the turn engine
+ * (TurnsModule).
+ */
 export const taskProviders: Provider[] = [
   LivePasses,
+  {
+    // The pictures of diagrams (docs/plan/113-document-diagrams.md, СД3–СД5, СД8): one for the
+    // process — the jobs of the queue and the pages the agent publishes share its places.
+    provide: DiagramRenders,
+    useFactory: (prisma: PrismaClient, config: CoreConfig) =>
+      new DiagramRenders({
+        db: prisma,
+        draw: diagramDrawOf(config),
+        logger: new Logger('DiagramRenders'),
+      }),
+    inject: [PRISMA, CORE_CONFIG],
+  },
   {
     // The audit of the claims of a completed turn, paid by the platform (plan 101, К3, ОН20); a
     // provider of its own so that core's shutdown drains the audits under way (onModuleDestroy).
@@ -157,6 +175,7 @@ export const taskProviders: Provider[] = [
       poolProbe: PoolProbeClient | null,
       claimsAudit: ClaimsAudit,
       metrics: PassMetrics,
+      diagrams: DiagramRenders,
     ) => {
       // What the pool told a pass (plan 71, §4.4): the limits of the agent out.
       const limitsOut = new Counter({
@@ -182,7 +201,7 @@ export const taskProviders: Provider[] = [
           db: prisma,
           storage,
           logger: new Logger('ChatFiles'),
-          pages: new PagePublications({ db: prisma, logger: new Logger('Pages') }),
+          pages: new PagePublications({ db: prisma, logger: new Logger('Pages'), diagrams }),
         }),
         // The files and imports a turn put from its outbox into artifacts (88-artifacts, §7.5).
         artifactOutbox: new ArtifactOutbox({
@@ -195,7 +214,7 @@ export const taskProviders: Provider[] = [
         artifacts: new ArtifactChecks({
           db: prisma,
           logger: new Logger('ArtifactChecks'),
-          pages: new PagePublications({ db: prisma, logger: new Logger('Pages') }),
+          pages: new PagePublications({ db: prisma, logger: new Logger('Pages'), diagrams }),
         }),
         // What the platform found unchecked in a completed turn (docs/plan/101, С2, ОН13).
         turnFacts: turnFactsOf(prisma, config),
@@ -203,7 +222,11 @@ export const taskProviders: Provider[] = [
         // not on the sweep's recovery path.
         claimsAudit,
         // What a turn asked of its pages besides versions (docs/plan/73-pages-sites.md, Дер23).
-        pageChanges: new PageChanges({ db: prisma, logger: new Logger('PageChanges') }),
+        pageChanges: new PageChanges({
+          db: prisma,
+          logger: new Logger('PageChanges'),
+          diagrams,
+        }),
         // What a turn asked of the memory of its chat (docs/plan/84-projects.md, ПР18).
         memoryChanges: new MemoryChanges({ db: prisma, logger: new Logger('MemoryChanges') }),
         // What a turn asked of the look of its author's cabinet (docs/plan/109-appearance.md, §C.3).
@@ -251,6 +274,7 @@ export const taskProviders: Provider[] = [
       { token: POOL_PROBE, optional: true },
       CLAIMS_AUDIT,
       PASS_METRICS,
+      DiagramRenders,
     ],
   },
   {
@@ -280,11 +304,12 @@ export const taskProviders: Provider[] = [
     inject: [PRISMA, NotificationDelivery],
   },
   {
-    // A diagram of an answer in the chat (docs/plan/91-chat-diagrams.md, Д5).
+    // A diagram of an answer in the chat by the old job (docs/plan/91-chat-diagrams.md, Д5), one
+    // release more (docs/plan/113-document-diagrams.md, СД3).
     provide: ChatDiagram,
-    useFactory: (prisma: PrismaClient, config: CoreConfig) =>
-      new ChatDiagram({ db: prisma, draw: diagramDrawOf(config) }),
-    inject: [PRISMA, CORE_CONFIG],
+    useFactory: (prisma: PrismaClient, renders: DiagramRenders) =>
+      new ChatDiagram({ db: prisma, renders }),
+    inject: [PRISMA, DiagramRenders],
   },
   {
     // The queue of a chat after its pass ended (docs/plan/75-chat-input-output.md, ВВ2).
@@ -293,6 +318,8 @@ export const taskProviders: Provider[] = [
     inject: [PRISMA],
   },
   TurnsProcessor,
+  // The texts of diagrams to draw, apart from the passes (docs/plan/113-document-diagrams.md, СД3).
+  DiagramDrawProcessor,
   {
     provide: TaskSweep,
     useFactory: (
@@ -308,6 +335,7 @@ export const taskProviders: Provider[] = [
       workspace: GitWorkspaceService | null,
       credentials: TurnCredentialSource,
       config: CoreConfig,
+      diagrams: DiagramRenders,
     ) => {
       const pageMetrics = new PageMetrics(prisma)
       pageMetrics.register(registry)
@@ -320,21 +348,25 @@ export const taskProviders: Provider[] = [
         queue,
         browser,
         inbox,
-        pages: new PagePublications({ db: prisma, logger: new Logger('Pages') }),
+        pages: new PagePublications({ db: prisma, logger: new Logger('Pages'), diagrams }),
         pageMetrics,
         projects: new ProjectTrash({ db: prisma, storage: inbox }),
         memory: new MemoryChanges({ db: prisma, logger: new Logger('MemoryChanges') }),
         appearance: new AppearanceChanges({ db: prisma, logger: new Logger('AppearanceChanges') }),
         schedules: new ScheduleChanges({ db: prisma, logger: new Logger('ScheduleChanges') }),
         // The changes of a turn whose end recovery reached (docs/plan/84-projects.md, §10).
-        pageChanges: new PageChanges({ db: prisma, logger: new Logger('PageChanges') }),
+        pageChanges: new PageChanges({
+          db: prisma,
+          logger: new Logger('PageChanges'),
+          diagrams,
+        }),
         // The writes in artifacts of turns the sweep ends, and their collector (Ар16, Ар50) with
         // the objects of the files and exports it removes.
         artifacts: new ArtifactChecks({
           db: prisma,
           storage: inbox,
           logger: new Logger('ArtifactChecks'),
-          pages: new PagePublications({ db: prisma, logger: new Logger('Pages') }),
+          pages: new PagePublications({ db: prisma, logger: new Logger('Pages'), diagrams }),
         }),
         values: credentials,
         turnFacts: turnFactsOf(prisma, config),
@@ -369,6 +401,7 @@ export const taskProviders: Provider[] = [
       { token: GIT_WORKSPACE, optional: true },
       TURN_CREDENTIALS,
       CORE_CONFIG,
+      DiagramRenders,
     ],
   },
   {

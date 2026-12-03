@@ -196,6 +196,43 @@ describe.skipIf(!enabled)('the changes of a turn with PostgreSQL', () => {
     expect(new TextDecoder().decode(served!.page!.content!.bytes)).not.toContain(SECRET)
   })
 
+  it('checks an edited .md text before its diagrams are drawn: a refused one draws nothing (plan 113, СД8)', async () => {
+    const task = await chat()
+    const home = await page(task.id, '<p>Схема</p>')
+    const encode = (text: string) => new TextEncoder().encode(text)
+    await applyPageVersion(db, {
+      pageId: home.pageId,
+      bytes: encode('<p>Схема</p>'),
+      markdown: encode('# Схема\n\n```mermaid\nflowchart LR\n  A --> B\n```\n'),
+      source: 'file',
+    })
+    const diagrams = {
+      pictures: vi.fn(async (_input: { workspaceId: string; markdown: string }) => () => null),
+    }
+    const edit = (value: string) =>
+      reservePageChange(db, {
+        workspaceId,
+        taskId: task.id,
+        turnNo: 2,
+        change: {
+          kind: 'edit',
+          pageId: home.pageId,
+          expectedVersion: 2,
+          edits: [{ old: 'A --> B', new: value }],
+        },
+      })
+    // A token in a label of the diagram: refused before any picture, error or job is made of it.
+    await edit(`A -->|ghp_${'A1b2'.repeat(9)}| B`)
+    await new PageChanges({ db, logger: quiet, diagrams }).apply(task.id, 2, refuses)
+    expect(diagrams.pictures).not.toHaveBeenCalled()
+    expect((await rows(task.id)).map(([type]) => type)).toEqual(['feed.page_left'])
+    // A clean edit is drawn.
+    await edit('A --> C')
+    await new PageChanges({ db, logger: quiet, diagrams }).apply(task.id, 2, refuses)
+    expect(diagrams.pictures).toHaveBeenCalledOnce()
+    expect(diagrams.pictures.mock.calls[0]![0]).toMatchObject({ workspaceId })
+  })
+
   it('makes two edits of one turn both, the second on the text of the first', async () => {
     const task = await chat()
     const home = await page(task.id, '<p>Цены: 100</p>')

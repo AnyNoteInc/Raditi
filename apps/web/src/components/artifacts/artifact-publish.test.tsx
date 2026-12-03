@@ -16,6 +16,7 @@ const { publish, publication } = vi.hoisted(() => ({
     url: 'https://abc.pages.raditi.ru/',
     version: 1,
     versionNo: 3,
+    diagramsPending: 0,
   })),
   publication: vi.fn(async (): Promise<unknown> => null),
 }))
@@ -81,6 +82,26 @@ describe('«Опубликовать» (88.11б, АТ9)', () => {
     )
     expect(
       await within(dialog).findByRole('link', { name: 'https://abc.pages.raditi.ru/' }),
+    ).toBeTruthy()
+    expect(within(dialog).queryByText(/Часть схем ещё рисуется/)).toBeNull()
+  })
+
+  it('says some diagrams are still drawn and are text on the page (docs/plan/113, СД8)', async () => {
+    publish.mockResolvedValueOnce({
+      pageId: '019f1a21-1800-7f00-8abc-0000000000bb',
+      url: 'https://abc.pages.raditi.ru/',
+      version: 2,
+      versionNo: 3,
+      diagramsPending: 3,
+    })
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Опубликовать' }))
+    const dialog = screen.getByRole('dialog', { name: 'Опубликовать страницу' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Опубликовать' }))
+    expect(
+      await within(dialog).findByText(
+        'Часть схем ещё рисуется — на странице они пока текстом. Опубликуйте ещё раз через минуту.',
+      ),
     ).toBeTruthy()
   })
 

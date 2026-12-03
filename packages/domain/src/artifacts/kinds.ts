@@ -79,7 +79,8 @@ export const artifactKindSpecs: Readonly<Record<ArtifactKind, ArtifactKindSpec>>
     notes: 'quote',
     framed: false,
     forAgent:
-      'a long text to keep, edit or pass on: an article, an instruction, a report, an audit, a plan of work; rows of data are a Markdown table inside a section',
+      // A diagram is a fenced block of a section, drawn as a picture (plan 113, СД1, СД12).
+      'a long text to keep, edit or pass on: an article, an instruction, a report, an audit, a plan of work; rows of data are a Markdown table inside a section, a diagram a mermaid or plantuml fenced block',
   },
   canvas: {
     label: 'Холст',

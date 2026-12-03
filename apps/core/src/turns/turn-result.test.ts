@@ -10,7 +10,12 @@ import {
 } from '@repo/domain'
 import { describe, expect, it, vi } from 'vitest'
 
-import { readTurnResult, resultCandidate } from './turn-result.ts'
+import {
+  fencedBlocks,
+  readTurnResult,
+  resultCandidate,
+  withoutFencedBlocks,
+} from './turn-result.ts'
 
 const image = `registry.invalid/raditi/sbx@sha256:${'a'.repeat(64)}`
 const result: TurnResult = {
@@ -102,6 +107,21 @@ describe('the result of a turn', () => {
       expect(() => readTurnResult(driver, turn(text))).toThrow(expect.objectContaining(rejected))
     })
 
+    it('accepts an object in prose whose client message holds a diagram (plan 113, СД14)', () => {
+      const drawn: TurnResult = {
+        ...result,
+        client_message: 'Вот схема:\n\n```mermaid\nflowchart TD\n  A --> B{Оплачено?}\n```',
+      }
+      const object = JSON.stringify(drawn)
+      for (const text of [
+        `Готово, итог:\n${object}`,
+        `Готово, итог:\n\`\`\`json\n${object}\n\`\`\`\nВсё.`,
+      ])
+        expect(readTurnResult(driver, turn(text))).toEqual(drawn)
+      const twice = `\`\`\`json\n${object}\n\`\`\`\n\`\`\`json\n${json}\n\`\`\``
+      expect(() => readTurnResult(driver, turn(twice))).toThrow(expect.objectContaining(rejected))
+    })
+
     it('never takes the result from a message before the last one', () => {
       expect(readTurnResult(driver, turn('Что-то ещё.', json))).toEqual(result)
       const events = turn(json, 'Что-то ещё.')
@@ -151,6 +171,8 @@ describe('the result of a turn', () => {
 
 describe('an answer in plain words, without a result object (plan 111, БМ10)', () => {
   const driver = createOpencodeDriver({ image })
+  const flowchart =
+    '```mermaid\nflowchart TD\n  A[Заявка] --> B{Оплачено?}\n  B -->|Да| C[Отгрузка]\n```'
   // The last answer of task 01a23644-… on GLM-4.7-Flash (02.12.2026): the search was refused.
   const words =
     'Я не могу проверить текущую информацию без поиска.\n\nПожалуйста, проверьте её на официальном сайте.'
@@ -196,6 +218,14 @@ describe('an answer in plain words, without a result object (plan 111, БМ10)',
       [...final(words), { type: 'tool_call', tool: 'read_page', ok: true }, { type: 'completed' }],
     ],
     ['a message with a brace: a broken object', answered('Итог: {"summary": "Готово"')],
+    // A fenced block is no shelter for a brace of the prose next to it (plan 113, СД14).
+    ['a brace of the prose next to a diagram', answered(`Поменял {цену}.\n\n${flowchart}`)],
+    // Nor for an object: a block without a language or of `json` is where a model puts one.
+    ['a broken object in a json block', answered('Итог:\n```json\n{"summary": "Готово"\n```')],
+    ['a broken object in a block without a language', answered('```\n{"summary": "Готово"\n```')],
+    ['a broken object in a json block never closed', answered('Итог:\n```json\n{"summary": "')],
+    // A fence inside a line is no fence: its braces are of the prose.
+    ['a diagram inside a line', answered('Схема: ```mermaid A{Да?} ``` — вот она.')],
     [
       'a message longer than a client message',
       answered('Слово. '.repeat(agentOutputLimits.clientMessage)),
@@ -209,6 +239,21 @@ describe('an answer in plain words, without a result object (plan 111, БМ10)',
 
   it('never outranks a result object the turn wrote', () => {
     expect(readTurnResult(driver, answered(`Готово.\n${json}`), undefined, prose)).toEqual(result)
+  })
+
+  // The braces of a diagram are not prose (plan 113, СД14): the answer reaches the client whole,
+  // its diagrams drawn by the chat.
+  it.each([
+    ['a decision of Mermaid', `Вот как идёт заказ:\n\n${flowchart}\n\nЕсли нужно — поправлю.`],
+    [
+      'a class of PlantUML',
+      'Схема данных:\n\n```plantuml\n@startuml\nclass Заказ {\n  +сумма: Decimal\n}\n@enduml\n```',
+    ],
+    ['a block of tildes', 'Схема:\n~~~mermaid\nflowchart LR\n  A --> B{Да?}\n~~~'],
+    ['code of a language', 'Пример:\n\n```js\nconst price = { latte: 290 }\n```'],
+    ['a diagram never closed', `Схема:\n${flowchart.slice(0, -4)}`],
+  ])('is the answer with %s in a fenced block', (_case, words) => {
+    expect(readTurnResult(driver, answered(words), undefined, prose).client_message).toBe(words)
   })
 
   it('is nothing to a compaction', () => {
@@ -353,6 +398,9 @@ describe('the answers of the real GLM, read through the OpenCode driver', () => 
 
 describe('resultCandidate', () => {
   it('names the body of the only fenced block, else the span of the outermost braces', () => {
+    expect(resultCandidate('a\n```json\n{"a":1}\n```\nb')).toBe('{"a":1}')
+    expect(resultCandidate('a\n  ```JSON\n{"a":1}\n  ```\nb')).toBe('{"a":1}')
+    expect(resultCandidate('a\n```\n{"a":1}\n```')).toBe('{"a":1}')
     expect(resultCandidate('a ```json\n{"a":1}\n``` b')).toBe('{"a":1}')
     expect(resultCandidate('a ```JSON {"a":1}``` b')).toBe('{"a":1}')
     expect(resultCandidate('a {"a":{"b":2}} b')).toBe('{"a":{"b":2}}')
@@ -362,12 +410,34 @@ describe('resultCandidate', () => {
   })
 
   it('names nothing when a fenced block stands next to braces outside it', () => {
-    expect(resultCandidate('a ```JSON {"a":1}``` b {x}')).toBeUndefined()
-    expect(resultCandidate('{"b":2} then ```json\n{"a":1}\n```')).toBeUndefined()
-    expect(resultCandidate('{ before ```json\n{"a":1}\n``` after }')).toBeUndefined()
+    expect(resultCandidate('a\n```JSON\n{"a":1}\n```\nb {x}')).toBeUndefined()
+    expect(resultCandidate('{"b":2} then\n```json\n{"a":1}\n```')).toBeUndefined()
+    expect(resultCandidate('{ before\n```json\n{"a":1}\n```\nafter }')).toBeUndefined()
     // One brace outside the block is no object: the block is still the candidate.
-    expect(resultCandidate('a { b ```json\n{"a":1}\n```')).toBe('{"a":1}')
-    expect(resultCandidate('```json\n{"a":1}\n``` } b')).toBe('{"a":1}')
+    expect(resultCandidate('a { b\n```json\n{"a":1}\n```')).toBe('{"a":1}')
+    expect(resultCandidate('```json\n{"a":1}\n```\n} b')).toBe('{"a":1}')
+  })
+
+  it('takes only a fence that starts a line for a block (plan 113, СД14)', () => {
+    // Inside a line a fence is text, and so are its braces: the span of them is the candidate.
+    expect(resultCandidate('a ```JSON {"a":1}``` b {x}')).toBe('{"a":1}``` b {x}')
+    // A fence of a string of JSON is on the line of the object: the object is the candidate.
+    const message = JSON.stringify({ client_message: 'Схема:\n```mermaid\nA --> B{Да?}\n```' })
+    expect(message).not.toContain('\n```')
+    expect(resultCandidate(`Готово:\n${message}\nВсё.`)).toBe(message)
+    expect(resultCandidate(`Готово:\n\n\`\`\`json\n${message}\n\`\`\``)).toBe(message)
+  })
+
+  it('reads a block of a diagram as a block, not as the fences of two blocks', () => {
+    // The fence that closes a diagram opens nothing: the json block after it is the only one.
+    const text = 'Схема:\n```mermaid\nA --> B\n```\nИтог:\n```json\n{"a":1}\n```'
+    expect(resultCandidate(text)).toBe('{"a":1}')
+    // Its braces are still braces outside the candidate, as any of the prose.
+    expect(resultCandidate(text.replace('A --> B', 'A --> B{Да?}'))).toBeUndefined()
+    // Two blocks without a language or of json are two candidates.
+    expect(resultCandidate('```json\n{"a":1}\n```\n\n```\n{"b":2}\n```')).toBeUndefined()
+    // A block never closed is no candidate: its object is the span of the braces.
+    expect(resultCandidate('Итог:\n```json\n{"a":1}')).toBe('{"a":1}')
   })
 
   it('stays linear on a message of the largest size built to make it backtrack', () => {
@@ -377,5 +447,50 @@ describe('resultCandidate', () => {
     resultCandidate('{'.repeat(20_000))
     resultCandidate('```'.repeat(6_666))
     expect(performance.now() - started).toBeLessThan(500)
+  })
+})
+
+describe('the fenced code blocks of a text (plan 113, СД14)', () => {
+  it('reads a block from its opening fence to a closing one, as CommonMark does', () => {
+    const text = 'Схема:\n```Mermaid title\nA --> B{Да?}\n```\nВсё.'
+    expect(fencedBlocks(text)).toEqual([
+      {
+        start: 7,
+        end: text.indexOf('\nВсё.'),
+        language: 'mermaid',
+        body: 'A --> B{Да?}\n',
+        closed: true,
+      },
+    ])
+    expect(withoutFencedBlocks(text)).toBe('Схема:\n\nВсё.')
+  })
+
+  it.each([
+    ['tildes', 'a\n~~~mermaid\nA{x}\n~~~\nb', 'a\n\nb'],
+    ['up to three spaces before a fence', 'a\n   ```\nA{x}\n   ```\nb', 'a\n\nb'],
+    ['a closing fence longer than the opening one', 'a\n```\nA{x}\n`````\nb', 'a\n\nb'],
+    ['line breaks of Windows', 'a\r\n```mermaid\r\nA{x}\r\n```\r\nb', 'a\r\n\nb'],
+    ['a block never closed, to the end of the text', 'a\n```mermaid\nA{x}\n', 'a\n'],
+    // Not a closing fence: a block stays open until its own.
+    ['a shorter fence inside a longer block', 'a\n````md\n```\n{x}\n```\n````\nb', 'a\n\nb'],
+    ['a fence of the other character inside', 'a\n```\n~~~\n{x}\n```\nb', 'a\n\nb'],
+    ['a fence with words after it inside', 'a\n```\n``` {x}\n```\nb', 'a\n\nb'],
+  ])('takes out %s', (_case, text, prose) => {
+    expect(withoutFencedBlocks(text)).toBe(prose)
+  })
+
+  it.each([
+    ['a fence inside a line', 'a ```mermaid\nA{x}\n```'],
+    ['four spaces before a fence', '    ```\nA{x}\n    ```'],
+    ['two backticks', '``\nA{x}\n``'],
+    ['a backtick in the info string of backticks', '```a`b\n{x}'],
+    ['inline code at the start of a line', '```{x}```'],
+  ])('leaves %s as text', (_case, text) => {
+    expect(withoutFencedBlocks(text)).toContain('{x}')
+  })
+
+  it('leaves a text without blocks as it is', () => {
+    expect(fencedBlocks('Готово {x}')).toEqual([])
+    expect(withoutFencedBlocks('')).toBe('')
   })
 })

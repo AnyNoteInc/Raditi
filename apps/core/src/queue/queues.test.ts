@@ -32,6 +32,10 @@ describe('queueJobDefaults', () => {
     })
   })
 
+  it('retries the picture of a diagram in Telegram as a message of the bot (docs/plan/113, СД15)', () => {
+    expect(queueJobDefaults['telegram-diagrams']).toEqual(queueJobDefaults.telegram)
+  })
+
   it('starts a run of a scheduled task eight times, from 30 s doubling (docs/plan/82, Зп21)', () => {
     expect(queueJobDefaults.schedules).toEqual({
       attempts: 8,
@@ -50,8 +54,24 @@ describe('queueJobDefaults', () => {
     })
   })
 
+  it('keeps the text of a diagram to draw a day at most, drawn or failed (docs/plan/113, СД3)', () => {
+    expect(queueJobDefaults['diagram-draws']).toEqual({
+      attempts: 1,
+      removeOnComplete: { age: DAY, count: 1_000 },
+      removeOnFail: { age: DAY },
+    })
+  })
+
   it('keeps completed jobs of the other queues for a day (at most 1000), failed for a week', () => {
-    const retried = ['notifications', 'leads', 'telegram', 'schedules', 'artifacts']
+    const retried = [
+      'notifications',
+      'leads',
+      'telegram',
+      'telegram-diagrams',
+      'schedules',
+      'artifacts',
+      'diagram-draws',
+    ]
     for (const name of queueNames.filter((queue) => !retried.includes(queue))) {
       expect(queueJobDefaults[name]).toMatchObject({
         attempts: 1,

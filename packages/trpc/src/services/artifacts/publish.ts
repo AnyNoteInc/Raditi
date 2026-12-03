@@ -6,7 +6,6 @@ import {
   saveArtifactVersion,
   type PrismaClient,
 } from '@repo/db'
-import { readingPage } from '@repo/doc-render'
 import {
   checkPageContent,
   DomainError,
@@ -29,12 +28,15 @@ import {
   artifactSlidesOf,
 } from '@repo/domain/artifacts'
 
+import { readingPageWithDiagrams } from '../pages.ts'
+
 // The bridge from an artifact to pages (docs/plan/88-artifacts.md, Ар2, Ар23, §7.10; slice 88.11б):
 // «Опубликовать как страницу» of a document — only its owner, in the owner's workspace. What goes
 // out is a version: the one chosen, or the current one (made now when there is none yet), drawn as
 // a page for reading. The document has its one page (as the documents of plan 69): publishing again
 // is «Обновить страницу» — the next version of that page. `artifact_publications` says which
-// version of the artifact the page shows.
+// version of the artifact the page shows. The diagrams of a document stand in its page as the
+// pictures kept so far; the rest is asked of core and told back (docs/plan/113, СД8).
 
 const encode = (text: string) => new TextEncoder().encode(text)
 
@@ -148,7 +150,14 @@ export async function publishArtifactPage(
   input: { artifactId: string; userId: string; versionNo: number | null },
   /** The artifacts bucket, made only for a site: a document needs none. */
   storage?: () => Pick<ObjectStorage, 'get'>,
-): Promise<{ pageId: string; url: string; version: number; versionNo: number }> {
+): Promise<{
+  pageId: string
+  url: string
+  version: number
+  versionNo: number
+  /** Diagrams of the page not drawn yet, shown as code (docs/plan/113, СД8); none on a site. */
+  diagramsPending: number
+}> {
   const artifact = await ownedDocument(db, input.artifactId, input.userId)
   const actor = { kind: 'user' as const, userId: input.userId }
   const versionNo =
@@ -159,23 +168,30 @@ export async function publishArtifactPage(
   const version = await readArtifactVersion(db, { artifactId: artifact.id, no: versionNo, actor })
   if (artifact.publish === 'site') {
     if (storage === undefined) throw new DomainError('PAGES_UNAVAILABLE', 'No storage here', 503)
-    if (artifact.kind === 'slides')
-      return publishSlidesSite(db, address, storage, {
-        artifact,
-        versionNo,
-        blocks: version.blocks,
-      })
-    return publishCanvasSite(db, address, storage, {
-      artifact,
-      actor,
-      versionNo,
-      blocks: version.blocks,
-    })
+    const site =
+      artifact.kind === 'slides'
+        ? await publishSlidesSite(db, address, storage, {
+            artifact,
+            versionNo,
+            blocks: version.blocks,
+          })
+        : await publishCanvasSite(db, address, storage, {
+            artifact,
+            actor,
+            versionNo,
+            blocks: version.blocks,
+          })
+    return { ...site, diagramsPending: 0 }
   }
   const markdown = version.markdown
   if (markdown === null)
     throw new DomainError('DOC_NOT_READY', 'The version has no text to publish', 409)
-  const bytes = encode(await readingPage({ title: artifact.title, markdown }))
+  const { html, diagramsPending } = await readingPageWithDiagrams(db, {
+    workspaceId: artifact.workspaceId,
+    title: artifact.title,
+    markdown,
+  })
+  const bytes = encode(html)
   const verdict = checkPageContent(bytes)
   if (!verdict.ok) throw pageContentRefused(verdict.reason)
   const page = await publishClientPage(db, {
@@ -198,6 +214,7 @@ export async function publishArtifactPage(
     url: pageAddressUrl(page.slug, address, page.path),
     version: page.version,
     versionNo,
+    diagramsPending,
   }
 }
 
