@@ -32,7 +32,7 @@ const tools = [
 ]
 /** What the pinned CLI sends: no reasoning field of any kind, the prompt as the last user text. */
 const bodyFor = (number, history = []) => ({
-  model: 'glm-5.3',
+  model: 'glm-5.4',
   max_tokens: 65_536,
   stream: true,
   stream_options: { include_usage: true },

@@ -136,7 +136,7 @@ interface PricedModel {
   priceFrom?: Date
   /** false — its provider is left as the seeds have it: switched off. */
   provider?: boolean
-  /** The model of a chat whose profile is priced (docs/plan/108-chat-models.md); GLM-5.3 if absent. */
+  /** The model of a chat whose profile is priced (docs/plan/108-chat-models.md); GLM-5.4 if absent. */
   chatModel?: string
 }
 
@@ -157,7 +157,7 @@ async function underPricedModel<T>(
   const model = await tx.llmModel.findFirst({
     where: {
       modelClass,
-      providerModelId: options.chatModel ?? 'glm-5.3',
+      providerModelId: options.chatModel ?? 'glm-5.4',
       vision: false,
       quick: false,
     },
@@ -218,7 +218,7 @@ function underRateAndHeavy(db: PrismaClient, heavy: PricedModel = {}): PrismaCli
   })
 }
 
-/** `underRate` with GLM-5.3 and another model of a chat priced at `standard` (plan 108). */
+/** `underRate` with GLM-5.4 and another model of a chat priced at `standard` (plan 108). */
 function underRateAndModel(db: PrismaClient, chatModel: string): PrismaClient {
   return new Proxy(db, {
     get(target, property) {
@@ -1188,21 +1188,21 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       })
       // The seeds switch every profile off: nothing could run.
       expect(choices.none).toEqual([
-        { model: 'glm-5.3', efforts: [] },
+        { model: 'glm-5.4', efforts: [] },
         { model: 'glm-5.3-flashx', efforts: [] },
         { model: 'glm-5.3-flash', efforts: [] },
         { model: 'glm-4.7-flash', efforts: [] },
       ])
       // A profile switched on and priced runs at its level alone.
       expect(choices.priced).toEqual([
-        { model: 'glm-5.3', efforts: ['high'] },
+        { model: 'glm-5.4', efforts: ['high'] },
         { model: 'glm-5.3-flashx', efforts: ['max'] },
         { model: 'glm-5.3-flash', efforts: [] },
         { model: 'glm-4.7-flash', efforts: [] },
       ])
     })
 
-    it('changes the model of a dialog that waits, keeping its level, NULL for GLM-5.3', async () => {
+    it('changes the model of a dialog that waits, keeping its level, NULL for GLM-5.4', async () => {
       const { owner } = await chatOwner()
       const { taskId } = await newDialog(callerOf(owner))
       const flashx = callerOf(owner, { client: underRateAndModel(db, 'glm-5.3-flashx') })
@@ -1211,7 +1211,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
         { cause: { code: 'TASK_BUSY' } },
       )
       await db.task.update({ where: { id: taskId }, data: { status: 'awaiting_user' } })
-      expect((await callerOf(owner).task.feed({ taskId })).task.model).toBe('glm-5.3')
+      expect((await callerOf(owner).task.feed({ taskId })).task.model).toBe('glm-5.4')
       // No price for the profile of the model: refused, nothing written.
       await expect(
         callerOf(owner).task.setModel({ taskId, model: 'glm-5.3-flashx' }),
@@ -1224,13 +1224,13 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       const stored = () => db.task.findUniqueOrThrow({ where: { id: taskId } })
       expect((await stored()).chatModel).toBe('glm-5.3-flashx')
       expect((await stored()).modelClass).toBe('standard')
-      // The level changes on the model chosen; back on GLM-5.3 the column is NULL again.
+      // The level changes on the model chosen; back on GLM-5.4 the column is NULL again.
       await expect(flashx.task.setEffort({ taskId, effort: 'max' })).rejects.toMatchObject({
         cause: { code: 'TASK_NOT_ACCEPTED', details: { reason: 'class_unavailable' } },
       })
-      expect(await flashx.task.setModel({ taskId, model: 'glm-5.3' })).toEqual({ model: 'glm-5.3' })
+      expect(await flashx.task.setModel({ taskId, model: 'glm-5.4' })).toEqual({ model: 'glm-5.4' })
       expect((await stored()).chatModel).toBeNull()
-      expect((await callerOf(owner).task.feed({ taskId })).task.model).toBe('glm-5.3')
+      expect((await callerOf(owner).task.feed({ taskId })).task.model).toBe('glm-5.4')
     })
   })
 
@@ -1250,7 +1250,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       const { owner } = await ownerWithoutCredits()
       const caller = callerOf(owner, { client: freeClient() })
       await expect(
-        caller.task.create({ taskId: chatId(), text: 'Сделайте страницу', model: 'glm-5.3' }),
+        caller.task.create({ taskId: chatId(), text: 'Сделайте страницу', model: 'glm-5.4' }),
       ).rejects.toMatchObject({ cause: { code: 'BILLING_TASK_NEEDS_SUBSCRIPTION' } })
       const taskId = chatId()
       await caller.task.create({ taskId, text: 'Сделайте страницу', model: 'glm-4.7-flash' })
@@ -1270,7 +1270,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       expect(
         choices.map(({ model, free, needsCredits }) => ({ model, free, needsCredits })),
       ).toEqual([
-        { model: 'glm-5.3', free: false, needsCredits: true },
+        { model: 'glm-5.4', free: false, needsCredits: true },
         { model: 'glm-5.3-flashx', free: false, needsCredits: true },
         { model: 'glm-5.3-flash', free: false, needsCredits: true },
         { model: 'glm-4.7-flash', free: true, needsCredits: false },
@@ -1311,7 +1311,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
         data: { status: 'awaiting_user' },
       })
       await expect(
-        caller.task.setModel({ taskId: freeId, model: 'glm-5.3' }),
+        caller.task.setModel({ taskId: freeId, model: 'glm-5.4' }),
       ).rejects.toMatchObject({ cause: { code: 'CHAT_MODEL_LOCKED' } })
       await expect(
         caller.task.setModel({ taskId: paidId, model: 'glm-4.7-flash' }),

@@ -41,7 +41,7 @@ import {
 
 /** What `task.models` answers (docs/plan/108-chat-models.md): every pair runs unless a test says. */
 const allModelChoices = () =>
-  (['glm-5.3', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const).map((model) => ({
+  (['glm-5.4', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const).map((model) => ({
     model,
     efforts: ['low', 'high', 'max'],
   }))
@@ -611,12 +611,12 @@ describe('a dialog', () => {
       showDialog()
       await run(/Модель и размышление/)
       const models = within(await screen.findByRole('menu', { name: 'Модель' }))
-      // Each model says what it is for (docs/plan/108-chat-models.md); GLM-5.3 is the chat's.
+      // Each model says what it is for (docs/plan/108-chat-models.md); GLM-5.4 is the chat's.
       expect(
         models.getByRole('menuitemradio', { name: /GLM-5\.3-Flash\b.*Экономная/ }),
       ).toBeTruthy()
       expect(
-        models.getByRole('menuitemradio', { name: /^GLM-5\.3\s*Для/ }).getAttribute('aria-checked'),
+        models.getByRole('menuitemradio', { name: /^GLM-5\.4\s*Для/ }).getAttribute('aria-checked'),
       ).toBe('true')
       fireEvent.click(models.getByRole('menuitem', { name: /Размышление/ }))
       const efforts = within(await screen.findByRole('menu', { name: 'Размышление' }))

@@ -205,7 +205,7 @@ async function earlierDatabase(prefix: string) {
   }
   // A model of Z.ai for the keys of the new shell: switched off and without a rate, as seeded.
   const glm = await db.llmModel.findFirstOrThrow({
-    where: { provider: { slug: 'zai-coding' }, slug: 'glm-5.3-standard' },
+    where: { provider: { slug: 'zai-coding' }, slug: 'glm-5.4-standard' },
   })
 
   async function account(input: AccountInput) {
@@ -674,11 +674,11 @@ describe.skipIf(!databaseUrl)('switch to OpenCode: a database of the earlier she
       ['llm_models/zai-api/glm-5.3-flashx-heavy', false],
       ['llm_models/zai-api/glm-5.3-flashx-light', false],
       ['llm_models/zai-api/glm-5.3-flashx-standard', false],
-      ['llm_models/zai-api/glm-5.3-heavy', false],
-      ['llm_models/zai-api/glm-5.3-light', false],
+      ['llm_models/zai-api/glm-5.4-heavy', false],
+      ['llm_models/zai-api/glm-5.4-light', false],
       // The profile of quick edits (plan 98), on the API only.
-      ['llm_models/zai-api/glm-5.3-quick', false],
-      ['llm_models/zai-api/glm-5.3-standard', false],
+      ['llm_models/zai-api/glm-5.4-quick', false],
+      ['llm_models/zai-api/glm-5.4-standard', false],
       ['llm_models/zai-coding/glm-4.7-flash-heavy', false],
       ['llm_models/zai-coding/glm-4.7-flash-light', false],
       ['llm_models/zai-coding/glm-4.7-flash-standard', false],
@@ -689,9 +689,9 @@ describe.skipIf(!databaseUrl)('switch to OpenCode: a database of the earlier she
       ['llm_models/zai-coding/glm-5.3-flashx-heavy', false],
       ['llm_models/zai-coding/glm-5.3-flashx-light', false],
       ['llm_models/zai-coding/glm-5.3-flashx-standard', false],
-      ['llm_models/zai-coding/glm-5.3-heavy', false],
-      ['llm_models/zai-coding/glm-5.3-light', false],
-      ['llm_models/zai-coding/glm-5.3-standard', false],
+      ['llm_models/zai-coding/glm-5.4-heavy', false],
+      ['llm_models/zai-coding/glm-5.4-light', false],
+      ['llm_models/zai-coding/glm-5.4-standard', false],
       ['llm_models/zai-coding/history-off', false],
       ['llm_models/zai-coding/history-on', false],
       ['llm_providers/zai-api', false],
@@ -809,10 +809,10 @@ describe.skipIf(!databaseUrl)(
         'llm_models/zai-api/glm-5.3-flashx-heavy': false,
         'llm_models/zai-api/glm-5.3-flashx-light': false,
         'llm_models/zai-api/glm-5.3-flashx-standard': false,
-        'llm_models/zai-api/glm-5.3-heavy': false,
-        'llm_models/zai-api/glm-5.3-light': false,
-        'llm_models/zai-api/glm-5.3-quick': false,
-        'llm_models/zai-api/glm-5.3-standard': false,
+        'llm_models/zai-api/glm-5.4-heavy': false,
+        'llm_models/zai-api/glm-5.4-light': false,
+        'llm_models/zai-api/glm-5.4-quick': false,
+        'llm_models/zai-api/glm-5.4-standard': false,
         'llm_models/zai-coding/glm-4.7-flash-heavy': false,
         'llm_models/zai-coding/glm-4.7-flash-light': false,
         'llm_models/zai-coding/glm-4.7-flash-standard': false,
@@ -823,9 +823,9 @@ describe.skipIf(!databaseUrl)(
         'llm_models/zai-coding/glm-5.3-flashx-heavy': false,
         'llm_models/zai-coding/glm-5.3-flashx-light': false,
         'llm_models/zai-coding/glm-5.3-flashx-standard': false,
-        'llm_models/zai-coding/glm-5.3-heavy': false,
-        'llm_models/zai-coding/glm-5.3-light': false,
-        'llm_models/zai-coding/glm-5.3-standard': false,
+        'llm_models/zai-coding/glm-5.4-heavy': false,
+        'llm_models/zai-coding/glm-5.4-light': false,
+        'llm_models/zai-coding/glm-5.4-standard': false,
       })
       const stored = await contents(schema.db, schema.name)
       expect(await seedReferenceData(db)).toEqual({ created: zero, updated: zero })
@@ -870,10 +870,10 @@ describe.skipIf(!databaseUrl)('switch to OpenCode: a new database', () => {
       'llm_models/zai-api/glm-5.3-flashx-heavy': false,
       'llm_models/zai-api/glm-5.3-flashx-light': false,
       'llm_models/zai-api/glm-5.3-flashx-standard': false,
-      'llm_models/zai-api/glm-5.3-heavy': false,
-      'llm_models/zai-api/glm-5.3-light': false,
-      'llm_models/zai-api/glm-5.3-quick': false,
-      'llm_models/zai-api/glm-5.3-standard': false,
+      'llm_models/zai-api/glm-5.4-heavy': false,
+      'llm_models/zai-api/glm-5.4-light': false,
+      'llm_models/zai-api/glm-5.4-quick': false,
+      'llm_models/zai-api/glm-5.4-standard': false,
       'llm_models/zai-coding/glm-4.7-flash-heavy': false,
       'llm_models/zai-coding/glm-4.7-flash-light': false,
       'llm_models/zai-coding/glm-4.7-flash-standard': false,
@@ -884,9 +884,9 @@ describe.skipIf(!databaseUrl)('switch to OpenCode: a new database', () => {
       'llm_models/zai-coding/glm-5.3-flashx-heavy': false,
       'llm_models/zai-coding/glm-5.3-flashx-light': false,
       'llm_models/zai-coding/glm-5.3-flashx-standard': false,
-      'llm_models/zai-coding/glm-5.3-heavy': false,
-      'llm_models/zai-coding/glm-5.3-light': false,
-      'llm_models/zai-coding/glm-5.3-standard': false,
+      'llm_models/zai-coding/glm-5.4-heavy': false,
+      'llm_models/zai-coding/glm-5.4-light': false,
+      'llm_models/zai-coding/glm-5.4-standard': false,
     })
     expect(await db.llmModelPrice.count()).toBe(0)
     expect(await db.subscriptionAccount.count()).toBe(0)

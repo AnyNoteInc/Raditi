@@ -52,7 +52,7 @@ const context: RunContext = {
   llm: {
     baseUrl: 'http://sandbox-gw:8080/zai/v4',
     apiKey: 'synthetic-llm-token',
-    model: 'glm-5.3',
+    model: 'glm-5.4',
     reasoningEffort: 'high',
   },
   mcp: { url: 'http://sandbox-gw:8080/mcp', token: 'synthetic-mcp-token' },
@@ -151,7 +151,7 @@ describe('OpenCode driver: prepared files and argv', () => {
 
   it('pins the provider, the model, the MCP server and the agent of the platform', async () => {
     const value = config(await driver.prepare(context))
-    expect(value.model).toBe('raditi/glm-5.3')
+    expect(value.model).toBe('raditi/glm-5.4')
     expect(value.default_agent).toBe('raditi')
     // The platform's provider alone, no plugin and no web search: the last matching policy wins
     // (with the order reversed OpenCode 2.4.2 finds no route to the model: verify:opencode).
@@ -171,8 +171,8 @@ describe('OpenCode driver: prepared files and argv', () => {
           apiKey: `{file:${SANDBOX_SECRETS_DIR}/llm}`,
         },
         models: {
-          'glm-5.3': {
-            name: 'glm-5.3',
+          'glm-5.4': {
+            name: 'glm-5.4',
             // Text alone: without `input` OpenCode 2 takes a model for one that sees images.
             capabilities: {
               tools: true,
@@ -205,7 +205,7 @@ describe('OpenCode driver: prepared files and argv', () => {
     expect(value.agents.raditi!.system).toContain(RESULT_CONTRACT)
     expect(value.agents.raditi!.system).toContain(`${home}/.config/opencode/AGENTS.md`)
     // The model of a title, which `--title` makes the CLI never ask for.
-    expect(value.agents.title).toEqual({ model: 'raditi/glm-5.3' })
+    expect(value.agents.title).toEqual({ model: 'raditi/glm-5.4' })
     expect(Object.keys(value.agents)).toEqual(['raditi', 'title'])
   })
 
@@ -256,7 +256,7 @@ describe('OpenCode driver: prepared files and argv', () => {
     // The rest is read where the CLI saves it.
     expect(decide(value.permissions, 'external_directory', `${toolOutput}/x`)).toBe('allow')
     expect(value).not.toHaveProperty('compaction')
-    expect(value.providers.raditi.models['glm-5.3']!.limit).toEqual({
+    expect(value.providers.raditi.models['glm-5.4']!.limit).toEqual({
       context: 1_000_000,
       output: 65_536,
     })
@@ -267,7 +267,7 @@ describe('OpenCode driver: prepared files and argv', () => {
       await driver.prepare({ ...context, llm: { ...context.llm, model: 'glm-5.3-flashx' } }),
     )
     expect(value.model).toBe('raditi/glm-5.3-flashx')
-    // GLM-5.3 alone holds 1M: the CLI compacts the others before the provider refuses.
+    // GLM-5.4 alone holds 1M: the CLI compacts the others before the provider refuses.
     expect(value.providers.raditi.models['glm-5.3-flashx']!.limit).toEqual({
       context: 200_000,
       output: 65_536,
@@ -624,7 +624,7 @@ describe('OpenCode driver: prepared files and argv', () => {
     ])
     expect(JSON.parse(file(run, 'compaction.json'))).toEqual({
       providerID: 'raditi',
-      modelID: 'glm-5.3',
+      modelID: 'glm-5.4',
     })
     // What the server reads at its start, once more for the working copy: no reference to a key.
     expect(substitutions(file(run, 'compaction-config/opencode/opencode.json'))).toEqual([])
@@ -634,7 +634,7 @@ describe('OpenCode driver: prepared files and argv', () => {
     const parsed = JSON.parse(settings) as Record<string, unknown>
     expect(parsed).not.toHaveProperty('mcp')
     expect(parsed.permissions).toEqual([{ action: '*', resource: '*', effect: 'deny' }])
-    expect(parsed.model).toBe('raditi/glm-5.3')
+    expect(parsed.model).toBe('raditi/glm-5.4')
   })
 
   it('takes an action only over a session, and no files with it', async () => {
@@ -694,7 +694,7 @@ describe('OpenCode driver: prepared files and argv', () => {
       '--agent',
       'raditi',
       '--model',
-      'raditi/glm-5.3',
+      'raditi/glm-5.4',
       '--title',
       'raditi-turn',
       '--print-logs',
@@ -1790,7 +1790,7 @@ if (step.hangMs) setTimeout(end, step.hangMs); else end();
         tokens: { input: 1, output: 2, reasoning: 0, cache: { read: 0, write: 0 } },
         time: { created: 1, updated: 2 },
         agent: 'raditi',
-        model: { id: 'glm-5.3', providerID: 'raditi', variant: 'default' },
+        model: { id: 'glm-5.4', providerID: 'raditi', variant: 'default' },
         location: { directory: result.repo },
         // The rules of a session come after the agent's and win: none of the previous turn's.
         permissions: [],

@@ -29,7 +29,7 @@ const turnKey = `sk-rdt-${Buffer.alloc(32, 7).toString('base64url')}`
 const key: GatewayKey = {
   keyId: 'synthetic-key',
   modelId: 'synthetic-model',
-  model: 'glm-5.3',
+  model: 'glm-5.4',
   reasoningEffort: 'high',
   backendId: 'zai-coding',
   providerId: 'synthetic-provider',
@@ -62,7 +62,7 @@ const event = (value: unknown) => `data: ${JSON.stringify(value)}\n\n`
 const zaiCredential = { v: '1', kind: 'zai_api_key', apiKey: 'synthetic-zai-plan-key' }
 const zaiUserAgent = 'opencode/latest/2.4.2/cli'
 const zaiBody = {
-  model: 'glm-5.3',
+  model: 'glm-5.4',
   max_tokens: 32_000,
   messages: [{ role: 'user', content: 'synthetic prompt' }],
   stream: true,
@@ -80,7 +80,7 @@ const chunk = (content: string, finish?: string, usage: unknown = zaiUsage) =>
     id: '202601010000000000000000000001',
     created: 1767225600,
     object: 'chat.completion.chunk',
-    model: 'glm-5.3',
+    model: 'glm-5.4',
     choices: [
       {
         index: 0,
@@ -2232,7 +2232,7 @@ describe('Z.ai streams the CLI cannot stop on', () => {
     expect(provider[0]!.body).not.toContain(turnKey)
     // The profile of the turn, not the request, sets the level of reasoning.
     expect(JSON.parse(provider[0]!.body)).toMatchObject({
-      model: 'glm-5.3',
+      model: 'glm-5.4',
       max_tokens: 32_000,
       thinking: { type: 'enabled', clear_thinking: false },
       reasoning_effort: 'high',
@@ -2434,19 +2434,19 @@ describe('metrics of calls without an id in a label (plan 112, §3.9)', () => {
       expect(
         sample(await scrape(gateway), 'raditi_llm_request_seconds_count', {
           backend: 'zai-coding',
-          model: 'glm-5.3',
+          model: 'glm-5.4',
           outcome: 'ok',
         }),
       ).toBe(1),
     )
     const metrics = await scrape(gateway)
     expect(
-      sample(metrics, 'raditi_llm_ttft_seconds_count', { backend: 'zai-coding', model: 'glm-5.3' }),
+      sample(metrics, 'raditi_llm_ttft_seconds_count', { backend: 'zai-coding', model: 'glm-5.4' }),
     ).toBe(1)
     expect(
       sample(metrics, 'raditi_llm_ttft_seconds_bucket', {
         backend: 'zai-coding',
-        model: 'glm-5.3',
+        model: 'glm-5.4',
         le: '120',
       }),
     ).toBe(1)
@@ -2466,7 +2466,7 @@ describe('metrics of calls without an id in a label (plan 112, §3.9)', () => {
       expect(
         sample(metrics, 'raditi_llm_tokens_total', {
           backend: 'zai-coding',
-          model: 'glm-5.3',
+          model: 'glm-5.4',
           kind,
         }),
       ).toBe(count)
@@ -2517,7 +2517,7 @@ describe('metrics of calls without an id in a label (plan 112, §3.9)', () => {
       expect(
         sample(metrics, 'raditi_llm_request_seconds_count', {
           backend: 'zai-coding',
-          model: 'glm-5.3',
+          model: 'glm-5.4',
           outcome: 'provider_error',
         }),
       ).toBe(1)
@@ -2531,7 +2531,7 @@ describe('metrics of calls without an id in a label (plan 112, §3.9)', () => {
       expect(
         sample(await scrape(gateway), 'raditi_llm_request_seconds_count', {
           backend: 'zai-coding',
-          model: 'glm-5.3',
+          model: 'glm-5.4',
           outcome: 'refused',
         }),
       ).toBe(1),
@@ -2576,14 +2576,14 @@ describe('metrics of calls without an id in a label (plan 112, §3.9)', () => {
       expect(
         sample(metrics, 'raditi_llm_request_seconds_count', {
           backend: 'zai-coding',
-          model: 'glm-5.3',
+          model: 'glm-5.4',
           outcome: 'client_aborted',
         }),
       ).toBe(1)
       expect(
         sample(metrics, 'raditi_llm_ttft_seconds_count', {
           backend: 'zai-coding',
-          model: 'glm-5.3',
+          model: 'glm-5.4',
         }),
       ).toBe(1)
       // No usage of the provider's own: an estimate is no token of the counter.

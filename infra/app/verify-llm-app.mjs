@@ -639,7 +639,7 @@ async function main() {
   )
 
   assert.equal(
-    (await http('/zai/v4/chat/completions', 'POST', { model: 'glm-5.3', messages: [] })).status,
+    (await http('/zai/v4/chat/completions', 'POST', { model: 'glm-5.4', messages: [] })).status,
     401,
   )
   assert.equal((await http('/v1/chat/completions', 'POST', {})).status, 403)
@@ -657,7 +657,7 @@ async function main() {
   // authenticated control endpoint answers from the admission gate itself, before any probe.
   const probe = { accountIds: [randomUUID()] }
   assert.equal(
-    (await http('/zai/v4/chat/completions', 'POST', { model: 'glm-5.3', messages: [] })).status,
+    (await http('/zai/v4/chat/completions', 'POST', { model: 'glm-5.4', messages: [] })).status,
     401,
   )
   const blocked = await http('/internal/subscriptions/probe', 'POST', probe, true)

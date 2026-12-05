@@ -1875,7 +1875,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL charge from token usage', () => {
       })
 
       // The dearer one is the profile of another model a client picks (docs/plan/108): a chat
-      // on GLM-5.3 does not take its allowance, a chat on that model does.
+      // on GLM-5.4 does not take its allowance, a chat on that model does.
       const flash = async (tx: Prisma.TransactionClient) => {
         await tx.llmModel.update({
           where: { id: dearer.pool.modelId },
@@ -1894,6 +1894,19 @@ describe.skipIf(!databaseUrl)('PostgreSQL charge from token usage', () => {
           },
         }),
       ).toMatchObject({ finishRub: '60.0000000000', budgetRub: '132.00' })
+      // Nor does a chat take the allowance of a profile of the retired flagship GLM-5.3 (plan 114),
+      // still on until the operator retires it.
+      expect(
+        await budget(model, taskId, 1, {
+          enabled: [model, dearer],
+          given: async (tx) => {
+            await tx.llmModel.update({
+              where: { id: dearer.pool.modelId },
+              data: { providerModelId: 'glm-5.3' },
+            })
+          },
+        }),
+      ).toMatchObject({ finishRub: FINISH, budgetRub: '118.50' })
 
       // The newest price in force is the one a call is costed with; the output reserved is the
       // model's own.
@@ -1953,11 +1966,11 @@ describe.skipIf(!databaseUrl)('PostgreSQL charge from token usage', () => {
         options: {
           providers?: readonly Model[]
           providerModelId?: string | null
-          chatModel?: 'glm-5.3' | 'glm-5.3-flash'
+          chatModel?: 'glm-5.4' | 'glm-5.3-flash'
         } = {},
       ) =>
         inRolledBackTransaction(db, async (tx) => {
-          const { providers = enabled, providerModelId = 'glm-5.3', chatModel } = options
+          const { providers = enabled, providerModelId = 'glm-5.4', chatModel } = options
           await tx.llmModel.updateMany({
             where: { id: { in: enabled.map(({ pool }) => pool.modelId) } },
             data: { enabled: true, providerModelId },
@@ -1975,7 +1988,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL charge from token usage', () => {
         })
       expect(await priced([heavy])).toBe(true)
       // A profile is the pair of a model and a class (docs/plan/108-chat-models.md): the model of
-      // another chat model is not this one's, and the default is GLM-5.3.
+      // another chat model is not this one's, and the default is GLM-5.4.
       expect(await priced([heavy], { providerModelId: 'glm-5.3-flash' })).toBe(false)
       expect(
         await priced([heavy], { providerModelId: 'glm-5.3-flash', chatModel: 'glm-5.3-flash' }),
@@ -1990,7 +2003,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL charge from token usage', () => {
         await inRolledBackTransaction(db, async (tx) => {
           await tx.llmModel.update({
             where: { id: heavy.pool.modelId },
-            data: { enabled: true, providerModelId: 'glm-5.3' },
+            data: { enabled: true, providerModelId: 'glm-5.4' },
           })
           await tx.llmProvider.update({
             where: { id: heavy.pool.providerId },

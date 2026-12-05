@@ -295,8 +295,8 @@ describe('creditRatePreview', () => {
       ...(model(name, 'standard', prices) as object),
       providerModelId,
     })
-    expect(mixed([of('a', 'glm-5.3', SOL), of('b', 'glm-5.3-flash', dearer)] as never)).toEqual([])
-    expect(mixed([of('a', 'glm-5.3', SOL), of('b', 'glm-5.3', dearer)] as never)).toEqual([
+    expect(mixed([of('a', 'glm-5.4', SOL), of('b', 'glm-5.3-flash', dearer)] as never)).toEqual([])
+    expect(mixed([of('a', 'glm-5.4', SOL), of('b', 'glm-5.4', dearer)] as never)).toEqual([
       'standard',
     ])
     // Equal prices, however they are written; a cache price left out is the input price.
@@ -1043,11 +1043,11 @@ describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
     // the profile's of the provider it names, and a switched-off profile counts for nothing.
     const profile = (tx: Tx, provider: string) =>
       tx.llmModel.findFirstOrThrow({
-        where: { provider: { slug: provider }, slug: 'glm-5.3-standard' },
+        where: { provider: { slug: provider }, slug: 'glm-5.4-standard' },
       })
     const glm = (provider: string, patch: Record<string, unknown> = {}) => ({
       provider,
-      model: 'glm-5.3-standard',
+      model: 'glm-5.4-standard',
       ...SOL,
       ...SOURCE,
       ...patch,
@@ -1070,7 +1070,7 @@ describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
         if (!approval.approved) throw new Error('The rate must be approved')
         expect(approval).toMatchObject({ prices: 2, preview: { mixedClasses: [] } })
         expect(approval.preview.models.map(({ provider, model }) => [provider, model])).toEqual([
-          ['zai-coding', 'glm-5.3-standard'],
+          ['zai-coding', 'glm-5.4-standard'],
         ])
         const outputs = await tx.llmModelPrice.findMany({
           where: { modelId: { in: [plan.id, api.id] } },

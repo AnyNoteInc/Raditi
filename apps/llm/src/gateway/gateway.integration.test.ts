@@ -130,7 +130,7 @@ describe.skipIf(!enabled)(
           providerId,
           slug: `gateway-${modelId}`,
           name: 'Synthetic GLM profile',
-          providerModelId: 'glm-5.3',
+          providerModelId: 'glm-5.4',
           modelClass: 'standard',
           // What the seeds reserve for a profile of this backend: the policy's output ceiling.
           reserveOutputTokens: 32_000,
@@ -311,7 +311,7 @@ describe.skipIf(!enabled)(
       return new Promise((resolve, reject) => {
         const body = Buffer.from(
           JSON.stringify({
-            model: 'glm-5.3',
+            model: 'glm-5.4',
             max_tokens: 32_000,
             messages: [{ role: 'user', content: 'Synthetic prompt only' }],
             tool_choice: 'auto',
@@ -414,7 +414,7 @@ describe.skipIf(!enabled)(
         ])
         // The profile of the key sets the level of reasoning; the request is otherwise the CLI's.
         expect(sent.body).toMatchObject({
-          model: 'glm-5.3',
+          model: 'glm-5.4',
           max_tokens: 32_000,
           thinking: { type: 'enabled', clear_thinking: false },
           reasoning_effort: 'high',

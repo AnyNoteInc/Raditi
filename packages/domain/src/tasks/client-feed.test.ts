@@ -1901,7 +1901,7 @@ describe('task head', () => {
       // A head written before the choice of reasoning reads as «Высокое».
       effort: 'high',
       // …and before the choice of a model, on the default model (docs/plan/108-chat-models.md).
-      model: 'glm-5.3',
+      model: 'glm-5.4',
       // A head written before projects is of a chat without one (docs/plan/84-projects.md).
       project: null,
       // A head written before quick edits is a chat, not the journal «Быстрые правки» (plan 98).

@@ -28,8 +28,8 @@ export const otherDriverId = 'other-driver' as AgentDriverId
 export const sampleProviderSlug = sampleBackendId
 
 /** The model the provider is asked for, and the slug of its profile of the class `standard`. */
-export const sampleProviderModelId = 'glm-5.3'
-export const sampleModelSlug = 'glm-5.3-standard'
+export const sampleProviderModelId = 'glm-5.4'
+export const sampleModelSlug = 'glm-5.4-standard'
 
 /** The route of that backend a sandbox calls, as the role llm and `llm_calls.route` name it. */
 export const sampleRoutePath = '/zai/v4/chat/completions'

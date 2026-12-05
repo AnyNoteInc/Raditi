@@ -1,6 +1,8 @@
 // Reference data for the idempotent seed (prisma/seed.ts). Pure: no I/O, no Prisma runtime.
 // Money and prices are decimal strings, never JS numbers (spec §16).
 import {
+  chatModelContextTokens,
+  defaultChatModel,
   chatModelNames,
   chatModels,
   chatProfileSlug,
@@ -270,8 +272,9 @@ export interface LlmModelSeed {
 export const llmModelSeeds: readonly LlmModelSeed[] = (['zai-coding', 'zai-api'] as const).flatMap(
   (providerSlug) => [
     // The models a client picks for a chat (docs/plan/108-chat-models.md), each at the three
-    // classes: `glm-5.3-standard`, `glm-5.3-flash-heavy`… The context of the pinned CLI's
-    // catalogue: 1M for GLM-5.3, 200K for the others.
+    // classes: `glm-5.4-standard`, `glm-5.3-flash-heavy`… The context: 1M for GLM-5.4, 200K for the
+    // others. The profiles of GLM-5.3, the flagship before plan 114, are no longer seeded: a database
+    // that has them keeps them, and the operator switches them off.
     ...chatModels.flatMap((model) =>
       (['light', 'standard', 'heavy'] as const).map((modelClass): LlmModelSeed => ({
         providerSlug,
@@ -280,7 +283,7 @@ export const llmModelSeeds: readonly LlmModelSeed[] = (['zai-coding', 'zai-api']
         providerModelId: model,
         modelClass,
         reserveOutputTokens: 32_000,
-        contextTokens: model === 'glm-5.3' ? 1_000_000 : 200_000,
+        contextTokens: chatModelContextTokens(model),
         vision: false,
         enabled: false,
       })),
@@ -302,12 +305,13 @@ export const llmModelSeeds: readonly LlmModelSeed[] = (['zai-coding', 'zai-api']
       ? [
           {
             providerSlug,
-            slug: 'glm-5.3-quick',
-            name: 'GLM-5.3 · быстрая правка',
-            providerModelId: 'glm-5.3',
+            // The flagship, as a chat of the default model (plan 114).
+            slug: `${defaultChatModel}-quick`,
+            name: `${chatModelNames[defaultChatModel]} · быстрая правка`,
+            providerModelId: defaultChatModel,
             modelClass: 'light',
             reserveOutputTokens: 2_000,
-            contextTokens: 1_000_000,
+            contextTokens: chatModelContextTokens(defaultChatModel),
             vision: false,
             quick: true,
             enabled: false,

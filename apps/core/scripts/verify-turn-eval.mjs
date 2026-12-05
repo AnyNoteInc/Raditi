@@ -118,10 +118,10 @@ export const MAX_REPEAT = 10
  */
 const NO_INTERNET = '0.0.0.0/1,128.0.0.0/1,::/1,8000::/1'
 /** The real rates of the profiles (₽ per 1M tokens): the costs of token_usage are real ₽. */
-const RATES = ['infra/billing/rates/2026-11-06-zai-coding.json']
-const AUDIT_RATES = 'infra/billing/rates/2026-11-28-zai-api-quick.json'
-const PROFILES = ['glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy']
-const AUDIT_PROFILE = 'glm-5.3-quick'
+const RATES = ['infra/billing/rates/2026-12-05-zai-coding-glm-5-4.json']
+const AUDIT_RATES = 'infra/billing/rates/2026-12-05-zai-api-glm-5-4.json'
+const PROFILES = ['glm-5.4-light', 'glm-5.4-standard', 'glm-5.4-heavy']
+const AUDIT_PROFILE = 'glm-5.4-quick'
 const FINISHED = new Set(['completed', 'failed', 'cancelled', 'timed_out', 'lost'])
 
 const HELP = `verify:turn-eval: full turns of the product on recorded requests (infra/dev/turn-eval-verify/README.md).

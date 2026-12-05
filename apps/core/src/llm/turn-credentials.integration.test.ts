@@ -155,14 +155,14 @@ const operatorSwitchOn = {
       WHERE slug = 'zai-coding' AND kind = 'subscription'`,
     `UPDATE llm_models SET enabled = true, updated_at = clock_timestamp()
       WHERE provider_id = (SELECT id FROM llm_providers WHERE slug = 'zai-coding')
-        AND slug IN ('glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy')`,
+        AND slug IN ('glm-5.4-light', 'glm-5.4-standard', 'glm-5.4-heavy')`,
   ],
   rate: `INSERT INTO llm_model_prices
       (id, model_id, effective_from, input_per_1m, cache_read_per_1m, output_per_1m, vat_rate, source_url)
     SELECT gen_random_uuid(), m.id, $1::timestamptz, $2::numeric, $3::numeric, $4::numeric, $5::numeric, $6
       FROM llm_models m JOIN llm_providers p ON p.id = m.provider_id
      WHERE p.slug = 'zai-coding'
-       AND m.slug IN ('glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy')`,
+       AND m.slug IN ('glm-5.4-light', 'glm-5.4-standard', 'glm-5.4-heavy')`,
   account: `UPDATE subscription_accounts SET enabled = true, updated_at = clock_timestamp()
      WHERE id = $1::uuid`,
 }
@@ -822,8 +822,8 @@ describe.skipIf(!enabled)('fenced turn keys, write-once recovery and admission c
     const grant = { ...f.grant, modelSlug: sampleModelSlug }
     const profiles = {
       provider: { slug: sampleProviderSlug },
-      // The profiles of GLM-5.3 itself: the other models of a chat (docs/plan/108) share the prefix.
-      providerModelId: 'glm-5.3',
+      // The profiles of GLM-5.4 itself: the other models of a chat (docs/plan/108) share the prefix.
+      providerModelId: 'glm-5.4',
       vision: false,
       quick: false,
     }
@@ -843,7 +843,7 @@ describe.skipIf(!enabled)('fenced turn keys, write-once recovery and admission c
         await db.llmModel.findMany({ where: profiles, orderBy: { slug: 'asc' } }),
       ).toMatchObject(
         ['heavy', 'light', 'standard'].map((modelClass) => ({
-          slug: `glm-5.3-${modelClass}`,
+          slug: `glm-5.4-${modelClass}`,
           providerModelId: sampleProviderModelId,
           enabled: false,
         })),

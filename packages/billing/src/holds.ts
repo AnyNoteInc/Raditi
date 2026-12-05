@@ -24,6 +24,7 @@ import {
   modelClassSchema,
   chatModelOf,
   chatModels,
+  retiredChatModels,
   type ChatModel,
   Money,
   newTaskVerdict,
@@ -1525,8 +1526,9 @@ async function firstCallReserve(
   chatModel: ChatModel,
 ): Promise<Decimal> {
   // The profiles of the other models a client picks are never this chat's (docs/plan/108): a
-  // Flash chat must not take the allowance of GLM-5.3. A model outside the four stays, as before.
-  const others = chatModels.filter((model) => model !== chatModel)
+  // Flash chat must not take the allowance of GLM-5.4. Nor are those of a model that left the list
+  // (plan 114): they stay on only until the operator retires them. Any other model stays, as before.
+  const others = [...chatModels, ...retiredChatModels].filter((model) => model !== chatModel)
   const models = await tx.llmModel.findMany({
     // A turn's first call: profiles of quick edits never serve one (plan 98, БПр3).
     where: {

@@ -9,6 +9,9 @@
 #   model-setup.sh quick-key                          the key of the Z.ai API on stdin, as the account of
 #                                                     the quick edits (driver quick, docs/plan/98-quick-edits.md)
 #   model-setup.sh quick                              the quick edits: their rate, driver, profile and accounts
+#   model-setup.sh glm-5.4                            the switch of the flagship from GLM-5.3 to GLM-5.4
+#                                                     (docs/plan/114-glm-5-4.md): rates, plan rates, profiles
+#   model-setup.sh glm-5.4-retire                     then the profiles of GLM-5.3 off, once their keys are spent
 #   model-setup.sh clearance <backend> <countries> <notice22 ref> <notice22 date> <notice12 ref>
 #                            <notice12 date> <transfer allowed from> <documents>
 # The key reaches only `subscriptions:login` on stdin, with a writer token for 15 minutes in a
@@ -64,8 +67,8 @@ key | search-key | quick-key)
 enable)
   backend=${2:?backend: zai-api or zai-coding}
   case $backend in
-  zai-api) rates=2026-10-17-zai-api.json ;;
-  zai-coding) rates=2026-11-06-zai-coding.json ;;
+  zai-api) rates=2026-12-05-zai-api-glm-5-4.json ;;
+  zai-coding) rates=2026-12-05-zai-coding-glm-5-4.json ;;
   *)
     echo "model-setup: $backend is not a backend" >&2
     exit 2
@@ -76,7 +79,7 @@ UPDATE llm_providers SET enabled = true, updated_at = clock_timestamp()
  WHERE slug = :'backend' AND kind = 'subscription';
 UPDATE llm_models SET enabled = true, updated_at = clock_timestamp()
  WHERE provider_id = (SELECT id FROM llm_providers WHERE slug = :'backend')
-   AND slug IN ('glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy');
+   AND slug IN ('glm-5.4-light', 'glm-5.4-standard', 'glm-5.4-heavy');
 EOF
   # Rates and the credit rate: Бизнес and Агентство cost more than half their price at 6.00 (plan 63)
   # In the running core: a second one would take its fixed address on core-egress
@@ -84,6 +87,13 @@ EOF
   docker compose exec -T core node --env-file=/run/raditi/app.env scripts/billing-rates.mjs \
     --file "/work/tmp/$rates" --reason "single server, owner 08.11.2026" \
     --operator owner --confirm-exposure
+  # The plan's own rates of GLM-5.4, by which its windows are counted (plan 71; plan 114)
+  if [ "$backend" = zai-coding ]; then
+    plan=2026-12-05-zai-coding-glm-5-4.json
+    docker compose cp "/opt/raditi/app/server/plan-rates/$plan" "core:/work/tmp/$plan"
+    docker compose exec -T core node --env-file=/run/raditi/app.env scripts/llm-plan-rates.mjs \
+      --file "/work/tmp/$plan" --provider zai-coding
+  fi
   psql_c -v backend="$backend" <<'EOF'
 UPDATE subscription_accounts SET enabled = true, updated_at = clock_timestamp()
  WHERE provider_id = (SELECT id FROM llm_providers WHERE slug = :'backend') AND status <> 'retired'
@@ -97,10 +107,12 @@ quick)
     { echo "model-setup: the provider zai-api is off; turn it on first (model-setup.sh enable zai-api)" >&2; exit 1; }
   # The rate the owner approved on 28.11.2026; the credit rate stays 6.00, so the same exposure
   # confirmation as for the agent's rates (plan 63)
-  rates=2026-11-28-zai-api-quick.json
+  # glm-5.4-quick since plan 114: the same numbers as the approved glm-5.3-quick (the file holds the
+  # turn profiles of zai-api too, at the same numbers)
+  rates=2026-12-05-zai-api-glm-5-4.json
   docker compose cp "/opt/raditi/app/server/rates/$rates" "core:/work/tmp/$rates"
   docker compose exec -T core node --env-file=/run/raditi/app.env scripts/billing-rates.mjs \
-    --file "/work/tmp/$rates" --reason "quick edits, owner 28.11.2026" \
+    --file "/work/tmp/$rates" --reason "quick edits, plan 114 (the numbers of 28.11.2026)" \
     --operator owner --confirm-exposure
   psql_c <<'EOF'
 -- One key, two accounts: their requests together stay within the 16 of the key (БПр16), 12 for
@@ -110,11 +122,100 @@ UPDATE subscription_accounts SET max_concurrent_requests = LEAST(max_concurrent_
  WHERE driver_id = 'opencode' AND status <> 'retired'
    AND provider_id = (SELECT id FROM llm_providers WHERE slug = 'zai-api');
 UPDATE agent_drivers SET enabled = true, updated_at = clock_timestamp() WHERE id = 'quick';
+-- The profile of the flagship alone: a retired glm-5.3-quick would win by slug (plan 114)
 UPDATE llm_models SET enabled = true, updated_at = clock_timestamp()
- WHERE quick AND provider_id = (SELECT id FROM llm_providers WHERE slug = 'zai-api');
+ WHERE quick AND slug = 'glm-5.4-quick'
+   AND provider_id = (SELECT id FROM llm_providers WHERE slug = 'zai-api');
 UPDATE subscription_accounts SET enabled = true, updated_at = clock_timestamp()
  WHERE driver_id = 'quick' AND status <> 'retired'
 RETURNING id;
+EOF
+  ;;
+glm-5.4)
+  # The flagship moves from GLM-5.3 to GLM-5.4 (docs/plan/114-glm-5-4.md), step 1: run right after
+  # the release whose seeds made the glm-5.4 profiles — until then a chat of the default model finds
+  # no profile. Each provider whose GLM-5.3 profiles are on gets the rates of GLM-5.4 (the same
+  # numbers) unless they are written already, the plan its plan rates (adding them again is nothing);
+  # then glm-5.4-<x> goes on wherever glm-5.3-<x> is on, and the quick edit leaves glm-5.3-quick.
+  # The turn profiles of GLM-5.3 stay on for the turns running on their keys: `glm-5.4-retire`.
+  switched=0
+  for backend in zai-coding zai-api; do
+    on=$(psql_c -v backend="$backend" <<'SQL'
+SELECT count(*) FROM llm_models m JOIN llm_providers p ON p.id = m.provider_id
+ WHERE p.slug = :'backend' AND m.enabled
+   AND m.slug IN ('glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy', 'glm-5.3-quick');
+SQL
+)
+    [ "$on" -gt 0 ] || continue
+    switched=1
+    priced=$(psql_c -v backend="$backend" <<'SQL'
+SELECT count(DISTINCT m.id) FROM llm_models m JOIN llm_providers p ON p.id = m.provider_id
+  JOIN llm_model_prices r ON r.model_id = m.id
+ WHERE p.slug = :'backend' AND m.slug IN ('glm-5.4-light', 'glm-5.4-standard', 'glm-5.4-heavy');
+SQL
+)
+    if [ "$priced" -lt 3 ]; then
+      rates=2026-12-05-$backend-glm-5-4.json
+      docker compose cp "/opt/raditi/app/server/rates/$rates" "core:/work/tmp/$rates"
+      docker compose exec -T core node --env-file=/run/raditi/app.env scripts/billing-rates.mjs \
+        --file "/work/tmp/$rates" --reason "GLM-5.4, plan 114 (the numbers of GLM-5.3)" \
+        --operator owner --confirm-exposure
+    fi
+    if [ "$backend" = zai-coding ]; then
+      plan=2026-12-05-zai-coding-glm-5-4.json
+      docker compose cp "/opt/raditi/app/server/plan-rates/$plan" "core:/work/tmp/$plan"
+      docker compose exec -T core node --env-file=/run/raditi/app.env scripts/llm-plan-rates.mjs \
+        --file "/work/tmp/$plan" --provider zai-coding
+    fi
+  done
+  [ "$switched" = 1 ] || { echo "model-setup: no profile of GLM-5.3 is on; nothing to switch"; exit 0; }
+  psql_c <<'EOF'
+BEGIN;
+-- Every glm-5.3-<x> that is on has its glm-5.4-<x>, or nothing changes
+DO $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM llm_models old
+     WHERE old.enabled
+       AND old.slug IN ('glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy', 'glm-5.3-quick')
+       AND NOT EXISTS (SELECT 1 FROM llm_models new
+                        WHERE new.provider_id = old.provider_id
+                          AND new.slug = replace(old.slug, 'glm-5.3-', 'glm-5.4-'))
+  ) THEN
+    RAISE EXCEPTION 'a profile of GLM-5.4 is missing: deploy the release of plan 114 first';
+  END IF;
+END $$;
+UPDATE llm_models new SET enabled = true, updated_at = clock_timestamp()
+  FROM llm_models old
+ WHERE old.provider_id = new.provider_id AND old.enabled
+   AND old.slug IN ('glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy', 'glm-5.3-quick')
+   AND new.slug = replace(old.slug, 'glm-5.3-', 'glm-5.4-')
+RETURNING new.slug;
+-- A quick edit takes the first profile by slug: glm-5.3-quick would win over glm-5.4-quick
+UPDATE llm_models SET enabled = false, updated_at = clock_timestamp()
+ WHERE enabled AND slug = 'glm-5.3-quick'
+RETURNING slug;
+COMMIT;
+EOF
+  ;;
+glm-5.4-retire)
+  # Step 2 (docs/plan/114-glm-5-4.md): the turn profiles of GLM-5.3 go off once no turn key on them
+  # is alive — the gateway refuses the next call of a key whose profile is off. No new key is issued
+  # on them since step 1: a chat of the default model asks for GLM-5.4.
+  alive=$(psql_c <<'SQL'
+SELECT count(*) FROM llm_keys k JOIN llm_models m ON m.id = k.model_id
+ WHERE m.slug IN ('glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy')
+   AND k.revoked_at IS NULL AND k.expires_at > clock_timestamp();
+SQL
+)
+  if [ "$alive" -gt 0 ]; then
+    echo "model-setup: $alive turn keys of GLM-5.3 are still alive; run again later" >&2
+    exit 1
+  fi
+  psql_c <<'EOF'
+UPDATE llm_models SET enabled = false, updated_at = clock_timestamp()
+ WHERE enabled AND slug IN ('glm-5.3-light', 'glm-5.3-standard', 'glm-5.3-heavy')
+RETURNING slug;
 EOF
   ;;
 clearance)
@@ -128,7 +229,7 @@ RETURNING id;
 EOF
   ;;
 *)
-  echo "usage: model-setup.sh key <backend> <plan> [paid until] | search-key <folder> | enable <backend> | quick-key | quick | clearance …" >&2
+  echo "usage: model-setup.sh key <backend> <plan> [paid until] | search-key <folder> | enable <backend> | quick-key | quick | glm-5.4 | glm-5.4-retire | clearance …" >&2
   exit 2
   ;;
 esac
