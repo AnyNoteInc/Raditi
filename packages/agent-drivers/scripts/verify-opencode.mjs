@@ -61,7 +61,7 @@ const SANDBOX_TMPFS = {
   '/workspace': `rw,exec,nosuid,nodev,size=${SANDBOX_WORKSPACE_TMPFS_BYTES / 1024}k,uid=10001,gid=10001,mode=0700`,
   [SANDBOX_SECRETS_DIR]: `rw,noexec,nosuid,nodev,size=${SANDBOX_SECRETS_TMPFS_BYTES / 1024}k,uid=10001,gid=10001,mode=0700`,
 }
-const MODEL = 'glm-5.3'
+const MODEL = 'glm-5.4'
 const HOME = '/agent-home/opencode'
 const DATA = `${HOME}/.local/share/opencode`
 const PRIOR = 'RADITI_G3_PRIOR_TURN_MARKER'

@@ -47,6 +47,7 @@ export const ZAI_MODELS = Object.freeze([
   'glm-4.7',
   'glm-5',
   'glm-5.3',
+  'glm-5.4',
   'glm-5.3-flash',
   'glm-5.3-flashx',
   'glm-5-turbo',

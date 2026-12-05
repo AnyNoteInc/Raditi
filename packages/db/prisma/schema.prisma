@@ -916,7 +916,7 @@ model Task {
   /// Class profile selected before queueing; selects the pricing rule.
   modelClass    ModelClass?     @map("model_class")
   /// The model the client picked for the chat (docs/plan/108-chat-models.md, chatModels of
-  /// @repo/domain); NULL — the default model glm-5.3. With model_class it names the profile.
+  /// @repo/domain); NULL — the default model (glm-5.4 since plan 114, glm-5.3 before). With model_class it names the profile.
   chatModel     String?         @map("chat_model") @db.VarChar(64)
   /// Summary of the latest turn result.
   summary       String?         @db.VarChar(500)

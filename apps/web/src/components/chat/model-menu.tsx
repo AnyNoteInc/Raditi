@@ -116,7 +116,7 @@ export const usableModel = (
 
 /**
  * The model and «Размышление» of a chat (docs/plan/108-chat-models.md, the owner's design of
- * 30.11.2026): a quiet button «GLM-5.3 Высокое» in the row under the field, a menu of the models —
+ * 30.11.2026): a quiet button «GLM-5.4 Высокое» in the row under the field, a menu of the models —
  * each with what it is for — and under them the row «Размышление» that opens the levels beside it.
  * The same on a new chat and in one that goes on, where both hold from the agent's next turn;
  * `/models` opens it (`handle`), also while nothing can be changed — then it says when it can.

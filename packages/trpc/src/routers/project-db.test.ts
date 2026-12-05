@@ -61,7 +61,7 @@ async function underPricedStandard<T>(
   work: () => Promise<T>,
 ): Promise<T> {
   const model = await tx.llmModel.findFirst({
-    where: { modelClass: 'standard', providerModelId: 'glm-5.3', vision: false, quick: false },
+    where: { modelClass: 'standard', providerModelId: 'glm-5.4', vision: false, quick: false },
     orderBy: [{ slug: 'asc' }, { provider: { slug: 'asc' } }],
     select: { id: true, enabled: true, provider: { select: { id: true, enabled: true } } },
   })

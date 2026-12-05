@@ -28,7 +28,7 @@ const statusWord = (status: TaskStatus): string =>
   status === 'awaiting_user' ? WAITS_FOR_CLIENT : taskStatusLabel[status]
 
 /**
- * «GLM-5.3 · standard» → «GLM-5.3»: the class of the profile is told as the level of thinking. A
+ * «GLM-5.4 · standard» → «GLM-5.4»: the class of the profile is told as the level of thinking. A
  * name the operator wrote without that ending is shown as it is.
  */
 const modelWord = (name: string, modelClass: string): string => {

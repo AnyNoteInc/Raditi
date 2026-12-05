@@ -7,7 +7,7 @@ import { Buffer } from 'node:buffer'
 
 const PRIOR = 'raditi-g3-prior-session-marker'
 const MAX_BODY = 8 * 1024 * 1024
-const MODEL = 'glm-5.3'
+const MODEL = 'glm-5.4'
 const CLI_VERSION = '2.4.2'
 const LLM_ROUTE = '/zai/v4/chat/completions'
 /** The CLI's file and shell tools the driver allows, and the site's one MCP tool. */

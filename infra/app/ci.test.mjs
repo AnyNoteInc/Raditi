@@ -634,7 +634,7 @@ test('CI runs only the rehearsal of the turn-eval stand: no key, no live run, no
     'infra/sandbox/Dockerfile',
     'packages/agent-drivers/src/index.ts',
     'packages/sandbox-providers/src/index.ts',
-    'infra/billing/rates/2026-11-06-zai-coding.json',
+    'infra/billing/rates/2026-12-05-zai-coding-glm-5-4.json',
   ])
     assert.ok(starts(filter, file), `${file} does not start turn-eval.yml`)
 })

@@ -752,7 +752,7 @@ function turnRequest(
     llm: {
       baseUrl: 'http://sandbox-gw.invalid',
       apiKey: `verify-llm-${randomBytes(16).toString('hex')}`,
-      model: realCli ? 'glm-5.3' : 'synthetic',
+      model: realCli ? 'glm-5.4' : 'synthetic',
       ...(realCli ? { reasoningEffort: turn === 1 ? firstEffort : 'high' } : {}),
     },
     mcp: {

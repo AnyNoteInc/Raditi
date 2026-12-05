@@ -28,8 +28,8 @@ import { llmGatewayBaseUrl } from '../src/llm/backends.ts'
 
 /** The address of sandbox-gw in the network of the CLI container. */
 export const SANDBOX_GATEWAY = 'http://sandbox-gw:8080' // NOSONAR: sandbox-gw is reached over plain HTTP inside the isolated network of the sandbox (spec §8)
-export const ZAI_MODEL = 'glm-5.3'
-export const ZAI_PROFILE = 'glm-5.3-standard'
+export const ZAI_MODEL = 'glm-5.4'
+export const ZAI_PROFILE = 'glm-5.4-standard'
 
 /**
  * The two offers of Z.ai as a stand drives them: the backend and the provider row of its slug,
@@ -141,7 +141,7 @@ export const ZAI_STAND_RATES = Object.freeze({
 })
 
 /**
- * What an operator switches on after the import: the provider, the seeds' own profile (glm-5.3
+ * What an operator switches on after the import: the provider, the seeds' own profile (glm-5.4
  * with the reserve the body policy's output ceiling needs), a stand rate — without one the
  * product issues no turn key — and the account. The driver is not the operator's to switch:
  * its row is on as the migrations and the seeds leave it, and the stand stands on that. The

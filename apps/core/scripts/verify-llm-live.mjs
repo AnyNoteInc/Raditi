@@ -139,9 +139,9 @@ const BODY_REFUSAL_MEASURED = Object.freeze({
 })
 const TURN_MS = 240_000
 const CLASSES = {
-  light: { slug: 'glm-5.3-light', effort: 'low' },
-  standard: { slug: 'glm-5.3-standard', effort: 'high' },
-  heavy: { slug: 'glm-5.3-heavy', effort: 'max' },
+  light: { slug: 'glm-5.4-light', effort: 'low' },
+  standard: { slug: 'glm-5.4-standard', effort: 'high' },
+  heavy: { slug: 'glm-5.4-heavy', effort: 'max' },
 }
 /** An answer that came to the sandbox as a stream: a refusal is JSON and has no frames. */
 const streamed = (exchange) =>

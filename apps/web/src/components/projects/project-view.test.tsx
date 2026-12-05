@@ -8,7 +8,7 @@ import type { ProjectDetails } from './project-types'
 
 /** What `task.models` answers (docs/plan/108-chat-models.md): every pair runs unless a test says. */
 const allModelChoices = () =>
-  (['glm-5.3', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const).map((model) => ({
+  (['glm-5.4', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const).map((model) => ({
     model,
     efforts: ['low', 'high', 'max'],
   }))

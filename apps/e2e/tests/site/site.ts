@@ -780,7 +780,7 @@ export async function priceDialogClass(): Promise<() => Promise<void>> {
     where: {
       modelClass: 'standard',
       // The default model of a chat (docs/plan/108-chat-models.md): a chat names its profile.
-      providerModelId: 'glm-5.3',
+      providerModelId: 'glm-5.4',
       vision: false,
       quick: false,
       // The seeded providers are the backends of Z.ai, both of the kind the planner takes.

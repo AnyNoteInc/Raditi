@@ -676,7 +676,7 @@ export const STAND_RATES = Object.freeze({
   outputPer1m: '30.000000',
   vatRate: '0.2200',
 })
-export const STAND_PROFILES = Object.freeze(['glm-5.3-standard', 'glm-5.3-heavy'])
+export const STAND_PROFILES = Object.freeze(['glm-5.4-standard', 'glm-5.4-heavy'])
 export const STAND_RUB_PER_CREDIT = '6.00'
 
 export function standRatesFile() {

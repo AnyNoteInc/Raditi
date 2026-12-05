@@ -1,0 +1,46 @@
+{
+  "rubPerCredit": "6.00",
+  "basis": "Ставки трёх профилей zai-api и профиля быстрой правки модели glm-5.4 (docs/plan/114-glm-5-4.md): у Z.ai GLM-5.4 стоит столько же, сколько GLM-5.3 — 1.40, 0.26 и 4.40 USD за 1 млн токенов входа, кэша и выхода (https://docs.z.ai/guides/overview/pricing, прочитано 05.12.2026), поэтому числа — те же, что у профилей GLM-5.3 в файлах 2026-10-17-zai-api.json, 2026-11-06-zai-coding.json и 2026-11-28-zai-api-quick.json: × курс ЦБ РФ 83.6177 ₽ за 1 USD на 17.10.2026 × 1.30, HALF_UP до 6 знаков: 152.184214, 28.262783 и 478.293244 ₽; НДС 0; курс кредита 6.00 ₽ (П85). Те же ставки для того же класса — значение по умолчанию плана 114 (указание владельца «принимай все решения по умолчанию»).",
+  "prices": [
+    {
+      "provider": "zai-api",
+      "model": "glm-5.4-light",
+      "inputPer1m": "152.184214",
+      "cacheReadPer1m": "28.262783",
+      "cacheWritePer1m": null,
+      "outputPer1m": "478.293244",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-api",
+      "model": "glm-5.4-standard",
+      "inputPer1m": "152.184214",
+      "cacheReadPer1m": "28.262783",
+      "cacheWritePer1m": null,
+      "outputPer1m": "478.293244",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-api",
+      "model": "glm-5.4-heavy",
+      "inputPer1m": "152.184214",
+      "cacheReadPer1m": "28.262783",
+      "cacheWritePer1m": null,
+      "outputPer1m": "478.293244",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    },
+    {
+      "provider": "zai-api",
+      "model": "glm-5.4-quick",
+      "inputPer1m": "152.184214",
+      "cacheReadPer1m": "28.262783",
+      "cacheWritePer1m": null,
+      "outputPer1m": "478.293244",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/guides/overview/pricing"
+    }
+  ]
+}

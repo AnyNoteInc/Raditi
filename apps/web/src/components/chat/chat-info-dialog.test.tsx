@@ -26,7 +26,7 @@ const info = {
   status: {
     title: null,
     status: 'Агент работает',
-    model: 'GLM-5.3',
+    model: 'GLM-5.4',
     effort: 'max',
     queued: 0,
     browser: false,
@@ -67,7 +67,7 @@ describe('`/usage`, `/status` and `/context` in the cabinet (15.11.2026)', () =>
 
   it('tells the state of the chat and its context', async () => {
     show('status')
-    expect(await screen.findByText('Модель — GLM-5.3, размышление — максимальное.')).toBeTruthy()
+    expect(await screen.findByText('Модель — GLM-5.4, размышление — максимальное.')).toBeTruthy()
     expect(screen.queryByRole('link')).toBeNull()
   })
 

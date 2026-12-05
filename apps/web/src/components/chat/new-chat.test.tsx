@@ -11,7 +11,7 @@ import { forgetNewDialog, isNewDialog } from './new-dialog-hint'
 
 /** What `task.models` answers (docs/plan/108-chat-models.md): every pair runs unless a test says. */
 const allModelChoices = () =>
-  (['glm-5.3', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const).map((model) => ({
+  (['glm-5.4', 'glm-5.3-flashx', 'glm-5.3-flash', 'glm-4.7-flash'] as const).map((model) => ({
     model,
     efforts: ['low', 'high', 'max'],
   }))
@@ -227,9 +227,9 @@ describe('new chat', () => {
     expect(input).toEqual({
       taskId: expect.stringMatching(UUID_V7),
       text: 'Предложите пять названий для пекарни',
-      // «Высокое» and GLM-5.3 unless the client picks others.
+      // «Высокое» and GLM-5.4 unless the client picks others.
       effort: 'high',
-      model: 'glm-5.3',
+      model: 'glm-5.4',
       projectId: null,
     })
     expect(push).toHaveBeenCalledWith(`/chats/${input.taskId}`)
@@ -490,9 +490,9 @@ describe('new chat', () => {
     })
   })
 
-  const MENU = 'Модель: GLM-5.3, размышление: высокое'
+  const MENU = 'Модель: GLM-5.4, размышление: высокое'
 
-  it('lets the client pick the model and how hard it thinks, GLM-5.3 «Высокое» first', async () => {
+  it('lets the client pick the model and how hard it thinks, GLM-5.4 «Высокое» first', async () => {
     showChat()
     fireEvent.click(screen.getByRole('button', { name: MENU }))
     const models = within(await screen.findByRole('menu', { name: 'Модель' }))
@@ -519,7 +519,7 @@ describe('new chat', () => {
     window.localStorage.clear()
   })
 
-  it('switches off what the server cannot run, and starts on GLM-5.3 instead of it', async () => {
+  it('switches off what the server cannot run, and starts on GLM-5.4 instead of it', async () => {
     // GLM-4.7-Flash is off; GLM-5.3-Flash runs at «Низкое» only.
     modelChoices = () =>
       allModelChoices().map((choice) =>
@@ -549,7 +549,7 @@ describe('new chat', () => {
       write('Предложите пять названий')
       fireEvent.click(send())
       await waitFor(() => expect(create).toHaveBeenCalledTimes(1))
-      expect(create.mock.calls[0]![0]).toMatchObject({ model: 'glm-5.3' })
+      expect(create.mock.calls[0]![0]).toMatchObject({ model: 'glm-5.4' })
     } finally {
       modelChoices = allModelChoices
       window.localStorage.clear()

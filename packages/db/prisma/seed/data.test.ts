@@ -328,7 +328,7 @@ describe('subscription catalogue defaults', () => {
     for (const model of turnProfiles) {
       expect(model.enabled).toBe(false)
       expect(model.reserveOutputTokens).toBe(32_000)
-      expect(model.contextTokens).toBe(model.providerModelId === 'glm-5.3' ? 1_000_000 : 200_000)
+      expect(model.contextTokens).toBe(model.providerModelId === 'glm-5.4' ? 1_000_000 : 200_000)
       expect(Object.keys(model).sort()).toEqual([
         'contextTokens',
         'enabled',
@@ -350,11 +350,11 @@ describe('subscription catalogue defaults', () => {
     'offers each model of a chat in three profiles of %s, all switched off',
     (_name, slug, name) => {
       const all = turnProfiles.filter((model) => model.providerSlug === slug)
-      // GLM-5.3 keeps the slugs every chat before plan 108 ran on.
+      // GLM-5.4, the flagship since plan 114; GLM-5.3's profiles are no longer seeded.
       expect(all.map((model) => model.slug)).toEqual([
-        'glm-5.3-light',
-        'glm-5.3-standard',
-        'glm-5.3-heavy',
+        'glm-5.4-light',
+        'glm-5.4-standard',
+        'glm-5.4-heavy',
         'glm-5.3-flashx-light',
         'glm-5.3-flashx-standard',
         'glm-5.3-flashx-heavy',
@@ -419,9 +419,9 @@ describe('subscription catalogue defaults', () => {
     expect(llmModelSeeds.filter((model) => model.quick)).toEqual([
       {
         providerSlug: 'zai-api',
-        slug: 'glm-5.3-quick',
-        name: 'GLM-5.3 · быстрая правка',
-        providerModelId: 'glm-5.3',
+        slug: 'glm-5.4-quick',
+        name: 'GLM-5.4 · быстрая правка',
+        providerModelId: 'glm-5.4',
         modelClass: 'light',
         reserveOutputTokens: 2_000,
         contextTokens: 1_000_000,
