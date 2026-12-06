@@ -1,4 +1,5 @@
 import { Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
+import { PeriodicPass } from '@repo/app-bootstrap'
 import { isProduction, type SandboxRuntime } from '@repo/domain'
 
 import type { CoreConfig } from '../config/config.ts'
@@ -28,9 +29,7 @@ export const TURN_RECONCILE_INTERVAL_MS = 5 * 60_000
  */
 export class TurnRuntime implements OnApplicationBootstrap, OnModuleDestroy {
   readonly #logger: { warn(message: string): void }
-  #timer: NodeJS.Timeout | undefined
-  #pending: Promise<void> | undefined
-  #closing = false
+  readonly #periodic: PeriodicPass
 
   constructor(
     private readonly recovery: Pick<TurnExecRecovery, 'start' | 'stop'> | null,
@@ -39,39 +38,29 @@ export class TurnRuntime implements OnApplicationBootstrap, OnModuleDestroy {
     logger?: { warn(message: string): void },
   ) {
     this.#logger = logger ?? new Logger('TurnRuntime')
+    this.#periodic = new PeriodicPass(
+      async () =>
+        this.reconciler?.reconcile().then(
+          () => undefined,
+          () => this.#logger.warn('turn_reconcile_failed'),
+        ),
+      { everyMs: TURN_RECONCILE_INTERVAL_MS },
+    )
   }
 
   onApplicationBootstrap(): void {
-    if (!this.background || this.#closing) return
+    if (!this.background || this.#periodic.stopped) return
     this.recovery?.start()
-    if (!this.reconciler || this.#timer) return
-    this.#timer = setInterval(() => void this.reconcile(), TURN_RECONCILE_INTERVAL_MS)
-    this.#timer.unref()
-    void this.reconcile()
+    if (this.reconciler) this.#periodic.start()
   }
 
   /** One pass of the reconciler at a time; its failure is logged without a message. */
   reconcile(): Promise<void> {
-    if (this.#closing || !this.reconciler) return Promise.resolve()
-    if (this.#pending) return this.#pending
-    const pending = this.reconciler
-      .reconcile()
-      .then(
-        () => undefined,
-        () => this.#logger.warn('turn_reconcile_failed'),
-      )
-      .finally(() => {
-        if (this.#pending === pending) this.#pending = undefined
-      })
-    this.#pending = pending
-    return pending
+    return this.#periodic.run()
   }
 
   async onModuleDestroy(): Promise<void> {
-    this.#closing = true
-    clearInterval(this.#timer)
-    this.#timer = undefined
-    await this.#pending
+    await this.#periodic.stop()
     await this.recovery?.stop()
   }
 }

@@ -1,5 +1,6 @@
 import { Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
 import type { AgentDriverRegistry } from '@repo/agent-drivers'
+import { PeriodicPass } from '@repo/app-bootstrap'
 import { chargeTask, expireTaskHolds } from '@repo/billing'
 import {
   cancelWaitingTask,
@@ -848,9 +849,9 @@ const logged = (error: unknown) =>
 
 /** The sweep runs only in running applications, one pass at a time (as CoreCredentialRuntime). */
 export class TaskSweepRuntime implements OnApplicationBootstrap, OnModuleDestroy {
-  #timer: NodeJS.Timeout | undefined
-  #pending: Promise<void> | undefined
-  #closing = false
+  readonly #periodic = new PeriodicPass(() => this.sweep.tick(), {
+    everyMs: TASK_SWEEP_INTERVAL_MS,
+  })
 
   constructor(
     private readonly sweep: Pick<TaskSweep, 'tick'>,
@@ -858,26 +859,14 @@ export class TaskSweepRuntime implements OnApplicationBootstrap, OnModuleDestroy
   ) {}
 
   onApplicationBootstrap(): void {
-    if (!this.background || this.#timer || this.#closing) return
-    this.#timer = setInterval(() => void this.tick(), TASK_SWEEP_INTERVAL_MS)
-    this.#timer.unref()
-    void this.tick()
+    if (this.background) this.#periodic.start()
   }
 
   tick(): Promise<void> {
-    if (this.#closing) return Promise.resolve()
-    if (this.#pending) return this.#pending
-    const pending = this.sweep.tick().finally(() => {
-      if (this.#pending === pending) this.#pending = undefined
-    })
-    this.#pending = pending
-    return pending
+    return this.#periodic.run()
   }
 
   async onModuleDestroy(): Promise<void> {
-    this.#closing = true
-    clearInterval(this.#timer)
-    this.#timer = undefined
-    await this.#pending
+    await this.#periodic.stop()
   }
 }

@@ -1,4 +1,5 @@
 import { Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
+import { PeriodicPass } from '@repo/app-bootstrap'
 
 import type { CredentialSweeper } from './credential-sweeper.ts'
 
@@ -6,9 +7,15 @@ export const TURN_CREDENTIAL_SWEEP_INTERVAL_MS = 60_000
 
 /** The core timer only starts in running applications; durable rows make every pass repeatable. */
 export class CoreCredentialRuntime implements OnApplicationBootstrap, OnModuleDestroy {
-  #timer: NodeJS.Timeout | undefined
-  #pending: Promise<void> | undefined
-  #closing = false
+  readonly #periodic = new PeriodicPass(
+    () =>
+      Promise.resolve()
+        .then(() => this.sweeper.tick())
+        .catch(() => {
+          if (!this.#periodic.stopped) this.logger.warn('llm_credentials_sweep_failed kind=runtime')
+        }),
+    { everyMs: TURN_CREDENTIAL_SWEEP_INTERVAL_MS },
+  )
 
   constructor(
     private readonly sweeper: Pick<CredentialSweeper, 'tick' | 'close'>,
@@ -17,32 +24,17 @@ export class CoreCredentialRuntime implements OnApplicationBootstrap, OnModuleDe
   ) {}
 
   onApplicationBootstrap(): void {
-    if (!this.background || this.#timer || this.#closing) return
-    this.#timer = setInterval(() => void this.tick(), TURN_CREDENTIAL_SWEEP_INTERVAL_MS)
-    this.#timer.unref()
-    void this.tick()
+    if (this.background) this.#periodic.start()
   }
 
   tick(): Promise<void> {
-    if (this.#closing) return Promise.resolve()
-    if (this.#pending) return this.#pending
-    const pending = Promise.resolve()
-      .then(() => this.sweeper.tick())
-      .catch(() => {
-        if (!this.#closing) this.logger.warn('llm_credentials_sweep_failed kind=runtime')
-      })
-      .finally(() => {
-        if (this.#pending === pending) this.#pending = undefined
-      })
-    this.#pending = pending
-    return pending
+    return this.#periodic.run()
   }
 
+  /** close() of the sweeper ends the pass going within a second; it is not waited for here. */
   async onModuleDestroy(): Promise<void> {
-    if (this.#closing) return
-    this.#closing = true
-    clearInterval(this.#timer)
-    this.#timer = undefined
+    if (this.#periodic.stopped) return
+    void this.#periodic.stop()
     await this.sweeper.close()
   }
 }
