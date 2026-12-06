@@ -99,11 +99,53 @@ function diagramDrawOf(config: CoreConfig): DiagramDraw | null {
 }
 
 /**
+ * What a turn changed besides its answer — pages, memory, look, scheduled tasks, VK, letters, the
+ * repository — and the facts below it: one set for the passes and for the sweep that ends the turns
+ * a pass left. Each keeps only its database, logger and clock.
+ */
+const TURN_CHANGES = Symbol('TURN_CHANGES')
+
+function turnChangesOf(
+  prisma: PrismaClient,
+  config: CoreConfig,
+  storage: ObjectStorage,
+  diagrams: DiagramRenders,
+) {
+  return {
+    pages: new PagePublications({ db: prisma, logger: new Logger('Pages'), diagrams }),
+    // What a turn asked of its pages besides versions (docs/plan/73-pages-sites.md, Дер23).
+    pageChanges: new PageChanges({ db: prisma, logger: new Logger('PageChanges'), diagrams }),
+    // What a turn asked of the memory of its chat (docs/plan/84-projects.md, ПР18).
+    memory: new MemoryChanges({ db: prisma, logger: new Logger('MemoryChanges') }),
+    // What a turn asked of the look of its author's cabinet (docs/plan/109-appearance.md, §C.3).
+    appearance: new AppearanceChanges({ db: prisma, logger: new Logger('AppearanceChanges') }),
+    // What a turn asked of the scheduled tasks (docs/plan/82-scheduled-tasks.md, Зп33).
+    schedules: new ScheduleChanges({ db: prisma, logger: new Logger('ScheduleChanges') }),
+    // The posts and replies a turn proposed for VK (docs/plan/99-vk-community.md, §3.3).
+    vk: new VkChanges({ db: prisma, logger: new Logger('VkChanges') }),
+    // The letters a turn reserved by `mail_send` (docs/plan/107-agent-mail.md, Пч3, Пч8).
+    mail: agentMailChangesOf(prisma, config),
+    // What the platform found unchecked in a completed turn (docs/plan/101, С2, ОН13).
+    turnFacts: turnFactsOf(prisma, config),
+    // The card of a commit of the chat's project (docs/plan/84-projects.md, ПР12, ПР26); the diff
+    // goes to raditi-artifacts.
+    repo: new RepoChanges({ db: prisma, storage, logger: new Logger('RepoChanges') }),
+  }
+}
+
+type TurnChanges = ReturnType<typeof turnChangesOf>
+
+/**
  * The passes of chats, the worker of `agent-turns` and the sweep of chats, over the turn engine
  * (TurnsModule).
  */
 export const taskProviders: Provider[] = [
   LivePasses,
+  {
+    provide: TURN_CHANGES,
+    useFactory: turnChangesOf,
+    inject: [PRISMA, CORE_CONFIG, OBJECT_STORAGE, DiagramRenders],
+  },
   {
     // The pictures of diagrams (docs/plan/113-document-diagrams.md, СД3–СД5, СД8): one for the
     // process — the jobs of the queue and the pages the agent publishes share its places.
@@ -175,7 +217,7 @@ export const taskProviders: Provider[] = [
       poolProbe: PoolProbeClient | null,
       claimsAudit: ClaimsAudit,
       metrics: PassMetrics,
-      diagrams: DiagramRenders,
+      changes: TurnChanges,
     ) => {
       // What the pool told a pass (plan 71, §4.4): the limits of the agent out.
       const limitsOut = new Counter({
@@ -201,7 +243,7 @@ export const taskProviders: Provider[] = [
           db: prisma,
           storage,
           logger: new Logger('ChatFiles'),
-          pages: new PagePublications({ db: prisma, logger: new Logger('Pages'), diagrams }),
+          pages: changes.pages,
         }),
         // The files and imports a turn put from its outbox into artifacts (88-artifacts, §7.5).
         artifactOutbox: new ArtifactOutbox({
@@ -214,43 +256,25 @@ export const taskProviders: Provider[] = [
         artifacts: new ArtifactChecks({
           db: prisma,
           logger: new Logger('ArtifactChecks'),
-          pages: new PagePublications({ db: prisma, logger: new Logger('Pages'), diagrams }),
+          pages: changes.pages,
         }),
-        // What the platform found unchecked in a completed turn (docs/plan/101, С2, ОН13).
-        turnFacts: turnFactsOf(prisma, config),
+        turnFacts: changes.turnFacts,
         // The audit of the claims of a completed turn, paid by the platform (plan 101, К3, ОН20);
         // not on the sweep's recovery path.
         claimsAudit,
-        // What a turn asked of its pages besides versions (docs/plan/73-pages-sites.md, Дер23).
-        pageChanges: new PageChanges({
-          db: prisma,
-          logger: new Logger('PageChanges'),
-          diagrams,
-        }),
-        // What a turn asked of the memory of its chat (docs/plan/84-projects.md, ПР18).
-        memoryChanges: new MemoryChanges({ db: prisma, logger: new Logger('MemoryChanges') }),
-        // What a turn asked of the look of its author's cabinet (docs/plan/109-appearance.md, §C.3).
-        appearanceChanges: new AppearanceChanges({
-          db: prisma,
-          logger: new Logger('AppearanceChanges'),
-        }),
+        pageChanges: changes.pageChanges,
+        memoryChanges: changes.memory,
+        appearanceChanges: changes.appearance,
         // The repository of the chat's project (docs/plan/84-projects.md, ПР12, ПР26).
         ...(gitJobs && workspace
           ? {
               repositories: new RepoTurnPreparer({ db: prisma, git: gitJobs, workspace }),
-              repoChanges: new RepoChanges({
-                db: prisma,
-                storage,
-                logger: new Logger('RepoChanges'),
-              }),
+              repoChanges: changes.repo,
             }
           : {}),
-        // What a turn asked of the scheduled tasks (docs/plan/82-scheduled-tasks.md, Зп33).
-        scheduleChanges: new ScheduleChanges({ db: prisma, logger: new Logger('ScheduleChanges') }),
-        // The posts and replies a turn proposed for VK (docs/plan/99-vk-community.md, §3.3).
-        vkChanges: new VkChanges({ db: prisma, logger: new Logger('VkChanges') }),
-        // The letters a turn reserved by `mail_send` (docs/plan/107-agent-mail.md, Пч3).
-        agentMailChanges: agentMailChangesOf(prisma, config),
+        scheduleChanges: changes.schedules,
+        vkChanges: changes.vk,
+        agentMailChanges: changes.mail,
         // Docs/plan/70-turn-without-time-limit.md, ВР13 and ВР17.
         workspaceTurnLimit: config.workspaceTurnLimit,
         capacity: new TurnCapacity(executor),
@@ -274,7 +298,7 @@ export const taskProviders: Provider[] = [
       { token: POOL_PROBE, optional: true },
       CLAIMS_AUDIT,
       PASS_METRICS,
-      DiagramRenders,
+      TURN_CHANGES,
     ],
   },
   {
@@ -334,8 +358,7 @@ export const taskProviders: Provider[] = [
       registry: Registry,
       workspace: GitWorkspaceService | null,
       credentials: TurnCredentialSource,
-      config: CoreConfig,
-      diagrams: DiagramRenders,
+      changes: TurnChanges,
     ) => {
       const pageMetrics = new PageMetrics(prisma)
       pageMetrics.register(registry)
@@ -348,44 +371,28 @@ export const taskProviders: Provider[] = [
         queue,
         browser,
         inbox,
-        pages: new PagePublications({ db: prisma, logger: new Logger('Pages'), diagrams }),
+        pages: changes.pages,
         pageMetrics,
         projects: new ProjectTrash({ db: prisma, storage: inbox }),
-        memory: new MemoryChanges({ db: prisma, logger: new Logger('MemoryChanges') }),
-        appearance: new AppearanceChanges({ db: prisma, logger: new Logger('AppearanceChanges') }),
-        schedules: new ScheduleChanges({ db: prisma, logger: new Logger('ScheduleChanges') }),
         // The changes of a turn whose end recovery reached (docs/plan/84-projects.md, §10).
-        pageChanges: new PageChanges({
-          db: prisma,
-          logger: new Logger('PageChanges'),
-          diagrams,
-        }),
+        memory: changes.memory,
+        appearance: changes.appearance,
+        schedules: changes.schedules,
+        pageChanges: changes.pageChanges,
         // The writes in artifacts of turns the sweep ends, and their collector (Ар16, Ар50) with
         // the objects of the files and exports it removes.
         artifacts: new ArtifactChecks({
           db: prisma,
           storage: inbox,
           logger: new Logger('ArtifactChecks'),
-          pages: new PagePublications({ db: prisma, logger: new Logger('Pages'), diagrams }),
+          pages: changes.pages,
         }),
         values: credentials,
-        turnFacts: turnFactsOf(prisma, config),
-        // The cards of what a recovered turn proposed for VK (docs/plan/99-vk-community.md).
-        vk: new VkChanges({ db: prisma, logger: new Logger('VkChanges') }),
-        // The letters of a turn the sweep ends (docs/plan/107-agent-mail.md, Пч8).
-        mail: agentMailChangesOf(prisma, config),
+        turnFacts: changes.turnFacts,
+        vk: changes.vk,
+        mail: changes.mail,
         // The card of a commit recovery published (docs/plan/84-projects.md, ПР12).
-        repositories: workspace
-          ? {
-              workspace,
-              // The object storage of the platform: the diff goes to raditi-artifacts.
-              changes: new RepoChanges({
-                db: prisma,
-                storage: inbox,
-                logger: new Logger('RepoChanges'),
-              }),
-            }
-          : null,
+        repositories: workspace ? { workspace, changes: changes.repo } : null,
       })
     },
     inject: [
@@ -400,8 +407,7 @@ export const taskProviders: Provider[] = [
       METRICS_REGISTRY,
       { token: GIT_WORKSPACE, optional: true },
       TURN_CREDENTIALS,
-      CORE_CONFIG,
-      DiagramRenders,
+      TURN_CHANGES,
     ],
   },
   {
