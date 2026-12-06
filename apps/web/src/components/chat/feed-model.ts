@@ -276,12 +276,6 @@ export function feedEntries(feedRows: readonly FeedRow[], head: FeedHeadState | 
   return entries
 }
 
-/** The stages of the turn at work, for the live block. */
-export function liveSteps(rows: readonly FeedRow[], head: FeedHeadState | null): StepRow[] {
-  if (head === null || !LIVE.includes(head.task.status)) return []
-  return rows.filter(isStep).filter((row) => row.turn === head.task.turnNo)
-}
-
 /**
  * The question the dialog waits on: the last question of the feed, while nothing the client
  * wrote or pressed — besides a command — has come after it. A question of the agent is open in

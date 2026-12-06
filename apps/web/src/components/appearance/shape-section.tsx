@@ -2,17 +2,15 @@
 
 import { AppearanceSection, SpecField, type SectionProps } from './appearance-section'
 import { appearanceText } from './appearance-texts'
-import { reachAllows } from './reach-flags'
 
 /**
- * «Форма» (docs/plan/109-appearance.md, §A.6): corners, buttons, borders, shadows, cards. The
- * corners wait for the codemod of 109.4 (`reach-flags`).
+ * «Форма» (docs/plan/109-appearance.md, §A.6): corners, buttons, borders, shadows, cards.
  */
 export function ShapeSection({ spec, onChange }: SectionProps) {
   const field = { spec, onChange }
   return (
     <AppearanceSection title={appearanceText.shape} hint={appearanceText.shapeHint}>
-      {reachAllows('shape.corners') ? <SpecField path="shape.corners" {...field} /> : null}
+      <SpecField path="shape.corners" {...field} />
       <SpecField path="shape.buttons" {...field} />
       <SpecField path="shape.borders" {...field} />
       <SpecField path="shape.shadows" {...field} />
@@ -32,9 +30,8 @@ export function FocusSection({ spec, onChange }: SectionProps) {
   )
 }
 
-/** «Поля вокруг карточек»: shown once the codemod of 109.4 reaches the gaps. */
+/** «Поля вокруг карточек». */
 export function FrameSection({ spec, onChange }: SectionProps) {
-  if (!reachAllows('frame.gap')) return null
   return (
     <AppearanceSection title={appearanceText.frame} hint={appearanceText.frameHint}>
       <SpecField path="frame.gap" spec={spec} onChange={onChange} />

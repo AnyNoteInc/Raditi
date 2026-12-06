@@ -23,9 +23,6 @@ export function feedTime(at: Date, now: Date): string {
   return sameMoscowDay(at, now) ? moscowClock(at) : `${formatMoscowDay(at)}, ${moscowClock(at)}`
 }
 
-/** A moment always with its day: «25 октября, 14:30» by the Moscow clock. */
-export const dayTime = (at: Date): string => `${formatMoscowDay(at)}, ${moscowClock(at)}`
-
 /** The time of a dialog in the list: «12:40» today, «18 октября» before. */
 export function listTime(at: Date, now: Date): string {
   return sameMoscowDay(at, now) ? moscowClock(at) : formatMoscowDay(at)
@@ -71,34 +68,4 @@ export function fileSizeText(bytes: number): string {
   if (kib < 1024) return `${Math.max(1, Math.round(kib))} КБ`
   const mib = kib / 1024
   return `${mib.toLocaleString('ru-RU', { maximumFractionDigits: 1 })} МБ`
-}
-
-export type DiffLineKind = 'add' | 'remove' | 'hunk' | 'meta' | 'context'
-
-export interface DiffLine {
-  kind: DiffLineKind
-  /** The line without its sign: the sign is drawn apart, so the colour is not the only one. */
-  text: string
-}
-
-/**
- * The lines of a unified diff as the panel draws them. The text is only ever set as text: a
- * line of the site's code is never markup.
- */
-export function diffLines(diff: string): DiffLine[] {
-  const lines = diff.endsWith('\n') ? diff.slice(0, -1).split('\n') : diff.split('\n')
-  let inHunk = false
-  return lines.map((line): DiffLine => {
-    if (line.startsWith('@@')) {
-      inHunk = true
-      return { kind: 'hunk', text: line }
-    }
-    if (line.startsWith('diff --git ')) inHunk = false
-    if (!inHunk) return { kind: 'meta', text: line }
-    if (line.startsWith('+')) return { kind: 'add', text: line.slice(1) }
-    if (line.startsWith('-')) return { kind: 'remove', text: line.slice(1) }
-    // `\ No newline at end of file` is a remark of the format, not a line of the file.
-    if (line.startsWith('\\')) return { kind: 'meta', text: line }
-    return { kind: 'context', text: line.startsWith(' ') ? line.slice(1) : line }
-  })
 }

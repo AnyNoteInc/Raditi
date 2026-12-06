@@ -83,21 +83,10 @@ const calls = vi.hoisted(() => ({
   proceed: vi.fn<(input: Press) => Promise<Posted>>(),
   retry: vi.fn<(input: Press & { failureEventId: string }) => Promise<Posted>>(),
   cancel: vi.fn<(input: Press) => Promise<Posted & { state: 'cancelled' | 'stopping' }>>(),
-  reset: vi.fn<(input: Press) => Promise<{ requestEventId: string | null; repeated: boolean }>>(),
-  update: vi.fn<(input: Press) => Promise<Posted>>(),
-  prepare: vi.fn<(input: { taskId: string }) => Promise<unknown>>(),
-  candidate: vi.fn<(input: { taskId: string; revision?: number }) => Promise<unknown>>(),
-  undoPrepare:
-    vi.fn<(input: { taskId: string; releaseId: string }) => Promise<{ planId: string }>>(),
   resumeAgent: vi.fn<(input: Press) => Promise<Posted>>(),
-  init: vi.fn<(input: Press) => Promise<Posted>>(),
   compact: vi.fn<(input: Press) => Promise<Posted>>(),
   undoTurn: vi.fn<(input: Press) => Promise<Posted & { words: string | null }>>(),
   redoTurn: vi.fn<(input: Press) => Promise<Posted & { words: string | null }>>(),
-  agentNotes:
-    vi.fn<(input: { id: string }) => Promise<{ notes: string | null; canManage: boolean }>>(),
-  setAgentNotes:
-    vi.fn<(input: { id: string; notes: string }) => Promise<{ notes: string | null }>>(),
   attachments: vi.fn(async (_input: { taskId: string }) => [] as unknown[]),
   setEffort: vi.fn<(input: { taskId: string; effort: string }) => Promise<{ effort: string }>>(),
   setModel: vi.fn<(input: { taskId: string; model: string }) => Promise<{ model: string }>>(),
@@ -111,8 +100,6 @@ const calls = vi.hoisted(() => ({
   push: vi.fn<(href: string) => void>(),
   setPreference: vi.fn<(preference: string) => void>(),
   exported: vi.fn<(input: { taskId: string }) => Promise<{ fileName: string; markdown: string }>>(),
-  ticket:
-    vi.fn<(input: { taskId: string; to?: string }) => Promise<{ url: string; expiresAt: Date }>>(),
   streamTicket:
     vi.fn<
       (input: { taskId: string }) => Promise<{ url: string; ticket: string; sessionId: string }>
@@ -165,12 +152,6 @@ const client = vi.hoisted(() => ({
     feed: { query: calls.feed },
     signals: { subscribe: calls.signals },
     activity: { query: calls.activity },
-  },
-  preview: { ticket: { mutate: calls.ticket } },
-  release: {
-    prepare: { query: calls.prepare },
-    undoPrepare: { mutate: calls.undoPrepare },
-    undoPlan: { query: async () => ({ state: 'pending' }) },
   },
   browser: { streamTicket: { mutate: calls.streamTicket } },
   attachment: {
@@ -243,7 +224,6 @@ vi.mock('@/trpc/client', () => ({
       retry: mutation(calls.retry),
       cancel: mutation(calls.cancel),
       resumeAgent: mutation(calls.resumeAgent),
-      init: mutation(calls.init),
       compact: mutation(calls.compact),
       undoTurn: mutation(calls.undoTurn),
       redoTurn: mutation(calls.redoTurn),
@@ -276,19 +256,8 @@ vi.mock('@/trpc/client', () => ({
     project: {
       pathKey: () => ['project'],
       list: query('project.list', calls.projects),
-      agentNotes: query('project.agentNotes', calls.agentNotes),
-      setAgentNotes: mutation(calls.setAgentNotes),
     },
     attachment: { list: query('attachment.list', calls.attachments) },
-    preview: { reset: mutation(calls.reset) },
-    candidate: {
-      update: mutation(calls.update),
-      get: query('candidate.get', calls.candidate),
-    },
-    release: {
-      confirm: mutation(async () => ({})),
-      undoConfirm: mutation(async () => ({})),
-    },
     browser: { watch: mutation(calls.watch) },
     // The artifacts of the chat for «+» and its tabs (docs/plan/88-artifacts.md, Ар44).
     artifact: {
@@ -304,13 +273,6 @@ vi.mock('@/trpc/client', () => ({
       targets: query('pages.targets', async () => []),
       publishFile: mutation(async () => ({ pageId: '', url: '', version: 1 })),
       list: query('pages.list', async () => ({ enabled: false, pages: [] })),
-    },
-    // «Терминал» of the chat (06.11.2026): its files are read while it is open.
-    siteFiles: {
-      list: query('siteFiles.list', async () => ({ state: 'preparing' as const })),
-      read: query('siteFiles.read', async () => ({ state: 'preparing' as const })),
-      editState: query('siteFiles.editState', async () => ({ state: 'pending' as const })),
-      save: mutation(async () => ({ editId: '0199a3f2-0000-7000-8000-0000000000e1' })),
     },
   }),
   useTRPCClient: () => client,
@@ -358,7 +320,6 @@ async function run(name: RegExp) {
 
 /** Where the cabinet opens the stream of a task's browser, as the page passes it to the dialog. */
 const STREAM_URL = 'ws://127.0.0.1:1/v1/browser/stream'
-const PREVIEW_ORIGIN = 'http://site-0a1b2c3d-chat-4e5f6a.localhost:8090'
 const TOOLS = 'Инструменты чата'
 
 /** The panel of the tools beside the dialog, when it is drawn. */
@@ -482,15 +443,7 @@ beforeEach(() => {
   calls.proceed.mockResolvedValue(posted)
   calls.retry.mockResolvedValue(posted)
   calls.cancel.mockResolvedValue({ ...posted, state: 'cancelled' })
-  calls.reset.mockResolvedValue(posted)
-  calls.update.mockResolvedValue(posted)
-  calls.prepare.mockReturnValue(new Promise(() => undefined))
-  calls.candidate.mockResolvedValue(null)
   calls.resumeAgent.mockResolvedValue(posted)
-  calls.ticket.mockImplementation(async () => ({
-    url: `${PREVIEW_ORIGIN}/__raditi/enter?t=${'a'.repeat(43)}&to=%2F`,
-    expiresAt: new Date(),
-  }))
   calls.streamTicket.mockResolvedValue({ url: STREAM_URL, ticket: 't', sessionId: SESSION_ID })
   sockets.length = 0
   vi.stubGlobal('WebSocket', FakeSocket)

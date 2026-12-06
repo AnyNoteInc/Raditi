@@ -102,23 +102,3 @@ export function Swatch({ tone }: { tone: MeterTone }) {
     />
   )
 }
-
-/** A bar of the per-site chart: `share` of the widest one, from 0 to 1. */
-export function Bar({ share }: { share: number }) {
-  return (
-    <Box component="span" aria-hidden="true" sx={{ display: 'block' }}>
-      <Box
-        component="span"
-        sx={(theme) => ({
-          display: 'block',
-          width: `${Math.max(share, 0) * 100}%`,
-          // A credit or two beside a busy site is still a bar, not a hairline.
-          minWidth: 6,
-          height: 8,
-          borderRadius: `0 ${radius(4)} ${radius(4)} 0`, // impeccable-disable-line design-system-radius: the end of a chart bar
-          bgcolor: fillOf(theme, 'spent'),
-        })}
-      />
-    </Box>
-  )
-}

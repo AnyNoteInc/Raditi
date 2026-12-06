@@ -206,7 +206,6 @@ export function ProjectView({
                   else if (isPageCommand(id)) return clientCommands.run(id)
                 },
                 closedReason: composerText.commandsInDialog,
-                plain: true,
                 skills: slashSkills,
               }}
               fieldRef={field}

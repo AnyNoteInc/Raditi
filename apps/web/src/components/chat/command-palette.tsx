@@ -60,14 +60,13 @@ export type PaletteOption = CommandOption | SkillOption
  * here by its verdict, and a chat lists the verdicts `DialogView` hands over and no others
  * (docs/plan/61-chats-first.md, К27). A command of the page needs none. A place with `closedReason`
  * has no chat yet: it lists the server's commands with that reason, and those of the page that take
- * a chat. `plain` is kept for the callers: since projects went every chat is plain (plan 83).
+ * a chat.
  */
 export function paletteOptions(
   typed: string | null,
   verdicts: readonly CommandVerdict[],
   /** Why a command cannot be run here, where no chat has given a verdict on it. */
   closedReason?: string,
-  _plain = false,
 ): CommandOption[] {
   const ids = typed === null ? [...chatCommandIds] : matchChatCommands(typed)
   return ids.flatMap((id) => {
@@ -196,7 +195,6 @@ export function CommandList({
   options,
   active,
   focusable,
-  plain: _plain = false,
   onChoose,
   onHover,
   onKeyDown,
@@ -206,8 +204,6 @@ export function CommandList({
   active: number
   /** The list takes the focus itself: it was opened by its button, not by typing. */
   focusable: boolean
-  /** A chat without the repository: the commands that have other words for it use them. */
-  plain?: boolean
   onChoose: (option: PaletteOption) => void
   onHover: (index: number) => void
   onKeyDown?: (event: KeyboardEvent<HTMLElement>) => void

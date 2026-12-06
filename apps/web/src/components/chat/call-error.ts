@@ -1,5 +1,3 @@
-import { chatCommandRefusals, type ChatCommandRefusal } from '@repo/domain/chat/chat-commands'
-
 // A failed call of the dialog procedures as the tRPC client reports it. The server writes the
 // message for the client (packages/trpc/src/errors.ts): Russian, on «вы», the refusal's own
 // words; a call that never reached the server has only the browser's words, which are not shown.
@@ -42,19 +40,7 @@ export function sendErrorText(error: unknown): string {
   return callErrorText(error)
 }
 
-/** Which of its reasons the server named for a refusal, as it gave it; null — none. */
-export function callRefusalOf(error: unknown): string | null {
-  const refusal = shapeOf(error).data?.refusal
-  return typeof refusal === 'string' ? refusal : null
-}
-
 /** The server answered that there is no such dialog — or that it is someone else's. */
 export function isNotFound(error: unknown): boolean {
   return shapeOf(error).data?.code === 'NOT_FOUND'
-}
-
-/** Which refusal a refused command was, when the server named one the chat knows. */
-export function commandRefusalOf(error: unknown): ChatCommandRefusal | null {
-  const refusal = shapeOf(error).data?.refusal
-  return chatCommandRefusals.find((known) => known === refusal) ?? null
 }

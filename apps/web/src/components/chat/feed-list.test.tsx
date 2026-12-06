@@ -757,7 +757,6 @@ describe('the browser of a task in the feed', () => {
     render(
       <LiveBlock
         head={browserHeadOf({ browser: { controller: 'user' } })}
-        steps={[]}
         browser={{ controlling: true, onResume, busy: false }}
       />,
     )
@@ -778,7 +777,6 @@ describe('the browser of a task in the feed', () => {
     render(
       <LiveBlock
         head={browserHeadOf()}
-        steps={[]}
         browser={{ controlling: false, onResume: vi.fn(), busy: false }}
       />,
     )
@@ -790,13 +788,13 @@ describe('the browser of a task in the feed', () => {
 
 describe('the live block', () => {
   it('tells a chat without a project of no work on a site (docs/plan/61, К18)', () => {
-    render(<LiveBlock head={headOf({ status: 'queued', task: { waiting: 'site' } })} steps={[]} />)
+    render(<LiveBlock head={headOf({ status: 'queued', task: { waiting: 'site' } })} />)
     expect(text(document.body)).toContain('Агент скоро возьмётся за работу.')
     expect(text(document.body)).not.toContain('На сайте')
   })
 
   it('tells a chat without a project of a failure, not of a held site (docs/plan/61, К18)', () => {
-    render(<LiveBlock head={headOf({ status: 'running', task: { held: true } })} steps={[]} />)
+    render(<LiveBlock head={headOf({ status: 'running', task: { held: true } })} />)
     expect(text(document.body)).toContain('Произошёл сбой, мы его разбираем.')
     expect(text(document.body)).not.toMatch(/сайт|файл/iu)
   })
@@ -806,13 +804,7 @@ describe('the live block', () => {
       status: 'running',
       task: { turnNo: 1, runningSince: new Date().toISOString() },
     })
-    render(
-      <LiveBlock
-        head={head}
-        steps={[stepRow('2', 1) as never, stepRow('3', 1, 'save') as never]}
-        activity={<p>Команды агента</p>}
-      />,
-    )
+    render(<LiveBlock head={head} activity={<p>Команды агента</p>} />)
     expect(screen.queryByRole('heading', { name: 'Агент работает' })).toBeNull()
     expect(screen.queryByText('Работа над задачей')).toBeNull()
     expect(screen.queryByText('Сохранение работы')).toBeNull()
@@ -828,9 +820,7 @@ describe('the live block', () => {
       status: 'running',
       task: { turnNo: 2, runningSince: new Date().toISOString() },
     })
-    render(
-      <LiveBlock head={head} steps={[stepRow('2', 2) as never]} activity={<p>Команды агента</p>} />,
-    )
+    render(<LiveBlock head={head} activity={<p>Команды агента</p>} />)
     expect(screen.getByText('Команды агента')).toBeTruthy()
     expect(screen.getByText('Команды агента').closest('details')).toBeNull()
     expect(screen.queryByText('Ход работы')).toBeNull()
@@ -840,7 +830,6 @@ describe('the live block', () => {
     render(
       <LiveBlock
         head={headOf({ status: 'running', task: { held: true } })}
-        steps={[stepRow('2', 1) as never]}
         activity={<p>Команды агента</p>}
       />,
     )
@@ -848,9 +837,7 @@ describe('the live block', () => {
   })
 
   it('is not drawn while the dialog waits for the client', () => {
-    const { container } = render(
-      <LiveBlock head={headOf({ status: 'awaiting_user' })} steps={[]} />,
-    )
+    const { container } = render(<LiveBlock head={headOf({ status: 'awaiting_user' })} />)
     expect(container.textContent).toBe('')
   })
 })
