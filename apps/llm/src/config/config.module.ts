@@ -1,4 +1,5 @@
-import { Global, Module, type DynamicModule } from '@nestjs/common'
+import { Module, type DynamicModule } from '@nestjs/common'
+import { globalValuesModule } from '@repo/app-bootstrap'
 
 import type { LlmRoleConfig } from './config.ts'
 
@@ -9,14 +10,9 @@ export const LLM_CONFIG = Symbol('LLM_CONFIG')
  * The configuration of the role for every module of it: global, so no module imports it.
  * Called once per process (AppModule.forRoot): Nest tells dynamic modules apart by reference.
  */
-@Global()
 @Module({})
 export class LlmConfigModule {
   static forRoot(config: LlmRoleConfig): DynamicModule {
-    return {
-      module: LlmConfigModule,
-      providers: [{ provide: LLM_CONFIG, useValue: config }],
-      exports: [LLM_CONFIG],
-    }
+    return globalValuesModule(LlmConfigModule, [[LLM_CONFIG, config]])
   }
 }

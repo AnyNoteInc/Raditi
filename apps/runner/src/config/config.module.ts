@@ -1,4 +1,5 @@
 import { Module, type DynamicModule } from '@nestjs/common'
+import { globalValuesModule } from '@repo/app-bootstrap'
 
 import type { RunnerConfig, RunnerOptions } from './config.ts'
 import { RUNNER_CONFIG, RUNNER_OPTIONS } from './config.tokens.ts'
@@ -11,14 +12,9 @@ import { RUNNER_CONFIG, RUNNER_OPTIONS } from './config.tokens.ts'
 @Module({})
 export class RunnerConfigModule {
   static forRoot(config: RunnerConfig, options: RunnerOptions = {}): DynamicModule {
-    return {
-      module: RunnerConfigModule,
-      global: true,
-      providers: [
-        { provide: RUNNER_CONFIG, useValue: config },
-        { provide: RUNNER_OPTIONS, useValue: options },
-      ],
-      exports: [RUNNER_CONFIG, RUNNER_OPTIONS],
-    }
+    return globalValuesModule(RunnerConfigModule, [
+      [RUNNER_CONFIG, config],
+      [RUNNER_OPTIONS, options],
+    ])
   }
 }

@@ -1,4 +1,11 @@
-import { ConsoleLogger, Logger, type INestApplication } from '@nestjs/common'
+import {
+  ConsoleLogger,
+  Logger,
+  type DynamicModule,
+  type INestApplication,
+  type InjectionToken,
+  type Type,
+} from '@nestjs/common'
 import { isDomainError, isProduction, type AppEnv } from '@repo/domain'
 
 import { ConfigError } from './config-error.ts'
@@ -73,5 +80,22 @@ export async function runAppMain(
       logger.error(formatError(err), err.stack)
     }
     process.exit(1)
+  }
+}
+
+/**
+ * The dynamic module of values parsed before Nest exists — the configuration of an app and what
+ * comes with it —, global, so no module imports it. Called once per app by its forRoot: Nest tells
+ * dynamic modules apart by reference.
+ */
+export function globalValuesModule(
+  module: Type,
+  values: ReadonlyArray<readonly [InjectionToken, unknown]>,
+): DynamicModule {
+  return {
+    module,
+    global: true,
+    providers: values.map(([provide, useValue]) => ({ provide, useValue })),
+    exports: values.map(([token]) => token),
   }
 }

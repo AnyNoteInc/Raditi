@@ -1,4 +1,5 @@
-import { Global, Module, type DynamicModule } from '@nestjs/common'
+import { Module, type DynamicModule } from '@nestjs/common'
+import { globalValuesModule } from '@repo/app-bootstrap'
 
 import type { PreviewConfig } from './config.ts'
 import { PREVIEW_CLOCK, PREVIEW_CONFIG, type PreviewClock } from './config.tokens.ts'
@@ -8,18 +9,13 @@ import { PREVIEW_CLOCK, PREVIEW_CONFIG, type PreviewClock } from './config.token
  * app: global, so no module imports it. Called once per app (AppModule.forRoot, or a test's
  * module): Nest tells dynamic modules apart by reference.
  */
-@Global()
 @Module({})
 export class PreviewConfigModule {
   static forRoot(config: PreviewConfig): DynamicModule {
     const clock: PreviewClock = Date.now
-    return {
-      module: PreviewConfigModule,
-      providers: [
-        { provide: PREVIEW_CONFIG, useValue: config },
-        { provide: PREVIEW_CLOCK, useValue: clock },
-      ],
-      exports: [PREVIEW_CONFIG, PREVIEW_CLOCK],
-    }
+    return globalValuesModule(PreviewConfigModule, [
+      [PREVIEW_CONFIG, config],
+      [PREVIEW_CLOCK, clock],
+    ])
   }
 }
