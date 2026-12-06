@@ -14,6 +14,9 @@ export function createMetricsRegistry(app: string): Registry {
   return registry
 }
 
+/** The Content-Type of GET /metrics. */
+export const METRICS_CONTENT_TYPE = Registry.PROMETHEUS_CONTENT_TYPE
+
 const BEARER = /^Bearer\s+(\S+)\s*$/i
 
 const digest = (value: string) => createHash('sha256').update(value).digest()
