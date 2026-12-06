@@ -54,7 +54,8 @@ export function quickKeyBudgetRub(
  * A key of a call of the platform's own on the `quick` profile, inside gatewayTransaction: the
  * first enabled quick model of `backends`, the clearance when the data of the workspace is the
  * client's, the price, then the least used account of the driver — no windows on the API (БПр16).
- * `workspace` joins the workspace whose data goes as `w`. Throws QUICK_EDITS_OFF,
+ * `workspace` joins the workspace whose data goes as `w`: a Prisma.sql fragment with its values
+ * bound, never Prisma.raw of outside text. Throws QUICK_EDITS_OFF,
  * CROSS_BORDER_NOT_CLEARED or LLM_PRICE_MISSING.
  */
 export async function createQuickKey(

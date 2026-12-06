@@ -101,7 +101,7 @@ function diagramDrawOf(config: CoreConfig): DiagramDraw | null {
 /**
  * What a turn changed besides its answer — pages, memory, look, scheduled tasks, VK, letters, the
  * repository — and the facts below it: one set for the passes and for the sweep that ends the turns
- * a pass left. Each keeps only its database, logger and clock.
+ * a pass left. None keeps state of a turn between calls, so both share them.
  */
 const TURN_CHANGES = Symbol('TURN_CHANGES')
 

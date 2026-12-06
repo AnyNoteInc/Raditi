@@ -8,7 +8,8 @@ import { forecastWindows } from './pool-forecast.ts'
  * The accounts of a pool as pickAccount reads them, `where` naming which (`a` the account, `p` its
  * provider). `reported` — with the windows of the last probe; `forecast` — with what the calls of
  * the account took since and what its open calls hold (plan 71, §2.1). `providerEnabled` — whether
- * the provider of any of them is on.
+ * the provider of any of them is on. `where` is a Prisma.sql fragment with its values bound, never
+ * Prisma.raw of outside text.
  */
 export async function readPoolAccounts(
   db: Pick<PrismaClient, '$queryRaw'>,
