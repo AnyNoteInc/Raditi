@@ -1,4 +1,4 @@
-import type { PrismaClient } from '@repo/db'
+import { Prisma, type PrismaClient } from '@repo/db'
 import {
   pickAccount,
   poolWaitIsLimitsOut,
@@ -6,9 +6,9 @@ import {
   type PoolAccountSnapshot,
   platformDriverIds,
 } from '@repo/domain'
-import { decodeLimitWindows } from '@repo/turn-keys'
 
-import { forecastOnlyWait, forecastWindows } from './pool-forecast.ts'
+import { readPoolAccounts } from './pool-accounts.ts'
+import { forecastOnlyWait } from './pool-forecast.ts'
 import type { PoolProbeClient } from './pool-probe-client.ts'
 
 /**
@@ -31,55 +31,16 @@ export async function poolHasRoom(
   now: Date,
   options: { turnCostCredits?: number | null; probe?: PoolProbeClient; probed?: boolean } = {},
 ): Promise<boolean> {
-  const accounts = await db.$queryRaw<
-    Array<{
-      id: string
-      enabled: boolean
-      status: PoolAccountSnapshot['status']
-      health: PoolAccountSnapshot['health']
-      healthReason: string | null
-      healthChangedAt: Date | null
-      retireRequestedAt: Date | null
-      coolingUntil: Date | null
-      breakerOpenUntil: Date | null
-      limitWindows: unknown
-      activeTurns: bigint
-      maxConcurrentTurns: number
-      lastUsedAt: Date | null
-      providerEnabled: boolean
-      closedPlanCredits: string | null
-      openPlanCredits: string | null
-    }>
-  >`
-    SELECT a.id, (a.enabled AND a.credential_version > 0 AND a.credentials_revoked_at IS NULL) AS enabled,
-      a.status::text AS status, a.health::text AS health, a.health_reason AS "healthReason",
-      a.health_changed_at AS "healthChangedAt", a.retire_requested_at AS "retireRequestedAt",
-      a.cooling_until AS "coolingUntil", a.breaker_open_until AS "breakerOpenUntil",
-      a.limit_windows AS "limitWindows", a.max_concurrent_turns AS "maxConcurrentTurns",
-      a.last_used_at AS "lastUsedAt", p.enabled AS "providerEnabled",
-      COALESCE((SELECT SUM(u.plan_credits) FROM token_usage u
-        WHERE u.subscription_account_id = a.id AND a.limits_seen_at IS NOT NULL
-          AND u.occurred_at >= a.limits_seen_at), 0)::text AS "closedPlanCredits",
-      COALESCE((SELECT SUM(c.reserved_plan_credits) FROM llm_calls c
-        WHERE c.subscription_account_id = a.id AND c.state = 'open'), 0)::text AS "openPlanCredits",
-      (SELECT count(*) FROM llm_keys k
-        WHERE k.subscription_account_id = a.id AND k.revoke_requested_at IS NULL
-          AND k.revoked_at IS NULL AND k.expires_at > clock_timestamp()) AS "activeTurns"
-    FROM subscription_accounts a JOIN llm_providers p ON p.id = a.provider_id
-    WHERE p.slug = ${backend.id} AND p.kind = 'subscription'
+  const { reported, forecast, providerEnabled } = await readPoolAccounts(
+    db,
+    backend.id,
+    Prisma.sql`p.slug = ${backend.id} AND p.kind = 'subscription'
       -- An account of quick edits never serves a turn (docs/plan/98-quick-edits.md, БПр16).
-      AND a.driver_id <> ALL(${[...platformDriverIds]}::text[])`
-  if (!accounts.some((account) => account.providerEnabled)) return false
-  // No account that could serve a turn at all: the backend is no way out either.
-  if (!accounts.some((account) => account.enabled && account.status === 'active')) return false
-  const reported = accounts.map(
-    ({ providerEnabled: _enabled, closedPlanCredits: _closed, openPlanCredits: _open, ...a }) => ({
-      ...a,
-      backend: backend.id,
-      activeTurns: Number(a.activeTurns),
-      limitWindows: decodeLimitWindows(a.limitWindows),
-    }),
+      AND a.driver_id <> ALL(${[...platformDriverIds]}::text[])`,
   )
+  if (!providerEnabled) return false
+  // No account that could serve a turn at all: the backend is no way out either.
+  if (!reported.some((account) => account.enabled && account.status === 'active')) return false
   const pick = (snapshots: PoolAccountSnapshot[]) =>
     pickAccount({
       backend: backend.id,
@@ -92,15 +53,7 @@ export async function poolHasRoom(
       turnCostCredits: options.turnCostCredits ?? null,
       accounts: snapshots,
     })
-  const decision = pick(
-    reported.map((a, index) => ({
-      ...a,
-      limitWindows: forecastWindows(a.limitWindows, {
-        closedSinceProbe: accounts[index]!.closedPlanCredits ?? '0',
-        openReserved: accounts[index]!.openPlanCredits ?? '0',
-      }),
-    })),
-  )
+  const decision = pick(forecast)
   if (decision.kind !== 'wait') return decision.kind !== 'operator'
   if (decision.reason === 'limits_unknown') return true
   // None enabled, or every one waits past what a pass waits for.

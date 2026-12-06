@@ -1,5 +1,5 @@
 import { Prisma, type PrismaClient } from '@repo/db'
-import { crossBorderNotCleared, DomainError, llmPriceMissing, Money } from '@repo/domain'
+import { DomainError, llmPriceMissing, Money } from '@repo/domain'
 import { quickEditLimits } from '@repo/domain/artifacts'
 import {
   gatewayTransaction,
@@ -9,6 +9,8 @@ import {
   quickKeySession,
   turnKeyHash,
 } from '@repo/turn-keys'
+
+import { requireCrossBorderCleared } from '../llm/pool-accounts.ts'
 
 // The key of one quick edit (docs/plan/98-quick-edits.md, БПр4): one transaction, no Vault, no
 // lease. The profile is an enabled `quick` one on a backend that declares the platform's own calls
@@ -85,14 +87,7 @@ export async function createQuickKey(
     ORDER BY array_position(${[...input.backends]}::text[], p.slug::text), m.slug LIMIT 1
     FOR SHARE OF m, p, d`
   if (!profile) throw quickEditsOff()
-  if (profile.dataClass === 'client') {
-    const clearance = await tx.$queryRaw<{ id: string }[]>`
-      SELECT c.id FROM cross_border_clearances c
-      WHERE c.provider_id = ${profile.providerId}::uuid AND c.revoked_at IS NULL
-        AND c.transfer_allowed_from <= (clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date
-      FOR SHARE OF c`
-    if (!clearance[0]) throw crossBorderNotCleared()
-  }
+  if (profile.dataClass === 'client') await requireCrossBorderCleared(tx, profile.providerId)
   const price = await tx.llmModelPrice.findFirst({
     where: { modelId: profile.modelId, effectiveFrom: { lte: new Date() } },
     orderBy: { effectiveFrom: 'desc' },

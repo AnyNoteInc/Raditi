@@ -1,8 +1,7 @@
-import type { Prisma, PrismaClient } from '@repo/db'
+import { Prisma, type PrismaClient } from '@repo/db'
 import {
   badRequest,
   conflict,
-  crossBorderNotCleared,
   DomainError,
   envVarLimits,
   envVarNameProblem,
@@ -54,7 +53,8 @@ import {
   readWorkspaceEnvValuesToRefuse,
   type WorkspaceEnvVarVersion,
 } from '../workspace-env/workspace-env-values.ts'
-import { forecastOnlyWait, forecastWindows } from './pool-forecast.ts'
+import { crossBorderCleared, readPoolAccounts, requireCrossBorderCleared } from './pool-accounts.ts'
+import { forecastOnlyWait } from './pool-forecast.ts'
 
 type Transaction = Prisma.TransactionClient
 type Database = Pick<PrismaClient, '$transaction'>
@@ -608,13 +608,11 @@ export class GatewayTurnCredentials implements TurnCredentialSource {
       SELECT id FROM llm_providers
       WHERE slug = ${backend} AND kind = 'subscription' AND enabled`
     if (!provider) return null
-    if (task.dataClass === 'client') {
-      const [clearance] = await tx.$queryRaw<{ id: string }[]>`
-        SELECT c.id FROM cross_border_clearances c
-        WHERE c.provider_id = ${provider.id}::uuid AND c.revoked_at IS NULL
-          AND c.transfer_allowed_from <= (clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date`
-      if (!clearance) return null
-    }
+    if (
+      task.dataClass === 'client' &&
+      !(await crossBorderCleared(tx, provider.id, { share: false }))
+    )
+      return null
     const accounts = await tx.$queryRaw<
       Array<{
         id: string
@@ -685,14 +683,7 @@ export class GatewayTurnCredentials implements TurnCredentialSource {
     if (!profile) throw badRequest('The requested model profile is unavailable')
     if (task.modelClass != null && task.modelClass !== grant.modelClass)
       throw badRequest('The requested model class does not match the task')
-    if (task.dataClass === 'client') {
-      const clearance = await tx.$queryRaw<{ id: string }[]>`
-        SELECT c.id FROM cross_border_clearances c
-        WHERE c.provider_id = ${profile.providerId}::uuid AND c.revoked_at IS NULL
-          AND c.transfer_allowed_from <= (clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date
-        FOR SHARE OF c`
-      if (!clearance[0]) throw crossBorderNotCleared()
-    }
+    if (task.dataClass === 'client') await requireCrossBorderCleared(tx, profile.providerId)
     const price = await tx.llmModelPrice.findFirst({
       where: { modelId: profile.modelId, effectiveFrom: { lte: task.now } },
       orderBy: { effectiveFrom: 'desc' },
@@ -710,59 +701,17 @@ export class GatewayTurnCredentials implements TurnCredentialSource {
       where: { modelId: profile.modelId },
       select: { p95PlanCredits: true },
     })
-    const accounts = await tx.$queryRaw<
-      Array<{
-        id: string
-        enabled: boolean
-        status: PoolAccountSnapshot['status']
-        health: PoolAccountSnapshot['health']
-        healthReason: string | null
-        healthChangedAt: Date | null
-        retireRequestedAt: Date | null
-        coolingUntil: Date | null
-        breakerOpenUntil: Date | null
-        limitWindows: unknown
-        limitsSeenAt: Date | null
-        activeTurns: bigint
-        maxConcurrentTurns: number
-        closedPlanCredits: string
-        openPlanCredits: string
-        lastUsedAt: Date | null
-      }>
-    >`
-      SELECT a.id, (a.enabled AND a.credential_version > 0 AND a.credentials_revoked_at IS NULL) AS enabled,
-        a.status::text AS status, a.health::text AS health, a.health_reason AS "healthReason",
-        a.health_changed_at AS "healthChangedAt", a.retire_requested_at AS "retireRequestedAt",
-        a.cooling_until AS "coolingUntil", a.breaker_open_until AS "breakerOpenUntil",
-        a.limit_windows AS "limitWindows", a.limits_seen_at AS "limitsSeenAt",
-        a.max_concurrent_turns AS "maxConcurrentTurns",
-        COALESCE((SELECT SUM(u.plan_credits) FROM token_usage u
-          WHERE u.subscription_account_id = a.id AND a.limits_seen_at IS NOT NULL
-            AND u.occurred_at >= a.limits_seen_at), 0)::text AS "closedPlanCredits",
-        COALESCE((SELECT SUM(c.reserved_plan_credits) FROM llm_calls c
-          WHERE c.subscription_account_id = a.id AND c.state = 'open'), 0)::text AS "openPlanCredits",
-        a.last_used_at AS "lastUsedAt", (SELECT count(*) FROM llm_keys k
-          WHERE k.subscription_account_id = a.id AND k.revoke_requested_at IS NULL
-            AND k.revoked_at IS NULL AND k.expires_at > clock_timestamp()) AS "activeTurns"
-      FROM subscription_accounts a WHERE a.provider_id = ${profile.providerId}::uuid
-        AND a.driver_id = ${grant.driverId}`
-    const reported = accounts.map(
-      ({ limitsSeenAt: _seen, closedPlanCredits: _closed, openPlanCredits: _open, ...a }) => ({
-        ...a,
-        backend: grant.backend,
-        activeTurns: Number(a.activeTurns),
-        limitWindows: decodeLimitWindows(a.limitWindows),
-      }),
-    )
     // Between probes the pool reads the forecast (plan 71, §2.1): the probe's use plus what the
     // calls of the account took since and what its open calls hold.
-    const snapshots = reported.map((a, index) => ({
-      ...a,
-      limitWindows: forecastWindows(a.limitWindows, {
-        closedSinceProbe: accounts[index]!.closedPlanCredits,
-        openReserved: accounts[index]!.openPlanCredits,
-      }),
-    }))
+    const {
+      reported,
+      forecast: snapshots,
+      limitsSeenAt,
+    } = await readPoolAccounts(
+      tx,
+      grant.backend,
+      Prisma.sql`a.provider_id = ${profile.providerId}::uuid AND a.driver_id = ${grant.driverId}`,
+    )
     // Not llm_keys.last_refusal: any later refusal of the same key overwrites that one.
     const policyFlagged = await tx.taskEvent.findFirst({
       where: { taskId: task.id, type: policyFlaggedEvent },
@@ -808,10 +757,7 @@ export class GatewayTurnCredentials implements TurnCredentialSource {
       capacity === 'windows' ? forecastOnlyWait(decision, pick(pinned(reported))) : null
     if (ref !== null) await assertCurrentFence(tx, ref)
     // Windows nobody has dated are unknown ones, which the selection sends to a probe itself.
-    const seenAt =
-      decision.kind === 'selected'
-        ? accounts.find((account) => account.id === decision.accountId)?.limitsSeenAt
-        : null
+    const seenAt = decision.kind === 'selected' ? limitsSeenAt.get(decision.accountId) : null
     return {
       task,
       profile,
