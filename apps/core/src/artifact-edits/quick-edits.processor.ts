@@ -1,5 +1,6 @@
 import { OnWorkerEvent, Processor } from '@nestjs/bullmq'
 import { Inject } from '@nestjs/common'
+import type { QueueName } from '@repo/domain'
 import { QUICK_EDIT_JOB, quickEditJobSchema } from '@repo/domain/artifacts'
 import { errorMessage } from '@repo/observability'
 import type { Job } from 'bullmq'
@@ -8,7 +9,7 @@ import { CoreWorkerHost, parseJobPayload } from '../queue/worker-host.ts'
 import type { QuickEditRunner } from './quick-edit-runner.ts'
 import { QUICK_EDIT_RUNNER } from './quick-edits.tokens.ts'
 
-const ARTIFACT_EDITS_QUEUE = 'artifact-edits'
+const ARTIFACT_EDITS_QUEUE = 'artifact-edits' satisfies QueueName
 
 /**
  * Works the queue `artifact-edits` (docs/plan/98-quick-edits.md): one quick edit per job, one try —
