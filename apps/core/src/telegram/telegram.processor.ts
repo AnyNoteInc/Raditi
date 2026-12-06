@@ -1,5 +1,5 @@
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq'
-import { Inject, Logger, Optional } from '@nestjs/common'
+import { OnWorkerEvent, Processor } from '@nestjs/bullmq'
+import { Inject, Optional } from '@nestjs/common'
 import type { Registry } from '@prometheus-io/client'
 import {
   TELEGRAM_DELIVER_JOB,
@@ -19,15 +19,15 @@ import {
   telegramSendJobSchema,
   telegramTopicJobSchema,
 } from '@repo/domain'
-import { errorMessage, throttledLogger } from '@repo/observability'
-import { UnrecoverableError, type Job } from 'bullmq'
-import type { z } from 'zod'
+import { errorMessage } from '@repo/observability'
+import type { Job } from 'bullmq'
 
 import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
 import {
   notificationMetrics,
   type NotificationSent,
 } from '../notifications/notification-metrics.ts'
+import { CoreWorkerHost, parseJobPayload as parsed } from '../queue/worker-host.ts'
 import {
   TELEGRAM_DIAGRAM_TRIES,
   TELEGRAM_DIAGRAM_WAIT_MS,
@@ -41,12 +41,6 @@ import {
   type TelegramPollResult,
 } from './telegram-metrics.ts'
 import { TELEGRAM_JOBS } from './telegram.tokens.ts'
-
-function parsed<T>(schema: z.ZodType<T>, job: Job): T {
-  const data = schema.safeParse(job.data)
-  if (!data.success) throw new UnrecoverableError(`Invalid ${job.name} job`)
-  return data.data
-}
 
 /**
  * Telegram takes about 30 messages a second from a bot. Its two queues of messages keep below it
@@ -99,10 +93,8 @@ async function diagramTry(job: Job, work: DiagramTry): Promise<void> {
   concurrency: 1,
   limiter: { max: TELEGRAM_MESSAGES_PER_SECOND, duration: 1_000 },
 })
-export class TelegramProcessor extends WorkerHost {
-  readonly #logger = new Logger(TelegramProcessor.name)
+export class TelegramProcessor extends CoreWorkerHost {
   readonly #jobs: Pick<TelegramJobs, 'send' | 'deliver' | 'topic' | 'progress' | 'forget'>
-  readonly #warn = throttledLogger((line) => this.#logger.warn(line))
   readonly #sent: NotificationSent
 
   constructor(
@@ -110,7 +102,7 @@ export class TelegramProcessor extends WorkerHost {
     jobs: Pick<TelegramJobs, 'send' | 'deliver' | 'topic' | 'progress' | 'forget'>,
     @Optional() @Inject(METRICS_REGISTRY) registry: Registry | null = null,
   ) {
-    super()
+    super(TELEGRAM_QUEUE)
     this.#jobs = jobs
     this.#sent = notificationMetrics(registry)
   }
@@ -137,7 +129,7 @@ export class TelegramProcessor extends WorkerHost {
         await this.#jobs.forget(parsed(telegramForgetJobSchema, job))
         return
       default:
-        throw new UnrecoverableError(`Unknown telegram job "${job.name}"`)
+        this.unknownJob(job)
     }
   }
 
@@ -158,15 +150,7 @@ export class TelegramProcessor extends WorkerHost {
 
   @OnWorkerEvent('failed')
   onFailed(job: Job | undefined, err: Error): void {
-    this.#logger.warn(
-      `Telegram job ${job?.name ?? '?'} (job ${job?.id ?? '?'}, attempt ${job?.attemptsMade ?? '?'}) ` +
-        `failed: ${errorMessage(err)}`,
-    )
-  }
-
-  @OnWorkerEvent('error')
-  onError(err: Error): void {
-    this.#warn(`worker ${TELEGRAM_QUEUE}`, err)
+    this.logFailedJob('Telegram', job, err)
   }
 }
 
@@ -181,16 +165,14 @@ export class TelegramProcessor extends WorkerHost {
   concurrency: 1,
   limiter: { max: TELEGRAM_DIAGRAMS_PER_SECOND, duration: 1_000 },
 })
-export class TelegramDiagramProcessor extends WorkerHost {
-  readonly #logger = new Logger(TelegramDiagramProcessor.name)
-  readonly #warn = throttledLogger((line) => this.#logger.warn(line))
+export class TelegramDiagramProcessor extends CoreWorkerHost {
   readonly #diagram: DiagramTry
 
   constructor(
     @Inject(TELEGRAM_JOBS) jobs: Pick<TelegramJobs, 'diagram'>,
     @Optional() @Inject(METRICS_REGISTRY) registry: Registry | null = null,
   ) {
-    super()
+    super(TELEGRAM_DIAGRAM_QUEUE)
     this.#diagram = {
       jobs,
       sent: notificationMetrics(registry),
@@ -199,8 +181,7 @@ export class TelegramDiagramProcessor extends WorkerHost {
   }
 
   async process(job: Job): Promise<void> {
-    if (job.name !== TELEGRAM_DIAGRAM_JOB)
-      throw new UnrecoverableError(`Unknown telegram diagram job "${job.name}"`)
+    if (job.name !== TELEGRAM_DIAGRAM_JOB) this.unknownJob(job)
     await diagramTry(job, this.#diagram)
   }
 
@@ -208,15 +189,10 @@ export class TelegramDiagramProcessor extends WorkerHost {
   onFailed(job: Job | undefined, err: Error): void {
     // A picture not drawn yet: the next try looks again, nothing failed.
     if (err instanceof TelegramDiagramPending) return
-    this.#logger.warn(
+    this.logger.warn(
       `Telegram diagram job ${job?.id ?? '?'} (attempt ${job?.attemptsMade ?? '?'}) ` +
         `failed: ${errorMessage(err)}`,
     )
-  }
-
-  @OnWorkerEvent('error')
-  onError(err: Error): void {
-    this.#warn(`worker ${TELEGRAM_DIAGRAM_QUEUE}`, err)
   }
 }
 
@@ -226,23 +202,21 @@ export class TelegramDiagramProcessor extends WorkerHost {
  * file) never holds up a reply.
  */
 @Processor(TELEGRAM_POLL_QUEUE, { concurrency: 1 })
-export class TelegramPollProcessor extends WorkerHost {
+export class TelegramPollProcessor extends CoreWorkerHost {
   readonly #jobs: Pick<TelegramJobs, 'poll'>
-  readonly #warn = throttledLogger((line) => new Logger(TelegramPollProcessor.name).warn(line))
   readonly #polled: (result: TelegramPollResult) => void
 
   constructor(
     @Inject(TELEGRAM_JOBS) jobs: Pick<TelegramJobs, 'poll'>,
     @Optional() @Inject(METRICS_REGISTRY) registry: Registry | null = null,
   ) {
-    super()
+    super(TELEGRAM_POLL_QUEUE)
     this.#jobs = jobs
     this.#polled = telegramPollMetrics(registry)
   }
 
   async process(job: Job): Promise<void> {
-    if (job.name !== TELEGRAM_POLL_JOB)
-      throw new UnrecoverableError(`Unknown telegram poll job "${job.name}"`)
+    if (job.name !== TELEGRAM_POLL_JOB) this.unknownJob(job)
     try {
       await this.#jobs.poll()
     } catch (error) {
@@ -255,11 +229,6 @@ export class TelegramPollProcessor extends WorkerHost {
   // The poll fails every tick while the proxies are away: one line a minute, not one a tick.
   @OnWorkerEvent('failed')
   onFailed(_job: Job | undefined, err: Error): void {
-    this.#warn('Telegram poll', err)
-  }
-
-  @OnWorkerEvent('error')
-  onError(err: Error): void {
-    this.#warn(`worker ${TELEGRAM_POLL_QUEUE}`, err)
+    this.warn('Telegram poll', err)
   }
 }

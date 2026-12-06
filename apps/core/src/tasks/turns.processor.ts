@@ -1,5 +1,5 @@
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq'
-import { Inject, Logger, Optional } from '@nestjs/common'
+import { OnWorkerEvent, Processor } from '@nestjs/bullmq'
+import { Inject, Optional } from '@nestjs/common'
 import {
   AGENT_TURN_CANCEL_JOB,
   AGENT_TURN_JOB,
@@ -16,10 +16,9 @@ import {
   queueDrainJobSchema,
   runnerLimits,
 } from '@repo/domain'
-import { throttledLogger } from '@repo/observability'
-import { UnrecoverableError, type Job } from 'bullmq'
-import type { z } from 'zod'
+import type { Job } from 'bullmq'
 
+import { CoreWorkerHost, parseJobPayload as parsed } from '../queue/worker-host.ts'
 import { PassRunner } from './pass-runner.ts'
 import { PASS_METRICS, type PassMetrics } from './pass-metrics.ts'
 import { ChatDiagram } from './chat-diagram.ts'
@@ -43,13 +42,6 @@ export const AGENT_TURN_CONCURRENCY = runnerLimits.capacity + 32
  */
 export const AGENT_TURN_LOCK_MS = 5 * 60_000
 
-/** A payload that does not pass its schema never will: no retry. */
-function parsed<T>(schema: z.ZodType<T>, job: Job): T {
-  const result = schema.safeParse(job.data)
-  if (!result.success) throw new UnrecoverableError(`Invalid ${job.name} payload`)
-  return result.data
-}
-
 /**
  * Works the `agent-turns` queue: a pass of the agent, the client's «Отменить» of a pass, the queue
  * of a chat after its pass, the notice of a waiting chat. Every handler reads the state from
@@ -61,10 +53,7 @@ function parsed<T>(schema: z.ZodType<T>, job: Job): T {
   lockDuration: AGENT_TURN_LOCK_MS,
   maxStalledCount: 0,
 })
-export class TurnsProcessor extends WorkerHost {
-  readonly #logger = new Logger(TurnsProcessor.name)
-  readonly #warn = throttledLogger((line) => this.#logger.warn(line))
-
+export class TurnsProcessor extends CoreWorkerHost {
   constructor(
     @Inject(PassRunner) private readonly passes: Pick<PassRunner, 'run' | 'cancel'>,
     @Inject(QueueDrain) private readonly queue: Pick<QueueDrain, 'run'>,
@@ -75,7 +64,7 @@ export class TurnsProcessor extends WorkerHost {
     @Inject(PASS_METRICS)
     private readonly metrics: Pick<PassMetrics, 'queueWaited'> | null = null,
   ) {
-    super()
+    super(AGENT_TURN_QUEUE)
   }
 
   async process(job: Job): Promise<void> {
@@ -101,8 +90,7 @@ export class TurnsProcessor extends WorkerHost {
         await this.chatDiagram.run(parsed(chatDiagramJobSchema, job))
         return
       default:
-        // A job this build does not know (left by another version) cannot succeed later.
-        throw new UnrecoverableError(`Unknown ${AGENT_TURN_QUEUE} job "${job.name}"`)
+        this.unknownJob(job)
     }
   }
 
@@ -118,11 +106,6 @@ export class TurnsProcessor extends WorkerHost {
 
   @OnWorkerEvent('failed')
   onFailed(job: Job | undefined, err: Error): void {
-    this.#warn(`${AGENT_TURN_QUEUE} ${job?.name ?? '?'} failed`, err)
-  }
-
-  @OnWorkerEvent('error')
-  onError(err: Error): void {
-    this.#warn(`worker ${AGENT_TURN_QUEUE}`, err)
+    this.warn(`${AGENT_TURN_QUEUE} ${job?.name ?? '?'} failed`, err)
   }
 }
