@@ -12,7 +12,7 @@ import {
   type AppEnv,
   type Env,
 } from '@repo/domain'
-import { ConfigError } from '@repo/app-bootstrap'
+import { ConfigError, configSections } from '@repo/app-bootstrap'
 import { browserWorkerOrigin } from '@repo/browser-link'
 import {
   isLoopbackAddress,
@@ -211,14 +211,7 @@ export function loadMcpConfig(env: Env): McpConfig {
   const appEnv = own.APP_ENV
   const production = isProduction(appEnv)
   const problems: string[] = []
-  const section = <T>(read: () => T): T | undefined => {
-    try {
-      return read()
-    } catch (err) {
-      problems.push(err instanceof Error ? err.message : String(err))
-      return undefined
-    }
-  }
+  const section = configSections(problems)
 
   const db = section(() => dbConfigFromEnv(env))
   const allowedHosts = section(() => parseMcpHosts(own.MCP_ALLOWED_HOSTS, production))

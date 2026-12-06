@@ -1,20 +1,21 @@
 import { dbConfigFromEnv, type DbConfig } from '@repo/db'
 import {
+  type AppEnv,
   appEnvSchema,
-  browserSettingBounds,
-  browserWorkerTokenSchema,
+  bearerTokenSchema,
   browserSessionTimings,
+  browserSettingBounds,
   browserStreamDefaults,
+  browserWorkerTokenSchema,
   DIGEST_PINNED_IMAGE,
+  type Env,
   envProblems,
   envVar,
   isProduction,
   pagesBaseDomainSchema,
   parseEgressHost,
-  type AppEnv,
-  type Env,
 } from '@repo/domain'
-import { ConfigError } from '@repo/app-bootstrap'
+import { ConfigError, configSections } from '@repo/app-bootstrap'
 import { ipLiteral } from '@repo/ip-address'
 import { DEV_METRICS_TOKEN, metricsTokenProblem } from '@repo/observability'
 import {
@@ -119,12 +120,7 @@ const ownEnvSchema = z.object({
       .string({ error: 'required (the bearer token of core, mcp and the stream gateway)' })
       .pipe(browserWorkerTokenSchema),
   ),
-  METRICS_TOKEN: envVar(
-    z
-      .string()
-      .regex(/^\S+$/, 'must not contain whitespace (it is sent as a Bearer token)')
-      .optional(),
-  ),
+  METRICS_TOKEN: envVar(bearerTokenSchema.optional()),
   BROWSER_RUNTIME: envVar(z.enum(sessionRuntimes).optional()),
   // A local Unix socket only, never DOCKER_HOST or TCP.
   BROWSER_DOCKER_SOCKET: envVar(
@@ -204,14 +200,7 @@ export function loadBrowserConfig(env: Env): BrowserWorkerConfig {
   const appEnv = own.APP_ENV
   const production = isProduction(appEnv)
   const problems: string[] = []
-  const section = <T>(read: () => T): T | undefined => {
-    try {
-      return read()
-    } catch (err) {
-      problems.push(err instanceof Error ? err.message : String(err))
-      return undefined
-    }
-  }
+  const section = configSections(problems)
 
   const metricsProblem = metricsTokenProblem(own.METRICS_TOKEN, appEnv)
   if (metricsProblem) problems.push(`METRICS_TOKEN: ${metricsProblem}`)

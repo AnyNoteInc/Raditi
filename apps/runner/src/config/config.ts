@@ -11,7 +11,7 @@ import {
 } from '@repo/domain'
 import { isPrivateAddress } from '@repo/ip-address'
 import { sandboxConfigFromEnv, type SandboxConfig } from '@repo/sandbox-providers'
-import { ConfigError } from '@repo/app-bootstrap'
+import { ConfigError, configSections } from '@repo/app-bootstrap'
 import { z } from 'zod'
 
 export { ConfigError }
@@ -192,12 +192,7 @@ export function loadRunnerConfig(env: Env): RunnerConfig {
       if (!isRunnerVariable(name) && env[name]?.trim())
         problems.push(`${name}: must not be set for the runner role in production`)
 
-  let sandbox: RunnerConfig['sandbox'] | undefined
-  try {
-    sandbox = sandboxConfigFromEnv(env)
-  } catch (err) {
-    problems.push(err instanceof Error ? err.message : String(err))
-  }
+  const sandbox = configSections(problems)(() => sandboxConfigFromEnv(env))
   if (
     problems.length > 0 ||
     coreUrl === undefined ||

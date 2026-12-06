@@ -7,6 +7,14 @@ const blankToUndefined = (value: unknown): unknown =>
   typeof value === 'string' && value.trim() === '' ? undefined : value
 
 /** One variable: blank counts as unset, as in a copied .env.example, so defaults apply. */
+/**
+ * A token sent as `Authorization: Bearer <token>`: one word. A space or a trailing line break from
+ * a secret template would leave the door it opens closed for good.
+ */
+export const bearerTokenSchema = z
+  .string()
+  .regex(/^\S+$/, 'must not contain whitespace (it is sent as a Bearer token)')
+
 export const envVar = <T extends z.ZodType>(schema: T) => z.preprocess(blankToUndefined, schema)
 
 /** `PATH: message` per issue; zod messages name expectations, never the received values. */
