@@ -3,12 +3,12 @@ import { UnrecoverableError, type Job } from 'bullmq'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
-  SCHEDULE_SCHEDULER_RETRY_MS,
   SCHEDULE_TICK_EVERY_MS,
   SCHEDULE_TICK_SCHEDULER_ID,
   ScheduleScheduler,
 } from './schedule-scheduler.ts'
 import { SchedulesProcessor } from './schedules.processor.ts'
+import { JOB_SCHEDULER_RETRY_MS } from '../queue/job-scheduler.ts'
 
 const RUN = '01900000-0000-7000-8000-000000000001'
 const job = (name: string, data: unknown = {}, attemptsMade = 0, attempts?: number) =>
@@ -106,7 +106,7 @@ describe('ScheduleScheduler', () => {
     }
     const scheduler = new ScheduleScheduler(queue, true)
     expect(await scheduler.register()).toBe(false)
-    await vi.advanceTimersByTimeAsync(SCHEDULE_SCHEDULER_RETRY_MS)
+    await vi.advanceTimersByTimeAsync(JOB_SCHEDULER_RETRY_MS)
     expect(queue.upsertJobScheduler).toHaveBeenCalledTimes(2)
     scheduler.onModuleDestroy()
     expect(await scheduler.register()).toBe(false)

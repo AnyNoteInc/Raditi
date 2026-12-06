@@ -2,11 +2,8 @@ import { Logger } from '@nestjs/common'
 import { renewalJobs } from '@repo/billing'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import {
-  BILLING_SCHEDULER_RETRY_MS,
-  BillingScheduler,
-  billingSchedulerId,
-} from './billing-scheduler.ts'
+import { BillingScheduler, billingSchedulerId } from './billing-scheduler.ts'
+import { JOB_SCHEDULER_RETRY_MS } from '../queue/job-scheduler.ts'
 
 const config = (tickSeconds = 300) => ({
   billing: { appUrl: 'https://raditi.example', renewalNoticeDays: 3, pastDueDays: 7, tickSeconds },
@@ -101,7 +98,7 @@ describe('BillingScheduler', () => {
     expect(await scheduler.register()).toBe(false)
     expect(upsert).toHaveBeenCalledTimes(2)
 
-    await vi.advanceTimersByTimeAsync(BILLING_SCHEDULER_RETRY_MS - 1)
+    await vi.advanceTimersByTimeAsync(JOB_SCHEDULER_RETRY_MS - 1)
     expect(upsert).toHaveBeenCalledTimes(2)
     await vi.advanceTimersByTimeAsync(1)
     expect(upsert).toHaveBeenCalledTimes(6)
@@ -110,7 +107,7 @@ describe('BillingScheduler', () => {
     )
 
     // Registered: no further tries.
-    await vi.advanceTimersByTimeAsync(10 * BILLING_SCHEDULER_RETRY_MS)
+    await vi.advanceTimersByTimeAsync(10 * JOB_SCHEDULER_RETRY_MS)
     expect(upsert).toHaveBeenCalledTimes(6)
   })
 
@@ -121,7 +118,7 @@ describe('BillingScheduler', () => {
 
     expect(await scheduler.register()).toBe(false)
     scheduler.onModuleDestroy()
-    await vi.advanceTimersByTimeAsync(10 * BILLING_SCHEDULER_RETRY_MS)
+    await vi.advanceTimersByTimeAsync(10 * JOB_SCHEDULER_RETRY_MS)
 
     expect(upsert).toHaveBeenCalledTimes(1)
     expect(await scheduler.register()).toBe(false)
