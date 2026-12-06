@@ -1,17 +1,12 @@
-import { createPrismaClient, dbConfigFromEnv, operatorPageDecision } from '@repo/db'
-import {
-  appEnvSchema,
-  pagePathSchema,
-  pageHostLabelSchema,
-  pagesBaseDomainSchema,
-  type Env,
-} from '@repo/domain'
+import { dbConfigFromEnv, operatorPageDecision } from '@repo/db'
+import { pagePathSchema, pageHostLabelSchema, pagesBaseDomainSchema, type Env } from '@repo/domain'
 
 import {
   OperatorCommandError,
-  operatorName,
   parseOperatorArguments,
+  runOperatorCommand,
   type OperatorOptions,
+  type Write,
 } from '../operator/operator-args.ts'
 
 // The operator's commands of published pages (docs/plan/73-pages-sites.md, Дер18; Ст31):
@@ -30,7 +25,6 @@ import {
 // scripts/pages-take-down.mjs <address> …`. Nothing secret is taken or printed.
 
 export type PagesCommand = 'take-down' | 'return'
-type Write = (text: string) => void
 
 const invalid = () =>
   new OperatorCommandError('Неверные параметры команды страниц. Используйте --help.')
@@ -79,29 +73,22 @@ export async function runPagesCommand(
   env: Env = process.env,
   write: Write = (text) => void process.stdout.write(text),
 ): Promise<void> {
-  try {
-    const options = parsePagesArguments(args)
-    if (options.help) {
-      write(pagesHelp(command))
-      return
-    }
-    const { slug, path } = addressOf(options.value.address)
-    if (!appEnvSchema.safeParse(env.APP_ENV).success)
-      throw new OperatorCommandError('Задайте APP_ENV: development, test или production.')
-    let config
-    try {
-      config = dbConfigFromEnv(env)
-    } catch {
-      throw new OperatorCommandError('Окружение задано неверно: нужен DATABASE_URL.')
-    }
-    const operator = operatorName(options.value.operator)
-    const prisma = createPrismaClient({ ...config, log: [] })
-    try {
-      const result = await operatorPageDecision(prisma, {
+  await runOperatorCommand({
+    args,
+    env,
+    write,
+    invalid,
+    help: pagesHelp(command),
+    target: addressOf,
+    connections: (env) => ({ db: dbConfigFromEnv(env) }),
+    envProblem: 'Окружение задано неверно: нужен DATABASE_URL.',
+    failed: 'Команда страниц не завершена. Проверьте окружение и доступность базы данных.',
+    run: async ({ db, target: { slug, path }, reason, operator }) => {
+      const result = await operatorPageDecision(db, {
         slug,
         path,
         decision: command === 'take-down' ? 'take_down' : 'return',
-        reason: options.value.reason,
+        reason,
         operator,
       })
       const what = path === '/' ? `Сайт ${slug}` : `Страница ${path} сайта ${slug}`
@@ -113,16 +100,6 @@ export async function runPagesCommand(
             ? `${what} снята с публикации поддержкой.\n`
             : `${what} возвращена на публикацию.\n`,
         )
-    } finally {
-      await prisma.$disconnect().catch(() => undefined)
-    }
-  } catch (error) {
-    if (error instanceof OperatorCommandError) throw new Error(error.message, { cause: error })
-    throw new Error(
-      'Команда страниц не завершена. Проверьте окружение и доступность базы данных.',
-      {
-        cause: error,
-      },
-    )
-  }
+    },
+  })
 }
