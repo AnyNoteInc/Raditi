@@ -12,9 +12,26 @@ import {
   mcpSecurityOf,
   mcpToolFamiliesOf,
   type McpSecurity,
+  type McpToolFamily,
 } from './mcp-policy.ts'
 
+/**
+ * The families of a turn among those a test is about: search, reader, the artifacts and the
+ * scheduled tasks come to every turn (plan 115, 2.1), the rest by the turn and the role.
+ */
+const among = (families: readonly McpToolFamily[], ...named: McpToolFamily[]) =>
+  families.filter((family) => named.includes(family))
+
 describe('MCP request policy', () => {
+  it('turns on only what depends on the composition: the browser worker and the pages', () => {
+    const config = testMcpConfig()
+    const security = mcpSecurityOf({ ...config, browserWorker: null, pages: null })
+    expect([security.webTools, security.pagesTools]).toEqual([undefined, undefined])
+    // Only whether each is configured counts, not how.
+    const full = mcpSecurityOf({ ...config, browserWorker: {} as never, pages: {} as never })
+    expect([full.webTools, full.pagesTools]).toEqual([true, true])
+  })
+
   it('accepts only exact upstream hosts and requires them in production', () => {
     expect(parseMcpHosts('mcp,10.0.0.2,[fd00::2],MCP', true)).toEqual([
       'mcp',
@@ -158,9 +175,11 @@ describe('MCP request policy', () => {
     const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
     const all: McpSecurity = { ...base, webTools: true }
     // Б20: the cloud browser of the chat.
-    expect(mcpToolFamiliesOf(access({ repository: false, browser: true }), all)).toEqual(['web'])
-    expect(mcpToolFamiliesOf(access({ repository: false, browser: true }), base)).toEqual([])
-    expect(mcpToolFamiliesOf(access({ repository: false, browser: false }), all)).toEqual([])
+    const web = (requirements: McpTurnAccess['requirements'], security: McpSecurity) =>
+      among(mcpToolFamiliesOf(access(requirements), security), 'web')
+    expect(web({ repository: false, browser: true }, all)).toEqual(['web'])
+    expect(web({ repository: false, browser: true }, base)).toEqual([])
+    expect(web({ repository: false, browser: false }, all)).toEqual([])
   })
 
   it('admits web calls only to the web family, by the arguments of the domain', () => {
@@ -240,14 +259,32 @@ describe('MCP request policy', () => {
     }
     const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
     const chat = access
-    expect(mcpToolFamiliesOf(access, base)).toEqual([])
-    expect(mcpToolFamiliesOf(chat, { ...base, searchTools: true })).toEqual(['search'])
+    // Every turn: the search, the reader, the artifacts and the scheduled tasks.
+    expect(mcpToolFamiliesOf(chat, base)).toEqual([
+      'search',
+      'reader',
+      'artifacts',
+      'artifact_changes',
+      'schedule',
+      'schedule_changes',
+    ])
     expect(
       mcpToolFamiliesOf(
         { ...chat, requirements: { repository: false, browser: true } },
-        { ...base, webTools: true, searchTools: true },
+        { ...base, webTools: true, pagesTools: true },
       ),
-    ).toEqual(['web', 'search'])
+    ).toEqual([
+      'web',
+      'search',
+      'reader',
+      'artifacts',
+      'artifact_changes',
+      'artifact_layout',
+      'pages',
+      'pages_changes',
+      'schedule',
+      'schedule_changes',
+    ])
 
     const call = (args: unknown) => ({
       jsonrpc: '2.0',
@@ -271,11 +308,10 @@ describe('MCP request policy', () => {
       expect(mcpBodyAllowed(call(args), ['search'])).toBe(false)
 
     // The pages of the workspace (docs/plan/69-pages.md, Ст20): any turn, where they are configured.
-    expect(mcpToolFamiliesOf(chat, { ...base, searchTools: true, pagesTools: true })).toEqual([
-      'search',
-      'pages',
-      'pages_changes',
-    ])
+    expect(
+      among(mcpToolFamiliesOf(chat, { ...base, pagesTools: true }), 'pages', 'pages_changes'),
+    ).toEqual(['pages', 'pages_changes'])
+    expect(among(mcpToolFamiliesOf(chat, base), 'pages', 'pages_changes')).toEqual([])
     const page = (name: string, args: unknown) => ({
       jsonrpc: '2.0',
       id: 2,
@@ -297,7 +333,7 @@ describe('MCP request policy', () => {
 
     // The artifacts (plan 88, Ар22): every turn; each call by its own strict schema. The synonyms
     // doc_* of plan 69 only with their own family, which the guard gives to tools/call alone (Ар3).
-    expect(mcpToolFamiliesOf(chat, { ...base, artifactsTools: true })).toEqual([
+    expect(among(mcpToolFamiliesOf(chat, base), 'artifacts', 'artifact_changes')).toEqual([
       'artifacts',
       'artifact_changes',
     ])
@@ -331,8 +367,8 @@ describe('MCP request policy', () => {
 
     // The memory of the chat (plan 84, ПР18): only while it is on; each call by its own schema.
     const remembering = { ...chat, memory: { userId: access.taskId, projectId: null } }
-    expect(mcpToolFamiliesOf(chat, { ...base, memoryTools: true })).toEqual([])
-    expect(mcpToolFamiliesOf(remembering, { ...base, memoryTools: true })).toEqual(['memory'])
+    expect(among(mcpToolFamiliesOf(chat, base), 'memory')).toEqual([])
+    expect(among(mcpToolFamiliesOf(remembering, base), 'memory')).toEqual(['memory'])
     const id = access.taskId
     expect(mcpBodyAllowed(page('memory_save', { kind: 'fact', text: 'а' }), ['memory'])).toBe(true)
     expect(mcpBodyAllowed(page('memory_save', { kind: 'fact', text: 'а' }), ['artifacts'])).toBe(
@@ -361,8 +397,8 @@ describe('MCP request policy', () => {
         baseSha: 'a'.repeat(40),
       },
     }
-    expect(mcpToolFamiliesOf(chat, { ...base, repoTools: true })).toEqual([])
-    expect(mcpToolFamiliesOf(repo, { ...base, repoTools: true })).toEqual(['repo'])
+    expect(among(mcpToolFamiliesOf(chat, base), 'repo')).toEqual([])
+    expect(among(mcpToolFamiliesOf(repo, base), 'repo')).toEqual(['repo'])
     expect(mcpBodyAllowed(page('repo_status', {}), ['repo'])).toBe(true)
     expect(mcpBodyAllowed(page('repo_status', {}), ['memory'])).toBe(false)
     expect(
@@ -426,33 +462,27 @@ describe('the scheduled tasks of the chat’s author (plan 82, Зп31, Зп32)',
   }
 
   it('are offered to every turn, and changed only by a turn the client watches', () => {
-    expect(mcpSecurityOf(testMcpConfig()).scheduleTools).toBe(true)
-    const security: McpSecurity = { ...base, scheduleTools: true }
-    expect(mcpToolFamiliesOf(access, security)).toEqual(['schedule', 'schedule_changes'])
-    expect(mcpToolFamiliesOf({ ...access, unattended: false }, security)).toEqual([
+    const schedule = (turn: McpTurnAccess) =>
+      among(mcpToolFamiliesOf(turn, base), 'schedule', 'schedule_changes')
+    expect(schedule(access)).toEqual(['schedule', 'schedule_changes'])
+    expect(schedule({ ...access, unattended: false })).toEqual(['schedule', 'schedule_changes'])
+    // A pass of a scheduled run without its client: the list alone.
+    expect(schedule({ ...access, unattended: true })).toEqual(['schedule'])
+    // A chat without the browser has them alike (Зп54).
+    expect(schedule({ ...access, requirements: { repository: false, browser: false } })).toEqual([
       'schedule',
       'schedule_changes',
     ])
-    // A pass of a scheduled run without its client: the list alone.
-    expect(mcpToolFamiliesOf({ ...access, unattended: true }, security)).toEqual(['schedule'])
-    // A chat without the browser has them alike (Зп54).
-    const chat = { ...access, requirements: { repository: false, browser: false } }
-    expect(mcpToolFamiliesOf(chat, security)).toEqual(['schedule', 'schedule_changes'])
-    expect(mcpToolFamiliesOf(access, base)).toEqual([])
   })
 
   it('leaves a pass without its client the pages to read and nothing to change (Зп28)', () => {
-    const security: McpSecurity = { ...base, pagesTools: true, artifactsTools: true }
-    expect(mcpToolFamiliesOf(access, security)).toEqual([
-      'artifacts',
-      'artifact_changes',
-      'pages',
-      'pages_changes',
-    ])
+    const security: McpSecurity = { ...base, pagesTools: true }
+    const content = ['artifacts', 'artifact_changes', 'pages', 'pages_changes'] as const
+    expect(among(mcpToolFamiliesOf(access, security), ...content)).toEqual([...content])
     const unattended = mcpToolFamiliesOf({ ...access, unattended: true }, security)
     // Its artifacts it reads, and changes only the client's own (Ар24, the tool's own refusal);
     // a page is live for every visitor once the turn ends.
-    expect(unattended).toEqual(['artifacts', 'pages'])
+    expect(among(unattended, ...content)).toEqual(['artifacts', 'pages'])
     // Nor does it reply in a note (Ар24, 88.18г): the tool is withheld, not just refused.
     const reply = call('artifact_reply', {
       threadId: access.taskId,
@@ -631,7 +661,7 @@ describe('the built-in server «ВКонтакте» (plan 99, ВК6, ВК15)', 
     requirements: { repository: false, browser: false },
   }
   const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
-  const security: McpSecurity = { ...base, vkTools: true }
+  const security: McpSecurity = { ...base }
   const communityId = '01960000-0000-7000-8000-0000000000aa'
   const call = (name: string, args?: unknown) => ({
     jsonrpc: '2.0',
@@ -641,15 +671,12 @@ describe('the built-in server «ВКонтакте» (plan 99, ВК6, ВК15)', 
   })
 
   it('is offered only while the workspace has it on, a pass without its client too', () => {
-    expect(mcpSecurityOf(testMcpConfig()).vkTools).toBe(true)
-    expect(mcpToolFamiliesOf(access, security)).toEqual([])
-    expect(mcpToolFamiliesOf({ ...access, builtinMcp: [] }, security)).toEqual([])
-    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk'] }, security)).toEqual(['vk'])
+    const vk = (turn: McpTurnAccess) => among(mcpToolFamiliesOf(turn, security), 'vk', 'mail')
+    expect(vk(access)).toEqual([])
+    expect(vk({ ...access, builtinMcp: [] })).toEqual([])
+    expect(vk({ ...access, builtinMcp: ['vk'] })).toEqual(['vk'])
     // A proposal publishes nothing: the card waits for the client (ВК6).
-    expect(
-      mcpToolFamiliesOf({ ...access, builtinMcp: ['vk'], unattended: true }, security),
-    ).toEqual(['vk'])
-    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk'] }, base)).toEqual([])
+    expect(vk({ ...access, builtinMcp: ['vk'], unattended: true })).toEqual(['vk'])
   })
 
   it('calls its tools only in the family, by the arguments of the domain', () => {
@@ -691,7 +718,7 @@ describe('the built-in server «Почта» (plan 107, Пч1, Пч2, Пч6)', (
     requirements: { repository: false, browser: false },
   }
   const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
-  const security: McpSecurity = { ...base, vkTools: true, mailTools: true }
+  const security: McpSecurity = { ...base }
   const call = (args?: unknown, name = 'mail_send') => ({
     jsonrpc: '2.0',
     id: 9,
@@ -701,19 +728,13 @@ describe('the built-in server «Почта» (plan 107, Пч1, Пч2, Пч6)', (
   const letter = { subject: 'Сводка за неделю', body: '# Итоги\n\n- заказов: 12' }
 
   it('is offered only while the workspace has it on, a pass without its client too', () => {
-    expect(mcpSecurityOf(testMcpConfig()).mailTools).toBe(true)
-    expect(mcpToolFamiliesOf(access, security)).toEqual([])
-    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk'] }, security)).toEqual(['vk'])
-    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['mail'] }, security)).toEqual(['mail'])
-    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['vk', 'mail'] }, security)).toEqual([
-      'vk',
-      'mail',
-    ])
+    const builtin = (turn: McpTurnAccess) => among(mcpToolFamiliesOf(turn, security), 'vk', 'mail')
+    expect(builtin(access)).toEqual([])
+    expect(builtin({ ...access, builtinMcp: ['vk'] })).toEqual(['vk'])
+    expect(builtin({ ...access, builtinMcp: ['mail'] })).toEqual(['mail'])
+    expect(builtin({ ...access, builtinMcp: ['vk', 'mail'] })).toEqual(['vk', 'mail'])
     // A scheduled run may mail the chat's author (Пч6).
-    expect(
-      mcpToolFamiliesOf({ ...access, builtinMcp: ['mail'], unattended: true }, security),
-    ).toEqual(['mail'])
-    expect(mcpToolFamiliesOf({ ...access, builtinMcp: ['mail'] }, base)).toEqual([])
+    expect(builtin({ ...access, builtinMcp: ['mail'], unattended: true })).toEqual(['mail'])
     // Never a call that needs the client's word.
     expect(mcpCallNeedsClient(call(letter))).toBe(false)
   })
@@ -905,7 +926,7 @@ describe('the look of the cabinet of the chat’s author (plan 109, §C.1)', () 
     appearance: { userId, agentMayChange: true },
   }
   const base = { allowedHosts: ['mcp'], allowLocalOrigin: false }
-  const security: McpSecurity = { ...base, appearanceTools: true }
+  const security: McpSecurity = { ...base }
   const both = ['appearance', 'appearance_changes'] as const
   const call = (name: string, args?: unknown) => ({
     jsonrpc: '2.0',
@@ -915,19 +936,16 @@ describe('the look of the cabinet of the chat’s author (plan 109, §C.1)', () 
   })
 
   it('is offered with an author who allows it and a client who watches, and not otherwise', () => {
-    expect(mcpSecurityOf(testMcpConfig()).appearanceTools).toBe(true)
-    expect(mcpToolFamiliesOf(access, security)).toEqual([...both])
-    expect(mcpToolFamiliesOf({ ...access, unattended: false }, security)).toEqual([...both])
+    const look = (turn: McpTurnAccess) => among(mcpToolFamiliesOf(turn, security), ...both)
+    expect(look(access)).toEqual([...both])
+    expect(look({ ...access, unattended: false })).toEqual([...both])
     // No author, the author turned it off, a pass without its client: neither family (К12).
-    expect(mcpToolFamiliesOf({ ...access, appearance: null }, security)).toEqual([])
-    expect(mcpToolFamiliesOf({ ...access, appearance: undefined }, security)).toEqual([])
-    expect(
-      mcpToolFamiliesOf({ ...access, appearance: { userId, agentMayChange: false } }, security),
-    ).toEqual([])
-    expect(mcpToolFamiliesOf({ ...access, unattended: true }, security)).toEqual([])
-    expect(mcpToolFamiliesOf(access, base)).toEqual([])
+    expect(look({ ...access, appearance: null })).toEqual([])
+    expect(look({ ...access, appearance: undefined })).toEqual([])
+    expect(look({ ...access, appearance: { userId, agentMayChange: false } })).toEqual([])
+    expect(look({ ...access, unattended: true })).toEqual([])
     // The memory has nothing to do with it.
-    expect(mcpToolFamiliesOf({ ...access, memory: null }, security)).toEqual([...both])
+    expect(look({ ...access, memory: null })).toEqual([...both])
   })
 
   it('admits the reads to appearance and the changes to appearance_changes alone', () => {

@@ -2,33 +2,15 @@ import { Inject } from '@nestjs/common'
 import { Ctx, Payload } from '@nestjs/microservices'
 import { McpController, Tool, ToolScopes, type McpContext } from '@rekog/mcp-nest'
 
-import { MCP_REQUEST_ACCESS, type McpRequest } from '../access/mcp-request.ts'
-import { mcpCanonicalJson } from '../common/canonical-json.ts'
+import { mcpValueResult, runMcpTool } from '../access/mcp-tool-helpers.ts'
 import {
   repoJobLogToolArgumentsSchema,
   repoRequestMergeToolArgumentsSchema,
   repoRunsToolArgumentsSchema,
   repoStatusToolArgumentsSchema,
 } from './repo-arguments.ts'
-import type { McpRepoAnswer, McpRepoService } from './repo-service.ts'
+import type { McpRepoService } from './repo-service.ts'
 import { MCP_REPO } from './repo.tokens.ts'
-
-const answerOf = (answer: McpRepoAnswer) =>
-  answer.ok
-    ? { content: [{ type: 'text', text: mcpCanonicalJson(answer.value) }] }
-    : {
-        isError: true,
-        content: [
-          { type: 'text', text: JSON.stringify({ code: answer.code, message: answer.message }) },
-        ],
-      }
-
-const unauthorized = {
-  isError: true,
-  content: [{ type: 'text', text: 'MCP authorization is required' }],
-}
-
-const scopeOf = (context: McpContext) => context.getRawRequest<McpRequest>()?.[MCP_REQUEST_ACCESS]
 
 /**
  * The repository of a chat's project (docs/plan/84-projects.md, ПР13, ПР14, §4.4): the family
@@ -54,9 +36,7 @@ export class McpRepoController {
     },
   })
   async status(@Payload() args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.repo.status(scope, args))
+    return runMcpTool(context, mcpValueResult, (scope) => this.repo.status(scope, args))
   }
 
   @ToolScopes(['repo'])
@@ -73,9 +53,7 @@ export class McpRepoController {
     },
   })
   async runs(@Payload() args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.repo.runs(scope, args))
+    return runMcpTool(context, mcpValueResult, (scope) => this.repo.runs(scope, args))
   }
 
   @ToolScopes(['repo'])
@@ -92,9 +70,7 @@ export class McpRepoController {
     },
   })
   async jobLog(@Payload() args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.repo.jobLog(scope, args))
+    return runMcpTool(context, mcpValueResult, (scope) => this.repo.jobLog(scope, args))
   }
 
   @ToolScopes(['repo'])
@@ -111,8 +87,6 @@ export class McpRepoController {
     },
   })
   async requestMerge(@Payload() args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.repo.requestMerge(scope, args))
+    return runMcpTool(context, mcpValueResult, (scope) => this.repo.requestMerge(scope, args))
   }
 }

@@ -2,8 +2,12 @@ import { Inject } from '@nestjs/common'
 import { Ctx, Payload } from '@nestjs/microservices'
 import { McpController, Tool, ToolScopes, type McpContext } from '@rekog/mcp-nest'
 
-import { MCP_REQUEST_ACCESS, type McpRequest } from '../access/mcp-request.ts'
-import { mcpCanonicalJson } from '../common/canonical-json.ts'
+import {
+  mcpJsonResult,
+  mcpRefusalResult,
+  mcpScopeOf,
+  mcpUnauthorized,
+} from '../access/mcp-tool-helpers.ts'
 import { webSearchDefaults } from '../config/config.ts'
 import { webSearchArgumentsSchema, type WebSearchArguments } from './search-arguments.ts'
 import { MCP_WEB_SEARCH } from './search.tokens.ts'
@@ -44,28 +48,10 @@ export class McpSearchController {
     },
   })
   async searchWeb(@Payload() args: WebSearchArguments, @Ctx() context: McpContext) {
-    const scope = context.getRawRequest<McpRequest>()?.[MCP_REQUEST_ACCESS]
-    if (!scope)
-      return { isError: true, content: [{ type: 'text', text: 'MCP authorization is required' }] }
+    const scope = mcpScopeOf(context)
+    if (!scope) return mcpUnauthorized
     const answer = await this.search.search(scope, args.query)
-    if (!answer.ok)
-      // The platform's refusal (`mcpToolRefusalBody`): `ok: false` tells the driver its code.
-      return {
-        isError: true,
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({ ok: false, code: answer.code, message: answer.message }),
-          },
-        ],
-      }
-    return {
-      content: [
-        {
-          type: 'text',
-          text: mcpCanonicalJson({ results: answer.results, searchesLeft: answer.searchesLeft }),
-        },
-      ],
-    }
+    if (!answer.ok) return mcpRefusalResult(answer.code, answer.message)
+    return mcpJsonResult({ results: answer.results, searchesLeft: answer.searchesLeft })
   }
 }

@@ -230,7 +230,7 @@ async function main() {
   rt.begin('A4', 'a pass without its client')
   const scheduled = await chat()
   const unattended = accessOf(scheduled.id, 1, { unattended: true })
-  const families = mcpToolFamiliesOf(unattended, { allowedHosts: [], appearanceTools: true })
+  const families = mcpToolFamiliesOf(unattended, { allowedHosts: [] })
   rt.check(
     !families.includes('appearance') && !families.includes('appearance_changes'),
     'mcp offers no family of the look',

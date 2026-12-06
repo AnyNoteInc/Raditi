@@ -11,8 +11,7 @@ import { AppModule } from '../app.module.ts'
 import type { McpConfig } from '../config/config.ts'
 import { MCP_ENDPOINT } from '../server/mcp-runtime.ts'
 import { mountMcp } from '../server/mount-mcp.ts'
-import type { McpBrowserTasks } from '../site-info/browser-tasks.ts'
-import { MCP_BROWSER_TASKS } from '../site-info/site-info.tokens.ts'
+import { MCP_BROWSER_TASKS, type McpBrowserTasks } from '../site-info/mcp-tools.controller.ts'
 import { fakeInfra, notDocTool, testMcpConfig } from '../testing/fakes.ts'
 import type { McpWebService } from './mcp-web.ts'
 import { MCP_WEB, WEB_MASK_SWEEP } from './web.tokens.ts'
@@ -134,7 +133,10 @@ describe('the web tools of the mcp role', () => {
     expect(described.web_observe).toMatch(/expire/)
     expect(described.web_observe).toMatch(/web_help/)
     expect(described.web_help).toMatch(/end the turn/i)
-    expect(described.web_click).toMatch(/web_verify/)
+    // The open web tracks no saved object (plan 115, 1.4): a click is checked on the page itself.
+    expect(described.web_click).toMatch(/web_observe/)
+    expect(described.web_click).not.toMatch(/web_verify/)
+    expect(described.web_verify).toMatch(/no objects/)
   })
 
   it('offers them to no chat without the browser, and nowhere without the worker', async () => {
