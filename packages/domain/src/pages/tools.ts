@@ -222,24 +222,3 @@ export const pagesToolNames = [
   'doc_read',
   'doc_finish',
 ] as const
-export type PagesToolName = (typeof pagesToolNames)[number]
-
-export const pagesToolArgumentSchemas = {
-  page_publish: pagePublishArgumentsSchema,
-  page_list: pageListArgumentsSchema,
-  page_tree: pageTreeArgumentsSchema,
-  page_read: pageReadArgumentsSchema,
-  page_edit: pageEditArgumentsSchema,
-  page_update: pageUpdateArgumentsSchema,
-  page_delete: pageDeleteArgumentsSchema,
-  page_restore: pageRestoreArgumentsSchema,
-  page_file_put: pageFilePutArgumentsSchema,
-  page_file_delete: pageFileDeleteArgumentsSchema,
-  page_files: pageFilesArgumentsSchema,
-  doc_create: docCreateArgumentsSchema,
-  doc_section_write: docSectionWriteArgumentsSchema,
-  doc_section_remove: docSectionRemoveArgumentsSchema,
-  doc_section_move: docSectionMoveArgumentsSchema,
-  doc_read: docReadArgumentsSchema,
-  doc_finish: docFinishArgumentsSchema,
-} as const satisfies Record<PagesToolName, z.ZodType>

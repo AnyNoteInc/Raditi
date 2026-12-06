@@ -29,21 +29,6 @@ export function artifactAgentLabel(personName: string): string {
   return name === '' ? 'Агент' : `Агент ${name}`
 }
 
-/** «<Имя> изменил(а) «…»» of a notification and of «Все изменения» (Ар21, Ар54). */
-export function artifactChangedBy(personName: string, title: string): string {
-  return `${personName.trim()} изменил(а) «${title}»`
-}
-
-/** «Сохранено · версия N» of the head of an artifact (Ар44). */
-export function artifactSavedLine(version: number): string {
-  return `Сохранено · версия ${version}`
-}
-
-/** «Ещё N» of the tabs that do not fit (Ар44). */
-export function artifactMoreTabs(count: number): string {
-  return `Ещё ${count}`
-}
-
 /** «N изменений других» the agent's answer turns into a line of «Ход работы». */
 export function artifactChangedByOthers(count: number): string {
   return `${count} ${pluralRu(count, 'блок изменили', 'блока изменили', 'блоков изменили')} другие`
