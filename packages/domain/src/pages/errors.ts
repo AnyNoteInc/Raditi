@@ -72,12 +72,6 @@ export const pageLimitReached = (limit: PageLimitName): DomainError =>
     value: pageLimits[limit],
   })
 
-export const docLimitReached = (limit: PageLimitName): DomainError =>
-  new DomainError('DOC_LIMIT', `The limit ${limit} (${pageLimits[limit]}) is reached`, 409, {
-    limit,
-    value: pageLimits[limit],
-  })
-
 const REFUSAL_TEXT: Record<PageRefusalReason, string> = {
   not_utf8: 'The content is not UTF-8 text',
   too_large: 'The content is larger than allowed',
@@ -90,8 +84,3 @@ const REFUSAL_TEXT: Record<PageRefusalReason, string> = {
 /** The content was refused; the reason, never the content, goes to the agent and the log. */
 export const pageContentRefused = (reason: PageRefusalReason): DomainError =>
   new DomainError('PAGE_CONTENT_REFUSED', REFUSAL_TEXT[reason], 422, { reason })
-
-export const docSectionUnknown = (key: string): DomainError =>
-  new DomainError('DOC_SECTION_UNKNOWN', 'No section with this id in the document', 404, {
-    id: key,
-  })

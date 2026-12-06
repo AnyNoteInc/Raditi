@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { pageLimits, pageSlugSchema } from '@repo/domain'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -13,7 +15,6 @@ import {
   applyPageEdit,
   applyPageFile,
   clearStaleUncheckedSections,
-  createChatDocument,
   deletePage,
   deleteTreeFile,
   dropAbandonedPages,
@@ -28,26 +29,18 @@ import {
   docVersionMarkdown,
   docVersions,
   listWorkspacePages,
-  moveDocSection,
   operatorPageDecision,
   pageSiteStats,
-  pendingPageReservations,
   readChatDocument,
-  removeDocSection,
-  requestDocFinish,
   reservePagePublication,
   restorePage,
   servedFile,
   servedContent,
   servedPage,
   setPagePassword,
-  settlePageReservation,
   setTreeName,
-  settleTurnSections,
   takeDownPage,
-  uncheckedSectionsOfTurn,
   updatePage,
-  writeDocSection,
 } from './pages.ts'
 import { uuidv7 } from './uuidv7.ts'
 
@@ -69,6 +62,26 @@ async function servedFlat(...args: Parameters<typeof servedPage>) {
     content: site.page?.content ?? null,
   }
 }
+
+type ReservationsDb = Pick<PrismaClient, 'pageReservation'>
+
+/** The open reservations of a turn, in order: core reads them itself (`page-publications.ts`). */
+const pendingPageReservations = (db: ReservationsDb, taskId: string, turnNo: number) =>
+  db.pageReservation.findMany({
+    where: { taskId, turnNo, outcome: null },
+    orderBy: { createdAt: 'asc' },
+  })
+
+/** A reservation the end of its turn could not fulfil, as core settles it. */
+const settlePageReservation = (
+  db: ReservationsDb,
+  id: string,
+  outcome: 'missing' | 'refused' | 'failed',
+) =>
+  db.pageReservation.updateMany({
+    where: { id, outcome: null },
+    data: { outcome, settledAt: new Date() },
+  })
 
 const databaseUrl = process.env.DATABASE_URL
 const bytes = (text: string) => new TextEncoder().encode(text)
@@ -219,23 +232,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: pages and documents (plan 69)', () =>
       expect(await db.pageContent.count({ where: { pageId: page.pageId } })).toBe(1)
       expect(await db.pageVersion.count({ where: { pageId: page.pageId } })).toBe(2)
       expect(Buffer.from((await servedFlat(db, page.slug))!.content!.bytes).toString()).toBe('v2')
-    })
-
-    it('settles a reservation the turn could not fulfil, and the page stays pending', async () => {
-      const { workspaceId, taskId } = await chat()
-      const page = await reservePagePublication(db, {
-        workspaceId,
-        taskId,
-        turnNo: 1,
-        title: 'Нет файла',
-        target: { fileName: 'missing.html' },
-      })
-      const [reservation] = await pendingPageReservations(db, taskId, 1)
-      await settlePageReservation(db, reservation!.id, 'missing')
-      expect(
-        (await db.pageReservation.findUniqueOrThrow({ where: { id: reservation!.id } })).outcome,
-      ).toBe('missing')
-      expect((await servedFlat(db, page.slug))?.state).toBe('pending')
     })
 
     it('never shows another workspace a page', async () => {
@@ -514,12 +510,9 @@ describe.skipIf(!databaseUrl)('PostgreSQL: pages and documents (plan 69)', () =>
         title: 'Ф',
         target: { fileName: 'f.html' },
       })
-      const document = await createChatDocument(db, {
-        workspaceId,
-        taskId,
-        title: 'Д',
-        view: 'text',
-        sections: [{ key: 'a', intent: 'А' }],
+      const document = await db.artifact.create({
+        data: { workspaceId, taskId, title: 'Д', view: 'text' },
+        select: { id: true },
       })
       await expect(
         reservePagePublication(db, {
@@ -1474,46 +1467,81 @@ describe.skipIf(!databaseUrl)('PostgreSQL: pages and documents (plan 69)', () =>
   })
 
   describe('documents', () => {
+    /** A document of plan 69 as its rows stand in the database: its writers are gone (plan 115). */
     async function skeleton() {
       const ids = await chat()
-      const document = await createChatDocument(db, {
-        ...ids,
-        title: 'Аудит скорости',
-        view: 'text',
-        sections: [
-          { key: 'summary', intent: 'Итог: три причины' },
-          { key: 'sources', intent: 'Источники' },
-        ],
+      const document = await db.artifact.create({
+        data: {
+          workspaceId: ids.workspaceId,
+          taskId: ids.taskId,
+          title: 'Аудит скорости',
+          view: 'text',
+          sections: {
+            create: [
+              { sectionKey: 'summary', intent: 'Итог: три причины', position: 0, rank: '000i' },
+              { sectionKey: 'sources', intent: 'Источники', position: 1, rank: '001i' },
+            ],
+          },
+          chats: { create: { taskId: ids.taskId, how: 'created' } },
+        },
+        select: { id: true },
       })
       return { ...ids, documentId: document.id }
     }
 
-    /** What core does at the end of a turn: scans every unchecked section of the chat. */
-    async function endOfTurn(
-      taskId: string,
-      turnNo: number,
-      refuse: (markdown: string | null) => 'client_value' | 'turn_key' | null = () => null,
-    ) {
-      const sections = await uncheckedSectionsOfTurn(db, taskId, turnNo)
-      return settleTurnSections(db, {
-        taskId,
-        turnNo,
-        sections: sections.map((each) => ({
-          sectionId: each.id,
-          digest: each.digest,
-          refusal: refuse(each.markdown),
-        })),
-      })
-    }
-
+    /** The agent's write of a section of plan 69, not checked yet. */
     const write = (
-      ids: { workspaceId: string; taskId: string; documentId: string },
+      ids: { taskId: string; documentId: string },
       key: string,
       markdown: string,
       turnNo = 1,
-    ) => writeDocSection(db, { ...ids, key, heading: `Раздел ${key}`, markdown, turnNo })
+    ) =>
+      db.artifactBlock.updateMany({
+        where: { documentId: ids.documentId, sectionKey: key },
+        data: {
+          state: 'written',
+          heading: `Раздел ${key}`,
+          markdown,
+          writtenTaskId: ids.taskId,
+          writtenTurn: turnNo,
+          checkedTurn: null,
+          rev: { increment: 1 },
+        },
+      })
 
-    it('shows the client a section, heading and text, only after the end of the turn', async () => {
+    /** What the end of a turn of plan 69 left: the sections of the chat checked. */
+    const checked = (ids: { taskId: string; documentId: string }, turnNo = 1) =>
+      db.artifactBlock.updateMany({
+        where: { documentId: ids.documentId, writtenTaskId: ids.taskId },
+        data: { checkedTurn: turnNo },
+      })
+
+    /** A finished version of plan 69: its text, and the current one. */
+    async function finished(
+      ids: { taskId: string; documentId: string },
+      no: number,
+      markdown: string,
+    ) {
+      await db.artifactVersion.create({
+        data: {
+          documentId: ids.documentId,
+          no,
+          sizeBytes: Buffer.byteLength(markdown),
+          sha256: createHash('sha256').update(markdown).digest('hex'),
+          taskId: ids.taskId,
+          turnNo: no,
+          markdown,
+        },
+      })
+      await db.artifactContent.upsert({
+        where: { documentId: ids.documentId },
+        create: { documentId: ids.documentId, versionNo: no, markdown },
+        update: { versionNo: no, markdown },
+      })
+      await db.artifact.update({ where: { id: ids.documentId }, data: { currentVersion: no } })
+    }
+
+    it('shows the client a section, heading and text, only once core checked it', async () => {
       const ids = await skeleton()
       await write(ids, 'summary', 'Три причины.')
       const forClient = await readChatDocument(db, {
@@ -1544,8 +1572,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: pages and documents (plan 69)', () =>
         markdown: 'Три причины.',
       })
 
-      const [settled] = await endOfTurn(ids.taskId, 1)
-      expect(settled).toMatchObject({ documentId: ids.documentId, refused: 0, version: null })
+      await checked(ids)
       const after = await readChatDocument(db, {
         workspaceId: ids.workspaceId,
         documentId: ids.documentId,
@@ -1558,102 +1585,15 @@ describe.skipIf(!databaseUrl)('PostgreSQL: pages and documents (plan 69)', () =>
       })
     })
 
-    it('does not mark checked a section written again after the scan', async () => {
-      const ids = await skeleton()
-      await write(ids, 'summary', 'первое')
-      const scanned = await uncheckedSectionsOfTurn(db, ids.taskId, 1)
-      await write(ids, 'summary', 'второе, не прочитанное')
-      await settleTurnSections(db, {
-        taskId: ids.taskId,
-        turnNo: 1,
-        sections: scanned.map((each) => ({
-          sectionId: each.id,
-          digest: each.digest,
-          refusal: null,
-        })),
-      })
-      const read = await readChatDocument(db, {
-        workspaceId: ids.workspaceId,
-        documentId: ids.documentId,
-        reader: 'client',
-      })
-      expect(read.sections[0]).toMatchObject({ checked: false, markdown: null })
-    })
-
-    it('checks at the end of the next turn the sections of a turn that failed', async () => {
-      const ids = await skeleton()
-      await write(ids, 'summary', 'из упавшего хода', 1)
-      // Turn 1 ended without its end of turn; turn 2 wrote another section.
-      await write(ids, 'sources', 'из второго хода', 2)
-      await endOfTurn(ids.taskId, 2)
-      const read = await readChatDocument(db, {
-        workspaceId: ids.workspaceId,
-        documentId: ids.documentId,
-        reader: 'client',
-      })
-      expect(read.sections.map((each) => each.checked)).toEqual([true, true])
-    })
-
-    it('sends a refused section back to pending with its intent and reason, and keeps no trace of it', async () => {
-      const ids = await skeleton()
-      await writeDocSection(db, {
-        ...ids,
-        key: 'extra',
-        heading: 'секрет в заголовке',
-        markdown: 'значение',
-        after: null,
-        turnNo: 1,
-      })
-      const [settled] = await endOfTurn(ids.taskId, 1, () => 'client_value')
-      expect(settled?.refused).toBe(1)
-      const read = await readChatDocument(db, {
-        workspaceId: ids.workspaceId,
-        documentId: ids.documentId,
-        reader: 'agent',
-        taskId: ids.taskId,
-      })
-      expect(read.sections[0]).toMatchObject({
-        key: 'extra',
-        state: 'pending',
-        heading: null,
-        markdown: null,
-        refusal: 'client_value',
-        intent: 'Новый раздел',
-      })
-      const row = await db.artifactBlock.findFirstOrThrow({
-        where: { documentId: ids.documentId, sectionKey: 'extra' },
-      })
-      expect(JSON.stringify(row)).not.toContain('секрет')
-    })
-
-    it('refuses doc_finish while a section is pending, and makes v1 at the end of the turn', async () => {
-      const ids = await skeleton()
-      await expect(requestDocFinish(db, { ...ids, turnNo: 1 })).rejects.toMatchObject({
-        code: 'DOC_PENDING_SECTIONS',
-      })
-      await write(ids, 'summary', 'Текст summary')
-      await write(ids, 'sources', 'Текст sources')
-      await requestDocFinish(db, { ...ids, turnNo: 1 })
-      expect(await currentDocMarkdown(db, ids)).toBeNull()
-      const [settled] = await endOfTurn(ids.taskId, 1)
-      expect(settled?.version).toBe(1)
-      expect(await currentDocMarkdown(db, ids)).toEqual({
-        version: 1,
-        markdown:
-          '# Аудит скорости\n\n## Раздел summary\n\nТекст summary\n\n## Раздел sources\n\nТекст sources\n',
-      })
-    })
-
     it('keeps the text of every version, for the switch of versions (14.11.2026)', async () => {
       const ids = await skeleton()
-      await write(ids, 'summary', 'Первый')
-      await write(ids, 'sources', 'Источники')
-      await requestDocFinish(db, { ...ids, turnNo: 1 })
-      await endOfTurn(ids.taskId, 1)
-      await write(ids, 'summary', 'Второй', 2)
-      await requestDocFinish(db, { ...ids, turnNo: 2 })
-      const [settled] = await endOfTurn(ids.taskId, 2)
-      expect(settled?.version).toBe(2)
+      expect(await currentDocMarkdown(db, ids)).toBeNull()
+      await finished(ids, 1, '# Аудит скорости\n\nПервый\n')
+      await finished(ids, 2, '# Аудит скорости\n\nВторой\n')
+      expect(await currentDocMarkdown(db, ids)).toEqual({
+        version: 2,
+        markdown: '# Аудит скорости\n\nВторой\n',
+      })
       const versions = await docVersions(db, ids)
       expect(versions.map((version) => [version.no, version.kept])).toEqual([
         [1, true],
@@ -1665,19 +1605,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: pages and documents (plan 69)', () =>
       await expect(
         docVersions(db, { workspaceId: uuidv7(), documentId: ids.documentId }),
       ).rejects.toMatchObject({ code: 'DOC_NOT_FOUND' })
-    })
-
-    it('drops a doc_finish the scan broke, and makes no version', async () => {
-      const ids = await skeleton()
-      await write(ids, 'summary', 'плохо')
-      await write(ids, 'sources', 'хорошо')
-      await requestDocFinish(db, { ...ids, turnNo: 1 })
-      const [settled] = await endOfTurn(ids.taskId, 1, (markdown) =>
-        markdown === 'плохо' ? 'turn_key' : null,
-      )
-      expect(settled?.version).toBeNull()
-      const document = await db.artifact.findUniqueOrThrow({ where: { id: ids.documentId } })
-      expect(document).toMatchObject({ currentVersion: 0, finishTaskId: null, finishTurnNo: null })
     })
 
     it('lets no other chat read a section before core checked it', async () => {
@@ -1702,7 +1629,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: pages and documents (plan 69)', () =>
         heading: null,
         markdown: null,
       })
-      await endOfTurn(ids.taskId, 1)
+      await checked(ids)
       const after = await readChatDocument(db, {
         workspaceId: ids.workspaceId,
         documentId: ids.documentId,
@@ -1710,41 +1637,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: pages and documents (plan 69)', () =>
         taskId: other.id,
       })
       expect(after.sections[0]?.markdown).toBe('значение сайта А')
-    })
-
-    it('makes neutral a title and intents the end of the turn refused, counted as sent back', async () => {
-      const ids = await skeleton()
-      const sections = await db.artifactBlock.findMany({
-        where: { documentId: ids.documentId },
-      })
-      const [settled] = await settleTurnSections(db, {
-        taskId: ids.taskId,
-        turnNo: 1,
-        sections: [],
-        labels: [{ documentId: ids.documentId, title: true, intents: [sections[0]!.id] }],
-      })
-      expect(settled?.refused).toBe(2)
-      const read = await readChatDocument(db, {
-        workspaceId: ids.workspaceId,
-        documentId: ids.documentId,
-        reader: 'client',
-      })
-      expect(read.title).toBe('Документ')
-      // The first section (ordered by position) was named: its intent is neutral now.
-      expect(read.sections.map((each) => each.intent).sort()).toContain('Раздел')
-      expect(read.sections).toHaveLength(2)
-    })
-
-    it('does not let the end of a turn make the version a later turn of the chat asked for', async () => {
-      const ids = await skeleton()
-      await write(ids, 'summary', 'а', 1)
-      await write(ids, 'sources', 'б', 1)
-      await requestDocFinish(db, { ...ids, turnNo: 2 })
-      const [settled] = await endOfTurn(ids.taskId, 1)
-      expect(settled?.version).toBeNull()
-      expect(
-        (await db.artifact.findUniqueOrThrow({ where: { id: ids.documentId } })).finishTurnNo,
-      ).toBe(2)
     })
 
     it('clears text no end of a turn checked, once its document is left a day', async () => {
@@ -1759,68 +1651,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: pages and documents (plan 69)', () =>
         where: { documentId: ids.documentId, sectionKey: 'summary' },
       })
       expect(row).toMatchObject({ state: 'pending', markdown: null, intent: 'Итог: три причины' })
-    })
-
-    it('lets a doc_finish wait for the end of the turn of the chat that wrote a section', async () => {
-      const ids = await skeleton()
-      const other = await db.task.create({
-        data: {
-          id: uuidv7(),
-          workspaceId: ids.workspaceId,
-          needsBrowser: false,
-        },
-      })
-      await write(ids, 'summary', 'чат А')
-      await writeDocSection(db, {
-        ...ids,
-        taskId: other.id,
-        key: 'sources',
-        heading: 'Источники',
-        markdown: 'чат Б',
-        turnNo: 1,
-      })
-      await requestDocFinish(db, { ...ids, taskId: other.id, turnNo: 1 })
-      // The end of the turn of chat B: its section is checked, chat A's is not yet — no version.
-      const [byB] = await endOfTurn(other.id, 1)
-      expect(byB?.version).toBeNull()
-      expect(
-        (await db.artifact.findUniqueOrThrow({ where: { id: ids.documentId } })).finishTaskId,
-      ).toBe(other.id)
-      // The end of the turn of chat A makes it.
-      const [byA] = await endOfTurn(ids.taskId, 1)
-      expect(byA?.version).toBe(1)
-    })
-
-    it('inserts, moves and removes sections by id', async () => {
-      const ids = await skeleton()
-      await writeDocSection(db, {
-        ...ids,
-        key: 'method',
-        heading: 'Как мерили',
-        markdown: 'Замеры',
-        after: 'summary',
-        turnNo: 1,
-      })
-      const keys = async () =>
-        (
-          await readChatDocument(db, {
-            workspaceId: ids.workspaceId,
-            documentId: ids.documentId,
-            reader: 'agent',
-            taskId: ids.taskId,
-          })
-        ).sections.map((each) => each.key)
-      expect(await keys()).toEqual(['summary', 'method', 'sources'])
-      await moveDocSection(db, { ...ids, key: 'sources', after: null })
-      expect(await keys()).toEqual(['sources', 'summary', 'method'])
-      await removeDocSection(db, { ...ids, key: 'summary' })
-      expect(await keys()).toEqual(['sources', 'method'])
-      await expect(write(ids, 'nope', 'x')).rejects.toMatchObject({ code: 'DOC_SECTION_UNKNOWN' })
-      await expect(
-        moveDocSection(db, { ...ids, key: 'method', after: 'nope' }),
-      ).rejects.toMatchObject({
-        code: 'DOC_SECTION_UNKNOWN',
-      })
     })
 
     it('publishes a document as one page, the same page again for its next version', async () => {

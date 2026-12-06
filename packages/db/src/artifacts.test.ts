@@ -41,13 +41,7 @@ import {
   listChatArtifacts,
 } from './artifact-chats.ts'
 import type { PrismaClient } from './generated/prisma/client.ts'
-import {
-  createChatDocument,
-  readChatDocument,
-  requestDocFinish,
-  settleTurnSections,
-  writeDocSection,
-} from './pages.ts'
+import { readChatDocument } from './pages.ts'
 import { uuidv7 } from './uuidv7.ts'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -85,6 +79,25 @@ describe.skipIf(!databaseUrl)('PostgreSQL: artifacts (plan 88, 88.3)', () => {
     await db?.$disconnect()
     await schema?.drop()
   })
+
+  /** A document of plan 69 as its rows stand in the database: its writers are gone (plan 115). */
+  const plan69Document = (workspaceId: string, taskId: string) =>
+    db.artifact.create({
+      data: {
+        workspaceId,
+        taskId,
+        title: 'Аудит',
+        view: 'text',
+        sections: {
+          create: [
+            { sectionKey: 'one', intent: 'Первый', position: 0, rank: '000i' },
+            { sectionKey: 'two', intent: 'Второй', position: 1, rank: '001i' },
+          ],
+        },
+        chats: { create: { taskId, how: 'created' } },
+      },
+      select: { id: true },
+    })
 
   async function owner() {
     const user = await db.user.create({
@@ -537,27 +550,10 @@ describe.skipIf(!databaseUrl)('PostgreSQL: artifacts (plan 88, 88.3)', () => {
     }
   })
 
-  it('ranks the sections of a document of plan 69 and lets the new operations write them', async () => {
+  it('lets the new operations write a document of plan 69', async () => {
     const { workspace, chat, apply, person } = await owner()
     const taskId = await chat()
-    const document = await createChatDocument(db, {
-      workspaceId: workspace.id,
-      taskId,
-      title: 'Аудит',
-      view: 'text',
-      sections: [
-        { key: 'one', intent: 'Первый' },
-        { key: 'two', intent: 'Второй' },
-      ],
-    })
-    const blocks = await db.artifactBlock.findMany({
-      where: { documentId: document.id },
-      orderBy: { rank: 'asc' },
-    })
-    expect(blocks.map((block) => [block.sectionKey, block.rank])).toEqual([
-      ['one', '000i'],
-      ['two', '001i'],
-    ])
+    const document = await plan69Document(workspace.id, taskId)
     await apply(document.id, [section('mid', 'Между', 'one')])
     const read = await readArtifact(db, { artifactId: document.id, actor: person })
     expect(read.blocks.map((block) => block.key)).toEqual(['one', 'mid', 'two'])
@@ -617,55 +613,10 @@ describe.skipIf(!databaseUrl)('PostgreSQL: artifacts (plan 88, 88.3)', () => {
     expect(version).toMatchObject({ label: null, named: false })
   })
 
-  it('keeps the tools of plan 69 off a held block, and finishes a document a person wrote in', async () => {
-    const { workspace, chat, apply } = await owner()
-    const taskId = await chat()
-    const document = await createChatDocument(db, {
-      workspaceId: workspace.id,
-      taskId,
-      title: 'Аудит',
-      view: 'text',
-      sections: [{ key: 'one', intent: 'Первый' }],
-    })
-    // A person writes the section: the agent's tool waits for the lease to end.
-    await apply(document.id, [
-      { op: 'replace', block: 'one', ifRev: 0, content: 'Текст', props: { heading: 'Итоги' } },
-    ])
-    const write = () =>
-      writeDocSection(db, {
-        workspaceId: workspace.id,
-        documentId: document.id,
-        key: 'one',
-        heading: 'Агент',
-        markdown: 'Агент',
-        taskId,
-        turnNo: 1,
-      })
-    expect(await codeOf(write)).toBe('ARTIFACT_BLOCK_HELD')
-    // The person's section counts as checked: the document gets its version.
-    await requestDocFinish(db, {
-      workspaceId: workspace.id,
-      documentId: document.id,
-      taskId,
-      turnNo: 1,
-    })
-    const settled = await settleTurnSections(db, { taskId, turnNo: 1, sections: [] })
-    expect(settled).toMatchObject([{ documentId: document.id, version: 1 }])
-  })
-
   it('re-ranks a document of plan 69 by its positions until the operations of plan 88 write it', async () => {
     const { workspace, chat } = await owner()
     const taskId = await chat()
-    const document = await createChatDocument(db, {
-      workspaceId: workspace.id,
-      taskId,
-      title: 'Аудит',
-      view: 'text',
-      sections: [
-        { key: 'one', intent: 'Первый' },
-        { key: 'two', intent: 'Второй' },
-      ],
-    })
+    const document = await plan69Document(workspace.id, taskId)
     // The code before moves by positions only.
     await db.artifactBlock.updateMany({
       where: { documentId: document.id, sectionKey: 'one' },

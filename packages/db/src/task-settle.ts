@@ -1,7 +1,6 @@
 import {
   assertTransition,
   badRequest,
-  conflict,
   feedEventIdSchema,
   feedRowSchema,
   modelClassSchema,
@@ -299,70 +298,6 @@ export async function redoTurn(
       AND rejected_at IS NULL AND undone_at IS NOT NULL
     RETURNING id`
   return redone[0]?.id ?? null
-}
-
-/** Where a chat with the repository may stand when `/undo` takes its last turn back. */
-const rewindableStatuses = ['awaiting_user', 'awaiting_approval'] as const
-type RewindableStatus = (typeof rewindableStatuses)[number]
-
-/** Where `/undo` and `/redo` leave a chat with the repository. */
-const rewindSchema = z.strictObject({
-  taskId: id,
-  turnNo: turnNoSchema,
-  to: z.enum(rewindableStatuses),
-})
-
-/**
- * The status of a chat that waits at `turnNo`, with no turn assigned: the one move of `/undo` and
- * `/redo`. false — the chat is elsewhere, and nothing is written.
- */
-async function moveWaitingChat(
-  tx: Pick<Tx, '$queryRaw'>,
-  input: { taskId: string; turnNo: number; to: RewindableStatus },
-): Promise<boolean> {
-  const parsed = rewindSchema.safeParse(input)
-  if (!parsed.success) throw badRequest('Invalid rewind of a chat')
-  const { taskId, turnNo, to } = parsed.data
-  for (const from of rewindableStatuses) if (from !== to) assertTransition(from, to)
-  const moved = await tx.$queryRaw<Array<{ id: string }>>`
-    UPDATE tasks t SET status = ${to}::"TaskStatus", waiting = NULL, updated_at = now()
-    WHERE t.id = ${taskId}::uuid AND t.status::text = ANY(${[...rewindableStatuses]}::text[])
-      AND t.turn_no = ${turnNo}
-      AND NOT EXISTS (
-        SELECT 1 FROM turn_assignments a WHERE a.task_id = t.id AND a.finished_at IS NULL)
-    RETURNING t.id`
-  return moved.length === 1
-}
-
-/**
- * The move of `/undo` in a chat with the repository (docs/plan/61-chats-first.md, §5.14), after its
- * branch went back: the chat waits with the candidate that stands now (`to: awaiting_approval`) or
- * for the next words (`awaiting_user`, nothing stands), and the turn is undone (`undoTurn`). Under
- * the turn number the caller saw, while the chat waits, with no turn assigned and no release in
- * work. Its id, or null — the chat is elsewhere, and nothing is written.
- */
-export async function rewindDialog(
-  tx: Pick<Tx, '$queryRaw'>,
-  input: { taskId: string; turnNo: number; to: RewindableStatus },
-): Promise<string | null> {
-  if (!(await moveWaitingChat(tx, input))) return null
-  const turnId = await undoTurn(tx, { taskId: input.taskId, turnNo: input.turnNo })
-  if (turnId === null) throw conflict('The last turn of the chat is no longer there to undo')
-  return turnId
-}
-
-/**
- * The move of `/redo` in a chat with the repository, after its branch came forward: as `rewindDialog`,
- * the chat waits as it did before `/undo` and the turn counts again (`redoTurn`). Its id, or null.
- */
-export async function redoDialog(
-  tx: Pick<Tx, '$queryRaw'>,
-  input: { taskId: string; turnNo: number; to: RewindableStatus },
-): Promise<string | null> {
-  if (!(await moveWaitingChat(tx, input))) return null
-  const turnId = await redoTurn(tx, { taskId: input.taskId, turnNo: input.turnNo })
-  if (turnId === null) throw conflict('The undone turn of the chat is no longer there to redo')
-  return turnId
 }
 
 /** Where a dialog waits without a turn: what the sweeper of reserves may close. */

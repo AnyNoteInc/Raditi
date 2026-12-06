@@ -1,12 +1,8 @@
 import { createHash, randomBytes } from 'node:crypto'
 
 import {
-  assembleDocMarkdown,
   DomainError,
-  docLimitReached,
   docNotFound,
-  docPendingSections,
-  docSectionUnknown,
   newPageSlug,
   pageLimits,
   pageDeleted,
@@ -33,9 +29,6 @@ import {
   type PageRefusalReason,
 } from '@repo/domain'
 
-import { artifactBlockHeld } from '@repo/domain/artifacts'
-
-import { rankForIndex } from './artifact-rank.ts'
 import { insertFeedEvent } from './feed-events.ts'
 import { Prisma, type PrismaClient } from './generated/prisma/client.ts'
 
@@ -51,37 +44,9 @@ type Db = Pick<PrismaClient, '$transaction'>
 type Tx = Prisma.TransactionClient
 
 const sha256 = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex')
-const utf8 = (text: string) => Buffer.byteLength(text, 'utf8')
 
-/** What a refused title and intent of a document become (Ст19): nothing of the agent's text. */
-export const NEUTRAL_TITLE = 'Документ'
+/** What a refused intent of a document becomes (Ст19): nothing of the agent's text. */
 export const NEUTRAL_INTENT = 'Раздел'
-
-/** The workspace of a chat, as a list for `in`: none — the chat is gone. */
-async function workspacesOf(tx: Tx, taskId: string): Promise<string[]> {
-  const task = await tx.task.findUnique({ where: { id: taskId }, select: { workspaceId: true } })
-  return task ? [task.workspaceId] : []
-}
-
-/** Whether a turn of a chat ended: the chat is past it, or no pass of it is running. */
-async function turnEnded(tx: Tx, taskId: string, turnNo: number): Promise<boolean> {
-  const task = await tx.task.findUnique({
-    where: { id: taskId },
-    select: { turnNo: true, status: true },
-  })
-  if (!task) return true
-  return task.turnNo > turnNo || !['preparing', 'running'].includes(task.status)
-}
-
-/** The placeholder of a section the agent inserted without saying what it is for. */
-export const INSERTED_SECTION_INTENT = 'Новый раздел'
-
-/**
- * What a section said when core scanned it: the heading and the text, as one sum. A write after
- * the scan changes it, and then the section is not marked checked (Ст19).
- */
-export const sectionDigest = (heading: string | null, markdown: string | null): string =>
-  sha256(`${heading ?? ''}\u0000${markdown ?? ''}`)
 
 /**
  * A page under its row lock, with its site (docs/plan/73-pages-sites.md, Дер11). The site first,
@@ -423,29 +388,6 @@ async function reserveOnce(
   })
 }
 
-/** The publications of one turn that wait for its end. */
-export function pendingPageReservations(
-  db: Pick<PrismaClient, 'pageReservation'>,
-  taskId: string,
-  turnNo: number,
-) {
-  return db.pageReservation.findMany({
-    where: { taskId, turnNo, outcome: null },
-    orderBy: { createdAt: 'asc' },
-    include: {
-      page: {
-        select: {
-          id: true,
-          kind: true,
-          workspaceId: true,
-          path: true,
-          tree: { select: { slug: true } },
-        },
-      },
-    },
-  })
-}
-
 export interface PageVersionInput {
   pageId: string
   /** The workspace the caller acts for: a page of another one is not found (Ст20). */
@@ -686,18 +628,6 @@ export async function publishClientPage(
       })
     }
     return { ...publicationOf(page), version }
-  })
-}
-
-/** A reservation the end of its turn could not fulfil (`feed.page_left`). */
-export async function settlePageReservation(
-  db: Pick<PrismaClient, 'pageReservation'>,
-  reservationId: string,
-  outcome: 'missing' | 'refused' | 'failed',
-): Promise<void> {
-  await db.pageReservation.updateMany({
-    where: { id: reservationId, outcome: null },
-    data: { outcome, settledAt: new Date() },
   })
 }
 
@@ -2062,11 +1992,6 @@ async function namesAllowed(tx: Tx, workspaceId: string): Promise<boolean> {
   return pageCustomNamesAllowed(live ? live.plan : null)
 }
 
-/** Whether the workspace may give its sites their own names now: for the cabinet's window. */
-export async function pageNamesAllowed(db: Db, workspaceId: string): Promise<boolean> {
-  return db.$transaction((tx) => namesAllowed(tx, workspaceId))
-}
-
 /**
  * «Адрес сайта…» (docs/plan/73-pages-sites.md, Дер32): the site of a page gets its own name, on a
  * tariff that gives names. Every name ever given stays the site's: the former one leads to the new
@@ -2362,70 +2287,12 @@ export async function deleteTreeFile(
 
 // ———————————————————————————————————————— documents
 
-export interface ChatDocumentSkeleton {
-  workspaceId: string
-  taskId: string
-  title: string
-  /** How the finished document is shown, the agent's choice (docs/plan/74, Д1). */
-  view: DocView
-  sections: readonly { key: string; intent: string }[]
-}
-
-/** `doc_create` (Ст21): the skeleton, every section pending with its intent. */
-export async function createChatDocument(db: Db, input: ChatDocumentSkeleton) {
-  if (input.sections.length > pageLimits.docSections) throw docLimitReached('docSections')
-  return db.$transaction(async (tx) => {
-    await lockWorkspaceOfChat(tx, input.workspaceId, input.taskId, docNotFound)
-    const documents = await tx.artifact.count({ where: { workspaceId: input.workspaceId } })
-    if (documents >= pageLimits.docsPerWorkspace) throw docLimitReached('docsPerWorkspace')
-    const created = await tx.artifact.create({
-      data: {
-        workspaceId: input.workspaceId,
-        taskId: input.taskId,
-        title: input.title,
-        view: input.view,
-        ownerUserId: await workspaceOwnerOf(tx, input.workspaceId),
-        sections: {
-          create: input.sections.map((section, position) => ({
-            sectionKey: section.key,
-            intent: section.intent,
-            position,
-            rank: rankForIndex(position),
-          })),
-        },
-        chats: { create: { taskId: input.taskId, how: 'created' } },
-      },
-      select: { id: true, revision: true },
-    })
-    return created
-  })
-}
-
-/**
- * Positions 0, 1, … in this order, and the ranks of plan 88 with them (Ар11: release 1 writes
- * both, the reader orders by rank).
- */
-async function renumber(tx: Tx, order: readonly string[]): Promise<void> {
-  for (const [position, id] of order.entries())
-    await tx.artifactBlock.update({
-      where: { id },
-      data: { position, rank: rankForIndex(position) },
-    })
-}
-
 /** The live blocks of a document in order: by rank, a row of the code before by its position. */
 export const artifactBlockOrder = [
   { rank: { sort: 'asc', nulls: 'last' } },
   { position: 'asc' },
   { id: 'asc' },
 ] as const satisfies Prisma.ArtifactBlockOrderByWithRelationInput[]
-
-async function orderedSections(tx: Tx, documentId: string) {
-  return tx.artifactBlock.findMany({
-    where: { documentId, deletedRev: null },
-    orderBy: [...artifactBlockOrder],
-  })
-}
 
 /** The checked text of a document's live blocks, counted again after a change of the code before. */
 async function recountArtifactBytes(tx: Tx, documentIds: readonly string[]): Promise<void> {
@@ -2455,29 +2322,6 @@ export function blockCheckedText(block: {
   return block.content ?? (block.writtenByUserId !== null ? block.markdown : null)
 }
 
-/**
- * The tools `doc_*` of plan 69 keep off a block the operations of plan 88 hold (Ар16, Ар17): a
- * person typing in it, another chat's claim or its write waiting for the check.
- */
-function heldForDocTools(
-  section: {
-    sectionKey: string
-    pendingTaskId: string | null
-    leaseHolder: string | null
-    leaseTaskId: string | null
-    leaseUntil: Date | null
-  },
-  taskId: string | null,
-): void {
-  if (section.pendingTaskId !== null && section.pendingTaskId !== taskId)
-    throw artifactBlockHeld(section.sectionKey, 'checking')
-  const leased = section.leaseUntil !== null && section.leaseUntil.getTime() > Date.now()
-  if (leased && section.leaseHolder === 'human')
-    throw artifactBlockHeld(section.sectionKey, 'human')
-  if (leased && section.leaseHolder === 'agent' && section.leaseTaskId !== taskId)
-    throw artifactBlockHeld(section.sectionKey, 'claim')
-}
-
 /** The owner of a workspace — the owner of what is created in it (plan 88, Ар11). */
 export async function workspaceOwnerOf(
   tx: Pick<Tx, '$queryRaw'>,
@@ -2490,173 +2334,6 @@ export async function workspaceOwnerOf(
       w.created_by_id) AS id
     FROM workspaces w WHERE w.id = ${workspaceId}::uuid`
   return rows[0]?.id ?? null
-}
-
-/** The ids in order with `id` put after the section `after` (`null` — first). */
-function placed(
-  sections: readonly { id: string; sectionKey: string }[],
-  id: string,
-  after: string | null,
-): string[] {
-  const rest = sections.filter((each) => each.id !== id)
-  if (after === null) return [id, ...rest.map((each) => each.id)]
-  const index = rest.findIndex((each) => each.sectionKey === after)
-  if (index === -1) throw docSectionUnknown(after)
-  const ids = rest.map((each) => each.id)
-  return [...ids.slice(0, index + 1), id, ...ids.slice(index + 1)]
-}
-
-export interface DocSectionWrite {
-  workspaceId: string
-  documentId: string
-  key: string
-  heading: string
-  markdown: string
-  /** A new section after this key (`null` — first); absent — the section must exist. */
-  after?: string | null
-  taskId: string
-  turnNo: number
-}
-
-/**
- * `doc_section_write` (Ст21): the section replaced whole, unchecked until the end of the turn
- * (Ст19). The document as a whole stays under `pageLimits.docBytes`. A section inserted here
- * gets a neutral intent — never the heading, which is unchecked text and would outlive a refusal.
- */
-export async function writeDocSection(
-  db: Db,
-  input: DocSectionWrite,
-): Promise<{ revision: number }> {
-  return db.$transaction(async (tx) => {
-    const document = await lockDocument(tx, input.documentId, input.workspaceId)
-    const sections = await orderedSections(tx, document.id)
-    const others = sections.filter((section) => section.sectionKey !== input.key)
-    const bytes =
-      utf8(document.title) +
-      utf8(input.heading) +
-      utf8(input.markdown) +
-      others.reduce((sum, each) => sum + utf8(each.heading ?? '') + utf8(each.markdown ?? ''), 0)
-    if (bytes > pageLimits.docBytes) throw docLimitReached('docBytes')
-    const written = {
-      heading: input.heading,
-      markdown: input.markdown,
-      state: 'written' satisfies DocSectionState,
-      writtenTaskId: input.taskId,
-      writtenTurn: input.turnNo,
-      writtenByUserId: null,
-      checkedTurn: null,
-      refusal: null,
-      // This chat's own write of plan 88 waiting for the check is replaced by this one.
-      pendingContent: null,
-      pendingProps: Prisma.DbNull,
-      pendingTaskId: null,
-      pendingTurn: null,
-      pendingAt: null,
-    }
-    let section = sections.find((each) => each.sectionKey === input.key)
-    // A block deleted by the operations of plan 88 is a tombstone: writing its key revives it.
-    const tombstone = section
-      ? null
-      : await tx.artifactBlock.findFirst({
-          where: { documentId: document.id, sectionKey: input.key, deletedRev: { not: null } },
-        })
-    if (section) heldForDocTools(section, input.taskId)
-    if (section) {
-      await tx.artifactBlock.update({
-        where: { id: section.id },
-        data: { ...written, rev: { increment: 1 } },
-      })
-    } else if (tombstone && input.after !== undefined) {
-      if (sections.length >= pageLimits.docSections) throw docLimitReached('docSections')
-      section = await tx.artifactBlock.update({
-        where: { id: tombstone.id },
-        data: {
-          ...written,
-          blockKind: 'section',
-          parentKey: null,
-          props: {},
-          content: null,
-          intent: INSERTED_SECTION_INTENT,
-          position: sections.length,
-          rank: rankForIndex(sections.length),
-          deletedRev: null,
-          rev: { increment: 1 },
-        },
-      })
-    } else {
-      if (input.after === undefined) throw docSectionUnknown(input.key)
-      if (sections.length >= pageLimits.docSections) throw docLimitReached('docSections')
-      section = await tx.artifactBlock.create({
-        data: {
-          documentId: document.id,
-          sectionKey: input.key,
-          intent: INSERTED_SECTION_INTENT,
-          position: sections.length,
-          rank: rankForIndex(sections.length),
-          rev: 1,
-          ...written,
-        },
-      })
-    }
-    if (input.after !== undefined)
-      await renumber(tx, placed(await orderedSections(tx, document.id), section.id, input.after))
-    const updated = await tx.artifact.update({
-      where: { id: document.id },
-      data: { revision: { increment: 1 } },
-    })
-    return { revision: updated.revision }
-  })
-}
-
-/** `doc_section_remove`. */
-export async function removeDocSection(
-  db: Db,
-  input: { workspaceId: string; documentId: string; key: string; taskId?: string },
-): Promise<{ revision: number }> {
-  return db.$transaction(async (tx) => {
-    const document = await lockDocument(tx, input.documentId, input.workspaceId)
-    const sections = await orderedSections(tx, document.id)
-    const section = sections.find((each) => each.sectionKey === input.key)
-    if (!section) throw docSectionUnknown(input.key)
-    heldForDocTools(section, input.taskId ?? null)
-    await tx.artifactBlock.delete({ where: { id: section.id } })
-    await renumber(
-      tx,
-      sections.filter((each) => each.id !== section.id).map((each) => each.id),
-    )
-    await recountArtifactBytes(tx, [document.id])
-    const updated = await tx.artifact.update({
-      where: { id: document.id },
-      data: { revision: { increment: 1 } },
-    })
-    return { revision: updated.revision }
-  })
-}
-
-/** `doc_section_move`: after `after`, `null` — first. */
-export async function moveDocSection(
-  db: Db,
-  input: {
-    workspaceId: string
-    documentId: string
-    key: string
-    after: string | null
-    taskId?: string
-  },
-): Promise<{ revision: number }> {
-  return db.$transaction(async (tx) => {
-    const document = await lockDocument(tx, input.documentId, input.workspaceId)
-    const sections = await orderedSections(tx, document.id)
-    const section = sections.find((each) => each.sectionKey === input.key)
-    if (!section) throw docSectionUnknown(input.key)
-    heldForDocTools(section, input.taskId ?? null)
-    await renumber(tx, placed(sections, section.id, input.after))
-    const updated = await tx.artifact.update({
-      where: { id: document.id },
-      data: { revision: { increment: 1 } },
-    })
-    return { revision: updated.revision }
-  })
 }
 
 export interface ReadDocSection {
@@ -2730,257 +2407,6 @@ export async function readChatDocument(
       }
     }),
   }
-}
-
-/** `doc_finish` (Ст19, Ст21): refused while a section is pending; done at the end of the turn. */
-export async function requestDocFinish(
-  db: Db,
-  input: {
-    workspaceId: string
-    documentId: string
-    taskId: string
-    turnNo: number
-    /** A new view of the finished document (docs/plan/74, Д1); absent — as it was. */
-    view?: DocView
-  },
-): Promise<void> {
-  await db.$transaction(async (tx) => {
-    const document = await lockDocument(tx, input.documentId, input.workspaceId)
-    const pending = await tx.artifactBlock.count({
-      where: { documentId: document.id, state: 'pending', deletedRev: null },
-    })
-    if (pending > 0) throw docPendingSections(pending)
-    await tx.artifact.update({
-      where: { id: document.id },
-      data: {
-        finishTaskId: input.taskId,
-        finishTurnNo: input.turnNo,
-        ...(input.view ? { view: input.view } : {}),
-      },
-    })
-  })
-}
-
-/**
- * The sections of a chat core has not checked yet, up to this turn: a turn that failed before
- * its end leaves its sections to the end of the next one (Ст19). Each with its digest, which
- * the verdict hands back.
- */
-export async function uncheckedSectionsOfTurn(
-  db: Pick<PrismaClient, 'artifactBlock'>,
-  taskId: string,
-  turnNo: number,
-) {
-  const sections = await db.artifactBlock.findMany({
-    where: {
-      writtenTaskId: taskId,
-      writtenTurn: { lte: turnNo },
-      checkedTurn: null,
-      state: 'written',
-      deletedRev: null,
-    },
-    select: { id: true, documentId: true, sectionKey: true, heading: true, markdown: true },
-  })
-  return sections.map((section) => ({
-    ...section,
-    digest: sectionDigest(section.heading, section.markdown),
-  }))
-}
-
-export interface TurnSectionsVerdict {
-  taskId: string
-  turnNo: number
-  /**
-   * The title and the intents of documents of the chat that hold what the turn must not let out:
-   * they become neutral («Документ», «Раздел»), each counted as a section sent back (Ст19).
-   */
-  labels?: readonly { documentId: string; title: boolean; intents: readonly string[] }[]
-  /**
-   * Every section core scanned, by the digest it scanned: `refusal` null — it passed. A section
-   * not named here, or written again since its scan, stays unchecked.
-   */
-  sections: readonly { sectionId: string; digest: string; refusal: PageRefusalReason | null }[]
-  /**
-   * `false` — a check while the turn runs (docs/plan/74, Д2): sections only, no `doc_finish`
-   * comes true and none is dropped; those wait for the end of the turn. Default `true`.
-   */
-  final?: boolean
-}
-
-export interface SettledDocument {
-  documentId: string
-  /** Sections sent back to pending. */
-  refused: number
-  revision: number
-  /** The version this end of turn made, or null. */
-  version: number | null
-}
-
-/**
- * The end of a turn (Ст19): the scanned sections become visible or pending again; then every
- * document with a `doc_finish` waiting becomes its next version once all its sections are
- * written and checked. A `doc_finish` of this chat that a refusal broke is dropped — the agent
- * hears of it in `feed.doc_left`; one that waits for another chat's sections stays for that
- * chat's end of turn.
- */
-export async function settleTurnSections(
-  db: Db,
-  verdict: TurnSectionsVerdict,
-): Promise<SettledDocument[]> {
-  return db.$transaction(async (tx) => {
-    const scanned = await tx.artifactBlock.findMany({
-      where: { id: { in: verdict.sections.map((each) => each.sectionId) } },
-      select: { documentId: true },
-    })
-    const final = verdict.final !== false
-    const finishing = final
-      ? await tx.artifact.findMany({
-          where: {
-            finishTaskId: { not: null },
-            workspaceId: { in: await workspacesOf(tx, verdict.taskId) },
-          },
-          select: { id: true },
-        })
-      : []
-    const documentIds = [
-      ...new Set([
-        ...scanned.map((each) => each.documentId),
-        ...finishing.map((each) => each.id),
-        ...(verdict.labels ?? []).map((each) => each.documentId),
-      ]),
-    ].sort()
-    const verdictOf = new Map(verdict.sections.map((each) => [each.sectionId, each]))
-    const out: SettledDocument[] = []
-    for (const documentId of documentIds) {
-      const head = await tx.artifact.findUniqueOrThrow({ where: { id: documentId } })
-      const document = await lockDocument(tx, documentId, head.workspaceId)
-      let refused = 0
-      let changed = false
-      for (const section of await orderedSections(tx, documentId)) {
-        const said = verdictOf.get(section.id)
-        if (
-          said === undefined ||
-          section.state !== 'written' ||
-          section.checkedTurn !== null ||
-          section.writtenTaskId !== verdict.taskId ||
-          sectionDigest(section.heading, section.markdown) !== said.digest
-        )
-          continue
-        changed = true
-        if (said.refusal !== null) {
-          refused += 1
-          await tx.artifactBlock.update({
-            where: { id: section.id },
-            data: {
-              state: 'pending',
-              heading: null,
-              markdown: null,
-              writtenTaskId: null,
-              writtenTurn: null,
-              checkedTurn: null,
-              refusal: said.refusal,
-              content: null,
-              rev: { increment: 1 },
-            },
-          })
-        } else {
-          // The checked text is the block's content from now on (plan 88, Ар11).
-          await tx.artifactBlock.update({
-            where: { id: section.id },
-            data: {
-              checkedTurn: section.writtenTurn,
-              content: section.markdown,
-              rev: { increment: 1 },
-            },
-          })
-        }
-      }
-      let version: number | null = null
-      let dropFinish = false
-      // The titles the turn could not see the values in: what is refused becomes neutral (Ст19).
-      const labels = verdict.labels?.find((each) => each.documentId === documentId)
-      if (labels?.title) {
-        refused += 1
-        changed = true
-        await tx.artifact.update({ where: { id: documentId }, data: { title: NEUTRAL_TITLE } })
-        document.title = NEUTRAL_TITLE
-      }
-      for (const sectionId of labels?.intents ?? []) {
-        refused += 1
-        changed = true
-        await tx.artifactBlock.updateMany({
-          where: { id: sectionId, documentId },
-          data: { intent: NEUTRAL_INTENT },
-        })
-      }
-      // A `doc_finish` comes true at the end of its own turn or later — never in the middle of a
-      // later turn of its chat, nor before its turn ended (a turn of another chat settles).
-      const finishReady =
-        final &&
-        document.finishTaskId !== null &&
-        (document.finishTaskId === verdict.taskId
-          ? (document.finishTurnNo ?? 0) <= verdict.turnNo
-          : await turnEnded(tx, document.finishTaskId, document.finishTurnNo ?? 0))
-      if (finishReady) {
-        const all = await orderedSections(tx, documentId)
-        // A person's section is checked as it is written (plan 88, Ар19).
-        if (
-          all.every(
-            (each) =>
-              each.state === 'written' &&
-              each.pendingTaskId === null &&
-              (each.checkedTurn !== null || each.writtenByUserId !== null),
-          )
-        ) {
-          const markdown = assembleDocMarkdown({
-            title: document.title,
-            sections: all.map((each) => ({
-              key: each.sectionKey,
-              heading: each.heading,
-              markdown: blockCheckedText(each),
-              intent: each.intent,
-              state: each.state as DocSectionState,
-            })),
-          })
-          version = document.currentVersion + 1
-          await tx.artifactVersion.create({
-            data: {
-              documentId,
-              no: version,
-              sizeBytes: utf8(markdown),
-              sha256: sha256(markdown),
-              taskId: document.finishTaskId,
-              turnNo: document.finishTurnNo,
-              markdown,
-            },
-          })
-          await tx.artifactContent.upsert({
-            where: { documentId },
-            create: { documentId, versionNo: version, markdown },
-            update: { versionNo: version, markdown },
-          })
-          dropFinish = true
-        } else if (
-          document.finishTaskId === verdict.taskId &&
-          all.some((each) => each.state === 'pending')
-        ) {
-          dropFinish = true
-        }
-      }
-      if (!changed && version === null && !dropFinish) continue
-      if (changed) await recountArtifactBytes(tx, [documentId])
-      const updated = await tx.artifact.update({
-        where: { id: documentId },
-        data: {
-          revision: { increment: 1 },
-          ...(version !== null ? { currentVersion: version } : {}),
-          ...(dropFinish ? { finishTaskId: null, finishTurnNo: null } : {}),
-        },
-      })
-      out.push({ documentId, refused, revision: updated.revision, version })
-    }
-    return out
-  })
 }
 
 /** «Скачать .md» and the page of a document: the Markdown of its current version. */
