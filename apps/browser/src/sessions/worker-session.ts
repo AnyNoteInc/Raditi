@@ -8,19 +8,13 @@ import {
   browserAgentActionSettled,
   browserAddressOpens,
   browserAgentActionStarted,
-  browserCheckpointAfterRead,
-  browserCheckpointLimits,
-  browserCheckpointsBlock,
   browserDownloadPart,
-  browserNavigationAllowed,
   browserObservationLimits,
   browserPageShown,
   browserScreenshotLimits,
   browserStreamQualityRule,
   browserTaskError,
   browserToolResultSchema,
-  browserToolLimits,
-  browserTreeElement,
   browserTreeRefs,
   browserViewerLeft,
   browserViewportResized,
@@ -33,7 +27,6 @@ import {
   redactTreeAddresses,
   releaseBrowserControl,
   takeBrowserControl,
-  withTimeout,
   BROWSER_DEFAULT_VIEWPORT,
   BrowserStreamQuality,
   type BrowserAction,
@@ -42,14 +35,10 @@ import {
   type BrowserCloseReason,
   type BrowserControl,
   type BrowserControlStep,
-  type BrowserCheckpointRef,
-  type BrowserCheckpointState,
-  type BrowserCommitAction,
   type BrowserDialog,
   type BrowserFile,
   type BrowserHelp,
   type BrowserInputEvent,
-  type BrowserObjects,
   type BrowserSessionRuntime,
   type BrowserSessionState,
   type BrowserSessionStatus,
@@ -59,7 +48,6 @@ import {
   type BrowserTaskPolicy,
   type BrowserToolName,
   type BrowserToolResult,
-  type BrowserVerifiedCheckpoint,
   type BrowserViewport,
   type CloudBrowserActResult,
   type CloudBrowserAction,
@@ -70,7 +58,6 @@ import {
   type FlowFrame,
   type StreamAck,
 } from '@repo/domain'
-import type { BrowserCheckpointRecord } from '@repo/db'
 
 import { browserCodeOf, errorName } from '../common/browser-codes.ts'
 import type { BrowserWorkerMetrics } from '../metrics/worker-metrics.ts'
@@ -142,8 +129,6 @@ export interface SessionSettings {
   actionBudgetMs: number
   /** An action that waited this long for the one before it is refused unrun. */
   queueWaitMs: number
-  /** A check of every checkpoint stops after this; the rest keep what was known. */
-  verifyBudgetMs: number
   /** last_activity_at is written at most this often. */
   touchEveryMs: number
 }
@@ -153,7 +138,6 @@ export interface SessionSpec {
   taskId: string
   /** A chat without a site: any public https site opens, nothing there is an object of the task. */
   openWeb: boolean
-  adapter: BrowserObjects
   policy: BrowserTaskPolicy
   allowedHosts: readonly string[]
   /** Names of the platform (`BROWSER_PLATFORM_HOSTS`), closed in every session (К37). */
@@ -164,7 +148,6 @@ export interface SessionSpec {
   startUrl: string | null
   /** Milliseconds since the epoch: the session ends there whatever happens in it. */
   deadline: number
-  checkpoints: readonly BrowserCheckpointRecord[]
 }
 
 interface Observation {
@@ -174,23 +157,8 @@ interface Observation {
   refs: Set<string>
 }
 
-/**
- * A save of the agent on a page that showed no object in its address (a new one, Б22): the
- * address of what it made comes later, or never. Until then nothing new is started.
- */
-interface PendingCommit {
-  pageId: number
-  /** A check ran since and the address still showed no object: the same editor may save again. */
-  checked: boolean
-  /** The page left the editor since: what its save made may never show in its address. */
-  moved: boolean
-  /** The client took the browser since: the hold is theirs; the page is still watched. */
-  released: boolean
-}
-
 const OBSERVATION_MAX = 999_999_999
 const U32 = 0x1_0000_0000
-const checkpointKey = (ref: { kind: string; objectId: string }) => `${ref.kind}:${ref.objectId}`
 
 /** A writing event of the client: the page may change by it (Б28); moves and scrolls do not. */
 const writes = (event: BrowserInputEvent): boolean =>
@@ -211,34 +179,9 @@ const QUALITY_CHECK_MS = 500
 const CONFIRMING_DIALOGS: ReadonlySet<BrowserDialog['kind']> = new Set(['confirm', 'prompt'])
 
 /**
- * Keys that press the button they land on — the one the reference names, or the one that has the
- * focus: a commit as much as a click is. With any modifier: Shift+Enter presses a button too.
- */
-const PRESSING_KEYS: ReadonlySet<string> = new Set(['Enter', ' ', 'Space'])
-const pressingKey = (combo: string) =>
-  PRESSING_KEYS.has(/^(?:(?:Alt|Control|ControlOrMeta|Meta|Shift)\+)*(.+)$/.exec(combo)?.[1] ?? '')
-
-/**
- * Control or Command with S, other modifiers aside: the save shortcut of editors in a browser (the
- * block editor's «Сохранить» among them). Whatever the focus, it may save the object the page
- * shows, so it is a commit, with a reference or without (Б22, Б34).
- */
-const SAVE_COMBO = /^((?:(?:Alt|Control|ControlOrMeta|Meta|Shift)\+)+)[sS]$/
-const SAVING_MODIFIERS: ReadonlySet<string> = new Set(['Control', 'Meta', 'ControlOrMeta'])
-const isSaveShortcut = (key: string): boolean =>
-  (SAVE_COMBO.exec(key)?.[1] ?? '').split('+').some((modifier) => SAVING_MODIFIERS.has(modifier))
-
-/**
- * A move to another part of the same document: only the fragment changed, to one (HTML's
- * fragment navigation). The same address again — a reload, a menu link to it — is a new document.
- */
-const toFragment = (from: string, to: string) =>
-  from !== to && to.includes('#') && from.split('#')[0] === to.split('#')[0]
-
-/**
  * The browser of one task (docs/plan/57-browser-tasks.md, Б10–Б28): its containers and context,
  * who controls it (the domain's machine), the agent's actions one at a time, the viewers and
- * their frames, the checkpoints of the task. Nothing of the session survives the worker: a
+ * their frames. Nothing of the session survives the worker: a
  * restart loses it, and the client signs in again in a new one (Б18).
  */
 export class WorkerSession {
@@ -254,10 +197,8 @@ export class WorkerSession {
   #dialog: BrowserDialog | null = null
   #chooser: BrowserChooser | null = null
   #help: BrowserHelp | null = null
-  readonly #checkpoints = new Map<string, BrowserCheckpointRecord>()
   #observation: Observation | null = null
   #observationSeq = 0
-  #pendingCommit: PendingCommit | null = null
   /**
    * The agent's latest action came from a pass of a scheduled run without its client (Зп28, Зп50):
    * until an action says otherwise, the pages send nothing but reads, on any site
@@ -287,7 +228,7 @@ export class WorkerSession {
   /** The client's input and commands, in the order they came. */
   #input: Promise<void> = Promise.resolve()
   #inputPending = 0
-  /** Writes of hand-overs and checkpoints, in the order they happened. */
+  /** Writes of hand-overs and of the help request, in the order they happened. */
   #writes: Promise<void> = Promise.resolve()
   #readyTimer: ReturnType<typeof setTimeout> | undefined
   /** Docker starting the containers: an end waits for it, so its stop finds all of them. */
@@ -306,7 +247,6 @@ export class WorkerSession {
     this.#context = context
     this.#onEnded = onEnded
     this.#lastActivity = context.now()
-    for (const record of spec.checkpoints) this.#checkpoints.set(checkpointKey(record.ref), record)
   }
 
   get status(): BrowserSessionStatus {
@@ -601,7 +541,6 @@ export class WorkerSession {
       }
       case 'navigation': {
         if (this.#observation?.pageId === event.pageId) this.#observation = null
-        this.#navigated(event.pageId, event.url)
         return
       }
       case 'dialog':
@@ -616,83 +555,6 @@ export class WorkerSession {
         void this.#end('lost', 'crashed')
         return
     }
-  }
-
-  /**
-   * Whether an address is of another site a page of the site went on to
-   * (docs/plan/60-browser-foreign-redirects.md, Ч6): no object of the task is there, and a press
-   * there saves nothing of the site. An address that does not read as a page — none known yet —
-   * is not: a save there is judged as on the site. Without a site every page is one, an empty page
-   * and a local site of a stand too (docs/plan/61-chats-first.md, К12).
-   */
-  #elsewhere(url: string): boolean {
-    if (this.#spec.openWeb) return true
-    const page = URL.parse(url)
-    if (!page || (page.protocol !== 'https:' && page.protocol !== 'http:')) return false
-    return !browserNavigationAllowed(`${page.origin}/`, this.#spec.allowedHosts, [])
-  }
-
-  /** The object of the task an address of the site edits; none on another site (Ч6). */
-  #checkpointRef(url: string): BrowserCheckpointRef | null {
-    if (this.#elsewhere(url)) return null
-    try {
-      return this.#spec.adapter.browserCheckpointOf(url)
-    } catch {
-      return null
-    }
-  }
-
-  /**
-   * A page committed an address (Б22). After a save of a new object on it, the first address
-   * that names an object is what the save made — unconfirmed until a read. One that names none
-   * means the page left the editor and may never show what its save made: the hold stays, and
-   * an editor the page opens later is only seen. Any other editor is only seen.
-   */
-  #navigated(pageId: number, url: string): void {
-    const ref = this.#checkpointRef(url)
-    const pending = this.#pendingCommit
-    if (pending?.pageId === pageId && !pending.moved) {
-      if (ref !== null) {
-        this.#pendingCommit = null
-        return this.#record(ref, 'unverified')
-      }
-      // A link to a part of the same document (`#…`) leaves no editor.
-      const shown = this.#tabs.find((tab) => tab.pageId === pageId)?.url
-      if (shown !== undefined && toFragment(shown, url)) return
-      if (pending.released) this.#pendingCommit = null
-      else pending.moved = true
-      return
-    }
-    if (ref !== null) this.#record(ref, 'seen')
-  }
-
-  /** Records a checkpoint state, in order; `seen` never moves one back (upsertBrowserCheckpoint). */
-  #record(ref: BrowserCheckpointRef, state: BrowserCheckpointState): void {
-    const key = checkpointKey(ref)
-    const known = this.#checkpoints.get(key)
-    // Kept at once, so the guard of the next action sees it before the write returns.
-    if (state !== 'seen' || !known) {
-      const now = new Date(this.#context.now())
-      this.#checkpoints.set(key, {
-        id: known?.id ?? '',
-        taskId: this.taskId,
-        sessionId: this.id,
-        ref,
-        state: state === 'seen' && known ? known.state : state,
-        verified: state === 'seen' && known ? known.verified : null,
-        createdAt: known?.createdAt ?? now,
-        updatedAt: now,
-      })
-    }
-    this.#write(async () => {
-      const stored = await this.#context.store.upsertCheckpoint({
-        taskId: this.taskId,
-        sessionId: this.id,
-        ref,
-        state,
-      })
-      this.#checkpoints.set(key, stored)
-    }, 'browser_checkpoint_not_recorded')
   }
 
   // -------------------------------------------------------------------------------------------
@@ -867,12 +729,6 @@ export class WorkerSession {
   /** «Взять управление»: the agent's running action keeps its short time, then the client's. */
   #take(viewer: string): void {
     this.#apply(takeBrowserControl(this.#control, viewer))
-    // A save the agent left waiting for its object no longer holds anything back: the client sees
-    // the page and decides (a pre-publish panel left open, a closed tab). Its page is still
-    // watched, so an object it makes after all is unconfirmed, not just seen (Б22).
-    const pending = this.#pendingCommit
-    if (pending?.moved) this.#pendingCommit = null
-    else if (pending) pending.released = true
     const control = this.#control
     if (control.controller !== 'user' || control.manualReady) return
     clearTimeout(this.#readyTimer)
@@ -904,10 +760,8 @@ export class WorkerSession {
       if (!verdict.ok) return viewer.refused(verdict.reason)
       if (!isBrowserInputInViewport(message.event, this.#viewport))
         return viewer.refused('outside_viewport')
-      if (writes(message.event)) {
-        this.#markWrote()
-        this.#manualWrite()
-      } else this.#touch()
+      if (writes(message.event)) this.#markWrote()
+      else this.#touch()
       // A key or a click the page did not take in time is lost, as on a slow link.
       const done = await browser.input(message.event).then(
         () => true,
@@ -968,18 +822,6 @@ export class WorkerSession {
         return
       }
     }
-  }
-
-  /**
-   * The client typed or clicked in the editor of an object: the worker cannot tell a save from a
-   * click, so the object is unconfirmed until a check reads it (Б22).
-   */
-  #manualWrite(): void {
-    const tab = this.#tabs.find((item) => item.pageId === this.#control.pageId)
-    const ref = tab ? this.#checkpointRef(tab.url) : null
-    if (ref === null) return
-    if (this.#checkpoints.get(checkpointKey(ref))?.state === 'unverified') return
-    this.#record(ref, 'unverified')
   }
 
   /** Whether an address opens in this session at all (К12, К37). */
@@ -1097,25 +939,6 @@ export class WorkerSession {
     })
   }
 
-  /** core's check of every checkpoint (`POST …/verify`), in turn with the agent's actions. */
-  verify(): Promise<BrowserVerifiedCheckpoint[]> {
-    return new Promise((resolve, reject) => {
-      const run = async () => {
-        const browser = this.#browser
-        if (this.#status !== 'ready' || !browser || !browser.isConnected()) {
-          reject(browserTaskError('BROWSER_SESSION_UNAVAILABLE'))
-          return
-        }
-        try {
-          resolve(await this.#verifyAll(browser))
-        } catch (error) {
-          reject(error)
-        }
-      }
-      this.#actions = this.#actions.then(run, run)
-    })
-  }
-
   async #perform(
     browser: CloudBrowserSession,
     action: BrowserAction,
@@ -1129,13 +952,6 @@ export class WorkerSession {
       }
       case 'web_open': {
         if (!this.#opens(action.url)) throw browserTaskError('BROWSER_ADDRESS_DENIED')
-        // While a save is unconfirmed the agent opens nothing new: only an object of the task. A
-        // save that waits for its object holds here whatever a check found (Б22).
-        if (this.#blocked()) {
-          const target = this.#checkpointRef(action.url)
-          if (target === null || !this.#checkpoints.has(checkpointKey(target)))
-            throw browserTaskError('BROWSER_CHECKPOINT_UNVERIFIED')
-        }
         const { observe, ...open } = action
         const landed = await browser.act(open)
         if (!observe) return this.#outcome('web_open', landed)
@@ -1148,15 +964,14 @@ export class WorkerSession {
       }
       case 'web_click': {
         const { observation, ...rest } = action
-        const ref = this.#ref(observation, rest.ref)
-        return this.#commitOr('web_click', browser, this.#commitOf(ref), rest)
+        this.#ref(observation, rest.ref)
+        return this.#act('web_click', browser, rest)
       }
       case 'web_press': {
         const { observation, ref: named, ...rest } = action
         const ref = named === undefined ? undefined : this.#ref(observation, named)
         const press: CloudBrowserAction = ref === undefined ? rest : { ...rest, ref }
-        const commit = await this.#pressCommit(browser, action.key, ref)
-        return this.#commitOr('web_press', browser, commit, press)
+        return this.#act('web_press', browser, press)
       }
       case 'web_fill': {
         const { observation, ...rest } = action
@@ -1229,15 +1044,10 @@ export class WorkerSession {
         })
         return this.#checked({ tool: 'web_screenshot', page: shot.page, attached: true, number })
       }
-      case 'web_verify': {
-        const objects = await this.#verifyAll(browser)
-        const verified = objects.filter((item) => item.state === 'verified')
-        const expect = action.expect ?? 'any'
-        const matched =
-          verified.length > 0 &&
-          (expect === 'any' || verified.every((item) => item.object?.status === expect))
-        return this.#checked({ tool: 'web_verify', objects, matched })
-      }
+      // A chat's browser keeps no object of a task (docs/plan/83-remove-projects.md, БП9): the
+      // tool stays in the agent's list and finds nothing to read (plan 115, 1.4).
+      case 'web_verify':
+        return this.#checked({ tool: 'web_verify', objects: [], matched: false })
       case 'web_download': {
         // The site's files the pages downloaded (the owner's decision of 09.11.2026): the list,
         // or one piece of the text of one of them. They never leave the session's memory.
@@ -1272,108 +1082,14 @@ export class WorkerSession {
     return ref
   }
 
-  /**
-   * Some object of the task is saved and unconfirmed, or a save waits for its object (Б22). The
-   * editor that saved may save again on `pageId` once a check found no object yet and it stayed
-   * where it was — the block editor's «Опубликовать» opens a panel whose own button publishes.
-   */
-  #blocked(pageId: number | null = null): boolean {
-    const pending = this.#pendingCommit
-    const held =
-      pending !== null &&
-      !pending.released &&
-      !(pending.checked && !pending.moved && pending.pageId === pageId)
-    const states = [...this.#checkpoints.values()].map((record) => record.state)
-    return held || browserCheckpointsBlock(states)
-  }
-
-  /**
-   * Whether a save of `target` (null — an object with no address yet, a new one) would change
-   * more objects than a task may (Б34, CLAUDE.md rule 4). An object the task already saved may be
-   * saved again; the count is the task's, across its sessions and turns.
-   */
-  #overChangeLimit(target: BrowserCheckpointRef | null): boolean {
-    const changed = [...this.#checkpoints.values()].filter((record) => record.state !== 'seen')
-    if (
-      target !== null &&
-      changed.some((record) => checkpointKey(record.ref) === checkpointKey(target))
-    )
-      return false
-    return changed.length >= browserCheckpointLimits.changedObjects
-  }
-
-  /** What the element of a reference does to the object when pressed: a stack's save or publish. */
-  #commitOf(ref: string): BrowserCommitAction | null {
-    const element = this.#observation ? browserTreeElement(this.#observation.tree, ref) : null
-    if (element === null) return null
-    const pageUrl = this.#tabs.find((tab) => tab.pageId === this.#control.pageId)?.url
-    return this.#spec.adapter.browserCommitAction(element.role, element.name, pageUrl)
-  }
-
-  /**
-   * What a press does to the object (Б22, Б34): the save shortcut saves whatever has the focus;
-   * Enter or a space presses the element of the reference or — without one — the element that
-   * has the focus now (the agent may have reached a button with Tab since its latest tree), judged
-   * as a click on it. A focus the browser cannot read fails the press before anything is pressed.
-   */
-  async #pressCommit(
-    browser: CloudBrowserSession,
-    key: string,
-    ref: string | undefined,
-  ): Promise<BrowserCommitAction | null> {
-    if (isSaveShortcut(key)) return 'save'
-    if (!pressingKey(key)) return null
-    if (ref !== undefined) return this.#commitOf(ref)
-    const focused = await browser.focused()
-    if (focused === null) return null
-    const pageUrl = this.#tabs.find((tab) => tab.pageId === this.#control.pageId)?.url
-    return this.#spec.adapter.browserCommitAction(focused.role, focused.name, pageUrl)
-  }
-
-  /**
-   * An action that may save or publish an object (Б22): refused while another save is
-   * unconfirmed or when the task has changed as many objects as it may (Б34); after it —
-   * whatever came of it, a timeout included — the object is unconfirmed until a check reads it,
-   * so an unclear outcome leaves no duplicate. With `asked` null — or on another site, which
-   * saves nothing of the site (Ч6) — it is an ordinary action.
-   */
-  async #commitOr(
+  /** A click or a press: it may write on the page, so the session counts as written (Зп50). */
+  async #act(
     tool: 'web_click' | 'web_press',
     browser: CloudBrowserSession,
-    asked: BrowserCommitAction | null,
     action: CloudBrowserAction,
   ): Promise<BrowserToolResult> {
-    const pageId = this.#control.pageId
-    const before = this.#tabs.find((tab) => tab.pageId === pageId)?.url ?? ''
-    const commit = this.#elsewhere(before) ? null : asked
-    if (commit !== null) {
-      if (this.#blocked(pageId)) throw browserTaskError('BROWSER_CHECKPOINT_UNVERIFIED')
-      if (this.#overChangeLimit(this.#checkpointRef(before)))
-        throw browserTaskError('BROWSER_ACTION_DENIED')
-    }
     this.#markWrote()
-    let result: CloudBrowserActResult
-    try {
-      result = await browser.act(action)
-    } catch (error) {
-      // A stale reference never reached the page; anything else may have.
-      if (commit !== null && browserCodeOf(error) !== 'BROWSER_STALE_OBSERVATION')
-        this.#committed(pageId, before, null)
-      throw error
-    }
-    if (commit !== null) this.#committed(pageId, before, result.page.url)
-    return this.#outcome(tool, result)
-  }
-
-  #committed(pageId: number | null, before: string, after: string | null): void {
-    const ref = this.#checkpointRef(before) ?? (after === null ? null : this.#checkpointRef(after))
-    const pending = this.#pendingCommit
-    if (ref !== null) {
-      // The page shows the object its earlier save waited for.
-      if (pending?.pageId === pageId && !pending.moved) this.#pendingCommit = null
-      this.#record(ref, 'unverified')
-    } else if (pageId !== null)
-      this.#pendingCommit = { pageId, checked: false, moved: false, released: false }
+    return this.#outcome(tool, await browser.act(action))
   }
 
   async #tab(
@@ -1430,7 +1146,7 @@ export class WorkerSession {
       controller: this.#control.controller,
       tree: clipped.text,
       truncated: clipped.truncated,
-      ...this.#waiting(observed.page),
+      ...this.#waiting(),
     }
   }
 
@@ -1443,17 +1159,15 @@ export class WorkerSession {
     return this.#checked({
       tool,
       page: result.page,
-      ...this.#waiting(result.page),
+      ...this.#waiting(),
       ...extra,
     } as BrowserToolResult)
   }
 
-  /** The dialog or file chooser of the shown page, and the object it edits. */
-  #waiting(page: BrowserTab) {
+  /** The dialog or file chooser of the shown page. */
+  #waiting() {
     const dialog = this.#dialog
     const chooser = this.#chooser
-    const ref = this.#checkpointRef(page.url)
-    const known = ref ? this.#checkpoints.get(checkpointKey(ref)) : undefined
     return {
       ...(dialog
         ? {
@@ -1465,9 +1179,6 @@ export class WorkerSession {
           }
         : {}),
       ...(chooser ? { chooser: { multiple: chooser.multiple, accept: chooser.accept } } : {}),
-      ...(ref
-        ? { checkpoint: { kind: ref.kind, objectId: ref.objectId, state: known?.state ?? 'seen' } }
-        : {}),
     }
   }
 
@@ -1481,71 +1192,5 @@ export class WorkerSession {
     if (parsed.success) return parsed.data
     this.#context.warn('browser_tool_result_refused')
     throw browserTaskError('BROWSER_ACTION_FAILED')
-  }
-
-  /**
-   * Every checkpoint the task saved, read again on the site through the session's own sign-in
-   * (Б22, Б23): found, gone, or unreadable — then what was known stays. Within its budget; the
-   * newest ones when there are more than an answer carries.
-   */
-  async #verifyAll(browser: CloudBrowserSession): Promise<BrowserVerifiedCheckpoint[]> {
-    // A save that waits for its object: the page may show the object by now. If not, the save may
-    // still land (a slow site): the hold stays, and only the editor that saved may save again.
-    const pending = this.#pendingCommit
-    if (pending !== null && !pending.moved) {
-      const tab = browser.tabs().find((item) => item.pageId === pending.pageId)
-      const ref = tab ? this.#checkpointRef(tab.url) : null
-      if (ref !== null) {
-        this.#pendingCommit = null
-        this.#record(ref, 'unverified')
-      } else pending.checked = true
-    }
-    await this.#writes
-    const records = [...this.#checkpoints.values()]
-      .filter((record) => record.state !== 'seen')
-      .slice(-browserToolLimits.verifyObjects)
-    const until = this.#context.now() + this.#context.settings.verifyBudgetMs
-    const out: BrowserVerifiedCheckpoint[] = []
-    for (const record of records) {
-      let current = record
-      const left = until - this.#context.now()
-      if (left > 0 && browser.isConnected()) {
-        try {
-          // A read that outlives the budget leaves its object as it was known.
-          const reading = await withTimeout(
-            browser.verify(this.#spec.adapter.browserVerification(record.ref)),
-            left,
-            'browser checkpoint read',
-          )
-          const state = browserCheckpointAfterRead(record.state, reading)
-          if (reading.state === 'verified')
-            current = await this.#context.store.upsertCheckpoint({
-              taskId: this.taskId,
-              sessionId: this.id,
-              ref: record.ref,
-              state,
-              verified: reading.object,
-            })
-          else if (reading.state === 'missing')
-            current = await this.#context.store.upsertCheckpoint({
-              taskId: this.taskId,
-              sessionId: this.id,
-              ref: record.ref,
-              state,
-            })
-          this.#checkpoints.set(checkpointKey(record.ref), current)
-        } catch (error) {
-          // A read that failed, or found another object than asked: what was known stays.
-          this.#context.warn('browser_checkpoint_read_failed', error)
-        }
-      }
-      out.push({
-        kind: current.ref.kind,
-        objectId: current.ref.objectId,
-        state: current.state,
-        ...(current.state === 'verified' && current.verified ? { object: current.verified } : {}),
-      })
-    }
-    return out
   }
 }

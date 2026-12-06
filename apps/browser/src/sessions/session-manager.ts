@@ -5,7 +5,6 @@ import {
   conflict,
   isBrowserSessionLive,
   notFound,
-  OPEN_WEB_OBJECTS,
   OPEN_WEB_POLICY,
   type BrowserActionRequest,
   type BrowserCloseReason,
@@ -14,7 +13,6 @@ import {
   type BrowserSessionState,
   type BrowserSessionStatus,
   type BrowserToolResult,
-  type BrowserVerifyResponse,
   withTimeout,
 } from '@repo/domain'
 
@@ -44,8 +42,6 @@ export const sessionTimingDefaults = Object.freeze({
   // Within the 45 s the mcp client gives an action, so the agent hears the worker's own code.
   actionBudgetMs: 40_000,
   queueWaitMs: 20_000,
-  // Within the 40 s the client gives a check.
-  verifyBudgetMs: 35_000,
   touchEveryMs: 60_000,
   // Well within the sweep (15 s): a row read that hangs never holds the closing of the others.
   activityReadMs: 5_000,
@@ -72,10 +68,7 @@ const EXTEND_AHEAD_MS = 10 * 60_000
 type EnsuredSession = BrowserEnsureRequest
 
 /** Where a session's browser may go and what it knows about its pages. */
-type SessionPlace = Pick<
-  SessionSpec,
-  'openWeb' | 'adapter' | 'policy' | 'allowedHosts' | 'startUrl'
->
+type SessionPlace = Pick<SessionSpec, 'openWeb' | 'policy' | 'allowedHosts' | 'startUrl'>
 
 /**
  * The browser of a chat (docs/plan/61-chats-first.md, К12; docs/plan/83-remove-projects.md, БП9):
@@ -84,7 +77,6 @@ type SessionPlace = Pick<
  */
 const OPEN_WEB: SessionPlace = Object.freeze({
   openWeb: true,
-  adapter: OPEN_WEB_OBJECTS,
   policy: OPEN_WEB_POLICY,
   allowedHosts: [],
   startUrl: null,
@@ -222,7 +214,6 @@ export class SessionManager {
 
     const deadline = Math.min(row.expiresAt.getTime(), now() + settings.maxHours * HOUR_MS)
     if (deadline <= now()) throw conflict('The browser session has expired')
-    const checkpoints = await store.checkpoints(row.taskId)
     // Closed while its rows were read: nothing of it is started (close() closes the row).
     if (this.#cancelled.has(request.sessionId)) throw conflict('The browser session is closed')
     const session = new WorkerSession(
@@ -233,7 +224,6 @@ export class SessionManager {
         platformHosts: settings.platformHosts,
         pageDomain: settings.pageDomain,
         deadline,
-        checkpoints,
       },
       context,
       (ended) => {
@@ -273,13 +263,6 @@ export class SessionManager {
     // What a worker before this one left behind; the watchdog would reap it at the deadline.
     await this.#context?.runtime.stop(sessionId).catch(() => undefined)
     return { sessionId, status }
-  }
-
-  /** `POST /v1/sessions/:id/verify`. */
-  async verify(sessionId: string): Promise<BrowserVerifyResponse> {
-    const session = this.session(sessionId)
-    if (!session) throw browserTaskError('BROWSER_SESSION_UNAVAILABLE')
-    return { checkpoints: await session.verify() }
   }
 
   /**

@@ -19,11 +19,9 @@ import {
   browserActionRequestSchema,
   browserCloseRequestSchema,
   browserEnsureRequestSchema,
-  browserVerifyRequestSchema,
   type BrowserActionResponse,
   type BrowserListResponse,
   type BrowserSessionState,
-  type BrowserVerifyResponse,
 } from '@repo/domain'
 import { z } from 'zod'
 
@@ -113,18 +111,6 @@ export class WorkerApiController {
     const sessionId = sessionIdOf(id)
     const { reason } = await parsed(request, browserCloseRequestSchema)
     return this.#sessions.close(sessionId, reason)
-  }
-
-  @Post(':id/verify')
-  @HttpCode(HttpStatus.OK)
-  @Header('Cache-Control', 'no-store')
-  async verify(
-    @Param('id') id: string,
-    @Req() request: IncomingMessage,
-  ): Promise<BrowserVerifyResponse> {
-    const sessionId = sessionIdOf(id)
-    await parsed(request, browserVerifyRequestSchema)
-    return this.#sessions.verify(sessionId)
   }
 
   @Post(':id/actions')

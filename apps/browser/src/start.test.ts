@@ -166,7 +166,6 @@ describe('the browser worker app', () => {
     })
     expect(raw.status).toBe(409)
     expect(await raw.json()).toEqual({ code: 'BROWSER_STALE_OBSERVATION' })
-    expect(await client.verify(row.id)).toEqual({ checkpoints: [] })
     expect(await client.close(row.id, { reason: 'task_done' })).toEqual({
       sessionId: row.id,
       status: 'closed',

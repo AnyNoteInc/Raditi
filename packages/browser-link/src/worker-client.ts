@@ -12,7 +12,6 @@ import {
   browserSessionTimings,
   browserTaskCodeNames,
   browserTaskCodes,
-  browserVerifyResponseSchema,
   browserWorkerErrorSchema,
   browserWorkerPaths,
   DomainError,
@@ -23,7 +22,6 @@ import {
   type BrowserSessionState,
   type BrowserTaskCode,
   type BrowserToolResult,
-  type BrowserVerifyResponse,
 } from '@repo/domain'
 import {
   ARTIFACT_DIAGRAM_PATH,
@@ -50,21 +48,19 @@ import { z } from 'zod'
 import { browserWorkerOrigin } from './worker-url.ts'
 
 // The HTTP client of the browser worker's internal API (docs/plan/57-browser-tasks.md, §3.5) for
-// core (ensure, close, verify, list) and apps/mcp (actions, verify). One request per call, no
+// core (ensure, close, list) and apps/mcp (actions). One request per call, no
 // retry: ensure and close are idempotent by the session id, an action is not, and the callers
 // know which. A failure is a DomainError with a fixed code and a fixed message: neither the token
 // nor the worker's address nor anything the worker sent back ever reaches an error.
 
 export type BrowserWorkerOperation =
-  'ensure' | 'close' | 'verify' | 'list' | 'action' | 'render' | 'diagram' | 'diagramPng'
+  'ensure' | 'close' | 'list' | 'action' | 'render' | 'diagram' | 'diagramPng'
 
 /** How long each call may take, end to end (the answer read included). */
 export interface BrowserWorkerTimeouts {
   /** A cold start launches the containers of a browser. */
   ensureMs: number
   closeMs: number
-  /** Within one `web_verify` call of the agent, so within its budget too. */
-  verifyMs: number
   listMs: number
   /** Within one `web_*` call of the agent (`browserSessionTimings.toolCallBudgetMs`). */
   actionMs: number
@@ -87,7 +83,6 @@ const COLD_START_MAX_MS = 90_000
 export const browserWorkerTimeoutDefaults: Readonly<BrowserWorkerTimeouts> = Object.freeze({
   ensureMs: COLD_START_MAX_MS,
   closeMs: 30_000,
-  verifyMs: 40_000,
   listMs: 10_000,
   // The budget less the room apps/mcp needs to admit the call and answer the agent.
   actionMs: browserSessionTimings.toolCallBudgetMs - 5_000,
@@ -101,7 +96,6 @@ export const browserWorkerTimeoutDefaults: Readonly<BrowserWorkerTimeouts> = Obj
 const timeoutMax: Readonly<BrowserWorkerTimeouts> = Object.freeze({
   ensureMs: COLD_START_MAX_MS,
   closeMs: COLD_START_MAX_MS,
-  verifyMs: browserSessionTimings.toolCallBudgetMs,
   listMs: COLD_START_MAX_MS,
   actionMs: browserSessionTimings.toolCallBudgetMs,
   renderMs: 90_000,
@@ -149,8 +143,6 @@ export interface BrowserWorkerClient {
     request: BrowserCloseRequest,
     options?: BrowserWorkerCallOptions,
   ): Promise<BrowserClosed>
-  /** `POST /v1/sessions/:id/verify`: every checkpoint of the task read again on the site. */
-  verify(sessionId: string, options?: BrowserWorkerCallOptions): Promise<BrowserVerifyResponse>
   /** `GET /v1/sessions`: what the worker holds, for the collector. */
   list(options?: BrowserWorkerCallOptions): Promise<BrowserListResponse>
   /**
@@ -286,17 +278,6 @@ export function createBrowserWorkerClient(
       )
       if (closed.sessionId !== id) throw failure('close', 'body')
       return closed
-    },
-
-    async verify(sessionId, callOptions) {
-      const id = checked('verify', sessionIdSchema, sessionId)
-      return call(
-        'verify',
-        browserVerifyResponseSchema,
-        browserWorkerPaths.verify(id),
-        {},
-        callOptions,
-      )
     },
 
     async list(callOptions) {
@@ -441,7 +422,7 @@ function failure(
   kind: Exclude<BrowserWorkerFailure['failure'], 'refused'>,
   status?: number,
 ): DomainError {
-  const pageTimedOut = kind === 'timeout' && (operation === 'action' || operation === 'verify')
+  const pageTimedOut = kind === 'timeout' && operation === 'action'
   return codeError(pageTimedOut ? 'BROWSER_TIMEOUT' : 'BROWSER_SESSION_UNAVAILABLE', {
     operation,
     failure: kind,

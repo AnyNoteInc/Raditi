@@ -5,7 +5,6 @@ import {
   browserAddressOpens,
   browserPageHost,
   browserPlatformHost,
-  OPEN_WEB_OBJECTS,
   OPEN_WEB_POLICY,
 } from './open-web.ts'
 import { browserSessionLimits } from './session.ts'
@@ -143,14 +142,6 @@ describe('a chat without a site', () => {
     expect(OPEN_WEB_POLICY.requestDenied({ path: '/', method: 'DELETE', postData: null })).toBe(
       false,
     )
-  })
-
-  it('has no object of the task', () => {
-    expect(OPEN_WEB_OBJECTS.browserCheckpointOf('https://example.com/post/12')).toBeNull()
-    expect(OPEN_WEB_OBJECTS.browserCommitAction('button', 'Опубликовать')).toBeNull()
-    expect(() =>
-      OPEN_WEB_OBJECTS.browserVerification({ kind: 'post', objectId: '1', editUrl: 'x' }),
-    ).toThrow()
   })
 })
 

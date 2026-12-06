@@ -80,7 +80,6 @@ describe.skipIf(!enabled)('the browsers of tasks with PostgreSQL', () => {
         live.delete(sessionId)
         return { sessionId, status: 'closed' as const }
       }),
-      verify: vi.fn(async () => ({ checkpoints: [] })),
       list: vi.fn(async () => ({
         sessions: [...live].map((sessionId) => ({
           sessionId,

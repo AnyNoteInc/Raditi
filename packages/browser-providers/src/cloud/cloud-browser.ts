@@ -10,7 +10,6 @@ import {
   browserTaskCodeNames,
   browserTaskError,
   browserTreeActiveElement,
-  browserVerificationLimits,
   clipPageText,
   isBrowserKeyCombo,
   isBrowserViewport,
@@ -28,8 +27,6 @@ import {
   type BrowserDownload,
   type BrowserDownloadText,
   type BrowserTab,
-  type BrowserVerificationPlan,
-  type BrowserVerificationReading,
   type BrowserViewport,
   type CloudBrowserAction,
   type CloudBrowserActResult,
@@ -59,7 +56,6 @@ import { jpegSize } from './jpeg.ts'
 import { committedAllowed, openAllowed, requestVerdict, type PageRules } from './page-rules.ts'
 import { withEditableText } from './editable-text.ts'
 import { findSecretFields, hideSecrets } from './secret-fields.ts'
-import { runVerification, VERIFICATION_REPLY_BYTES, type VerificationSite } from './verification.ts'
 
 /**
  * The cloud browser of a task (docs/plan/57-browser-tasks.md, Б10–Б22): Playwright connected to
@@ -475,7 +471,7 @@ class PlaywrightCloudBrowser implements CloudBrowserSession {
       this.#rules,
       { url: request.url(), method: request.method(), postData, navigation, headers },
       this.#controller,
-      { main, document, siteOnly: false },
+      { main, document },
     )
     if (verdict === 'continue') return route.continue().catch(() => undefined)
     if (navigation && main && owner) owner.refused = true
@@ -576,7 +572,7 @@ class PlaywrightCloudBrowser implements CloudBrowserSession {
     if (main) entry.generation++
     if (main && frame.url().startsWith('chrome-error:')) entry.errorPages++
     // A redirect is not routed: what it committed is judged here, and dropped unseen.
-    const place = { main, document: entry.page.url(), siteOnly: false }
+    const place = { main, document: entry.page.url() }
     if (!committedAllowed(this.#rules, frame.url(), this.#controller, place)) {
       entry.refused = true
       entry.dropping ??= entry.page
@@ -1331,52 +1327,6 @@ class PlaywrightCloudBrowser implements CloudBrowserSession {
 
   setController(controller: BrowserController): void {
     this.#controller = controller
-  }
-
-  // -------------------------------------------------------------------------------------------
-  // The trusted read, the end
-  // -------------------------------------------------------------------------------------------
-
-  async verify(plan: BrowserVerificationPlan): Promise<BrowserVerificationReading> {
-    // No site, no object to read: the open internet is never read with the session's cookies.
-    if (this.#connection.startUrl === null) throw new PageBrowserError('denied')
-    return runVerification(plan, this.#site(this.#connection.startUrl), async (url, headers) => {
-      const response = await this.#context.request.get(url, {
-        headers,
-        timeout: browserVerificationLimits.stepTimeoutMs,
-        maxRedirects: 0,
-        failOnStatusCode: false,
-      })
-      try {
-        const declared = Number(response.headers()['content-length'])
-        const body =
-          Number.isFinite(declared) && declared > VERIFICATION_REPLY_BYTES
-            ? null
-            : await response.body()
-        return {
-          status: response.status(),
-          location: response.headers()['location'] ?? null,
-          bytes: body && body.byteLength <= VERIFICATION_REPLY_BYTES ? new Uint8Array(body) : null,
-        }
-      } finally {
-        await response.dispose().catch(() => undefined)
-      }
-    })
-  }
-
-  /**
-   * The site a read goes to: its address and its `www.` twin, starting where the shown page is
-   * when that is one of them — where the client signed in, the cookies of the read are.
-   */
-  #site(startUrl: string): VerificationSite {
-    const start = new URL(startUrl)
-    const twin = new URL(start.origin)
-    twin.hostname = start.hostname.startsWith('www.')
-      ? start.hostname.slice('www.'.length)
-      : `www.${start.hostname}`
-    const origins = new Set([start.origin, twin.origin])
-    const shown = URL.parse(this.#shown?.page.url() ?? '')?.origin ?? ''
-    return { origin: origins.has(shown) ? shown : start.origin, origins }
   }
 
   // -------------------------------------------------------------------------------------------

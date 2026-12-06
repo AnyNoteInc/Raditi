@@ -114,7 +114,7 @@ export interface TaskSweepDependencies {
    * on the site before its pass is ended, and the sessions are compared with the worker every
    * tick. null — no worker is configured.
    */
-  browser?: Pick<BrowserSessions, 'verify' | 'sweep'> | null
+  browser?: Pick<BrowserSessions, 'sweep'> | null
   /**
    * The object storage of raditi-inbox: files nobody sent are collected there every tick
    * (docs/plan/57, Б26). Absent — they are not collected.
@@ -336,8 +336,6 @@ export class TaskSweep {
       return answer
     }
     const { ending, published, swept } = await this.#endingOf(assignment)
-    // As the live handler: what a task in the browser saved is read first (Б23).
-    if (task.needs_browser) await this.deps.browser?.verify(task.id)
     // The keys of the turn are gone with its attempt; the values are read again (Ар16).
     const refusesText = await this.#recoveredRefusal(assignment)
     // The writes in artifacts before the answer, as the live end checks them.

@@ -3,10 +3,7 @@
 // build).
 import { randomUUID } from 'node:crypto'
 
-import type { BrowserCheckpointRecord } from '@repo/db'
 import {
-  type BrowserCheckpointRef,
-  type BrowserCheckpointState,
   type BrowserCloseReason,
   type BrowserController,
   type BrowserDownload,
@@ -18,9 +15,6 @@ import {
   type BrowserSessionRuntimeSpec,
   type BrowserSessionStatus,
   type BrowserTab,
-  type BrowserVerificationPlan,
-  type BrowserVerificationReading,
-  type BrowserVerifiedObject,
   type BrowserViewport,
   type CloudBrowserAction,
   type CloudBrowserActResult,
@@ -126,7 +120,6 @@ export class FakeCloudBrowser implements CloudBrowserSession {
   readonly viewports: BrowserViewport[] = []
   readonly chooserFiles: { chooserId: string; files: BrowserFile[] }[] = []
   readonly dialogs: { id: string; accept: boolean }[] = []
-  readonly verified: BrowserVerificationPlan[] = []
   released = 0
   closed = false
   /** The tree `observe` answers. */
@@ -135,10 +128,6 @@ export class FakeCloudBrowser implements CloudBrowserSession {
   /** What an action does besides answering; may throw or wait. */
   onAct: (action: CloudBrowserAction) => Promise<Partial<CloudBrowserActResult> | void> =
     async () => undefined
-  /** What a read of the site finds. */
-  reading: (plan: BrowserVerificationPlan) => Promise<BrowserVerificationReading> = async () => ({
-    state: 'unreadable',
-  })
   /** What a reading of the tree waits for. */
   onObserve: () => Promise<void> = async () => undefined
   /** The element that has the focus in the shown page; may throw or wait. */
@@ -299,11 +288,6 @@ export class FakeCloudBrowser implements CloudBrowserSession {
     this.controllers.push(controller)
   }
 
-  async verify(plan: BrowserVerificationPlan): Promise<BrowserVerificationReading> {
-    this.verified.push(plan)
-    return this.reading(plan)
-  }
-
   /** Files the pages downloaded, as a test puts them (the owner's decision of 09.11.2026). */
   readonly downloaded: Array<BrowserDownload & { text: string | null }> = []
 
@@ -359,7 +343,6 @@ export class FakeBrowsers implements CloudBrowserFactory {
 
 export class FakeStore implements BrowserWorkerStore {
   readonly sessions = new Map<string, StoredBrowserSession & { closeReason?: string }>()
-  readonly checkpointRows = new Map<string, BrowserCheckpointRecord>()
   readonly attachments = new Map<string, StoredAttachment & { taskId: string }>()
   readonly controls: { controller: BrowserController; controlEpoch: number }[] = []
   readonly helps: BrowserHelp[] = []
@@ -463,34 +446,6 @@ export class FakeStore implements BrowserWorkerStore {
       row.closeReason = input.reason
     }
     return { status: row.status }
-  }
-
-  async checkpoints(taskId: string) {
-    return [...this.checkpointRows.values()].filter((row) => row.taskId === taskId)
-  }
-
-  async upsertCheckpoint(input: {
-    taskId: string
-    sessionId: string
-    ref: BrowserCheckpointRef
-    state: BrowserCheckpointState
-    verified?: BrowserVerifiedObject
-  }) {
-    const key = `${input.taskId}:${input.ref.kind}:${input.ref.objectId}`
-    const known = this.checkpointRows.get(key)
-    const keep = input.state === 'seen' && known !== undefined
-    const record: BrowserCheckpointRecord = {
-      id: known?.id ?? randomUUID(),
-      taskId: input.taskId,
-      sessionId: input.sessionId,
-      ref: input.ref,
-      state: keep ? known.state : input.state,
-      verified: keep ? known.verified : (input.verified ?? null),
-      createdAt: known?.createdAt ?? new Date(),
-      updatedAt: new Date(),
-    }
-    this.checkpointRows.set(key, record)
-    return record
   }
 
   async attachment(input: { id: string; taskId: string }) {

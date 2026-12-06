@@ -1,8 +1,3 @@
-import type {
-  BrowserCheckpointRef,
-  BrowserCommitAction,
-  BrowserVerificationPlan,
-} from './checkpoint.ts'
 import type { BrowserController } from './session.ts'
 
 /**
@@ -28,13 +23,6 @@ export interface BrowserPageRequest {
   method: string
   /** The body of a form or XHR as the page sends it; null — none or not text. */
   postData: string | null
-}
-
-/** What a session asks about the objects of its chat (Б22): none on the open web. */
-export interface BrowserObjects {
-  browserCheckpointOf(url: string): BrowserCheckpointRef | null
-  browserCommitAction(role: string, name: string, pageUrl?: string): BrowserCommitAction | null
-  browserVerification(ref: BrowserCheckpointRef): BrowserVerificationPlan
 }
 
 /** Raised by a browser adapter for what the caller turns into a fixed code; never a page's message. */

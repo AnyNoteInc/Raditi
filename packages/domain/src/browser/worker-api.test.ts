@@ -9,8 +9,6 @@ import {
   browserEnsureResponseSchema,
   browserListResponseSchema,
   browserStreamQuerySchema,
-  browserVerifyRequestSchema,
-  browserVerifyResponseSchema,
   browserWorkerErrorSchema,
   browserWorkerPaths,
   browserWorkerTokenSchema,
@@ -26,7 +24,6 @@ describe('API of the browser worker', () => {
     expect(browserWorkerPaths.ensure).toBe('/v1/sessions/ensure')
     expect(browserWorkerPaths.list).toBe('/v1/sessions')
     expect(browserWorkerPaths.close(sessionId)).toBe(`/v1/sessions/${sessionId}/close`)
-    expect(browserWorkerPaths.verify(sessionId)).toBe(`/v1/sessions/${sessionId}/verify`)
     expect(browserWorkerPaths.actions(sessionId)).toBe(`/v1/sessions/${sessionId}/actions`)
     expect(browserWorkerPaths.stream(sessionId)).toBe(`/v1/sessions/${sessionId}/stream`)
     // An id never leaves its segment.
@@ -76,16 +73,7 @@ describe('API of the browser worker', () => {
     expect(browserCloseResponseSchema.parse({ sessionId, status: 'closed' }).status).toBe('closed')
   })
 
-  it('reads verify and list', () => {
-    expect(browserVerifyRequestSchema.parse({})).toEqual({})
-    expect(browserVerifyRequestSchema.safeParse({ taskId }).success).toBe(false)
-    const verify = {
-      checkpoints: [
-        { kind: 'post', objectId: '12', state: 'missing' },
-        { kind: 'post', objectId: '13', state: 'unverified' },
-      ],
-    }
-    expect(browserVerifyResponseSchema.parse(verify)).toEqual(verify)
+  it('reads the list', () => {
     const list = { sessions: [{ sessionId, taskId, status: 'ready' }] }
     expect(browserListResponseSchema.parse(list)).toEqual(list)
     expect(

@@ -65,7 +65,6 @@ function given() {
   const client = {
     ensure: vi.fn(async (_request: object, _options?: object) => state()),
     close: vi.fn(async (sessionId: string) => ({ sessionId, status: 'closed' as const })),
-    verify: vi.fn(async () => ({ checkpoints: [] })),
     list: vi.fn(async () => ({
       sessions: [] as Array<{ sessionId: string; taskId: string; status: 'ready' | 'closed' }>,
     })),
@@ -327,21 +326,7 @@ describe('BrowserSessions.reclaim', () => {
   })
 })
 
-describe('BrowserSessions.verify and close', () => {
-  it('asks the worker to read the checkpoints of the live session, best effort', async () => {
-    const g = given()
-    expect(await g.sessions.verify(TASK)).toBe(true)
-    expect(g.client.verify).toHaveBeenCalledWith(SESSION)
-
-    g.client.verify.mockRejectedValue(new DomainError('BROWSER_TIMEOUT', 'slow', 504))
-    expect(await g.sessions.verify(TASK)).toBe(false)
-
-    db.openBrowserSessionOfTask.mockResolvedValue(null)
-    g.client.verify.mockClear()
-    expect(await g.sessions.verify(TASK)).toBe(false)
-    expect(g.client.verify).not.toHaveBeenCalled()
-  })
-
+describe('BrowserSessions.close', () => {
   it('closes in the database first, then on the worker, and never throws', async () => {
     const g = given()
     const order: string[] = []

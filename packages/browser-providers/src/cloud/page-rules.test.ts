@@ -134,9 +134,6 @@ describe('the requests of a task browser', () => {
     expect(
       ask('https://3ds.bank.example/', { navigation: true }, { ...ELSEWHERE, main: false }),
     ).toBe('continue')
-    // While the saved sign-in is typed, nothing leaves for another site (Ч7).
-    const signingIn = { ...ON_THE_SITE, siteOnly: true }
-    expect(ask(pay, { navigation: true, method: 'POST' }, signingIn)).toBe('blockedbyclient')
     // Plain http, an address, a host of the site's domain: never another site.
     for (const away of [
       'http://pay.elsewhere.example/',
@@ -216,7 +213,6 @@ describe('what a frame committed', () => {
     expect(page(pay, { ...ON_THE_SITE, main: false })).toBe(false)
     expect(committedAllowed(rules, pay)).toBe(false)
     expect(page('https://3ds.bank.example/', { ...ELSEWHERE, main: false })).toBe(true)
-    expect(page(pay, { main: true, document: pay, siteOnly: true })).toBe(false)
     for (const away of [
       'http://elsewhere.example/',
       'https://elsewhere.example:444/',
@@ -370,8 +366,6 @@ describe('a published page of the agent (plan 69, Ст26)', () => {
     )
     // A page of the site loads nothing of the agent's page.
     expect(ask(`${PAGE}x.js`, ON_THE_SITE, false)).toBe('blockedbyclient')
-    // The saved sign-in is typed: nothing leaves for another site, the page neither (Ч7).
-    expect(ask(PAGE, { ...ON_THE_SITE, siteOnly: true }, true)).toBe('blockedbyclient')
   })
 })
 
