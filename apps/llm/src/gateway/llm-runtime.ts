@@ -13,7 +13,6 @@ import type { DatabaseShutdown } from '../infra/database-shutdown.ts'
 import { DATABASE_SHUTDOWN, LLM_LOGGER } from '../infra/infra.tokens.ts'
 import { ChannelMonitor } from '../maintenance/channel-monitor.ts'
 import { MaintenanceJobs } from '../maintenance/maintenance-jobs.ts'
-import { PoolTicker } from '../maintenance/pool-ticker.ts'
 import { SubscriptionPoolHealth } from '../pool/pool-health.ts'
 import { LLM_GATEWAY } from './gateway.tokens.ts'
 import { GatewayReadiness } from './readiness.ts'
@@ -32,9 +31,8 @@ export class LlmRuntime implements OnApplicationShutdown {
   readonly #logger: Pick<Logger, 'log' | 'warn'>
   readonly #collector: LostCallCollector
   readonly #channel: EgressHealth
-  readonly #pool: Pick<SubscriptionPoolHealth, 'close'>
+  readonly #pool: Pick<SubscriptionPoolHealth, 'tick' | 'close'>
   readonly #jobs: MaintenanceJobs
-  readonly #poolTicker: PoolTicker
   readonly #channelMonitor: ChannelMonitor
   readonly #readiness: GatewayReadiness
   readonly #gateway: Pick<LlmGateway, 'listen' | 'close'>
@@ -47,9 +45,8 @@ export class LlmRuntime implements OnApplicationShutdown {
     @Inject(LLM_LOGGER) logger: Pick<Logger, 'log' | 'warn'>,
     @Inject(LostCallCollector) collector: LostCallCollector,
     @Inject(EgressHealth) channel: EgressHealth,
-    @Inject(SubscriptionPoolHealth) pool: Pick<SubscriptionPoolHealth, 'close'>,
+    @Inject(SubscriptionPoolHealth) pool: Pick<SubscriptionPoolHealth, 'tick' | 'close'>,
     @Inject(MaintenanceJobs) jobs: MaintenanceJobs,
-    @Inject(PoolTicker) poolTicker: PoolTicker,
     @Inject(ChannelMonitor) channelMonitor: ChannelMonitor,
     @Inject(GatewayReadiness) readiness: GatewayReadiness,
     @Inject(LLM_GATEWAY) gateway: Pick<LlmGateway, 'listen' | 'close'>,
@@ -62,7 +59,6 @@ export class LlmRuntime implements OnApplicationShutdown {
     this.#channel = channel
     this.#pool = pool
     this.#jobs = jobs
-    this.#poolTicker = poolTicker
     this.#channelMonitor = channelMonitor
     this.#readiness = readiness
     this.#gateway = gateway
@@ -77,7 +73,8 @@ export class LlmRuntime implements OnApplicationShutdown {
     await Promise.all([this.#collector.collect(), this.#channel.check()])
     const address = await this.#gateway.listen()
     this.#collector.start()
-    this.#poolTicker.start()
+    // The pass of the pool over its accounts, once a minute.
+    this.#jobs.every('pool', 60_000, () => this.#pool.tick())
     this.#channelMonitor.start()
     return address
   }
