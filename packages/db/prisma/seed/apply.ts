@@ -4,7 +4,7 @@
 // - Plan terms (kind, price, quotas, site limit) are what customers buy: set on create only, and a
 //   mismatch with the stored plan fails the seed. A new price is a deliberate migration or a new
 //   plan, never a side effect of a seed run.
-// - Driver operational switches (enabled flags and image digests) are set on create only:
+// - Driver operational switches (enabled flags) are set on create only:
 //   operators and later tasks own them.
 // - Pricing rules are immutable history: a changed value must come as a new effective_from,
 //   so a mismatch with the stored row fails the seed.
@@ -89,11 +89,11 @@ export async function seedReferenceData(
       )
     }
 
-    for (const { id, image, capabilities, enabled } of data.agentDrivers) {
+    for (const { id, capabilities, enabled } of data.agentDrivers) {
       const stored = await tx.agentDriver.findUnique({ where: { id } })
       if (!stored) {
         await tx.agentDriver.create({
-          data: { id, image, capabilities: { ...capabilities }, enabled },
+          data: { id, capabilities: { ...capabilities }, enabled },
         })
         count('agent_drivers', 'created')
         continue
@@ -103,12 +103,12 @@ export async function seedReferenceData(
       count('agent_drivers', diff ? 'updated' : 'unchanged')
     }
 
-    for (const { id, image, enabled } of data.platformDrivers) {
+    for (const { id, enabled } of data.platformDrivers) {
       if (await tx.agentDriver.findUnique({ where: { id } })) {
         count('agent_drivers', 'unchanged')
         continue
       }
-      await tx.agentDriver.create({ data: { id, image, capabilities: {}, enabled } })
+      await tx.agentDriver.create({ data: { id, capabilities: {}, enabled } })
       count('agent_drivers', 'created')
     }
 

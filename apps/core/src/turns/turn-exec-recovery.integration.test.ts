@@ -35,7 +35,7 @@ describe.skipIf(!enabled)(
       await db.agentDriver.upsert({
         where: { id: sampleDriverId },
         update: {},
-        create: { id: sampleDriverId, image, capabilities: {}, enabled: true },
+        create: { id: sampleDriverId, capabilities: {}, enabled: true },
       })
     })
     afterEach(async () => {

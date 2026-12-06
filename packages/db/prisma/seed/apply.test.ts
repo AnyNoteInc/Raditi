@@ -447,18 +447,6 @@ describe.skipIf(!databaseUrl)('seedReferenceData plan terms on PostgreSQL', () =
     expect(await seedReferenceData(db, onlyPlans(plan))).toEqual({ created: zero, updated: zero })
   })
 
-  // A database seeded before 17.10.2026 keeps the old daily limit in tasks until M5.18 drops the
-  // column; the seed no longer carries it and must neither refuse nor clear it.
-  it('leaves the unused tasks_per_day of a stored plan alone', async () => {
-    const plan = testPlan()
-    await seedReferenceData(db, onlyPlans(plan))
-    await db.plan.update({ where: { slug: plan.slug }, data: { tasksPerDay: 5 } })
-
-    expect(await seedReferenceData(db, onlyPlans(plan))).toEqual({ created: zero, updated: zero })
-    const stored = await db.plan.findUniqueOrThrow({ where: { slug: plan.slug } })
-    expect([stored.tasksPerDay, stored.creditsPerDay]).toEqual([5, 10])
-  })
-
   it('follows the seed for the name and order', async () => {
     const plan = testPlan()
     await seedReferenceData(db, onlyPlans(plan))

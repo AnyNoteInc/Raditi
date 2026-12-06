@@ -121,7 +121,6 @@ export async function writeModelPool(
     data: {
       // agent_drivers.id is varchar(32).
       id: `billing-${suffix.slice(0, 20)}`,
-      image: 'registry.invalid/billing-verification',
       capabilities: {},
     },
   })

@@ -174,18 +174,11 @@ export const pricingRuleSeeds: readonly PricingRuleSeed[] = [
 
 export interface AgentDriverSeed {
   id: AgentDriverId
-  /**
-   * Unread placeholder, set on create only: drivers run the shared SANDBOX_IMAGE pinned by
-   * digest (spec §8). The column waits for the B16 contract migration.
-   */
-  image: string
   /** Mirrors the adapter in packages/agent-drivers (db may not import an adapter). */
   capabilities: AgentCapabilities
   /** Set on create only: operators switch drivers in the database. */
   enabled: boolean
 }
-
-const placeholderImage = (id: AgentDriverId): string => `raditi/agent-${id}`
 
 // The product runs one shell, OpenCode. The seeds create no row of an earlier shell: a database
 // seeded before the removal keeps those rows for the history that names them, switched off by
@@ -193,7 +186,6 @@ const placeholderImage = (id: AgentDriverId): string => `raditi/agent-${id}`
 export const agentDriverSeeds: readonly AgentDriverSeed[] = [
   {
     id: 'opencode',
-    image: placeholderImage('opencode'),
     // No forced output schema, no image input.
     capabilities: {
       resume: true,
@@ -215,13 +207,11 @@ export const agentDriverSeeds: readonly AgentDriverSeed[] = [
  */
 export interface PlatformDriverSeed {
   id: (typeof platformDriverIds)[number]
-  image: 'none'
   enabled: false
 }
 
 export const platformDriverSeeds: readonly PlatformDriverSeed[] = platformDriverIds.map((id) => ({
   id,
-  image: 'none',
   enabled: false,
 }))
 

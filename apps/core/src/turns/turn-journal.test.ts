@@ -298,7 +298,6 @@ describe.skipIf(!databaseUrl)('durable fenced turn evidence', () => {
       update: {},
       create: {
         id: sampleDriverId,
-        image,
         capabilities: {},
         enabled: true,
       },
@@ -355,7 +354,7 @@ describe.skipIf(!databaseUrl)('durable fenced turn evidence', () => {
     await db.agentDriver.upsert({
       where: { id: sampleDriverId },
       update: {},
-      create: { id: sampleDriverId, image, capabilities: {}, enabled: true },
+      create: { id: sampleDriverId, capabilities: {}, enabled: true },
     })
     await db.task.update({ where: { id: f.task.id }, data: { status: 'preparing' } })
     const turn = await db.taskTurn.create({

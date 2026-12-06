@@ -123,7 +123,6 @@ test('the browser worker carries its adapters and the inbox, never Vault, git or
       'observability',
       'sandbox-providers',
       'service-runtime',
-      'site-adapters',
       'storage',
     ]),
     [],

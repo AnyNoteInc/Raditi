@@ -10,17 +10,10 @@ import {
 
 /**
  * Why a new dialog, or a retry of one, is not taken; the text is chosen by it (errors.ts,
- * MESSAGE_FROM_DETAILS). `class_unavailable` — «Попробовать ещё» runs in the class `heavy`, and no
- * enabled model of it has a price in force. `browser_unavailable` — a project a chat could work
- * with only in the browser, and the platform has none for it here (docs/plan/61-chats-first.md,
- * §5.9); `browser_insecure` — the same, and the site does not open over https in production (Б11).
+ * MESSAGE_FROM_DETAILS). `class_unavailable` — the pair of the model and the level of a chat has
+ * no enabled profile with a price in force (docs/plan/108-chat-models.md).
  */
-export type TaskNotAcceptedReason =
-  | 'site_not_active'
-  | 'not_synthetic'
-  | 'class_unavailable'
-  | 'browser_unavailable'
-  | 'browser_insecure'
+export type TaskNotAcceptedReason = 'class_unavailable'
 
 export const taskNotAccepted = (reason: TaskNotAcceptedReason) =>
   new DomainError('TASK_NOT_ACCEPTED', `A dialog is not accepted: ${reason}`, 409, { reason })

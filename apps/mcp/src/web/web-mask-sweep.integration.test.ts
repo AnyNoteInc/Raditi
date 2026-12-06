@@ -50,7 +50,6 @@ describe.skipIf(!enabled)('the sweep of contact maps with PostgreSQL', () => {
       const driver = await tx.agentDriver.create({
         data: {
           id: `mask-${suffix}`,
-          image: `synthetic@sha256:${'a'.repeat(64)}`,
           capabilities: {},
           enabled: true,
         },

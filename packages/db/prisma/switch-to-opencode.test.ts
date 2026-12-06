@@ -155,7 +155,7 @@ async function earlierDatabase(prefix: string) {
     await db.agentDriver.upsert({
       where: { id },
       update: { enabled },
-      create: { id, image: `raditi/agent-${id}`, capabilities: {}, enabled },
+      create: { id, capabilities: {}, enabled },
     })
   const models: Record<string, { id: string; priceId: string }> = {}
   for (const slug of ['openai-chatgpt', 'kimi-code', 'zai-coding', 'other-subscription']) {
@@ -750,7 +750,7 @@ describe.skipIf(!databaseUrl)(
       // What the seeds before the new shell left: one earlier shell in use, its provider with a
       // profile, nothing of OpenCode or Z.ai. Today's seeds know none of these rows.
       await db.agentDriver.create({
-        data: { id: 'codex', image: 'raditi/agent-codex', capabilities: {}, enabled: true },
+        data: { id: 'codex', capabilities: {}, enabled: true },
       })
       await db.llmProvider.create({
         data: {

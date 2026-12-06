@@ -120,7 +120,6 @@ describe.skipIf(!enabled)('transactional subscription gateway accounting', () =>
     const driver = await db.agentDriver.create({
       data: {
         id: `store-${suffix.slice(0, 16)}`,
-        image: 'synthetic.invalid/agent',
         capabilities: {},
         enabled: true,
       },

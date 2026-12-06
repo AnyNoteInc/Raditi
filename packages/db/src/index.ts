@@ -509,7 +509,6 @@ export {
   OrderStatus,
   OutboxEventStatus,
   PlanKind,
-  ReceiptStatus,
   SubscriptionStatus,
   TaskKind,
   TaskStatus,

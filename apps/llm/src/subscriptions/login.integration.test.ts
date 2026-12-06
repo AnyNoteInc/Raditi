@@ -90,7 +90,6 @@ describe.skipIf(!enabled)('subscription import and relogin on disposable Postgre
     const driver = await db.agentDriver.create({
       data: {
         id: `login-${suffix.slice(0, 16)}`,
-        image: 'synthetic.invalid/login',
         capabilities: {},
       },
     })

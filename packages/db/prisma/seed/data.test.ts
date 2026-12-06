@@ -248,7 +248,6 @@ describe('agent drivers', () => {
     // such rows as history, switched off by the migration 20261011090000_switch_to_opencode.
     expect(agentDriverSeeds.map(({ id }) => id)).toEqual(agentDriverIds)
     expect(agentDriverSeeds.map(({ id, enabled }) => [id, enabled])).toEqual([['opencode', true]])
-    for (const driver of agentDriverSeeds) expect(driver.image).toBe(`raditi/agent-${driver.id}`)
   })
 
   it('carry exactly the AgentCapabilities keys', () => {
@@ -430,6 +429,6 @@ describe('subscription catalogue defaults', () => {
         enabled: false,
       },
     ])
-    expect(platformDriverSeeds).toEqual([{ id: 'quick', image: 'none', enabled: false }])
+    expect(platformDriverSeeds).toEqual([{ id: 'quick', enabled: false }])
   })
 })

@@ -112,7 +112,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL turn settlement', () => {
     await db.agentDriver.upsert({
       where: { id: 'opencode' },
       update: {},
-      create: { id: 'opencode', image, capabilities: {}, enabled: true },
+      create: { id: 'opencode', capabilities: {}, enabled: true },
     })
   }, 60_000)
   afterEach(async () => {

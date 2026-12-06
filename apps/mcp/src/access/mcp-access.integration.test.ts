@@ -51,7 +51,6 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
       const driver = await tx.agentDriver.create({
         data: {
           id: `mcp-${suffix}`,
-          image: `synthetic@sha256:${'a'.repeat(64)}`,
           capabilities: {},
           enabled: true,
         },

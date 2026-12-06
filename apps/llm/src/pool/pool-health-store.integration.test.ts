@@ -44,7 +44,6 @@ describe.skipIf(!enabled)('pool health durable snapshots and bounded SQL', () =>
     const driver = await db.agentDriver.create({
       data: {
         id: `health-${suffix.slice(0, 16)}`,
-        image: 'synthetic.invalid/health',
         capabilities: {},
         enabled: true,
       },

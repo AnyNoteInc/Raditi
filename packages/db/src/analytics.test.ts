@@ -144,7 +144,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the analytics views (plan 110)', () =
 
     // Two pools of the model: a plan (provider kind subscription) and the API.
     const driver = await db.agentDriver.create({
-      data: { id: `t-${randomUUID().slice(0, 8)}`, image: 'raditi/agent-test', capabilities: {} },
+      data: { id: `t-${randomUUID().slice(0, 8)}`, capabilities: {} },
     })
     // Both providers of kind subscription, as on production: the API is told by its slug.
     async function pool(label: string, slug: 'zai-coding' | 'zai-api') {

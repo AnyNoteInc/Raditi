@@ -527,7 +527,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL charge from token usage', () => {
       // The cost of the task in roubles is the queue's to write.
       const row = await db.task.findUniqueOrThrow({ where: { id: taskId } })
       expect(row.costRub.toFixed(2)).toBe('0.00')
-      expect(row.billedRub).toBeNull()
     })
 
     // The worked examples of the design, §1.5: the accounting cost of the calls and what the

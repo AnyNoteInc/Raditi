@@ -47,7 +47,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL product task turns', () => {
       update: {},
       create: {
         id: 'opencode',
-        image,
         capabilities: {},
         enabled: true,
       },

@@ -1,4 +1,4 @@
-import { notImplemented, type SecretStore, type SecretStoreHealth } from '@repo/domain'
+import type { SecretStore, SecretStoreHealth } from '@repo/domain'
 import { z } from 'zod'
 
 import type { VaultConfig } from './config.ts'
@@ -6,7 +6,6 @@ import { VaultError } from './errors.ts'
 import { createKvStore } from './kv.ts'
 import { createVaultSession, vaultBaseAddress } from './session.ts'
 import { createTransitStore, TRANSIT_MOUNT } from './transit.ts'
-import { createWrappingStore } from './wrapping.ts'
 
 export interface VaultSecretStoreOptions extends VaultConfig {
   fetch?: typeof fetch
@@ -42,9 +41,8 @@ const healthBodySchema = z.object({
 const MAX_TRACKED_MOUNTS = 16
 
 /**
- * SecretStore port over the Vault HTTP API (OpenBao or Deckhouse Stronghold, spec §15).
- * Health, Transit, KV v2 and response wrapping are implemented; the SSH CA and the creation of
- * tokens stay P7 (the release flow of plan 53 creates no token, Р29).
+ * SecretStore port over the Vault HTTP API (OpenBao or Deckhouse Stronghold, spec §15):
+ * health, KV v2 and Transit.
  * The config is kept in this closure and never logged.
  */
 export function createVaultSecretStore(options: VaultSecretStoreOptions): SecretStore {
@@ -70,10 +68,6 @@ export function createVaultSecretStore(options: VaultSecretStoreOptions): Secret
       const status = error instanceof VaultError ? error.status : undefined
       throw new VaultError(`Vault ${engine} mount ${mount}/ is not available`, status)
     }
-  }
-
-  const pending = (method: string) => async (): Promise<never> => {
-    throw notImplemented(`${method} (P7)`)
   }
 
   return {
@@ -131,8 +125,5 @@ export function createVaultSecretStore(options: VaultSecretStoreOptions): Secret
     ...createTransitStore(options, session, () => {
       transitUsed = true
     }),
-    ...createWrappingStore(session),
-    sshSign: pending('sshSign'),
-    createToken: pending('createToken'),
   }
 }
