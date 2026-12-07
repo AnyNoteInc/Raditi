@@ -24,7 +24,8 @@
       "dependsOn": ["^db:generate", "db:generate", "transit"]
     },
     "lint": {
-      "dependsOn": ["transit"]
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/eslint.config.js"]
     },
     "test": {
       "dependsOn": ["^db:generate", "db:generate", "transit"],

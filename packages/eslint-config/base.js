@@ -11,7 +11,17 @@ import tseslint from 'typescript-eslint'
  * @type {import('eslint').Linter.Config[]}
  */
 export const config = [
-  { ignores: ['dist/**', 'coverage/**', '.turbo/**', '.vitest/**', 'src/generated/**'] },
+  // At any depth: the root config serves every workspace that has none of its own, and its
+  // patterns are read from the root.
+  {
+    ignores: [
+      '**/dist/**',
+      '**/coverage/**',
+      '**/.turbo/**',
+      '**/.vitest/**',
+      '**/src/generated/**',
+    ],
+  },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   eslintConfigPrettier,
