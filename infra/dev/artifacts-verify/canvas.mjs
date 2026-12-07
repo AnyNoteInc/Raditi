@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { resolve } from 'node:path'
 
-import { chromiumPool, memoryBucket } from './kit.mjs'
+import { chromiumPool, memoryBucket, toolScope } from './kit.mjs'
 
 /** A memory of the artifacts bucket: what the renderer reads and core writes. */
 export async function canvasAndRender({ root, databaseUrl, check }) {
@@ -171,16 +171,7 @@ export async function canvasAndRender({ root, databaseUrl, check }) {
         select: { id: true },
       })
     ).id
-    const scope = {
-      keyId: randomUUID(),
-      taskId,
-      workspaceId: workspace.id,
-      sessionId: 'synthetic',
-      turn: 1,
-      firstEpoch: 1,
-      epoch: 1,
-      requirements: { repository: false, browser: false },
-    }
+    const scope = toolScope(taskId, workspace.id)
     const tools = new McpArtifactsService({
       store: postgresArtifactsStore(db),
       render: (request) => renderer.render(request),

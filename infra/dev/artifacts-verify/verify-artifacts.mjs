@@ -29,6 +29,8 @@ import { resolve } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { parseArgs } from 'node:util'
 
+import { toolScope } from './kit.mjs'
+
 const root = resolve(import.meta.dirname, '../../..')
 const IMAGE =
   'postgres:17.11-alpine3.24@sha256:b0f9560a2de083e2cc7382e75f808c7381a32852a7ec49117deedb300e552b24'
@@ -432,16 +434,7 @@ async function agentTools({ dbModule, db, workspace, user, chat }) {
     },
   })
   const taskId = await chat()
-  const scope = {
-    keyId: randomUUID(),
-    taskId,
-    workspaceId: workspace.id,
-    sessionId: 'synthetic',
-    turn: 1,
-    firstEpoch: 1,
-    epoch: 1,
-    requirements: { repository: false, browser: false },
-  }
+  const scope = toolScope(taskId, workspace.id)
   const valueOf = (answer) => {
     if (!answer.ok) throw Object.assign(new Error(answer.message), { code: answer.code })
     return answer.value
@@ -606,16 +599,7 @@ async function outboxIntoArtifacts(databaseUrl) {
         select: { id: true },
       })
     ).id
-    const scope = {
-      keyId: randomUUID(),
-      taskId,
-      workspaceId: workspace.id,
-      sessionId: 'synthetic',
-      turn: 1,
-      firstEpoch: 1,
-      epoch: 1,
-      requirements: { repository: false, browser: false },
-    }
+    const scope = toolScope(taskId, workspace.id)
     const tools = new McpArtifactsService({ store: postgresArtifactsStore(db) })
     const created = await tools.create(scope, { kind: 'canvas', title: 'Лендинг' })
     check('the agent creates a canvas without a skeleton', created.ok, JSON.stringify(created))

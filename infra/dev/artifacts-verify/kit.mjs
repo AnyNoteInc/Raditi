@@ -1,8 +1,21 @@
 // What the browser parts of `pnpm verify:artifacts` share: a bucket kept in memory and the render
 // pool of apps/browser on a Chromium of this machine.
 
+import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
+
+/** The scope a tool of the MCP gateway is called with: the first turn of a task, nothing leased. */
+export const toolScope = (taskId, workspaceId) => ({
+  keyId: randomUUID(),
+  taskId,
+  workspaceId,
+  sessionId: 'synthetic',
+  turn: 1,
+  firstEpoch: 1,
+  epoch: 1,
+  requirements: { repository: false, browser: false },
+})
 
 export function memoryBucket() {
   const objects = new Map()

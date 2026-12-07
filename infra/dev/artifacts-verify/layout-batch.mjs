@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 
-import { chromiumPool, memoryBucket } from './kit.mjs'
+import { chromiumPool, memoryBucket, toolScope } from './kit.mjs'
 
 /** The MCP call of OpenCode waits this long (packages/agent-drivers, opencode.ts). */
 const MCP_CALL_MS = 60_000
@@ -79,16 +79,7 @@ export async function layoutBatchOnChromium({ root, databaseUrl, check }) {
         return renderer.render(request)
       },
     })
-    const scope = {
-      keyId: randomUUID(),
-      taskId,
-      workspaceId: workspace.id,
-      sessionId: 'synthetic',
-      turn: 1,
-      firstEpoch: 1,
-      epoch: 1,
-      requirements: { repository: false, browser: false },
-    }
+    const scope = toolScope(taskId, workspace.id)
 
     // The agent adds 15 slides after the template's 7: one op of the frame, one of its HTML.
     const person = { kind: 'user', userId: user.id }

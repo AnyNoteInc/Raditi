@@ -6,7 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 
-import { chromiumPool, memoryBucket } from './kit.mjs'
+import { chromiumPool, memoryBucket, toolScope } from './kit.mjs'
 
 export async function imagesOnChromium({ root, databaseUrl, check }) {
   const dbModule = await import(resolve(root, 'packages/db/src/index.ts'))
@@ -84,16 +84,7 @@ export async function imagesOnChromium({ root, databaseUrl, check }) {
       store: postgresArtifactsStore(db),
       render: (request) => renderer.render(request),
     })
-    const scope = {
-      keyId: randomUUID(),
-      taskId,
-      workspaceId: workspace.id,
-      sessionId: 'synthetic',
-      turn: 1,
-      firstEpoch: 1,
-      epoch: 1,
-      requirements: { repository: false, browser: false },
-    }
+    const scope = toolScope(taskId, workspace.id)
     const long = Array.from({ length: 12 }, (_, at) => `<p>Строка ${at + 1}</p>`).join('')
     const wrote = await tools.edit(scope, {
       artifactId: made.id,
