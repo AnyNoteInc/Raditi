@@ -12,6 +12,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useId, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { FileTile } from '@/components/chat/attachment-chips'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
 import { focusRing, headingType, radius } from '@/lib/look'
@@ -19,7 +20,6 @@ import { focusRing, headingType, radius } from '@/lib/look'
 import { ProjectWindow } from './project-window'
 import { ContextAddMenu } from './context-add-menu'
 import {
-  ContextTile,
   ContextUploadChips,
   ContextUsage,
   contextIcon,
@@ -324,7 +324,7 @@ export function ContextDialog({
                       '&:first-of-type': { borderTop: 0 },
                     }}
                   >
-                    <ContextTile icon={contextIcon(file.name, file.kind)} />
+                    <FileTile icon={contextIcon(file.name, file.kind)} />
                     <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
                       <Typography
                         title={file.name}

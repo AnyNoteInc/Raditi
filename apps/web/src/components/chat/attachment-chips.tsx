@@ -6,7 +6,7 @@ import Dialog from '@mui/material/Dialog'
 import IconButton from '@mui/material/IconButton'
 import { useState } from 'react'
 
-import { AppIcon } from '@/components/application/app-icon'
+import { AppIcon, type AppIconName } from '@/components/application/app-icon'
 import { focusRing, radius } from '@/lib/look'
 
 import { attachmentText } from './chat-texts'
@@ -30,7 +30,8 @@ const chipSx = {
   minWidth: 0,
 } as const
 
-function Tile({ kind, failed }: { kind: 'image' | 'document'; failed?: boolean }) {
+/** The square with the sign of a file. */
+export function FileTile({ icon, failed = false }: { icon: AppIconName; failed?: boolean }) {
   return (
     <Box
       aria-hidden="true"
@@ -46,7 +47,7 @@ function Tile({ kind, failed }: { kind: 'image' | 'document'; failed?: boolean }
         color: failed ? 'error.main' : 'text.secondary',
       }}
     >
-      <AppIcon name={failed ? 'warning' : kind === 'image' ? 'image' : 'file'} size={20} />
+      <AppIcon name={failed ? 'warning' : icon} size={20} />
     </Box>
   )
 }
@@ -147,6 +148,56 @@ const nameSx = {
   textOverflow: 'ellipsis',
   maxWidth: { xs: 140, sm: 180 },
 } as const
+/** «Повторить» inside the sentence of a refusal: a link of the text with a pressing area of 44px. */
+export const retryLink = {
+  minHeight: 44,
+  my: '-12px',
+  px: '2px',
+  border: 0,
+  bgcolor: 'transparent',
+  color: 'inherit',
+  font: 'inherit',
+  fontWeight: 600,
+  textDecoration: 'underline',
+  textUnderlineOffset: '3px',
+  cursor: 'pointer',
+} as const
+
+/** The bar of a file on its way. */
+export function UploadBar({
+  label,
+  percent,
+  color,
+}: {
+  label: string
+  percent: number
+  color: string
+}) {
+  return (
+    <Box
+      component="span"
+      role="progressbar"
+      aria-label={label}
+      aria-valuenow={percent}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      sx={{
+        display: 'block',
+        width: 120,
+        height: 4,
+        borderRadius: '999px',
+        bgcolor: 'divider',
+        overflow: 'hidden',
+      }}
+    >
+      <Box
+        component="span"
+        sx={{ display: 'block', width: `${percent}%`, height: '100%', bgcolor: color }}
+      />
+    </Box>
+  )
+}
+
 const metaSx = { fontSize: '0.78125rem', color: 'text.secondary', whiteSpace: 'nowrap' } as const
 
 /** The files of the message being written. */
@@ -188,7 +239,7 @@ export function AttachmentChips({
                 onOpen={() => setPhoto({ name: item.name, src: item.preview! })}
               />
             ) : (
-              <Tile kind={item.kind} failed={failed} />
+              <FileTile icon={item.kind === 'image' ? 'image' : 'file'} failed={failed} />
             )}
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 }}>
               <Box component="span" sx={nameSx} title={item.name}>
@@ -206,19 +257,7 @@ export function AttachmentChips({
                     type="button"
                     onClick={() => onRetry(item.key)}
                     aria-label={attachmentText.retryNamed(item.name)}
-                    sx={{
-                      minHeight: 44,
-                      my: '-12px',
-                      px: '2px',
-                      border: 0,
-                      bgcolor: 'transparent',
-                      color: 'inherit',
-                      font: 'inherit',
-                      fontWeight: 600,
-                      textDecoration: 'underline',
-                      textUnderlineOffset: '3px',
-                      cursor: 'pointer',
-                    }}
+                    sx={retryLink}
                   >
                     {attachmentText.retry}
                   </Box>
@@ -228,32 +267,11 @@ export function AttachmentChips({
                   <Box component="span" sx={metaSx}>
                     {attachmentText.uploading(percent)}
                   </Box>
-                  <Box
-                    component="span"
-                    role="progressbar"
-                    aria-label={attachmentText.progress(item.name)}
-                    aria-valuenow={percent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    sx={{
-                      display: 'block',
-                      width: 120,
-                      height: 4,
-                      borderRadius: '999px',
-                      bgcolor: 'divider',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <Box
-                      component="span"
-                      sx={{
-                        display: 'block',
-                        width: `${percent}%`,
-                        height: '100%',
-                        bgcolor: 'var(--mui-palette-brand-accent)',
-                      }}
-                    />
-                  </Box>
+                  <UploadBar
+                    label={attachmentText.progress(item.name)}
+                    percent={percent}
+                    color="var(--mui-palette-brand-accent)"
+                  />
                 </>
               ) : (
                 <Box component="span" sx={metaSx}>
@@ -304,7 +322,7 @@ export function SentFiles({ files }: { files: readonly SentFile[] }) {
     >
       {files.map((file) => (
         <Box component="li" key={file.id} sx={{ ...chipSx, pr: 1.5, minHeight: 52 }}>
-          <Tile kind={file.kind} />
+          <FileTile icon={file.kind === 'image' ? 'image' : 'file'} />
           <Box sx={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
             <Box component="span" sx={nameSx} title={file.name ?? undefined}>
               {file.name ?? attachmentText.unnamed}
