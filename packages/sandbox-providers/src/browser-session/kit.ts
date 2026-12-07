@@ -10,7 +10,9 @@ import { commandError } from '../docker-api.ts'
  * What the containers of a browser session share (docs/plan/57-browser-tasks.md, Б10, Б11): the
  * paths and ports of the tools and browser images (infra/preview/Dockerfile), the hardening of
  * every container and the bridge without a host address. Kept from the runtime of previews, which
- * went with projects (docs/plan/83-remove-projects.md).
+ * went with projects (docs/plan/83-remove-projects.md). The gateway of a sandbox
+ * (../gateway/manager.ts) builds its network from the same bridge, its check, the firewall
+ * container and the subnet addresses: a change here changes the isolation of a turn too.
  */
 
 /** The tools image (infra/preview/Dockerfile, target `tools`): forwarders and the files helper. */
@@ -154,8 +156,8 @@ export function hostFirewallOptions(input: {
 
 /**
  * Fail closed on what Docker built, not on the options it was asked for: a bridge of a browser
- * session has no host address at all (spec §8), so nothing on it reaches the host's services or
- * the internet.
+ * session or of a sandbox's gateway has no host address at all (spec §8), so nothing on it
+ * reaches the host's services or the internet.
  */
 export function isHostlessBridge(network: Docker.NetworkInspectInfo, bridge: string): boolean {
   const configs = network.IPAM?.Config ?? []
