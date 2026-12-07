@@ -1,5 +1,7 @@
 // The look of the cabinet of an account (docs/plan/109-appearance.md): the spec, the resolver with
 // contrast by construction, the ready looks, the catalog, the agent's tools and the card.
+// The pages compare looks by it: it leaves with the rest of the look, by this path too.
+export * from '../canonical-json.ts'
 export * from './base.ts'
 export * from './catalog.ts'
 export * from './colour.ts'

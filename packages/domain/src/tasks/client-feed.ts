@@ -1758,6 +1758,32 @@ function readWith<T extends object>(
   return parsed.success ? build(parsed.data) : UNREADABLE
 }
 
+/** The event of one type without its `type`: what a schema of its payload gives. */
+type FeedEventBody<T extends FeedEventType> =
+  Extract<FeedEvent, { type: T }> extends infer Event
+    ? Event extends unknown
+      ? Omit<Event, 'type'>
+      : never
+    : never
+
+/**
+ * The readers of the types whose rows, version 1, are the event as the schema reads it. A schema
+ * stands under its type, so the key of the table and the type of the event cannot part.
+ */
+const asIs = <T extends FeedEventType>(schemas: {
+  [Type in T]: z.ZodType<FeedEventBody<Type>>
+}): Record<T, Record<number, Reader>> => {
+  const readers = {} as Record<T, Record<number, Reader>>
+  for (const type of Object.keys(schemas) as T[]) {
+    const schema: z.ZodType<object> = schemas[type]
+    // The type and its body are the event by the type of the schema; the compiler cannot join them.
+    readers[type] = {
+      1: (payload) => readWith(schema, payload, (data) => ({ type, ...data }) as FeedEvent),
+    }
+  }
+  return readers
+}
+
 /** Readers by type and version; a version stays here while its rows live. */
 const readers: Record<FeedEventType, Record<number, Reader>> = {
   'feed.request': {
@@ -1799,20 +1825,6 @@ const readers: Record<FeedEventType, Record<number, Reader>> = {
       return readWith(readCeilingQuestion, payload, (data) => ({ type: 'feed.question', ...data }))
     },
   },
-  'feed.result': {
-    1: (payload) => readWith(readResult, payload, (data) => ({ type: 'feed.result', ...data })),
-  },
-  'feed.failure': {
-    1: (payload) => readWith(readFailure, payload, (data) => ({ type: 'feed.failure', ...data })),
-  },
-  'feed.cancelled': {
-    1: (payload) =>
-      readWith(readCancelled, payload, (data) => ({ type: 'feed.cancelled', ...data })),
-  },
-  'feed.candidate': {
-    1: (payload) =>
-      readWith(readCandidate, payload, (data) => ({ type: 'feed.candidate', ...data })),
-  },
   'feed.decision': {
     1: (payload) => {
       // A decision this code does not know may be a consent: shown as a newer row.
@@ -1844,26 +1856,6 @@ const readers: Record<FeedEventType, Record<number, Reader>> = {
       return readWith(readUndoOutcome, payload, (data) => ({ type: 'feed.undo', ...data }))
     },
   },
-  'feed.screenshot': {
-    1: (payload) =>
-      readWith(readScreenshot, payload, (data) => ({ type: 'feed.screenshot', ...data })),
-  },
-  'feed.rewind': {
-    1: (payload) => readWith(readRewind, payload, (data) => ({ type: 'feed.rewind', ...data })),
-  },
-  'feed.redo': {
-    1: (payload) => readWith(readRedo, payload, (data) => ({ type: 'feed.redo', ...data })),
-  },
-  'feed.edit': {
-    1: (payload) => readWith(readEdit, payload, (data) => ({ type: 'feed.edit', ...data })),
-  },
-  'feed.file': {
-    1: (payload) => readWith(readFile, payload, (data) => ({ type: 'feed.file', ...data })),
-  },
-  'feed.file_left': {
-    1: (payload) =>
-      readWith(readFileLeft, payload, (data) => ({ type: 'feed.file_left', ...data })),
-  },
   'feed.page': {
     1: (payload) =>
       readWith(readPage, payload, ({ path, warnings, ...data }) => ({
@@ -1872,89 +1864,39 @@ const readers: Record<FeedEventType, Record<number, Reader>> = {
         ...pageExtras({ path, warnings }),
       })),
   },
-  'feed.page_left': {
-    1: (payload) =>
-      readWith(readPageLeft, payload, (data) => ({ type: 'feed.page_left', ...data })),
-  },
-  'feed.page_change': {
-    1: (payload) =>
-      readWith(readPageChange, payload, (data) => ({ type: 'feed.page_change', ...data })),
-  },
-  'feed.doc': {
-    1: (payload) => readWith(readDoc, payload, (data) => ({ type: 'feed.doc', ...data })),
-  },
-  'feed.doc_touch': {
-    1: (payload) =>
-      readWith(readDocTouch, payload, (data) => ({ type: 'feed.doc_touch', ...data })),
-  },
-  'feed.doc_left': {
-    1: (payload) => readWith(readDocLeft, payload, (data) => ({ type: 'feed.doc_left', ...data })),
-  },
-  'feed.artifact': {
-    1: (payload) => readWith(readArtifact, payload, (data) => ({ type: 'feed.artifact', ...data })),
-  },
-  'feed.artifact_left': {
-    1: (payload) =>
-      readWith(readArtifactLeft, payload, (data) => ({ type: 'feed.artifact_left', ...data })),
-  },
-  'feed.memory_change': {
-    1: (payload) =>
-      readWith(readMemoryChange, payload, (data) => ({ type: 'feed.memory_change', ...data })),
-  },
-  'feed.memory_left': {
-    1: (payload) =>
-      readWith(readMemoryLeft, payload, (data) => ({ type: 'feed.memory_left', ...data })),
-  },
-  'feed.repo_changes': {
-    1: (payload) =>
-      readWith(readRepoChanges, payload, (data) => ({ type: 'feed.repo_changes', ...data })),
-  },
-  'feed.repo_left': {
-    1: (payload) =>
-      readWith(readRepoLeft, payload, (data) => ({ type: 'feed.repo_left', ...data })),
-  },
-  'feed.repo_proposal': {
-    1: (payload) =>
-      readWith(readRepoProposal, payload, (data) => ({ type: 'feed.repo_proposal', ...data })),
-  },
-  'feed.repo_action': {
-    1: (payload) =>
-      readWith(readRepoAction, payload, (data) => ({ type: 'feed.repo_action', ...data })),
-  },
-  'feed.schedule_change': {
-    1: (payload) =>
-      readWith(readScheduleChange, payload, (data) => ({ type: 'feed.schedule_change', ...data })),
-  },
-  'feed.schedule_left': {
-    1: (payload) =>
-      readWith(readScheduleLeft, payload, (data) => ({ type: 'feed.schedule_left', ...data })),
-  },
-  'feed.vk_proposal': {
-    1: (payload) =>
-      readWith(readVkProposal, payload, (data) => ({ type: 'feed.vk_proposal', ...data })),
-  },
-  'feed.vk_action': {
-    1: (payload) =>
-      readWith(readVkAction, payload, (data) => ({ type: 'feed.vk_action', ...data })),
-  },
-  'feed.mail_sent': {
-    1: (payload) =>
-      readWith(readMailSent, payload, (data) => ({ type: 'feed.mail_sent', ...data })),
-  },
-  'feed.mail_left': {
-    1: (payload) =>
-      readWith(readMailLeft, payload, (data) => ({ type: 'feed.mail_left', ...data })),
-  },
-  'feed.appearance_change': {
-    1: (payload) =>
-      readWith(readAppearanceChange, payload, (data) => ({
-        type: 'feed.appearance_change',
-        ...data,
-      })),
-  },
-  'feed.facts': {
-    1: (payload) => readWith(readFeedFacts, payload, (data) => ({ type: 'feed.facts', ...data })),
-  },
+  ...asIs({
+    'feed.result': readResult,
+    'feed.failure': readFailure,
+    'feed.cancelled': readCancelled,
+    'feed.candidate': readCandidate,
+    'feed.screenshot': readScreenshot,
+    'feed.rewind': readRewind,
+    'feed.redo': readRedo,
+    'feed.edit': readEdit,
+    'feed.file': readFile,
+    'feed.file_left': readFileLeft,
+    'feed.page_left': readPageLeft,
+    'feed.page_change': readPageChange,
+    'feed.doc': readDoc,
+    'feed.doc_touch': readDocTouch,
+    'feed.doc_left': readDocLeft,
+    'feed.artifact': readArtifact,
+    'feed.artifact_left': readArtifactLeft,
+    'feed.memory_change': readMemoryChange,
+    'feed.memory_left': readMemoryLeft,
+    'feed.repo_changes': readRepoChanges,
+    'feed.repo_left': readRepoLeft,
+    'feed.repo_proposal': readRepoProposal,
+    'feed.repo_action': readRepoAction,
+    'feed.schedule_change': readScheduleChange,
+    'feed.schedule_left': readScheduleLeft,
+    'feed.vk_proposal': readVkProposal,
+    'feed.vk_action': readVkAction,
+    'feed.mail_sent': readMailSent,
+    'feed.mail_left': readMailLeft,
+    'feed.appearance_change': readAppearanceChange,
+    'feed.facts': readFeedFacts,
+  }),
 }
 
 export const isFeedEventType = (type: string): type is FeedEventType =>

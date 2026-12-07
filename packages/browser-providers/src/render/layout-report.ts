@@ -1,4 +1,5 @@
 import { artifactRenderLimits } from '@repo/domain/artifacts'
+import { pluralRu } from '@repo/domain/plural'
 
 import type { FrameRenderResult } from './frame-renderer.ts'
 
@@ -280,13 +281,6 @@ const RU: Readonly<Record<string, string>> = Object.freeze({
   'tap-small': 'мелкие кнопки на телефоне',
   'no-viewport': 'нет настройки страницы для телефона',
 })
-const plural = (n: number, one: string, few: string, many: string) =>
-  n % 10 === 1 && n % 100 !== 11
-    ? one
-    : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14)
-      ? few
-      : many
-
 interface Line {
   f: Finding
   ws: number[]
@@ -401,5 +395,5 @@ function russianLine(problems: readonly Line[]): string {
     if (word && !kinds.includes(word)) kinds.push(word)
   }
   const n = problems.length
-  return `Проверка вёрстки на компьютере и телефоне: ${n} ${plural(n, 'замечание', 'замечания', 'замечаний')} — ${kinds.slice(0, 3).join(', ')}${kinds.length > 3 ? ' и другое' : ''}`
+  return `Проверка вёрстки на компьютере и телефоне: ${n} ${pluralRu(n, 'замечание', 'замечания', 'замечаний')} — ${kinds.slice(0, 3).join(', ')}${kinds.length > 3 ? ' и другое' : ''}`
 }

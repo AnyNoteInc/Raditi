@@ -1,6 +1,6 @@
 import {
   averageTaskCount,
-  giftTaskCounts,
+  giftTakesTasks,
   minStartCredits,
   packWithoutTariffPriceFactor,
   typicalTaskCredits,
@@ -199,15 +199,8 @@ export function creditsLeft(
 // a tariff that waits for its payment the sentence is about the time until the payment, so a
 // refusal of the moment does not turn it into «не принимаются» (`giftCarriesTasks`). A
 // sentence about what comes after the tariff ends — in a dialog that switches auto-renewal off
-// — has no such answer yet, and goes by the credits alone (`giftTakesTasks`).
-
-/**
- * The gift and pack credits are enough to start a task — they are spent without a tariff (owner's
- * decision of 10.11.2026): what a sentence about the days after the tariff says of new tasks. The limit of that day and its unpaid work are not known in advance.
- */
-export function giftTakesTasks(gift: number): boolean {
-  return gift >= minStartCredits
-}
+// — has no such answer yet, and goes by the credits alone (`giftTakesTasks` of the domain).
+export { giftIsEnoughFor, giftTakesTasks } from '@repo/domain/billing/credit-numbers'
 
 /** What is said of new tasks while no tariff is paid for, after «новые задачи». */
 function tasksOnGift(taken: boolean, refused: string, accepted: string): string {
@@ -220,40 +213,6 @@ function tasksOnGift(taken: boolean, refused: string, accepted: string): string 
  */
 export function noGiftToSpeakOf(gift: GiftCredits, task: TaskCredits): boolean {
   return task.newTask.reason === 'gift_spent' && !gift.granted
-}
-
-const FEMININE_COUNTS = [
-  'одну',
-  'две',
-  'три',
-  'четыре',
-  'пять',
-  'шесть',
-  'семь',
-  'восемь',
-  'девять',
-  'десять',
-]
-
-/** «семь», «две»: how many of a feminine thing after «на» — a word up to ten, digits above. */
-const countWord = (count: number) => FEMININE_COUNTS[count - 1] ?? String(count)
-
-/**
- * «на семь небольших задач или на две-три задачи побольше»: what a number of gift credits is
- * enough for, by the counts of the domain (`giftTaskCounts`). Without the larger tasks when the
- * credits hold none; null when they are not enough for one small task. The welcome letter says
- * the same with a copy of this function (`packages/mail/src/templates/billing-format.ts`).
- */
-export function giftIsEnoughFor(credits: number): string | null {
-  const { small, larger } = giftTaskCounts(credits)
-  if (small === 0) return null
-  const edits = `на ${countWord(small)} ${plural(small, 'небольшую задачу', 'небольшие задачи', 'небольших задач')}`
-  if (larger.from === 0) return edits
-  const range =
-    larger.from === larger.to
-      ? countWord(larger.to)
-      : `${countWord(larger.from)}-${countWord(larger.to)}`
-  return `${edits} или на ${range} ${plural(larger.to, 'задачу', 'задачи', 'задач')} побольше`
 }
 
 /** «У вас 35 подарочных кредитов»: how the gift is named to a customer who can spend it. */

@@ -1,5 +1,5 @@
 import { appearanceLimits } from './limits.ts'
-import { canonicalJson } from './patch.ts'
+import { canonicalJson } from '../canonical-json.ts'
 import { appearanceSpecSchema, type AppearanceSpec } from './schema.ts'
 
 // The code of a look to share (docs/plan/109-appearance.md, §E.2, Оф29): `RDT1.` and the base64url

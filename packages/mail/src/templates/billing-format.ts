@@ -1,4 +1,7 @@
-import { giftTaskCounts, minStartCredits } from '@repo/domain'
+import { giftTakesTasks } from '@repo/domain'
+
+// The gift sentences and the plural are the domain's: a letter and the page it leads to say the same.
+export { giftIsEnoughFor, giftTakesTasks, pluralRu as plural } from '@repo/domain'
 
 const NBSP = '\u00a0'
 const DAY_MS = 86_400_000
@@ -60,59 +63,6 @@ function moscowDayNumber(instant: Date): number {
  */
 export function moscowDaysUntil(iso: string, now: Date): number {
   return moscowDayNumber(new Date(iso)) - moscowDayNumber(now)
-}
-
-/** The form of a Russian noun that goes with the number: 1 день, 2 дня, 5 дней. */
-export function plural(count: number, one: string, few: string, many: string): string {
-  const lastTwo = count % 100
-  if (lastTwo >= 11 && lastTwo <= 14) return many
-  if (count % 10 === 1) return one
-  if (count % 10 >= 2 && count % 10 <= 4) return few
-  return many
-}
-
-const FEMININE_COUNTS = [
-  'одну',
-  'две',
-  'три',
-  'четыре',
-  'пять',
-  'шесть',
-  'семь',
-  'восемь',
-  'девять',
-  'десять',
-]
-
-/** «семь», «две»: how many of a feminine thing after «на» — a word up to ten, digits above. */
-const countWord = (count: number) => FEMININE_COUNTS[count - 1] ?? String(count)
-
-/**
- * «на семь небольших задач или на две-три задачи побольше»: what a number of gift credits is
- * enough for, by the counts of the domain (`giftTaskCounts`). Without the larger tasks when the
- * credits hold none; null when they are not enough for one small edit. Mirrors `giftIsEnoughFor`
- * of the settings pages, so the letter and the page promise the same.
- */
-export function giftIsEnoughFor(credits: number): string | null {
-  const { small, larger } = giftTaskCounts(credits)
-  if (small === 0) return null
-  const edits = `на ${countWord(small)} ${plural(small, 'небольшую задачу', 'небольшие задачи', 'небольших задач')}`
-  if (larger.from === 0) return edits
-  const range =
-    larger.from === larger.to
-      ? countWord(larger.to)
-      : `${countWord(larger.from)}-${countWord(larger.to)}`
-  return `${edits} или на ${range} ${plural(larger.to, 'задачу', 'задачи', 'задач')} побольше`
-}
-
-/**
- * The gift and pack credits that are left can start a task: new tasks are taken without a paid
- * tariff.
- * Mirrors `giftTakesTasks` of the settings pages, so a letter about a tariff that is not paid
- * for or has ended says of new tasks what the page it leads to says.
- */
-export function giftTakesTasks(giftCredits: number): boolean {
-  return giftCredits >= minStartCredits
 }
 
 /**

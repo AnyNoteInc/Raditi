@@ -537,8 +537,6 @@ export function joinDraft(before: JoinedDraft | null, event: DraftEvent): Joined
     return { kind, text: before.text + text, start: before.start, end }
   return { kind, text, start: event.from, end }
 }
-export type AgentEventType = AgentEvent['type']
-
 /**
  * Result of a turn — spec §8. Validated with this schema; on failure the agent gets one
  * attempt to fix it. `client_message` goes to the client verbatim: Russian, polite «вы», no jargon.
