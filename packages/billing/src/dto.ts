@@ -40,7 +40,6 @@ export const planSchema = z.object({
   /** The own name of a site of pages, <name>.pages.raditi.ru (Дер32); none — no. */
   pageCustomNames: z.boolean().optional(),
 })
-export type PlanDto = z.infer<typeof planSchema>
 
 /** A pack of purchased credits. */
 export const packSchema = z.object({
@@ -165,7 +164,6 @@ export const newTaskSchema = z
     reason: z.enum(taskRefusalReasons).nullable(),
   })
   .refine(({ allowed, reason }) => allowed === (reason === null))
-export type NewTaskDto = z.infer<typeof newTaskSchema>
 
 /**
  * The tariff credits of the Moscow day of a paid tariff: the limit of its plan, what the day
@@ -345,7 +343,6 @@ export type PaymentsPageDto = z.infer<typeof paymentsPageSchema>
  * for it. `free`: an undo, which takes no credit.
  */
 export const usageOutcomes = ['charged', 'held', 'unpaid', 'free'] as const
-export type UsageOutcome = (typeof usageOutcomes)[number]
 
 /** Credits by the account they are of, in the order credits are spent. */
 const creditsByAccountSchema = z.object({
@@ -386,7 +383,6 @@ export const usageEntrySchema = z
   .refine(({ credits, from }) =>
     from === null ? credits === null : credits === from.tariff + from.gift + from.pack,
   )
-export type UsageEntryDto = z.infer<typeof usageEntrySchema>
 
 /** How many lines a page of the usage history may hold. */
 export const MAX_USAGE_PAGE = 100
@@ -543,7 +539,6 @@ export const checkoutRequestSchema = z.strictObject({
    */
   autoRenew: z.boolean(),
 })
-export type CheckoutRequest = z.infer<typeof checkoutRequestSchema>
 
 /** A payment the customer can make now. */
 export const checkoutSchema = z.object({
@@ -676,7 +671,6 @@ export const planChangeRequestSchema = z.strictObject({
   /** plans.slug of a tariff on sale, other than the one the subscription has. */
   planSlug: z.string().min(1).max(50),
 })
-export type PlanChangeRequest = z.infer<typeof planChangeRequestSchema>
 
 /**
  * Why the last tariff of a workspace is over. `not_renewed`: its paid period ended and was not

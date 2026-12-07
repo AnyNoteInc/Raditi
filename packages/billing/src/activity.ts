@@ -25,7 +25,6 @@ export const usageActivityQuerySchema = z.strictObject({
     z.literal(usageActivitySpans[2]),
   ]),
 })
-export type UsageActivityQuery = z.infer<typeof usageActivityQuerySchema>
 
 const count = z.number().int().nonnegative()
 
@@ -35,7 +34,6 @@ export const usageActivityDaySchema = z.strictObject({
   actions: count,
   credits: z.strictObject({ tariff: count, gift: count, pack: count }),
 })
-export type UsageActivityDayDto = z.infer<typeof usageActivityDaySchema>
 
 /** The days of the span, oldest first, today last; a day without anything is zeros. */
 export const usageActivitySchema = z.strictObject({ days: z.array(usageActivityDaySchema) })
