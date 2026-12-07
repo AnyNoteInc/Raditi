@@ -350,17 +350,9 @@ function refusalOf(details: unknown): TaskRefusalDetails | null {
 
 const CHOOSE_PLAN = 'Выберите тариф в разделе «Тарифы» или начните новый чат на бесплатной модели'
 
-/** `details.reason` of a refusal, when it is a string. */
-function reasonOf(details: unknown): string | null {
-  const { reason }: { reason?: unknown } =
-    typeof details === 'object' && details !== null ? details : {}
-  return typeof reason === 'string' ? reason : null
-}
-
 /** `details.refusal` of a refused command of the chat, when it is one the chat knows. */
 function commandRefusalOf(details: unknown): ChatCommandRefusal | null {
-  const { refusal }: { refusal?: unknown } =
-    typeof details === 'object' && details !== null ? details : {}
+  const refusal = detail(details, 'refusal')
   return chatCommandRefusals.find((known) => known === refusal) ?? null
 }
 
@@ -471,7 +463,7 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
       : scheduleChangeLimitReached(limit).message
   },
   SCHEDULE_RUN_REFUSED: (details) => {
-    const reason = reasonOf(details)
+    const reason = detail(details, 'reason')
     return reason !== null && (scheduledRunReasons as readonly string[]).includes(reason)
       ? `Задача не запустилась: ${scheduledRunReasonText[reason as keyof typeof scheduledRunReasonText]}`
       : MESSAGE_BY_DOMAIN_CODE.SCHEDULE_RUN_REFUSED!
@@ -485,12 +477,8 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
     PAGE_LIMIT_TEXT[detail(details, 'limit') ?? ''] ?? MESSAGE_BY_DOMAIN_CODE.PAGE_LIMIT!,
   // The sites of pages of the tariff (docs/plan/73-pages-sites.md, Дер36): the number it allows.
   PAGE_SITE_LIMIT: (details) => {
-    const limit =
-      typeof details === 'object' && details !== null
-        ? (details as Record<string, unknown>).limit
-        : undefined
-    if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1)
-      return MESSAGE_BY_DOMAIN_CODE.PAGE_SITE_LIMIT!
+    const limit = limitOf(details)
+    if (limit === null) return MESSAGE_BY_DOMAIN_CODE.PAGE_SITE_LIMIT!
     // «до N» takes the genitive plural whatever the number: «до 2 сайтов», «до 21 сайтов».
     const sites = limit === 1 ? 'один сайт' : `до ${limit} сайтов`
     return `На вашем тарифе — ${sites} из страниц. Удалите ненужный сайт или перейдите на тариф выше`
@@ -551,7 +539,7 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
   },
   // Why a dialog is not taken (task.create): `details.reason`.
   TASK_NOT_ACCEPTED: (details) => {
-    const reason = reasonOf(details)
+    const reason = detail(details, 'reason')
     // A new dialog, «Попробовать ещё» and a switch of the model or the level alike: the pair of
     // the model and the level (docs/plan/108-chat-models.md) has no profile with a price now.
     if (reason === 'class_unavailable')
@@ -560,14 +548,14 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
   },
   // Why a file is not attached (attachment.start): `details.reason`, in the words of the domain.
   ATTACHMENT_REFUSED: (details) => {
-    const reason = reasonOf(details)
+    const reason = detail(details, 'reason')
     return reason !== null && (attachmentRefusals as readonly string[]).includes(reason)
       ? attachmentRefusalText[reason as AttachmentRefusal].replace(/\.$/, '')
       : MESSAGE_BY_DOMAIN_CODE.ATTACHMENT_REFUSED!
   },
   // Why a file of a project is not taken (docs/plan/84-projects.md, ПР8): `details.reason`.
   PROJECT_FILE_REFUSED: (details) => {
-    const reason = reasonOf(details)
+    const reason = detail(details, 'reason')
     return reason !== null && (projectFileRefusals as readonly string[]).includes(reason)
       ? projectFileRefusalText[reason as ProjectFileRefusal]
       : MESSAGE_BY_DOMAIN_CODE.PROJECT_FILE_REFUSED!
