@@ -7,12 +7,7 @@ import { cache } from 'react'
 import { requireSession, UNAVAILABLE } from '@/lib/access'
 import { getServerCaller } from '@/trpc/server'
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
-const isNotFound = (error: unknown) =>
-  typeof error === 'object' &&
-  error !== null &&
-  'code' in error &&
-  (error.code === 'NOT_FOUND' || error.code === 'BAD_REQUEST')
+import { isNotFound, UUID } from '../../chats/[taskId]/load-chat'
 
 /**
  * The project of a page, once per request (docs/plan/84-projects.md, ПР6). Someone else's, a
