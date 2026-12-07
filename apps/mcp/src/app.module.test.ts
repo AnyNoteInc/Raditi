@@ -20,6 +20,7 @@ import { MCP_ACCESS, type McpAccessStore } from './access/mcp-access.ts'
 import { parseMcpHosts } from './config/allowed-hosts.ts'
 import { MCP_ENDPOINT, MCP_SERVER_NAME } from './server/mcp-runtime.ts'
 import { mountMcp } from './server/mount-mcp.ts'
+import { postMcp } from './testing/client.ts'
 
 let app: INestApplication | undefined
 const token = `mcp_${'a'.repeat(64)}`
@@ -140,12 +141,12 @@ describe('AppModule', () => {
   it('advertises only the implemented read-only site_info tool', async () => {
     const server = (await startMcp(fakeInfra())).getHttpServer()
 
-    const res = await request(server)
-      .post(MCP_ENDPOINT)
-      .set('Authorization', `Bearer ${token}`)
-      .set('Accept', 'application/json, text/event-stream')
-      .set('mcp-protocol-version', '2025-06-18')
-      .send({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} })
+    const res = await postMcp(server, token, {
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/list',
+      params: {},
+    })
 
     expect(res.status).toBe(200)
     expect(

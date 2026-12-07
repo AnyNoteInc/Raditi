@@ -1,14 +1,13 @@
 import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { PRISMA, SECRET_STORE } from '@repo/service-runtime'
-import request from 'supertest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { MCP_ACCESS, type McpAccessStore } from '../access/mcp-access.ts'
 import { AppModule } from '../app.module.ts'
 import { webSearchDefaults, type McpConfig } from '../config/config.ts'
-import { MCP_ENDPOINT } from '../server/mcp-runtime.ts'
 import { mountMcp } from '../server/mount-mcp.ts'
+import { postMcp, toolCall } from '../testing/client.ts'
 import { fakeInfra, notDocTool, testMcpConfig } from '../testing/fakes.ts'
 import { MCP_WEB_SEARCH } from './search.tokens.ts'
 import { McpWebSearchService } from './web-search.ts'
@@ -68,20 +67,9 @@ async function start(
   return app.getHttpServer()
 }
 
-const post = (server: unknown, body: object) =>
-  request(server as Parameters<typeof request>[0])
-    .post(MCP_ENDPOINT)
-    .set('Authorization', `Bearer ${token}`)
-    .set('Accept', 'application/json, text/event-stream')
-    .set('mcp-protocol-version', '2025-06-18')
-    .send(body)
+const post = (server: unknown, body: object) => postMcp(server, token, body)
 
-const callSearch = (query: unknown) => ({
-  jsonrpc: '2.0',
-  id: 3,
-  method: 'tools/call',
-  params: { name: 'search_web', arguments: { query } },
-})
+const callSearch = (query: unknown) => toolCall('search_web', { query })
 
 function fakeService(outcomeStatus: 'ok' | 'quota_exhausted' = 'ok') {
   const store: WebSearchStore = {
