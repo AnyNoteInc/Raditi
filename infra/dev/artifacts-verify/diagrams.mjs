@@ -9,9 +9,8 @@
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 
-import { chromiumPool } from './kit.mjs'
-
 import { corpus, hostile } from './diagram-corpus.mjs'
+import { chromiumPool } from './kit.mjs'
 
 /** In the page: what an SVG is as an image, and what in it could run or load. */
 const INSPECT = `async (svg) => {

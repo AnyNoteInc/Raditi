@@ -35,8 +35,8 @@ export async function slidesOnChromium({ root, databaseUrl, check }) {
     resolve(root, 'node_modules/.pnpm/pdf-lib@1.17.1/node_modules/pdf-lib/cjs/index.js')
   )
 
-  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   const { pool } = await chromiumPool(root)
+  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   try {
     const bucket = memoryBucket()
     const renderer = new RenderService({ db, files: bucket, pool })

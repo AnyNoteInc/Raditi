@@ -28,8 +28,8 @@ export async function imagesOnChromium({ root, databaseUrl, check }) {
     resolve(root, 'packages/trpc/src/services/artifacts/gallery.ts')
   )
 
-  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   const { pool } = await chromiumPool(root)
+  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   try {
     const bucket = memoryBucket()
     const renderer = new RenderService({ db, files: bucket, pool })

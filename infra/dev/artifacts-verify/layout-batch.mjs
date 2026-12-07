@@ -36,9 +36,9 @@ export async function layoutBatchOnChromium({ root, databaseUrl, check }) {
     resolve(root, 'packages/trpc/src/services/artifacts/gallery.ts')
   )
   const limits = domain.artifactRenderLimits
-  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   // Production: 2 render containers (apps/browser render.module.ts, RENDER_CONTAINERS).
   const { pool } = await chromiumPool(root, 2)
+  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   try {
     const renderer = new RenderService({ db, files: memoryBucket(), pool })
     const user = await db.user.create({

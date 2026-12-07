@@ -1,5 +1,5 @@
-// What the browser parts of `pnpm verify:artifacts` share: a bucket kept in memory and the render
-// pool of apps/browser on a Chromium of this machine.
+// What the parts of `pnpm verify:artifacts` share: the scope a tool is called with, a bucket kept
+// in memory and the render pool of apps/browser on a Chromium of this machine.
 
 import { randomUUID } from 'node:crypto'
 import { existsSync } from 'node:fs'
@@ -17,6 +17,7 @@ export const toolScope = (taskId, workspaceId) => ({
   requirements: { repository: false, browser: false },
 })
 
+/** A memory of the artifacts bucket: what the renderer reads and core writes. */
 export function memoryBucket() {
   const objects = new Map()
   return {

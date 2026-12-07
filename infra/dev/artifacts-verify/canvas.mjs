@@ -13,7 +13,6 @@ import { resolve } from 'node:path'
 
 import { chromiumPool, memoryBucket, toolScope } from './kit.mjs'
 
-/** A memory of the artifacts bucket: what the renderer reads and core writes. */
 export async function canvasAndRender({ root, databaseUrl, check }) {
   const dbModule = await import(resolve(root, 'packages/db/src/index.ts'))
   const { uuidv7 } = await import(resolve(root, 'packages/db/src/uuidv7.ts'))
@@ -46,8 +45,8 @@ export async function canvasAndRender({ root, databaseUrl, check }) {
   await new Promise((done) => trap.listen(0, '127.0.0.1', done))
   const trapUrl = `http://127.0.0.1:${trap.address().port}`
 
-  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   const { pool } = await chromiumPool(root)
+  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   try {
     const bucket = memoryBucket()
     const renderer = new RenderService({ db, files: bucket, pool })
