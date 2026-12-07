@@ -9,7 +9,7 @@ import {
 } from '@repo/domain'
 import { z } from 'zod'
 
-import type { BillingTx } from './accounts.ts'
+import { lockSubscription, type BillingTx } from './accounts.ts'
 import { writeBillingAudit } from './audit.ts'
 import type { BillingDeps } from './deps.ts'
 import type { RenewalChargeState } from './dto.ts'
@@ -65,15 +65,6 @@ export interface OperatorAutoRenewalStop extends AutoRenewalSwitchedOff {
   userEmail: string | null
 }
 
-interface LockedSubscription {
-  id: string
-  workspaceId: string
-  status: SubscriptionStatus
-  currentPeriodEnd: Date
-  cancelAtPeriodEnd: boolean
-  paymentMethodId: string | null
-}
-
 /**
  * Switches auto-renewal of a live subscription off, in the caller's transaction: the row is
  * locked, `cancel_at_period_end` becomes true and `cancelled_at` the moment of the switch.
@@ -89,13 +80,7 @@ export async function switchAutoRenewalOff(
   tx: Pick<BillingTx, '$queryRaw' | 'subscription'>,
   input: { subscriptionId: string; now: Date },
 ): Promise<AutoRenewalSwitchedOff> {
-  const [subscription] = await tx.$queryRaw<LockedSubscription[]>`
-    SELECT id, workspace_id AS "workspaceId", status::text AS status,
-      current_period_end AS "currentPeriodEnd", cancel_at_period_end AS "cancelAtPeriodEnd",
-      payment_method_id AS "paymentMethodId"
-    FROM subscriptions WHERE id = ${input.subscriptionId}::uuid
-    FOR NO KEY UPDATE
-  `
+  const subscription = await lockSubscription(tx, input.subscriptionId)
   if (subscription === undefined || !isLiveSubscription(subscription.status)) {
     throw billingNoLiveSubscription()
   }

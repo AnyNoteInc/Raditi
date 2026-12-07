@@ -5,7 +5,7 @@ import { YookassaApiError, YookassaError, type Payment, type YookassaClient } fr
 import { z } from 'zod'
 
 import type { BillingTx } from './accounts.ts'
-import { writeBillingAudit } from './audit.ts'
+import { SYSTEM_ACTOR, writeBillingAudit } from './audit.ts'
 import { orderFailureReasons } from './failure-text.ts'
 import { expireTariffRemainder } from './ledger.ts'
 import { getCreditBalances } from './read-models.ts'
@@ -147,7 +147,6 @@ const MAX_UNANSWERED = 3
 const DAY_MS = 24 * 60 * 60_000
 const DEFAULT_BATCH_SIZE = 50
 const DEFAULT_MAX_BATCHES = 20
-const SYSTEM_ACTOR = { type: 'system', id: 'billing' } as const
 
 // ЮKassa keeps the description with the payment and takes at most 128 characters.
 const chargeDescription = (planName: string) =>

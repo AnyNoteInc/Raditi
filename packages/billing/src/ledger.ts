@@ -27,7 +27,7 @@ import {
   type BillingTx,
   type LockedCreditAccount,
 } from './accounts.ts'
-import { writeBillingAudit } from './audit.ts'
+import { SYSTEM_ACTOR, writeBillingAudit } from './audit.ts'
 
 /**
  * Idempotency keys of credit_ledger (docs/plan/37-billing-plan.md, «Ключи идемпотентности»):
@@ -330,9 +330,6 @@ export function grantPackCredits(tx: BillingTx, input: CreditGrant): Promise<Led
   return grant(tx, 'pack', ledgerKeys.packGrant, input)
 }
 
-/** Who grants the gift: the platform itself, in the request that made the user's workspace. */
-const GIFT_ACTOR = { type: 'system', id: 'billing' } as const
-
 /**
  * Grants the gift of the registration — `signupGiftCredits` — to the gift account
  * (`credit_gift`) of a workspace the user owns, creating the accounts of the workspace when it
@@ -385,7 +382,7 @@ export async function grantSignupGift(tx: BillingTx, input: SignupGift): Promise
     idempotencyKey,
   })
   await writeBillingAudit(tx, {
-    actor: GIFT_ACTOR,
+    actor: SYSTEM_ACTOR,
     workspaceId,
     action: giftAuditActions.grant,
     target: { type: 'billing_account', id: account.id },

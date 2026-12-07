@@ -7,7 +7,6 @@ import {
   billingNothingToChange,
   isLiveSubscription,
   liveSubscriptionStatuses,
-  type SubscriptionStatus,
 } from '@repo/domain'
 import {
   YookassaApiError,
@@ -18,10 +17,10 @@ import {
 } from '@repo/yookassa'
 import { z } from 'zod'
 
-import type { BillingTx } from './accounts.ts'
-import { writeBillingAudit } from './audit.ts'
+import { lockSubscription, type BillingTx } from './accounts.ts'
+import { SYSTEM_ACTOR, writeBillingAudit } from './audit.ts'
 import { confirmationUrlOf, paymentsUnavailable } from './checkout.ts'
-import type { BillingDeps } from './deps.ts'
+import { repeatOnce, type BillingDeps } from './deps.ts'
 import {
   paymentMethodChangeSchema,
   paymentMethodSyncSchema,
@@ -116,8 +115,6 @@ export type PaymentMethodSettlement =
 const userInputSchema = z.strictObject({ userId: z.uuid() })
 const settleInputSchema = z.strictObject({ paymentMethodId: z.string().min(1) })
 
-const SYSTEM_ACTOR = { type: 'system', id: 'billing' } as const
-
 /** Where ЮKassa sends the customer after the binding page, whatever its outcome. */
 export const paymentMethodReturnUrl = (appUrl: string) =>
   `${appUrl}/settings/billing/return?method=1`
@@ -148,53 +145,6 @@ function liveSubscriptionOf(
       pendingPaymentMethodId: true,
     },
   })
-}
-
-interface LockedSubscription {
-  id: string
-  workspaceId: string
-  status: SubscriptionStatus
-  planId: string
-  nextPlanId: string | null
-  currentPeriodEnd: Date
-  cancelAtPeriodEnd: boolean
-  cancelledAt: Date | null
-  paymentMethodId: string | null
-  pendingPaymentMethodId: string | null
-}
-
-/**
- * The subscription, locked until the transaction ends: a renewal, another settlement of the
- * same binding and an unlink wait here. Undefined when the row is gone.
- */
-async function lockSubscription(
-  tx: Pick<BillingTx, '$queryRaw'>,
-  subscriptionId: string,
-): Promise<LockedSubscription | undefined> {
-  const [row] = await tx.$queryRaw<LockedSubscription[]>`
-    SELECT id, workspace_id AS "workspaceId", status::text AS status, plan_id AS "planId",
-      next_plan_id AS "nextPlanId", current_period_end AS "currentPeriodEnd",
-      cancel_at_period_end AS "cancelAtPeriodEnd", cancelled_at AS "cancelledAt",
-      payment_method_id AS "paymentMethodId",
-      pending_payment_method_id AS "pendingPaymentMethodId"
-    FROM subscriptions WHERE id = ${subscriptionId}::uuid
-    FOR NO KEY UPDATE
-  `
-  return row
-}
-
-/** One repeat with the same key after a failure whose outcome is unknown. */
-async function createBinding(
-  yookassa: Pick<YookassaClient, 'createPaymentMethod'>,
-  request: CreatePaymentMethodInput,
-  idempotenceKey: string,
-): Promise<SavedPaymentMethod> {
-  try {
-    return await yookassa.createPaymentMethod(request, idempotenceKey)
-  } catch (error) {
-    if (!(error instanceof YookassaError) || !error.retryable) throw error
-    return yookassa.createPaymentMethod(request, idempotenceKey)
-  }
 }
 
 /**
@@ -236,19 +186,16 @@ export async function startBinding(
   if (subscription === null) throw billingNoLiveSubscription()
 
   const returnUrl = paymentMethodReturnUrl(appUrl)
+  const request: CreatePaymentMethodInput = {
+    type: 'bank_card',
+    confirmation: { type: 'redirect', return_url: returnUrl },
+    metadata: { subscription_id: subscription.id },
+  }
+  // Every start is a binding of its own: nothing is repeated under this key but the request.
+  const key = randomUUID()
   let method: SavedPaymentMethod
   try {
-    method = await createBinding(
-      yookassa,
-      {
-        type: 'bank_card',
-        confirmation: { type: 'redirect', return_url: returnUrl },
-        metadata: { subscription_id: subscription.id },
-      },
-      // Every start is a binding of its own: nothing is repeated under this key but the
-      // request itself.
-      randomUUID(),
-    )
+    method = await repeatOnce(() => yookassa.createPaymentMethod(request, key))
   } catch (error) {
     if (!(error instanceof YookassaError)) throw error
     throw paymentsUnavailable(error)

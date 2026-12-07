@@ -4,6 +4,9 @@ import { z } from 'zod'
 /** Who acts on billing: a signed-in user, the platform itself (the scheduler) or an operator. */
 export const billingAuditActorTypes = ['user', 'system', 'operator'] as const
 
+/** The platform itself: the scheduler, the settlement of a payment, the charge of a task. */
+export const SYSTEM_ACTOR = { type: 'system', id: 'billing' } as const
+
 /**
  * What a billing action is about. A `credit_rate` is a row of `credit_rates`: it belongs to the
  * platform, not to a workspace. A `task` is the task a charge is for: its credits may come from

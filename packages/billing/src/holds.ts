@@ -58,7 +58,7 @@ import {
   type BillingTx,
   type LockedCreditAccount,
 } from './accounts.ts'
-import { writeBillingAudit } from './audit.ts'
+import { SYSTEM_ACTOR, writeBillingAudit } from './audit.ts'
 import {
   creditRateStatus,
   requireUsableCreditRate,
@@ -1248,9 +1248,6 @@ export const taskChargeAuditActions = {
   /** A chain of a task was charged: what its work came to and which accounts paid. */
   charge: 'billing.task.charge',
 } as const
-
-/** Who charges a task: the platform itself, in the transaction that ends the task. */
-const SYSTEM_ACTOR = { type: 'system', id: 'billing' } as const
 
 /**
  * Why a task is not charged now — `details.charge` of the conflict, for the queue to act on.
