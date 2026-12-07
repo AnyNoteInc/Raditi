@@ -8,7 +8,12 @@ import { readFile } from 'node:fs/promises'
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
-import { createMigratedSchema, schemaClient, type MigratedSchema } from './migrated-schema.ts'
+import {
+  createMigratedSchema,
+  type MigratedSchema,
+  schemaClient,
+  statementsOf,
+} from './migrated-schema.ts'
 import { seedReferenceData } from './seed/apply.ts'
 import { planSeeds } from './seed/data.ts'
 
@@ -21,24 +26,6 @@ type Values = Record<string, unknown>
 
 const migrationSql = () =>
   readFile(new URL(`./migrations/${migration}/migration.sql`, import.meta.url), 'utf8')
-
-/**
- * The statements of a migration file one by one; the body of a DO block, which has semicolons
- * of its own, stays one statement.
- */
-function statementsOf(sql: string): string[] {
-  const statements: string[] = []
-  let current = ''
-  let inBody = false
-  for (const line of sql.split('\n')) {
-    current += `${line}\n`
-    if ((line.match(/\$\$/g) ?? []).length % 2 === 1) inBody = !inBody
-    if (inBody || !/;[ \t]*$/.test(line)) continue
-    statements.push(current.trim())
-    current = ''
-  }
-  return statements
-}
 
 /** The first word of a statement after its comments and the blank lines between them. */
 const verbOf = (statement: string) => statement.replace(/^(?:--.*\n|\n)+/, '').split(/\s/)[0]

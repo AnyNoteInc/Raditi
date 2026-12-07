@@ -13,7 +13,12 @@ import { readFile } from 'node:fs/promises'
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
-import { createMigratedSchema, schemaClient, type MigratedSchema } from './migrated-schema.ts'
+import {
+  createMigratedSchema,
+  type MigratedSchema,
+  schemaClient,
+  statementsOf,
+} from './migrated-schema.ts'
 import { seedReferenceData } from './seed/apply.ts'
 import { planSeeds } from './seed/data.ts'
 
@@ -28,24 +33,6 @@ type Values = Record<string, unknown>
 
 const migrationSql = (name: string) =>
   readFile(new URL(`./migrations/${name}/migration.sql`, import.meta.url), 'utf8')
-
-/**
- * The statements of a migration file one by one; the body of a DO block, which has semicolons
- * of its own, stays one statement.
- */
-function statementsOf(sql: string): string[] {
-  const statements: string[] = []
-  let current = ''
-  let inBody = false
-  for (const line of sql.split('\n')) {
-    current += `${line}\n`
-    if ((line.match(/\$\$/g) ?? []).length % 2 === 1) inBody = !inBody
-    if (inBody || !/;[ \t]*$/.test(line)) continue
-    statements.push(current.trim())
-    current = ''
-  }
-  return statements
-}
 
 /** The plans as the seed wrote them before the numbers of credits changed. */
 const seededBefore = (packName = 'Пакет из 10 кредитов'): Values[] =>
