@@ -5,15 +5,16 @@ import { billingFixtures } from '@repo/billing/testing'
 import {
   bindProjectFiles,
   createArtifact,
-  createProjectFile,
-  markProjectFileReady,
   createProject,
+  createProjectFile,
   insertFeedEvent,
+  markProjectFileReady,
   purgeProject,
   purgeProjectNow,
   restoreProject,
   sweepArtifacts,
   trashProject,
+  uuidv7,
 } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
 import { isDomainError, projectLimits } from '@repo/domain'
@@ -28,13 +29,6 @@ const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '
 
 const DAY = 24 * 60 * 60_000
 const quiet = { log: vi.fn(), warn: vi.fn() }
-
-/** A UUID of version 7, as the browser makes the id of a project. */
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 describe.skipIf(!enabled)('the trash of projects with PostgreSQL (plan 84, 84.5)', () => {
   const db = suiteDb(databaseUrl)

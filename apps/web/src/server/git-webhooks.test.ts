@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 
-import type { PrismaClient } from '@repo/db'
+import { type PrismaClient, uuidv7 } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
 import { gitlabHookSecrets } from '@repo/git-providers/webhooks'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -126,9 +126,7 @@ describe.skipIf(!databaseUrl)('the webhooks of repositories in PostgreSQL', () =
     const ws = await db.workspace.create({
       data: { name: 'Synthetic', dataClass: 'synthetic', createdById: user.id },
     })
-    const random = randomUUID().replaceAll('-', '')
-    const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-    const projectId = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    const projectId = uuidv7()
     await db.project.create({
       data: { id: projectId, workspaceId: ws.id, createdById: user.id, name: 'Колос' },
     })

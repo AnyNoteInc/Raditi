@@ -4,11 +4,12 @@ import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
 import { billingFixtures } from '@repo/billing/testing'
 import {
   bindAttachments,
-  createAttachment,
   createArtifact,
+  createAttachment,
   insertFeedEvent,
   markAttachmentReady,
   type PrismaClient,
+  uuidv7,
 } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
 import { turnSkillsOf } from '@repo/domain'
@@ -22,13 +23,6 @@ import { INIT_PROMPT } from './turn-instructions.ts'
 // What a pass reads of a chat (docs/plan/83-remove-projects.md): the names of the variables of its
 // workspace, never a value; its requests, turns and files. Reads only: any database.
 const databaseUrl = process.env.DATABASE_URL
-
-/** A UUID of version 7, as the browser makes the id of a project. */
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 describe.skipIf(!databaseUrl)('the facts of a pass with PostgreSQL', () => {
   const db = suiteDb(databaseUrl)

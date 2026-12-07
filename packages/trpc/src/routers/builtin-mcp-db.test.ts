@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 
-import { enabledBuiltinMcp, type User } from '@repo/db'
+import { enabledBuiltinMcp, type User, uuidv7 } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
 import {
   legalDocuments,
@@ -33,13 +33,6 @@ const requiredConsents = legalDocuments.flatMap((document) =>
     ? [{ documentType: document.consentType, documentVersion: document.version, granted: true }]
     : [],
 )
-
-/** A chat id is a UUID v7 (CHECK `tasks_chat_id_check`). */
-function v7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 async function refusal(act: () => Promise<unknown>): Promise<string> {
   try {
@@ -355,7 +348,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
     const communityId = view.servers[0]!.communities[0]!.id
     const task = await db.task.create({
       data: {
-        id: v7(),
+        id: uuidv7(),
         workspaceId,
         createdById: user.id,
         status: 'awaiting_user',

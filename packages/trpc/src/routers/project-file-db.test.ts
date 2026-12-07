@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { markProjectFileReady, type User } from '@repo/db'
+import { markProjectFileReady, type User, uuidv7 } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
@@ -21,12 +21,6 @@ const requiredConsents = legalDocuments.flatMap((document) =>
     ? [{ documentType: document.consentType, documentVersion: document.version, granted: true }]
     : [],
 )
-
-function v7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 async function refusal(act: () => Promise<unknown>): Promise<{ code: string; text: string }> {
   try {
@@ -183,7 +177,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the files of the context of a project
           name: 'a.pdf',
           size: 5,
           type: 'application/pdf',
-          projectId: v7(),
+          projectId: uuidv7(),
         }),
       ),
     ).toMatchObject({ code: 'PROJECT_NOT_FOUND' })
@@ -198,7 +192,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the files of the context of a project
       size: 10,
       type: 'application/pdf',
     })
-    const projectId = v7()
+    const projectId = uuidv7()
     // A file not stored yet refuses the whole creation: no project is left.
     expect(
       await refusal(() =>
@@ -218,7 +212,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the files of the context of a project
 
   it('adds a text as a .md file, refuses a secret, and binds, lists and removes files', async () => {
     const { caller, uploaded } = await owner()
-    const projectId = v7()
+    const projectId = uuidv7()
     await caller.project.create({ projectId, name: 'Тексты' })
     expect(
       await refusal(() =>
@@ -266,7 +260,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the files of the context of a project
 
   it('keeps the room of a project: the 101st MiB is refused before the upload', async () => {
     const { caller, uploaded } = await owner()
-    const projectId = v7()
+    const projectId = uuidv7()
     await caller.project.create({ projectId, name: 'Большой' })
     for (let i = 0; i < 5; i++) {
       const file = await uploaded(`part-${i}.pdf`, 20 * MIB, 'application/pdf', projectId)

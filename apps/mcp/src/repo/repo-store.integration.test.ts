@@ -1,3 +1,4 @@
+import { uuidv7 } from '@repo/db'
 import { randomUUID } from 'node:crypto'
 
 import { suiteDb } from '@repo/db/testing'
@@ -8,11 +9,6 @@ import { postgresRepoStore } from './repo.module.ts'
 // The builds of a repository as `mcp` reads them on PostgreSQL (docs/plan/84-projects.md, ПР17;
 // slice 84.21): runs from the rows core polled, a log asked of core by the outbox and answered
 // `loading`, and five logs a turn. Only on a disposable database.
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 const databaseUrl = process.env.DATABASE_URL
 const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '1')

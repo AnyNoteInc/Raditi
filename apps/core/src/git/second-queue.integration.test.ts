@@ -1,3 +1,4 @@
+import { uuidv7 } from '@repo/db'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 
 import { suiteDb } from '@repo/db/testing'
@@ -31,12 +32,6 @@ const TOKEN = 'glpat-SyntheticToken8426'
 const SECRET = 'synthetic-repo-confirm-secret-for-the-test-of-84-26'
 const mac = (material: string) => createHmac('sha256', SECRET).update(material).digest('base64url')
 const BRANCH = 'raditi/novoe-menyu-12345678'
-
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 const mrOf = (over: Record<string, unknown> = {}) => ({
   iid: 7,

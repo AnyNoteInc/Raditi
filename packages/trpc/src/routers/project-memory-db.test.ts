@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { chatMemory, type User } from '@repo/db'
+import { chatMemory, type User, uuidv7 } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
@@ -20,12 +20,6 @@ const requiredConsents = legalDocuments.flatMap((document) =>
     ? [{ documentType: document.consentType, documentVersion: document.version, granted: true }]
     : [],
 )
-
-function v7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 async function refusal(act: () => Promise<unknown>): Promise<{ code: string; text: string }> {
   try {
@@ -105,7 +99,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the memory of a project and of the ac
   async function owner() {
     const user = await person()
     const caller = callerOf(user)
-    const projectId = v7()
+    const projectId = uuidv7()
     await caller.project.create({ projectId, name: 'Сайт пекарни' })
     const { workspaceId } = await db.project.findUniqueOrThrow({ where: { id: projectId } })
     /** A note of the agent, as the end of a pass leaves it. */
@@ -120,7 +114,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the memory of a project and of the ac
     ) =>
       db.memoryEntry.create({
         data: {
-          id: v7(),
+          id: uuidv7(),
           workspaceId,
           userId: user.id,
           projectId: extra.project === undefined ? projectId : extra.project,

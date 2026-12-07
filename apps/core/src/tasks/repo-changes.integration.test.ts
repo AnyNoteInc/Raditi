@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { reserveRepoProposal } from '@repo/db'
+import { reserveRepoProposal, uuidv7 } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
 import { readFeedRow } from '@repo/domain'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -20,12 +20,6 @@ const head = 'c'.repeat(40)
 const branch = 'raditi/chat-0193a1b2c3d4'
 const plan = { projectRepositoryId: '', branch, mode: 'write' as const }
 
-/** A UUID of version 7, as the browser makes the id of a project. */
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 const patch = Buffer.from(
   [
     'diff --git a/index.js b/index.js',

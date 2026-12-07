@@ -1,3 +1,4 @@
+import { uuidv7 } from '@repo/db'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 
 import { suiteDb } from '@repo/db/testing'
@@ -32,12 +33,6 @@ const mergeSha = 'd'.repeat(40)
 const branch = 'raditi/novoe-menyu-12345678'
 const SECRET = 'synthetic-repo-confirm-secret-for-the-test-of-84-22'
 const mac = (material: string) => createHmac('sha256', SECRET).update(material).digest('base64url')
-
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 /** The workspace of git is never reached by a merge or a deploy. */
 const noWorkspace = {

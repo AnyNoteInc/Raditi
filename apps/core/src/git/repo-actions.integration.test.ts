@@ -1,3 +1,4 @@
+import { uuidv7 } from '@repo/db'
 import { execFile } from 'node:child_process'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -55,12 +56,6 @@ const anonymous: IssuedGitAccess = {
   auth: { kind: 'anonymous' },
   basic: null,
   expiresAt: new Date(Date.now() + 60_000),
-}
-
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
 }
 
 const roots: string[] = []

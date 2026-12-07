@@ -1,6 +1,6 @@
 import { createHmac, randomUUID } from 'node:crypto'
 
-import { requestCiLog } from '@repo/db'
+import { requestCiLog, uuidv7 } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
 import {
   ENV_VALUE_MASK,
@@ -33,12 +33,6 @@ const TOKEN = 'glpat-SyntheticToken0123456789'
 const SECRET_VALUE = 'synthetic-deploy-password-84-21'
 const SECRET = 'synthetic-repo-confirm-secret-for-the-test-of-84-21'
 const mac = (material: string) => createHmac('sha256', SECRET).update(material).digest('base64url')
-
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 describe.skipIf(!enabled)('git.poll and git.log with PostgreSQL (plan 84, 84.21)', () => {
   const db = suiteDb(databaseUrl)
