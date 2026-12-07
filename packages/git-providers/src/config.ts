@@ -73,15 +73,7 @@ const shared = {
   RADITI_FAKE_GITLAB_COM_URL: endpoint,
 }
 
-type Shared = {
-  APP_ENV: z.output<typeof appEnvSchema>
-  GITLAB_OAUTH_CLIENT_ID?: string | undefined
-  GITLAB_OAUTH_CLIENT_SECRET?: string | undefined
-  REPO_CONFIRM_SECRET?: string | undefined
-  RADITI_FAKE_GITHUB_API_URL?: string | undefined
-  RADITI_FAKE_GITHUB_WEB_URL?: string | undefined
-  RADITI_FAKE_GITLAB_COM_URL?: string | undefined
-}
+type Shared = z.output<z.ZodObject<typeof shared>>
 
 /** Every name of a group or none of them. */
 function whole(ctx: z.RefinementCtx, env: Record<string, unknown>, names: readonly string[]): void {

@@ -81,13 +81,7 @@ export function createGitConnect(kind: 'github' | 'gitlab', config: GitConnectCo
         ...form,
       }).toString(),
     })
-    let body: unknown = null
-    try {
-      body = JSON.parse(response.body.toString('utf8'))
-    } catch {
-      // judged by the status below
-    }
-    return { status: response.status, body }
+    return { status: response.status, body: parsed(response.body) }
   }
 
   const tokensOf = (body: unknown, status: number): GitTokens => {
@@ -134,15 +128,9 @@ export function createGitConnect(kind: 'github' | 'gitlab', config: GitConnectCo
         url: urlOf(app, '/api/v4/user'),
         headers: { accept: 'application/json', authorization: `Bearer ${accessToken}` },
       })
-      let body: unknown = null
-      try {
-        body = JSON.parse(response.body.toString('utf8'))
-      } catch {
-        // judged below
-      }
       const user = z
         .looseObject({ id: z.number().int().positive(), username: z.string().min(1).max(100) })
-        .safeParse(body)
+        .safeParse(parsed(response.body))
       if (response.status !== 200 || !user.success)
         throw gitProviderFailed('the user of the sign-in', response.status)
       return { login: user.data.username, id: String(user.data.id) }
@@ -156,6 +144,7 @@ const githubHeaders = {
   'user-agent': 'Raditi',
 }
 
+/** The JSON of an answer; null when it is none — the caller judges by the status and the form. */
 function parsed(body: Buffer): unknown {
   try {
     return JSON.parse(body.toString('utf8'))
