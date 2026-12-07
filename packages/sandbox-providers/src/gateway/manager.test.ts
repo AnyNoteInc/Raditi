@@ -221,6 +221,13 @@ describe('Docker gateway manager', () => {
     )![0]
     expect(helper.Cmd).toEqual(['install', bridgeName(attachment.resourceId)])
     expect(helper.Image).toBe(config.guardImage)
+    expect(helper.User).toBe('0:0')
+    expect(helper.Entrypoint).toEqual([
+      'tini',
+      '--',
+      '/usr/local/bin/node',
+      '/usr/local/lib/raditi/host-firewall.mjs',
+    ])
     expect(helper.HostConfig).toMatchObject({
       Runtime: 'runc',
       NetworkMode: 'host',
@@ -229,6 +236,7 @@ describe('Docker gateway manager', () => {
       CapDrop: ['ALL'],
       CapAdd: ['NET_ADMIN'],
       SecurityOpt: ['no-new-privileges'],
+      PidsLimit: 16,
     })
     expect(helper.HostConfig?.Binds).toBeUndefined()
     expect(attachment).toEqual({

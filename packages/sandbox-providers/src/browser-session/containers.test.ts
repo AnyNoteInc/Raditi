@@ -9,6 +9,7 @@ import {
   forwarderContainer,
   type BrowserSessionPlace,
 } from './containers.ts'
+import { subnetAddress } from './kit.ts'
 
 const image = (name: string) => `registry.local:3300/raditi/${name}@sha256:${'0'.repeat(63)}1`
 const place: BrowserSessionPlace = {
@@ -217,5 +218,30 @@ describe('browser session containers', () => {
       CapAdd: ['NET_ADMIN'],
     })
     expect(helper.Labels?.['io.raditi.browser.role']).toBe('firewall')
+  })
+})
+
+describe('subnetAddress', () => {
+  it('counts from the network address of a subnet Docker picked', () => {
+    expect(subnetAddress('172.30.0.0/24', 3)).toBe('172.30.0.3')
+    expect(subnetAddress('172.18.0.16/28', 4)).toBe('172.18.0.20')
+  })
+
+  it('takes a /29 for the gateway of a sandbox only, and nothing narrower', () => {
+    expect(subnetAddress('172.18.0.8/29', 3, 29)).toBe('172.18.0.11')
+    expect(() => subnetAddress('172.18.0.8/29', 3)).toThrow()
+    expect(() => subnetAddress('172.18.0.8/30', 2, 29)).toThrow()
+  })
+
+  it.each(['172.18.0.9/29', '172.18.0.0', '172.18.0.0/7', '172.18.0/24', 'fd00::/64'])(
+    'refuses %s',
+    (cidr) => {
+      expect(() => subnetAddress(cidr, 2, 29)).toThrow()
+    },
+  )
+
+  it('refuses the network and the broadcast address', () => {
+    expect(() => subnetAddress('172.30.0.0/28', 0)).toThrow()
+    expect(() => subnetAddress('172.30.0.0/28', 15)).toThrow()
   })
 })

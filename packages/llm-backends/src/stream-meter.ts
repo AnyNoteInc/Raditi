@@ -4,7 +4,7 @@ import { createSseDecoder } from './sse.ts'
 
 /**
  * A backend's usage meter fed with the bytes of a whole stream: one decoder and one inspector,
- * as the gateway reads it. For a caller that has only the bytes — a probe, a stand, a test.
+ * as the gateway reads it. For the tests of a backend, which have only the bytes.
  */
 export function createStreamMeter(backend: Pick<LlmBackend, 'streamInspector' | 'usageMeter'>): {
   push(chunk: Uint8Array): void

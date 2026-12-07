@@ -11,4 +11,4 @@ export {
 // SANDBOX_EGRESS_REFUSED_SUBNETS: the same variable the sandbox gateway reads.
 export { egressRefusedSubnetsVar } from './gateway/config.ts'
 // The egress counts of the gateways of a runner (docs/plan/112-tech-dashboards.md, 3.7).
-export { GatewayEgressTally, type EgressCounts } from './gateway/egress-tally.ts'
+export { GatewayEgressTally } from './gateway/egress-tally.ts'

@@ -55,9 +55,6 @@ export const webhookEventSchema = z
   })
 
 export type WebhookEvent = z.infer<typeof webhookEventSchema>
-export type PaymentWebhookEvent = z.infer<typeof paymentEventSchema>
-export type RefundWebhookEvent = z.infer<typeof refundEventSchema>
-export type PaymentMethodWebhookEvent = z.infer<typeof paymentMethodEventSchema>
 
 /**
  * Parses a notification body. A notification is a hint, not proof: before crediting money or

@@ -39,9 +39,6 @@ export interface ImportBounds {
 
 const extensionOf = (name: string) => name.slice(name.lastIndexOf('.') + 1).toLowerCase()
 
-/** The extensions an import reads. */
-export const artifactImportExtensions = ['md', 'html', 'htm', 'svg'] as const
-
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength
 
 export function artifactImportOf(
