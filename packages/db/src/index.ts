@@ -1,44 +1,22 @@
 // PostgreSQL adapter: Prisma client, generated types and enums, outbox, personal workspaces,
 // leases of chats, turn assignments, browser sessions and attachments.
 // Explicit re-exports keep the public surface visible and avoid leaking internals.
-export {
-  createPrismaClient,
-  dbConfigFromEnv,
-  getPrisma,
-  prisma,
-  type CreatePrismaClientOptions,
-  type DbConfig,
-} from './client.ts'
-export {
-  enqueueOutbox,
-  enqueueRepoForget,
-  enqueueRepoGone,
-  repoHookSelect,
-  type RepoHookRow,
-  type OutboxMessage,
-  type OutboxWriter,
-} from './outbox.ts'
+export { createPrismaClient, dbConfigFromEnv, prisma, type DbConfig } from './client.ts'
+export { enqueueOutbox, enqueueRepoGone, repoHookSelect, type OutboxWriter } from './outbox.ts'
 export {
   lockUsageWindows,
   openReservedWindowCredits,
   openUsageWindows,
   workspaceUsageTerms,
   workspaceWindowUsage,
-  type WorkspaceUsageTerms,
 } from './usage-windows.ts'
 export {
-  agentTurnPriority,
   enqueueAgentTurn,
   enqueueBrowserEnsure,
   enqueueAgentWaitingPasses,
   latestPassRequestId,
 } from './chat-outbox.ts'
-export {
-  enqueueArtifactNotify,
-  enqueueChatNotify,
-  enqueueQueueDrain,
-  enqueueTurnCancel,
-} from './task-commands-outbox.ts'
+export { enqueueChatNotify, enqueueQueueDrain, enqueueTurnCancel } from './task-commands-outbox.ts'
 export {
   enqueueTelegramDeliver,
   enqueueTelegramProgress,
@@ -62,8 +40,6 @@ export {
   browserViewerAllowed,
   consumeBrowserStreamTicket,
   issueBrowserStreamTicket,
-  type IssuedBrowserStreamTicket,
-  type SpentBrowserStreamTicket,
 } from './browser-stream-tickets.ts'
 export {
   taskBrowserCheckpoints,
@@ -71,8 +47,6 @@ export {
   type BrowserCheckpointRecord,
 } from './browser-checkpoints.ts'
 export {
-  ATTACHMENT_COLLECT_GRACE_MINUTES,
-  ATTACHMENT_UNSENT_HOURS,
   bindAttachments,
   createAttachment,
   listExpiredAttachments,
@@ -90,22 +64,15 @@ export {
   previewArtifactRestore,
   restoreArtifactVersion,
   undoArtifactTurn,
-  type ArtifactChangeRow,
-  type ArtifactRestorePreview,
-  type ArtifactVersionRow,
 } from './artifact-history.ts'
 export {
-  artifactExcerpt,
   artifactGalleryFilters,
   artifactGallerySorts,
   emptyArtifactTrash,
   listArtifacts,
-  type ArtifactGalleryCursor,
   type ArtifactGalleryFilter,
-  type ArtifactGalleryRow,
   type ArtifactGallerySort,
 } from './artifact-gallery.ts'
-export { isArtifactRank, rankBetween, rankForIndex } from './artifact-rank.ts'
 export {
   artifactFileFor,
   artifactFilesByIds,
@@ -135,19 +102,14 @@ export {
   discardAgentArtifact,
   listChatArtifacts,
   setArtifactView,
-  type ArtifactChatNews,
-  type ChatArtifactRow,
 } from './artifact-chats.ts'
 export {
   applyArtifactOps,
-  artifactBlockHold,
   artifactRole,
-  canonicalJson,
   claimArtifactBlock,
   createArtifact,
   dropArtifactWrites,
   dropStaleArtifactWrites,
-  fillArtifactRows,
   holdArtifactBlock,
   pendingArtifactTitles,
   pendingArtifactWrites,
@@ -165,15 +127,8 @@ export {
   trashArtifact,
   trashChatArtifacts,
   type ArtifactActor,
-  type ArtifactBlockView,
   type ArtifactClaimVerdict,
-  type ArtifactCreate,
-  type ArtifactOpsAnswer,
   type ArtifactSettled,
-  type ArtifactSweep,
-  type ArtifactTrashedBy,
-  type OperatorArtifactResult,
-  type ArtifactVersionSave,
   type ArtifactWriteVerdict,
 } from './artifacts.ts'
 export {
@@ -197,15 +152,11 @@ export { accessibleTasks } from './chat-access.ts'
 export {
   artifactAddressees,
   exportOriJournals,
-  oriTerms,
   recordOriFact,
   recordOriFactPorts,
   collectOriFactKeys,
   type OriEdgePort,
-  recordOriWrites,
-  retainPurgedArtifacts,
   sweepOriJournals,
-  type OriFactKind,
   type OriOrigin,
 } from './ori.ts'
 export {
@@ -225,8 +176,6 @@ export {
   revokeArtifactLink,
   setArtifactCopyAllowed,
   setArtifactRecipientRole,
-  type ArtifactAccessState,
-  type ArtifactInviteSent,
 } from './artifact-access.ts'
 export {
   artifactNamedByRun,
@@ -235,16 +184,12 @@ export {
   scheduledTaskArtifactLimit,
   setScheduledTaskArtifacts,
 } from './scheduled-task-artifacts.ts'
-export { classProfile, type ClassProfile } from './class-profile.ts'
-export { insertFeedEvent, type FeedEventInput, type FeedWriter } from './feed-events.ts'
-export { readChatTodo, type ChatTodoTurns } from './agent-todo.ts'
+export { classProfile } from './class-profile.ts'
+export { insertFeedEvent } from './feed-events.ts'
+export { readChatTodo } from './agent-todo.ts'
 export {
   applyPageVersion,
-  chatAuthorManages,
   clearStaleUncheckedSections,
-  artifactBlockOrder,
-  workspaceOwnerOf,
-  AGENT_DELETES_PER_TURN,
   applyPageFile,
   applyPageChange,
   applyPageEdit,
@@ -256,7 +201,6 @@ export {
   docVersionMarkdown,
   docVersions,
   listWorkspacePages,
-  NEUTRAL_INTENT,
   operatorPageDecision,
   pendingPageChanges,
   readChatDocument,
@@ -284,21 +228,10 @@ export {
   setTreeName,
   takeDownPage,
   updatePage,
-  type ClientPublicationInput,
-  type OperatorPageResult,
-  type PageActor,
   type PageChange,
   type PageEdit,
-  type PagePublication,
-  type PagePublicationInput,
-  type PagePublicationTarget,
-  type PageTakeDown,
-  type PageVersionInput,
-  type ReadDocSection,
-  type PagePlace,
   type ServedNode,
   type ServedNodeMeta,
-  type ServedSite,
   type ServedSiteMeta,
   type ServedTree,
 } from './pages.ts'
@@ -307,17 +240,14 @@ export {
   claimDueSchedule,
   confirmScheduledTask,
   createScheduledTask,
-  deleteProjectSchedules,
   deleteScheduledTask,
   dropPendingRun,
   dueScheduleIds,
   insertManualRun,
   listScheduledTasks,
-  lockProjectSchedules,
   lockWaitingRun,
   passUnattended,
   pauseAgentSchedulesForRepository,
-  pauseProjectSchedules,
   pauseSchedule,
   pauseSchedulesOfGoneProject,
   pendingScheduleChanges,
@@ -328,26 +258,17 @@ export {
   refuseScheduleChanges,
   rememberUserTimezone,
   reserveScheduleChange,
-  scheduleFieldsOf,
   scheduledRunClosed,
-  scheduleReservationOutcomes,
   scheduleTriggersOf,
   setScheduledTaskEnabled,
   stalePendingRuns,
   staleScheduleReservations,
   updateScheduledTask,
-  type AppliedScheduleChange,
-  type PassRequest,
   type RecordedRunOutcome,
-  type RefusedScheduleChange,
   type ReservedScheduleChange,
   type ScheduleChangeRequest,
-  type ScheduleClaim,
   type ScheduledRunOutcome,
-  type ScheduledTaskInput,
   type ScheduledTaskPatch,
-  type ScheduleFields,
-  type ScheduleReservationOutcome,
 } from './scheduled-tasks.ts'
 export {
   admitInWindow,
@@ -360,8 +281,6 @@ export {
   ensurePersonalWorkspace,
   findPersonalWorkspace,
   lockUserRow,
-  PERSONAL_WORKSPACE_NAME,
-  personalWorkspaceDataClass,
   type PersonalWorkspaceOwner,
 } from './personal-workspace.ts'
 export {
@@ -380,18 +299,12 @@ export {
   touchProjectActivity,
   trashProject,
   updateProject,
-  type OwnedProject,
-  type ProjectCreation,
-  type ProjectListRow,
-  type ProjectView,
 } from './projects.ts'
 export {
   lockProjectChats,
   projectsDueForPurge,
   purgeProject,
   stopProjectChats,
-  type ProjectChat,
-  type ProjectPurge,
 } from './project-trash.ts'
 export {
   bindProjectFiles,
@@ -401,21 +314,14 @@ export {
   deleteProjectFileRow,
   listExpiredProjectFiles,
   listProjectFiles,
-  lockWorkspaceFiles,
   markProjectFileReady,
   ownedProjectFile,
-  PROJECT_FILE_COLLECT_GRACE_MINUTES,
-  PROJECT_FILE_UNBOUND_HOURS,
   projectFileKeys,
   projectFilesSummary,
   projectFileUpload,
-  projectRoomOf,
   readyProjectFiles,
   removeProjectFile,
-  type ExpiredProjectFile,
-  type ProjectFileFacts,
   type ProjectFileRow,
-  type ProjectFileUpload,
 } from './project-files.ts'
 export {
   addMemoryEntry,
@@ -436,18 +342,14 @@ export {
   rejectMemoryEntry,
   removeMemoryEntry,
   reserveMemoryChange,
-  type AppliedMemoryChange,
   type ChatMemory,
   type ListedMemoryEntry,
-  type MemoryDecision,
-  type MemoryRow,
   type MemoryScope,
   type PendingMemoryChange,
 } from './memory.ts'
 export {
   chatBranch,
   chatBranchHead,
-  chatHasRepoBranch,
   closeRepoProposal,
   closeStaleRepoProposals,
   ensureChatBranch,
@@ -456,30 +358,19 @@ export {
   repoChatBranchName,
   reserveRepoProposal,
   unsentBranch,
-  type BranchCard,
-  type ChatBranchRow,
-  type UnsentBranch,
-  type PendingRepoProposal,
 } from './repo-work.ts'
 export { ciRunOf, ciRunsOf, requestCiLog, type CiLogAnswer, type CiRunRow } from './repo-ci.ts'
 export { PostgresSiteLeaseStore } from './site-leases.ts'
-export { PostgresTurnAssignmentStore } from './turn-assignments.ts'
 export { PostgresTaskTurnAssignmentStore } from './task-turn-assignments.ts'
 export {
   cancelWaitingTask,
   claimQueuedPass,
-  claimQueuedTask,
   rejectTurn,
-  settledTaskStatuses,
   settleTurn,
   redoTurn,
   undoTurn,
   waitingTaskStatuses,
-  type ClaimedTask,
   type SettledTaskStatus,
-  type SettledTurn,
-  type SettleTurnInput,
-  type TaskClaimInput,
 } from './task-settle.ts'
 
 export { Prisma, PrismaClient } from './generated/prisma/client.ts'
@@ -488,27 +379,19 @@ export {
   AgentSkillAuthState,
   AttachmentStatus,
   ArtifactQuickEditState,
-  AuditActorType,
   BillingUnit,
   BrowserCheckpointState,
   BrowserController,
   BrowserSessionStatus,
   ChangeType,
-  Channel,
   ConsentDocumentType,
   ConsentSource,
-  CredentialKind,
-  HoldStatus,
-  LeaseOperation,
   LedgerKind,
-  LlmProviderKind,
   MemberRole,
   ModelClass,
   OperatingCostCategory,
   OrderKind,
   OrderStatus,
-  OutboxEventStatus,
-  PlanKind,
   SubscriptionStatus,
   TaskKind,
   TaskStatus,
@@ -516,56 +399,25 @@ export {
   TurnAssignmentOutcome,
   TurnExecutorKind,
   TurnStatus,
-  WorkspaceDataClass,
 } from './generated/prisma/client.ts'
 export type {
   Account,
-  AgentDriver,
   Attachment,
-  AuditLog,
-  BillingAccount,
-  BrowserCheckpoint,
-  BrowserSession,
-  BrowserStreamTicket,
-  ChannelIdentity,
-  ChatNotification,
-  ChatSession,
   CreditHold,
   CreditLedger,
-  CreditRate,
-  CredentialRef,
-  LlmModel,
-  LlmModelPrice,
-  LlmProvider,
-  Member,
-  OperatingCost,
   Order,
-  OutboxEvent,
   Plan,
-  PricingRule,
   Project,
-  RateLimit,
-  ScheduledRun,
   ScheduledTask,
-  ScheduleReservation,
   Session,
-  SiteLease,
   Subscription,
-  SubscriptionAccount,
   Task,
-  TaskEvent,
   TaskTurn,
-  TokenUsage,
-  TurnAssignment,
   User,
-  UserConsent,
   Verification,
   Workspace,
-  WorkspaceEnvVar,
 } from './generated/prisma/client.ts'
 export {
-  accountSkillFileSchema,
-  accountSkillFilesOf,
   accountSkillOf,
   chatAccountSkillVersions,
   listAccountSkills,
@@ -577,7 +429,6 @@ export {
   writeAccountSkillVersion,
   type AccountSkillFile,
   type AccountSkillRow,
-  type AccountSkillVersionInput,
   type TurnAccountSkillRow,
 } from './account-skills.ts'
 export {
@@ -586,15 +437,12 @@ export {
   enabledBuiltinMcp,
   enqueueVkCommentNotices,
   vkCallbackCommunity,
-  type VkCallbackCommunity,
   failVkTurn,
   pendingVkProposals,
   reserveVkProposal,
   setBuiltinMcp,
   workingVkCommunities,
   workingVkCommunity,
-  type PendingVkProposal,
-  type VkCommunityRow,
 } from './vk.ts'
 export {
   agentMailEnabled,
@@ -605,7 +453,6 @@ export {
   failAgentMailTurn,
   pendingAgentMails,
   reserveAgentMail,
-  type AgentMailRecipient,
   type PendingAgentMail,
 } from './agent-mail.ts'
 export {
@@ -616,10 +463,8 @@ export {
   setWorkspaceInternal,
   type OperatingCostMonth,
   type OperatingCostRow,
-  type OperatingCostTotal,
 } from './operating-costs.ts'
 export {
-  QUICK_TASK_TITLE,
   claimQuickEdit,
   claimStaleQuickEdit,
   finishQuickEdit,
@@ -630,33 +475,19 @@ export {
   staleQuickEdits,
   type ClaimedQuickEdit,
   type QuickEditBlock,
-  type QuickEditRow,
-  type QuickTaskAttempt,
 } from './quick-edits.ts'
 export {
-  TURN_RAW_LOG_RETENTION_DAYS,
   deleteTurnRawLog,
   listExpiredTurnRawLogs,
   listOrphanTurnRawLogs,
   listTurnRawLogs,
   markTurnRawLogWritten,
   openTurnRawLog,
-  turnRawLogPrefix,
   type OpenedTurnRawLog,
   type StoredTurnRawLog,
 } from './turn-raw-logs.ts'
-export {
-  ARTIFACT_LAYOUT_CHECK_RETENTION_DAYS,
-  WEB_SEARCH_CALL_RETENTION_DAYS,
-  deleteExpiredLayoutChecks,
-  deleteExpiredWebSearchCalls,
-} from './usage-retention.ts'
-export {
-  WEB_PAGE_READ_RETENTION_DAYS,
-  deleteExpiredWebPageReads,
-  recordWebPageRead,
-  type WebPageReadInput,
-} from './web-page-reads.ts'
+export { deleteExpiredLayoutChecks, deleteExpiredWebSearchCalls } from './usage-retention.ts'
+export { deleteExpiredWebPageReads, recordWebPageRead } from './web-page-reads.ts'
 export {
   appearanceChangeStatuses,
   appearanceChangesOf,
@@ -680,35 +511,23 @@ export {
   settleAppearanceChange,
   sweepReservedAppearanceChanges,
   userAppearanceOf,
-  type AppearanceAuthor,
-  type AppearanceChangeRow,
   type AppearanceChangeStatus,
-  type AppearanceDecision,
   type AppearanceImageRow,
-  type AppearanceThemeRow,
   type SettledAppearanceChange,
   type UserAppearanceState,
 } from './appearance.ts'
-export {
-  chatDiagramSource,
-  readChatDiagram,
-  type ChatDiagramSource,
-  type ChatDiagramView,
-} from './chat-diagrams.ts'
+export { chatDiagramSource, readChatDiagram, type ChatDiagramSource } from './chat-diagrams.ts'
 export {
   DIAGRAM_RETRY_MS,
   diagramKey,
   diagramRenderOf,
   diagramRendersOf,
-  diagramRetryWindow,
   drawableDiagram,
   enqueueDiagramDraw,
   keptDiagramView,
   markdownDiagramPictures,
   saveDiagramRender,
   type DiagramPicture,
-  type DiagramRenderKey,
-  type DiagramRenderRow,
 } from './diagram-renders.ts'
 export { readArtifactDiagram } from './document-diagrams.ts'
 export { uuidv7 } from './uuidv7.ts'
