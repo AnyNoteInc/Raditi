@@ -1,13 +1,12 @@
 import 'server-only'
 
-import { getSessionFromHeaders } from '@repo/auth'
 import { prisma } from '@repo/db'
 import { throttledLogger } from '@repo/observability'
-import { createCaller, createContext } from '@repo/trpc'
 import { z } from 'zod'
 
 import { env } from '@/env'
 
+import { cabinetMutation } from './cabinet-runtime'
 import type { SpeechConfig, SpeechDependencies } from './speech'
 
 /** SpeechKit's synchronous recognition (docs/plan/75-chat-input-output.md, ВВ17). */
@@ -61,13 +60,8 @@ export const speechAvailable = (): boolean => speechConfig() !== null
 const log = throttledLogger((line) => console.error(`[speech] ${line}`))
 
 export const speechDependencies: SpeechDependencies = {
-  appOrigin: () => env.web().appUrl,
+  ...cabinetMutation,
   config: speechConfig,
-  getSession: getSessionFromHeaders,
-  async hasRequiredConsents(headers) {
-    const consents = await createCaller(await createContext({ headers })).consent.list()
-    return consents.every((consent) => !consent.required || consent.accepted)
-  },
   countLastHour: (userId) =>
     prisma.speechCall.count({
       where: { userId, createdAt: { gt: new Date(Date.now() - 3_600_000) } },
