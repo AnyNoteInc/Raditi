@@ -7,6 +7,7 @@ import {
   type OnModuleDestroy,
 } from '@nestjs/common'
 import type { Registry } from '@prometheus-io/client'
+import { PeriodicPass } from '@repo/app-bootstrap'
 import type { SecretStore } from '@repo/domain'
 import type { PrismaClient } from '@repo/db'
 import { llmBackends } from '@repo/llm-backends'
@@ -27,29 +28,27 @@ const SWEEP_EVERY_MS = 60_000
 @Injectable()
 class QuickEditSweepRuntime implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger('QuickEditSweep')
-  #timer: NodeJS.Timeout | undefined
-  #pending: Promise<unknown> | undefined
-
-  constructor(@Inject(QUICK_EDIT_RUNNER) private readonly runner: Pick<QuickEditRunner, 'sweep'>) {}
-
-  onApplicationBootstrap(): void {
-    this.#timer = setInterval(() => {
-      // A failed pass (the database away) waits for the next tick; it never rejects the timer.
-      this.#pending ??= this.runner
+  // A failed pass (the database away) waits for the next tick; it never rejects the timer.
+  readonly #periodic = new PeriodicPass(
+    () =>
+      this.runner
         .sweep()
         .catch((error: unknown) =>
           this.logger.warn(
             `quick_edit_sweep_failed ${error instanceof Error ? error.name : 'unknown'}`,
           ),
-        )
-        .finally(() => (this.#pending = undefined))
-    }, SWEEP_EVERY_MS)
-    this.#timer.unref()
+        ),
+    { everyMs: SWEEP_EVERY_MS, immediately: false },
+  )
+
+  constructor(@Inject(QUICK_EDIT_RUNNER) private readonly runner: Pick<QuickEditRunner, 'sweep'>) {}
+
+  onApplicationBootstrap(): void {
+    this.#periodic.start()
   }
 
   async onModuleDestroy(): Promise<void> {
-    clearInterval(this.#timer)
-    await this.#pending
+    await this.#periodic.stop()
   }
 }
 

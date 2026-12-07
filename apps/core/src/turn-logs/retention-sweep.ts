@@ -1,4 +1,5 @@
 import { Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
+import { PeriodicPass } from '@repo/app-bootstrap'
 import {
   deleteExpiredLayoutChecks,
   deleteExpiredWebPageReads,
@@ -155,8 +156,10 @@ export class RetentionSweep {
 
 /** The hourly timer, only in the process that runs the background jobs. */
 export class RetentionSweepRuntime implements OnApplicationBootstrap, OnModuleDestroy {
-  #timer: NodeJS.Timeout | undefined
-  #closing = false
+  // The sweep is one at a time itself; close() ends the pass going.
+  readonly #periodic = new PeriodicPass(() => this.sweep.tick(), {
+    everyMs: RETENTION_SWEEP_INTERVAL_MS,
+  })
 
   constructor(
     private readonly sweep: Pick<RetentionSweep, 'tick' | 'close'>,
@@ -164,17 +167,12 @@ export class RetentionSweepRuntime implements OnApplicationBootstrap, OnModuleDe
   ) {}
 
   onApplicationBootstrap(): void {
-    if (!this.background || this.#timer || this.#closing) return
-    this.#timer = setInterval(() => void this.sweep.tick(), RETENTION_SWEEP_INTERVAL_MS)
-    this.#timer.unref()
-    void this.sweep.tick()
+    if (this.background) this.#periodic.start()
   }
 
   async onModuleDestroy(): Promise<void> {
-    if (this.#closing) return
-    this.#closing = true
-    clearInterval(this.#timer)
-    this.#timer = undefined
+    if (this.#periodic.stopped) return
+    void this.#periodic.stop()
     await this.sweep.close()
   }
 }

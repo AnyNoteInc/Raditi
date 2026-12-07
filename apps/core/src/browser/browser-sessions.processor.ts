@@ -1,5 +1,5 @@
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq'
-import { Inject, Logger, type OnModuleDestroy } from '@nestjs/common'
+import { OnWorkerEvent, Processor } from '@nestjs/bullmq'
+import { Inject, type OnModuleDestroy } from '@nestjs/common'
 import { closeBrowserSession, type PrismaClient } from '@repo/db'
 import {
   BROWSER_ENSURE_JOB,
@@ -8,10 +8,10 @@ import {
   terminalTaskStatuses,
   type TaskStatus,
 } from '@repo/domain'
-import { throttledLogger } from '@repo/observability'
 import { PRISMA } from '@repo/service-runtime'
-import { UnrecoverableError, type Job } from 'bullmq'
+import type { Job } from 'bullmq'
 
+import { CoreWorkerHost, parseJobPayload } from '../queue/worker-host.ts'
 import { BROWSER_START_FAILED, BrowserSessions } from './browser-sessions.ts'
 
 /** Browsers of different tasks start side by side: as many as a worker holds by default. */
@@ -34,33 +34,27 @@ export const BROWSER_ENSURE_LOCK_MS = 7 * 60_000
   lockDuration: BROWSER_ENSURE_LOCK_MS,
   maxStalledCount: 0,
 })
-export class BrowserSessionsProcessor extends WorkerHost implements OnModuleDestroy {
-  readonly #logger = new Logger(BrowserSessionsProcessor.name)
-  readonly #shutdown = new AbortController()
-  readonly #warn = throttledLogger((line) => this.#logger.warn(line))
-
+export class BrowserSessionsProcessor extends CoreWorkerHost implements OnModuleDestroy {
   constructor(
     @Inject(PRISMA) private readonly db: PrismaClient,
     @Inject(BrowserSessions) private readonly sessions: BrowserSessions | null,
   ) {
-    super()
+    super(BROWSER_SESSION_QUEUE)
   }
 
   async process(job: Job): Promise<void> {
-    if (job.name !== BROWSER_ENSURE_JOB)
-      throw new UnrecoverableError(`Unknown ${BROWSER_SESSION_QUEUE} job "${job.name}"`)
-    const parsed = browserEnsureJobSchema.safeParse(job.data)
-    if (!parsed.success) throw new UnrecoverableError(`Invalid ${job.name} payload`)
+    if (job.name !== BROWSER_ENSURE_JOB) this.unknownJob(job)
+    const ensure = parseJobPayload(browserEnsureJobSchema, job)
     const task = await this.db.task.findUnique({
-      where: { id: parsed.data.taskId },
+      where: { id: ensure.taskId },
       select: { status: true },
     })
     // The collector closes the session of a task that ended.
     if (!task || (terminalTaskStatuses as readonly TaskStatus[]).includes(task.status)) return
-    if (this.sessions) return this.sessions.start(parsed.data, this.#shutdown.signal)
+    if (this.sessions) return this.sessions.start(ensure, this.shutdown)
     // mcp knows a worker core does not: the waiting call must not wait out its budget.
     await closeBrowserSession(this.db, {
-      sessionId: parsed.data.sessionId,
+      sessionId: ensure.sessionId,
       status: 'failed',
       reason: 'crashed',
       errorCode: BROWSER_START_FAILED,
@@ -74,22 +68,11 @@ export class BrowserSessionsProcessor extends WorkerHost implements OnModuleDest
    * stays and the next `web_*` call puts the job again.
    */
   onModuleDestroy(): void {
-    this.#shutdown.abort()
-  }
-
-  /** The worker is closing and waits for its jobs (also outside a Nest shutdown). */
-  @OnWorkerEvent('closing')
-  onClosing(): void {
-    this.#shutdown.abort()
+    this.onClosing()
   }
 
   @OnWorkerEvent('failed')
   onFailed(job: Job | undefined, err: Error): void {
-    this.#warn(`${BROWSER_SESSION_QUEUE} ${job?.name ?? '?'} failed`, err)
-  }
-
-  @OnWorkerEvent('error')
-  onError(err: Error): void {
-    this.#warn(`worker ${BROWSER_SESSION_QUEUE}`, err)
+    this.warn(`${BROWSER_SESSION_QUEUE} ${job?.name ?? '?'} failed`, err)
   }
 }

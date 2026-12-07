@@ -1,5 +1,5 @@
 import { agentDriverConfigFromEnv, type AgentDriverConfig } from '@repo/agent-drivers'
-import { ConfigError } from '@repo/app-bootstrap'
+import { ConfigError, configSections } from '@repo/app-bootstrap'
 import { browserWorkerOrigin } from '@repo/browser-link'
 import { dbConfigFromEnv, type DbConfig } from '@repo/db'
 import {
@@ -8,20 +8,21 @@ import {
   type GithubAppCoreCredentials,
 } from '@repo/git-providers'
 import {
+  type AppEnv,
   appEnvSchema,
+  bearerTokenSchema,
   browserWorkerTokenSchema,
+  type Env,
   envProblems,
   envVar,
-  parseEnv,
   isProduction,
+  parseEnv,
   runnerIdSchema,
+  type SandboxRuntime,
   sandboxRuntimes,
   SCHEDULE_INTAKE_PATH,
-  turnExecutorKinds,
-  type AppEnv,
-  type Env,
-  type SandboxRuntime,
   type TurnExecutorKind,
+  turnExecutorKinds,
 } from '@repo/domain'
 import { mailerConfigFromEnv, type MailerConfig } from '@repo/mail'
 import {
@@ -249,19 +250,9 @@ const ownEnvSchema = z.object({
   REDIS_URL: envVar(z.url({ protocol: /^rediss?$/, error: 'must be a redis:// URL' }).optional()),
   // `Authorization: Bearer <token>` carries one word: a space or a trailing line break from a
   // secret template would leave /metrics, /health details and the pool probe closed for good.
-  METRICS_TOKEN: envVar(
-    z
-      .string()
-      .regex(/^\S+$/, 'must not contain whitespace (it is sent as a Bearer token)')
-      .optional(),
-  ),
+  METRICS_TOKEN: envVar(bearerTokenSchema.optional()),
   LLM_CONTROL_URL: envVar(z.string().optional()),
-  LLM_CONTROL_TOKEN: envVar(
-    z
-      .string()
-      .regex(/^\S+$/, 'must not contain whitespace (it is sent as a Bearer token)')
-      .optional(),
-  ),
+  LLM_CONTROL_TOKEN: envVar(bearerTokenSchema.optional()),
   LLM_POOL_MIN_TURN_HEADROOM_PCT: envVar(z.coerce.number().gt(0).max(100).default(5)),
   // A waiting container is leased for its wait (docs/plan/70-turn-without-time-limit.md, ВР10).
   SANDBOX_WARM_MINUTES: envVar(z.coerce.number().int().min(0).max(10).default(10)),
@@ -384,14 +375,7 @@ export function loadConfig(env: Env): CoreConfig {
     if (tokenProblem) problems.push(`METRICS_TOKEN: ${tokenProblem}`)
   }
 
-  const section = <T>(read: () => T): T | undefined => {
-    try {
-      return read()
-    } catch (err) {
-      problems.push(err instanceof Error ? err.message : String(err))
-      return undefined
-    }
-  }
+  const section = configSections(problems)
   const db = section(() => dbConfigFromEnv(env))
   const vault = section(() => vaultConfigFromEnv(env))
   const storage = section(() => storageConfigFromEnv(env))

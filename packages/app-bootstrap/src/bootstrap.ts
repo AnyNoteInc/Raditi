@@ -1,5 +1,14 @@
-import { ConsoleLogger, type INestApplication, type Logger } from '@nestjs/common'
-import { isProduction, type AppEnv } from '@repo/domain'
+import {
+  ConsoleLogger,
+  Logger,
+  type DynamicModule,
+  type INestApplication,
+  type InjectionToken,
+  type Type,
+} from '@nestjs/common'
+import { isDomainError, isProduction, type AppEnv } from '@repo/domain'
+
+import { ConfigError } from './config-error.ts'
 
 /** Hard stop when graceful shutdown hangs (e.g. a worker waiting for a stuck job). */
 export const SHUTDOWN_TIMEOUT_MS = 30_000
@@ -46,5 +55,47 @@ export function armShutdownTimeout(logger: Logger): void {
         process.exit(1)
       }, SHUTDOWN_TIMEOUT_MS).unref()
     })
+  }
+}
+
+/**
+ * The body of every main.ts: starts the app under the logger named after its container and arms
+ * the hard stop. A failed start is logged and exits 1: a configuration problem, a DomainError
+ * ("not implemented") or a thrown non-Error speaks for itself, anything else gets its stack.
+ * `formatError` is errorMessage of @repo/observability, which this package does not reach.
+ */
+export async function runAppMain(
+  name: string,
+  start: () => Promise<unknown>,
+  formatError: (error: unknown) => string,
+): Promise<void> {
+  const logger = new Logger(name)
+  try {
+    await start()
+    armShutdownTimeout(logger)
+  } catch (err) {
+    if (err instanceof ConfigError || isDomainError(err) || !(err instanceof Error)) {
+      logger.error(formatError(err))
+    } else {
+      logger.error(formatError(err), err.stack)
+    }
+    process.exit(1)
+  }
+}
+
+/**
+ * The dynamic module of values parsed before Nest exists — the configuration of an app and what
+ * comes with it —, global, so no module imports it. Called once per app by its forRoot: Nest tells
+ * dynamic modules apart by reference.
+ */
+export function globalValuesModule(
+  module: Type,
+  values: ReadonlyArray<readonly [InjectionToken, unknown]>,
+): DynamicModule {
+  return {
+    module,
+    global: true,
+    providers: values.map(([provide, useValue]) => ({ provide, useValue })),
+    exports: values.map(([token]) => token),
   }
 }

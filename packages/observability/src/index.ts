@@ -18,5 +18,6 @@ export {
   DEV_LLM_CONTROL_TOKEN,
   DEV_METRICS_TOKEN,
   llmControlTokenProblem,
+  METRICS_CONTENT_TYPE,
   metricsTokenProblem,
 } from './metrics.ts'

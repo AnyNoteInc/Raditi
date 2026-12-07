@@ -1,5 +1,5 @@
-import { OnWorkerEvent, Processor, WorkerHost } from '@nestjs/bullmq'
-import { Inject, Logger } from '@nestjs/common'
+import { OnWorkerEvent, Processor } from '@nestjs/bullmq'
+import { Inject } from '@nestjs/common'
 import {
   ARTIFACT_EXPORT_JOB,
   ARTIFACT_QUEUE,
@@ -7,9 +7,9 @@ import {
   artifactExportJobSchema,
   artifactThumbsJobSchema,
 } from '@repo/domain/artifacts'
-import { errorMessage, throttledLogger } from '@repo/observability'
 import { UnrecoverableError, type Job } from 'bullmq'
 
+import { CoreWorkerHost, parseJobPayload } from '../queue/worker-host.ts'
 import type { ArtifactExports } from './artifact-exports.ts'
 import { ARTIFACT_EXPORTS, ARTIFACT_THUMBS } from './artifact-exports.tokens.ts'
 import type { ArtifactThumbs } from './artifact-thumbs.ts'
@@ -20,49 +20,29 @@ import type { ArtifactThumbs } from './artifact-thumbs.ts'
  * at a time in this process. Logs carry the job name and id, never the content.
  */
 @Processor(ARTIFACT_QUEUE, { concurrency: 2 })
-export class ArtifactExportsProcessor extends WorkerHost {
-  readonly #logger = new Logger(ArtifactExportsProcessor.name)
-  readonly #exports: Pick<ArtifactExports, 'build' | 'gaveUp'>
-  readonly #thumbs: Pick<ArtifactThumbs, 'draw'>
-  readonly #warn = throttledLogger((line) => this.#logger.warn(line))
-
+export class ArtifactExportsProcessor extends CoreWorkerHost {
   constructor(
-    @Inject(ARTIFACT_EXPORTS) exports: Pick<ArtifactExports, 'build' | 'gaveUp'>,
-    @Inject(ARTIFACT_THUMBS) thumbs: Pick<ArtifactThumbs, 'draw'>,
+    @Inject(ARTIFACT_EXPORTS) private readonly exports: Pick<ArtifactExports, 'build' | 'gaveUp'>,
+    @Inject(ARTIFACT_THUMBS) private readonly thumbs: Pick<ArtifactThumbs, 'draw'>,
   ) {
-    super()
-    this.#exports = exports
-    this.#thumbs = thumbs
+    super(ARTIFACT_QUEUE)
   }
 
   async process(job: Job): Promise<void> {
     if (job.name === ARTIFACT_THUMBS_JOB) {
-      const data = artifactThumbsJobSchema.safeParse(job.data)
-      if (!data.success) throw new UnrecoverableError('Invalid artifact.thumbs job')
-      await this.#thumbs.draw(data.data.artifactId)
+      await this.thumbs.draw(parseJobPayload(artifactThumbsJobSchema, job).artifactId)
       return
     }
-    if (job.name !== ARTIFACT_EXPORT_JOB)
-      throw new UnrecoverableError(`Unknown artifacts job "${job.name}"`)
-    const data = artifactExportJobSchema.safeParse(job.data)
-    if (!data.success) throw new UnrecoverableError('Invalid artifact.export job')
-    await this.#exports.build(data.data.exportId)
+    if (job.name !== ARTIFACT_EXPORT_JOB) this.unknownJob(job)
+    await this.exports.build(parseJobPayload(artifactExportJobSchema, job).exportId)
   }
 
   @OnWorkerEvent('failed')
   async onFailed(job: Job | undefined, err: Error): Promise<void> {
-    this.#logger.warn(
-      `Artifacts job ${job?.name ?? '?'} (job ${job?.id ?? '?'}, attempt ${job?.attemptsMade ?? '?'}) ` +
-        `failed: ${errorMessage(err)}`,
-    )
+    this.logFailedJob('Artifacts', job, err)
     const data = artifactExportJobSchema.safeParse(job?.data)
     const last = job !== undefined && job.attemptsMade >= (job.opts.attempts ?? 1)
     if (data.success && (last || err instanceof UnrecoverableError))
-      await this.#exports.gaveUp(data.data.exportId)
-  }
-
-  @OnWorkerEvent('error')
-  onError(err: Error): void {
-    this.#warn(`worker ${ARTIFACT_QUEUE}`, err)
+      await this.exports.gaveUp(data.data.exportId)
   }
 }

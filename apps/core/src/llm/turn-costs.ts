@@ -1,4 +1,5 @@
 import { Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common'
+import { PeriodicPass } from '@repo/app-bootstrap'
 import type { PrismaClient } from '@repo/db'
 
 // What a turn of a model profile takes of the windows of the plan (docs/plan/71-usage-limits.md,
@@ -47,8 +48,10 @@ export async function recomputeTurnCosts(
 
 /** Runs the recount on a timer in the background process of core only. */
 export class TurnCostRuntime implements OnApplicationBootstrap, OnModuleDestroy {
-  #timer: NodeJS.Timeout | undefined
-  #pending: Promise<unknown> | undefined
+  readonly #periodic = new PeriodicPass(
+    () => recomputeTurnCosts(this.db).catch(() => this.logger.warn('turn_costs_failed')),
+    { everyMs: TURN_COST_INTERVAL_MS },
+  )
 
   constructor(
     private readonly db: Pick<PrismaClient, '$executeRaw'>,
@@ -57,24 +60,14 @@ export class TurnCostRuntime implements OnApplicationBootstrap, OnModuleDestroy 
   ) {}
 
   onApplicationBootstrap(): void {
-    if (!this.background || this.#timer) return
-    this.#timer = setInterval(() => void this.tick(), TURN_COST_INTERVAL_MS)
-    this.#timer.unref()
-    void this.tick()
+    if (this.background) this.#periodic.start()
   }
 
-  tick(): Promise<unknown> {
-    this.#pending ??= recomputeTurnCosts(this.db)
-      .catch(() => this.logger.warn('turn_costs_failed'))
-      .finally(() => {
-        this.#pending = undefined
-      })
-    return this.#pending
+  tick(): Promise<void> {
+    return this.#periodic.run()
   }
 
   async onModuleDestroy(): Promise<void> {
-    if (this.#timer) clearInterval(this.#timer)
-    this.#timer = undefined
-    await this.#pending
+    await this.#periodic.stop()
   }
 }

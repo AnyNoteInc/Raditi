@@ -8,9 +8,9 @@ import {
   type Env,
 } from '@repo/domain'
 import { browserWorkerOrigin } from '@repo/browser-link'
-import { dbConfigFromEnv, type DbConfig } from '@repo/db'
+import { dbConfigFromEnv } from '@repo/db'
 import { ipLiteral, isLoopbackAddress, isPrivateAddress } from '@repo/ip-address'
-import { ConfigError } from '@repo/app-bootstrap'
+import { ConfigError, configSections } from '@repo/app-bootstrap'
 import { z } from 'zod'
 
 import type { BrowserStreamConfig, PagesListenerConfig, PreviewConfig } from './config.tokens.ts'
@@ -87,12 +87,7 @@ export function loadPreviewConfig(env: Env): PreviewConfig {
   const appEnv = own.APP_ENV
   const production = isProduction(appEnv)
   const problems: string[] = []
-  let db: DbConfig | undefined
-  try {
-    db = dbConfigFromEnv(env)
-  } catch (err) {
-    problems.push(err instanceof Error ? err.message : String(err))
-  }
+  const db = configSections(problems)(() => dbConfigFromEnv(env))
   if (own.APP_URL === undefined) problems.push('APP_URL: required for the preview role')
   // The worker's address needs its token (Б10); the token alone is the worker's own in the one
   // .env of the platform and opens no listener here — the same rule as core's and mcp's.

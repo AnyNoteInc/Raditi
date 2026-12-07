@@ -2,11 +2,8 @@ import { Logger } from '@nestjs/common'
 import { REPO_POLL_EVERY_MS } from '@repo/domain'
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import {
-  GIT_POLL_SCHEDULER_ID,
-  GIT_POLL_SCHEDULER_RETRY_MS,
-  GitPollScheduler,
-} from './git-poll-scheduler.ts'
+import { GIT_POLL_SCHEDULER_ID, GitPollScheduler } from './git-poll-scheduler.ts'
+import { JOB_SCHEDULER_RETRY_MS } from '../queue/job-scheduler.ts'
 
 const schedulers: GitPollScheduler[] = []
 
@@ -55,7 +52,7 @@ describe('GitPollScheduler', () => {
     vi.useFakeTimers()
     const { scheduler, upsert } = setup(true, 1)
     expect(await scheduler.register()).toBe(false)
-    await vi.advanceTimersByTimeAsync(GIT_POLL_SCHEDULER_RETRY_MS)
+    await vi.advanceTimersByTimeAsync(JOB_SCHEDULER_RETRY_MS)
     expect(upsert).toHaveBeenCalledTimes(2)
   })
 })

@@ -1,12 +1,12 @@
 import { dbConfigFromEnv, type DbConfig } from '@repo/db'
-import { appEnvSchema, envProblems, envVar, type Env } from '@repo/domain'
+import { appEnvSchema, bearerTokenSchema, type Env, envProblems, envVar } from '@repo/domain'
 import {
   DEV_LLM_CONTROL_TOKEN,
   DEV_METRICS_TOKEN,
   llmControlTokenProblem,
   metricsTokenProblem,
 } from '@repo/observability'
-import { ConfigError } from '@repo/app-bootstrap'
+import { ConfigError, configSections } from '@repo/app-bootstrap'
 import { vaultConfigFromEnv, type VaultConfig } from '@repo/vault'
 import { z } from 'zod'
 
@@ -29,19 +29,9 @@ const ownEnvSchema = z.object({
   APP_ENV: envVar(appEnvSchema),
   // `Authorization: Bearer <token>` carries one word: a space or a trailing line break from a
   // secret template would leave /metrics, /health details and the pool probe closed for good.
-  METRICS_TOKEN: envVar(
-    z
-      .string()
-      .regex(/^\S+$/, 'must not contain whitespace (it is sent as a Bearer token)')
-      .optional(),
-  ),
+  METRICS_TOKEN: envVar(bearerTokenSchema.optional()),
   // The Bearer of POST /internal/subscriptions/probe, held by core alone (spec §19).
-  LLM_CONTROL_TOKEN: envVar(
-    z
-      .string()
-      .regex(/^\S+$/, 'must not contain whitespace (it is sent as a Bearer token)')
-      .optional(),
-  ),
+  LLM_CONTROL_TOKEN: envVar(bearerTokenSchema.optional()),
 })
 
 /**
@@ -54,14 +44,7 @@ export function loadLlmConfig(env: Env): LlmRoleConfig {
   if (!own.success) throw new ConfigError(envProblems(own.error), 'llm')
   const { APP_ENV: appEnv, METRICS_TOKEN: metricsToken, LLM_CONTROL_TOKEN: controlToken } = own.data
   const problems: string[] = []
-  const section = <T>(read: () => T): T | undefined => {
-    try {
-      return read()
-    } catch (err) {
-      problems.push(err instanceof Error ? err.message : String(err))
-      return undefined
-    }
-  }
+  const section = configSections(problems)
   // Each opens its own door here: no other role checks them for it.
   const tokenProblem = metricsTokenProblem(metricsToken, appEnv)
   if (tokenProblem) problems.push(`METRICS_TOKEN: ${tokenProblem}`)

@@ -1,25 +1,10 @@
 import '@repo/app-bootstrap/load-env'
 import 'reflect-metadata'
 
-import { Logger } from '@nestjs/common'
-import { isDomainError } from '@repo/domain'
+import { runAppMain } from '@repo/app-bootstrap'
 import { errorMessage } from '@repo/observability'
-import { armShutdownTimeout } from '@repo/app-bootstrap'
 
-import { ConfigError, loadRunnerConfig } from './config/config.ts'
+import { loadRunnerConfig } from './config/config.ts'
 import { startRunner } from './start.ts'
 
-const logger = new Logger('runner')
-
-try {
-  await startRunner(loadRunnerConfig(process.env))
-  armShutdownTimeout(logger)
-} catch (err) {
-  // Configuration problems and "not implemented" speak for themselves; anything else gets a stack.
-  if (err instanceof ConfigError || isDomainError(err) || !(err instanceof Error)) {
-    logger.error(errorMessage(err))
-  } else {
-    logger.error(errorMessage(err), err.stack)
-  }
-  process.exit(1)
-}
+await runAppMain('runner', () => startRunner(loadRunnerConfig(process.env)), errorMessage)

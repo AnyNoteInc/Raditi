@@ -1,14 +1,15 @@
 import {
+  type AppEnv,
   appEnvSchema,
+  bearerTokenSchema,
   BROWSER_STREAM_PATH,
+  type Env,
   envVar,
   isProduction,
+  type PagesAddress,
   pagesAddressFromEnv,
   pagesOriginOf,
   parseEnv,
-  type AppEnv,
-  type Env,
-  type PagesAddress,
 } from '@repo/domain'
 import { parseRefusedSubnets, type RefusedSubnet } from '@repo/ip-address'
 import { DEV_METRICS_TOKEN, metricsTokenProblem } from '@repo/observability'
@@ -92,12 +93,7 @@ const webEnvSchema = z
         .url({ protocol: /^https?$/, error: 'must be an http(s) URL' })
         .transform((url) => url.replace(/\/+$/, '')),
     ),
-    METRICS_TOKEN: envVar(
-      z
-        .string()
-        .regex(/^\S+$/, 'must not contain whitespace (it is sent as a Bearer token)')
-        .optional(),
-    ),
+    METRICS_TOKEN: envVar(bearerTokenSchema.optional()),
     REDIS_URL: envVar(z.url({ protocol: /^rediss?$/, error: 'must be a redis:// URL' }).optional()),
     // The bounds and the default of the core role (apps/core/src/config/config.ts).
     BILLING_PAST_DUE_DAYS: envVar(z.coerce.number().int().min(1).max(90).default(7)),

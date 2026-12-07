@@ -1,4 +1,5 @@
 import { Logger, type BeforeApplicationShutdown, type OnApplicationBootstrap } from '@nestjs/common'
+import { PeriodicPass } from '@repo/app-bootstrap'
 import { Prisma, type PrismaClient } from '@repo/db'
 import type { SecretStore } from '@repo/domain'
 
@@ -27,26 +28,24 @@ const dueSql = Prisma.sql`needs_browser AND web_masks_purged_at IS NULL
  */
 export class WebMaskSweep implements OnApplicationBootstrap, BeforeApplicationShutdown {
   readonly #logger = new Logger('WebMaskSweep')
-  #timer: ReturnType<typeof setInterval> | undefined
-  #running: Promise<void> | undefined
-  #stopped = false
+  readonly #periodic: PeriodicPass
 
   constructor(
     private readonly db: Pick<PrismaClient, '$transaction'>,
     private readonly secrets: Pick<SecretStore, 'kvDestroyAll'>,
-    private readonly everyMs = SWEEP_EVERY_MS,
-  ) {}
+    everyMs = SWEEP_EVERY_MS,
+  ) {
+    // One run at a time: an hour that finds the last one going leaves it to finish.
+    this.#periodic = new PeriodicPass(() => this.#run(), { everyMs, immediately: false })
+  }
 
   onApplicationBootstrap(): void {
-    this.#timer = setInterval(() => void this.#tick(), this.everyMs)
-    this.#timer.unref()
+    this.#periodic.start()
   }
 
   /** Before the database closes: no timer fires again and the run going ends at its next task. */
   async beforeApplicationShutdown(): Promise<void> {
-    clearInterval(this.#timer)
-    this.#stopped = true
-    await this.#running
+    await this.#periodic.stop()
   }
 
   /** One run over every task due. A failed task is counted and tried again the next hour. */
@@ -56,7 +55,7 @@ export class WebMaskSweep implements OnApplicationBootstrap, BeforeApplicationSh
     do {
       const page: Array<{ id: string }> = await this.#due(after)
       for (const { id } of page) {
-        if (this.#stopped) return counts
+        if (this.#periodic.stopped) return counts
         counts.visited++
         try {
           const task = await this.#claim(id)
@@ -78,9 +77,9 @@ export class WebMaskSweep implements OnApplicationBootstrap, BeforeApplicationSh
     return counts
   }
 
-  /** One run at a time: an hour that finds the last one going leaves it to finish. */
-  #tick(): Promise<void> {
-    this.#running ??= this.sweep()
+  /** One run, its counts logged; never rejects. */
+  #run(): Promise<void> {
+    return this.sweep()
       .then(({ purged, failed }) => {
         if (failed > 0) this.#logger.warn(`web_mask_sweep purged=${purged} failed=${failed}`)
         else if (purged > 0) this.#logger.log(`web_mask_sweep purged=${purged}`)
@@ -90,10 +89,6 @@ export class WebMaskSweep implements OnApplicationBootstrap, BeforeApplicationSh
           `web_mask_sweep stopped: ${error instanceof Error ? error.name : 'unknown'}`,
         )
       })
-      .finally(() => {
-        this.#running = undefined
-      })
-    return this.#running
   }
 
   #due(after: string | null) {
