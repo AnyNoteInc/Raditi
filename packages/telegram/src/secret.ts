@@ -6,14 +6,6 @@ import { TELEGRAM_LIMITS } from './limits.ts'
 const LINK_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
 /**
- * secret_token for setWebhook: 256 random bits as base64url (43 characters), which fits
- * Telegram's allowed alphabet A-Z, a-z, 0-9, _ and -.
- */
-export function generateWebhookSecret(): string {
-  return randomBytes(32).toString('base64url')
-}
-
-/**
  * Compares the X-Telegram-Bot-Api-Secret-Token header with the configured secret in
  * constant time. Hashing first makes the comparison independent of the lengths too.
  */

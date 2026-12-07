@@ -1,28 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
-import { TELEGRAM_LIMITS } from './limits.ts'
-import {
-  generateLinkCode,
-  generateWebhookSecret,
-  hashLinkCode,
-  verifyWebhookSecret,
-} from './secret.ts'
-
-describe('generateWebhookSecret', () => {
-  it('returns 43 characters from the alphabet Telegram allows', () => {
-    const secret = generateWebhookSecret()
-    expect(secret).toMatch(/^[A-Za-z0-9_-]{43}$/)
-    expect(secret.length).toBeLessThanOrEqual(TELEGRAM_LIMITS.webhookSecretMax)
-  })
-
-  it('generates unique secrets', () => {
-    const secrets = new Set(Array.from({ length: 100 }, () => generateWebhookSecret()))
-    expect(secrets.size).toBe(100)
-  })
-})
+import { generateLinkCode, hashLinkCode, verifyWebhookSecret } from './secret.ts'
 
 describe('verifyWebhookSecret', () => {
-  const secret = generateWebhookSecret()
+  const secret = 'q7_Zk-0aB'.repeat(4)
 
   it('accepts the exact secret', () => {
     expect(verifyWebhookSecret(secret, secret)).toBe(true)
