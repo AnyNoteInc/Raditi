@@ -797,30 +797,98 @@ const TEST_CARD = {
 }
 
 /**
- * ЮKassa as a script: payments live in memory, a repeated Idempotence-Key answers with the
- * payment of the first request, and the test decides what happens to each payment and which
+ * One kind of object of ЮKassa as a script: the objects live in memory, a repeated
+ * Idempotence-Key answers with the object of the first request, and the test decides which
  * request fails. Every call is recorded.
  */
-export function yookassaStub() {
-  const payments = new Map<string, Payment>()
+function scripted<Input, Item extends { id: string }>(
+  noun: string,
+  make: (input: Input, patch: Partial<Item>) => Item,
+) {
+  const items = new Map<string, Item>()
   const idByKey = new Map<string, string>()
-  const created: { input: CreatePaymentInput; idempotenceKey: string }[] = []
+  const created: { input: Input; idempotenceKey: string }[] = []
   const reads: string[] = []
   const createFailures: { error: unknown; processed: boolean }[] = []
   const readFailures: unknown[] = []
-  let atCreation: Partial<Payment> = {}
+  let atCreation: Partial<Item> = {}
 
-  const stored = (paymentId: string): Payment => {
-    const payment = payments.get(paymentId)
-    if (payment === undefined) throw new Error(`The stub has no payment ${paymentId}`)
-    return payment
+  const stored = (id: string): Item => {
+    const item = items.get(id)
+    if (item === undefined) throw new Error(`The stub has no ${noun} ${id}`)
+    return item
   }
-
-  function create(input: CreatePaymentInput, idempotenceKey: string): Payment {
+  function made(input: Input, idempotenceKey: string): Item {
     const known = idByKey.get(idempotenceKey)
     if (known !== undefined) return stored(known)
+    const patch = atCreation
+    atCreation = {}
+    const item = make(input, patch)
+    items.set(item.id, item)
+    idByKey.set(idempotenceKey, item.id)
+    return item
+  }
+
+  return {
+    items,
+    idByKey,
+    /** Every request to create, a failed and a refused one included. */
+    created,
+    /** The id of every request to read. */
+    reads,
+    stored,
+    async create(input: Input, idempotenceKey: string): Promise<Item> {
+      created.push({ input: structuredClone(input), idempotenceKey })
+      const failure = createFailures.shift()
+      if (failure !== undefined) {
+        if (failure.processed) made(input, idempotenceKey)
+        throw failure.error
+      }
+      return structuredClone(made(input, idempotenceKey))
+    },
+    async read(id: string): Promise<Item> {
+      reads.push(id)
+      const failure = readFailures.shift()
+      if (failure !== undefined) throw failure
+      const item = items.get(id)
+      if (item === undefined) throw new YookassaApiError('not_found', 404, 'not_found', {})
+      return structuredClone(item)
+    },
+    /** The one object the stub holds. */
+    only(): Item {
+      const [item, ...others] = [...items.values()]
+      if (item === undefined || others.length > 0) {
+        throw new Error(`The stub holds ${items.size} ${noun}s, not one`)
+      }
+      return item
+    },
+    /**
+     * The next request to create fails with this error. `processed`: ЮKassa made the object and
+     * only the answer was lost, so a repeat with the same key returns it.
+     */
+    failCreate(error: unknown, { processed = false } = {}) {
+      createFailures.push({ error, processed })
+    },
+    /** The next request to read fails with this error. */
+    failRead(error: unknown) {
+      readFailures.push(error)
+    },
+    /** Fields the next created object gets instead of the usual ones. */
+    createAs(patch: Partial<Item>) {
+      atCreation = patch
+    },
+    /** Changes what ЮKassa reports about the object. */
+    patch(id: string, patch: Partial<Item>) {
+      Object.assign(stored(id), patch)
+    },
+  }
+}
+
+/** The payments of ЮKassa as a script (`scripted`): the test decides what happens to each. */
+export function yookassaStub() {
+  const shop = scripted<CreatePaymentInput, Payment>('payment', (input, patch) => {
     const id = randomUUID()
-    const payment: Payment = {
+    return {
       id,
       status: 'pending',
       paid: false,
@@ -829,72 +897,26 @@ export function yookassaStub() {
       confirmation: { type: 'redirect', confirmation_url: `https://yookassa.example/pay/${id}` },
       ...(input.description === undefined ? {} : { description: input.description }),
       ...(input.metadata === undefined ? {} : { metadata: { ...input.metadata } }),
-      ...atCreation,
+      ...patch,
     }
-    atCreation = {}
-    payments.set(id, payment)
-    idByKey.set(idempotenceKey, id)
-    return payment
-  }
-
-  const client: BillingDeps['yookassa'] = {
-    createPayment(input, idempotenceKey) {
-      created.push({ input: structuredClone(input), idempotenceKey })
-      const failure = createFailures.shift()
-      if (failure !== undefined) {
-        if (failure.processed) create(input, idempotenceKey)
-        return Promise.reject(failure.error)
-      }
-      return Promise.resolve(structuredClone(create(input, idempotenceKey)))
-    },
-    getPayment(paymentId) {
-      reads.push(paymentId)
-      const failure = readFailures.shift()
-      if (failure !== undefined) return Promise.reject(failure)
-      const payment = payments.get(paymentId)
-      if (payment === undefined) {
-        return Promise.reject(new YookassaApiError('not_found', 404, 'not_found', {}))
-      }
-      return Promise.resolve(structuredClone(payment))
-    },
-  }
+  })
+  const client: BillingDeps['yookassa'] = { createPayment: shop.create, getPayment: shop.read }
 
   return {
     client,
-    /** Every createPayment request, a failed one included. */
-    created,
-    /** The payment id of every getPayment request. */
-    reads,
-    payments,
-    /** The one payment the test made. */
-    only(): Payment {
-      const [payment, ...others] = [...payments.values()]
-      if (payment === undefined || others.length > 0) {
-        throw new Error(`The stub holds ${payments.size} payments, not one`)
-      }
-      return payment
-    },
-    /**
-     * The next createPayment request fails with this error. `processed`: ЮKassa made the
-     * payment and only the answer was lost, so a repeat with the same key returns it.
-     */
-    failCreate(error: unknown, { processed = false } = {}) {
-      createFailures.push({ error, processed })
-    },
-    /** The next getPayment request fails with this error. */
-    failRead(error: unknown) {
-      readFailures.push(error)
-    },
-    /** Fields the next created payment gets instead of the usual ones. */
-    createAs(patch: Partial<Payment>) {
-      atCreation = patch
-    },
+    created: shop.created,
+    reads: shop.reads,
+    payments: shop.items,
+    only: shop.only,
+    failCreate: shop.failCreate,
+    failRead: shop.failRead,
+    createAs: shop.createAs,
     /** The customer paid. `saved`: ЮKassa reports the payment method as saved. */
     succeed(
       paymentId: string,
       { saved = false, capturedAt = '2026-10-04T09:00:00.000Z' }: SucceedOptions = {},
     ) {
-      const payment = stored(paymentId)
+      const payment = shop.stored(paymentId)
       payment.status = 'succeeded'
       payment.paid = true
       payment.captured_at = capturedAt
@@ -910,16 +932,13 @@ export function yookassaStub() {
     },
     /** The bank declined, or the customer never paid. */
     cancel(paymentId: string, reason = 'general_decline') {
-      const payment = stored(paymentId)
+      const payment = shop.stored(paymentId)
       payment.status = 'canceled'
       payment.paid = false
       delete payment.confirmation
       payment.cancellation_details = { party: 'payment_network', reason }
     },
-    /** Changes what ЮKassa reports about the payment. */
-    patch(paymentId: string, patch: Partial<Payment>) {
-      Object.assign(stored(paymentId), patch)
-    },
+    patch: shop.patch,
   }
 }
 
@@ -952,94 +971,38 @@ export function billingTestDeps(db: PrismaClient) {
  * request, and the test decides which request fails. Every call is recorded.
  */
 export function paymentMethodStub() {
-  const methods = new Map<string, SavedPaymentMethod>()
-  const idByKey = new Map<string, string>()
-  const created: { input: CreatePaymentMethodInput; idempotenceKey: string }[] = []
-  const reads: string[] = []
-  const createFailures: { error: unknown; processed: boolean }[] = []
-  const readFailures: unknown[] = []
-  let atCreation: Partial<SavedPaymentMethod> = {}
-
-  const stored = (methodId: string): SavedPaymentMethod => {
-    const method = methods.get(methodId)
-    if (method === undefined) throw new Error(`The stub has no payment method ${methodId}`)
-    return method
-  }
-
-  function create(input: CreatePaymentMethodInput, idempotenceKey: string): SavedPaymentMethod {
-    const known = idByKey.get(idempotenceKey)
-    if (known !== undefined) return stored(known)
-    const id = randomUUID()
-    const method: SavedPaymentMethod = {
-      id,
-      type: input.type,
-      saved: false,
-      status: 'pending',
-      confirmation: { type: 'redirect', confirmation_url: `https://yookassa.example/bind/${id}` },
-      ...(input.metadata === undefined ? {} : { metadata: { ...input.metadata } }),
-      ...atCreation,
-    }
-    atCreation = {}
-    methods.set(id, method)
-    idByKey.set(idempotenceKey, id)
-    return method
-  }
-
+  const shop = scripted<CreatePaymentMethodInput, SavedPaymentMethod>(
+    'payment method',
+    (input, patch) => {
+      const id = randomUUID()
+      return {
+        id,
+        type: input.type,
+        saved: false,
+        status: 'pending',
+        confirmation: { type: 'redirect', confirmation_url: `https://yookassa.example/bind/${id}` },
+        ...(input.metadata === undefined ? {} : { metadata: { ...input.metadata } }),
+        ...patch,
+      }
+    },
+  )
   const client: PaymentMethodDeps['yookassa'] = {
-    createPaymentMethod(input, idempotenceKey) {
-      created.push({ input: structuredClone(input), idempotenceKey })
-      const failure = createFailures.shift()
-      if (failure !== undefined) {
-        if (failure.processed) create(input, idempotenceKey)
-        return Promise.reject(failure.error)
-      }
-      return Promise.resolve(structuredClone(create(input, idempotenceKey)))
-    },
-    getPaymentMethod(methodId) {
-      reads.push(methodId)
-      const failure = readFailures.shift()
-      if (failure !== undefined) return Promise.reject(failure)
-      const method = methods.get(methodId)
-      if (method === undefined) {
-        return Promise.reject(new YookassaApiError('not_found', 404, 'not_found', {}))
-      }
-      return Promise.resolve(structuredClone(method))
-    },
+    createPaymentMethod: shop.create,
+    getPaymentMethod: shop.read,
   }
 
   return {
     client,
-    /** Every createPaymentMethod request, a failed one included. */
-    created,
-    /** The method id of every getPaymentMethod request. */
-    reads,
-    methods,
-    /** The one binding the test made. */
-    only(): SavedPaymentMethod {
-      const [method, ...others] = [...methods.values()]
-      if (method === undefined || others.length > 0) {
-        throw new Error(`The stub holds ${methods.size} payment methods, not one`)
-      }
-      return method
-    },
-    /**
-     * The next createPaymentMethod request fails with this error. `processed`: ЮKassa made the
-     * binding and only the answer was lost, so a repeat with the same key returns it.
-     */
-    failCreate(error: unknown, { processed = false } = {}) {
-      createFailures.push({ error, processed })
-    },
-    /** The next getPaymentMethod request fails with this error. */
-    failRead(error: unknown) {
-      readFailures.push(error)
-    },
-    /** Fields the next created method gets instead of the usual ones. */
-    createAs(patch: Partial<SavedPaymentMethod>) {
-      atCreation = patch
-    },
+    created: shop.created,
+    reads: shop.reads,
+    methods: shop.items,
+    only: shop.only,
+    failCreate: shop.failCreate,
+    failRead: shop.failRead,
+    createAs: shop.createAs,
     /** The customer confirmed the binding on its page: the card is saved. */
     confirm(methodId: string, card: Partial<typeof TEST_CARD> = {}) {
-      const method = stored(methodId)
+      const method = shop.stored(methodId)
       const saved = { ...TEST_CARD, ...card }
       method.status = 'active'
       method.saved = true
@@ -1049,18 +1012,15 @@ export function paymentMethodStub() {
     },
     /** The customer refused, or the page expired: nothing is saved. */
     refuse(methodId: string) {
-      const method = stored(methodId)
+      const method = shop.stored(methodId)
       method.status = 'inactive'
       method.saved = false
       delete method.confirmation
     },
-    /** Changes what ЮKassa reports about the method. */
-    patch(methodId: string, patch: Partial<SavedPaymentMethod>) {
-      Object.assign(stored(methodId), patch)
-    },
+    patch: shop.patch,
     /** ЮKassa no longer knows the method. */
     forget(methodId: string) {
-      methods.delete(methodId)
+      shop.items.delete(methodId)
     },
   }
 }
@@ -1089,19 +1049,6 @@ export function paymentMethodTestDeps(db: PrismaClient) {
  */
 export function refundStub() {
   const shop = yookassaStub()
-  const refunds = new Map<string, Refund>()
-  const idByKey = new Map<string, string>()
-  const created: { input: CreateRefundInput; idempotenceKey: string }[] = []
-  const reads: string[] = []
-  const createFailures: { error: unknown; processed: boolean }[] = []
-  const readFailures: unknown[] = []
-  let atCreation: Partial<Refund> = {}
-
-  const stored = (refundId: string): Refund => {
-    const refund = refunds.get(refundId)
-    if (refund === undefined) throw new Error(`The stub has no refund ${refundId}`)
-    return refund
-  }
   const paymentOf = (paymentId: string): Payment => {
     const payment = shop.payments.get(paymentId)
     if (payment === undefined) throw new Error(`The stub has no payment ${paymentId}`)
@@ -1134,64 +1081,25 @@ export function refundStub() {
       ...(input.metadata === undefined ? {} : { metadata: { ...input.metadata } }),
       ...patch,
     }
-    refunds.set(refund.id, refund)
+    refunds.items.set(refund.id, refund)
     if (refund.status === 'succeeded') moveMoney(refund)
     return refund
   }
-
-  function create(input: CreateRefundInput, idempotenceKey: string): Refund {
-    const known = idByKey.get(idempotenceKey)
-    if (known !== undefined) return stored(known)
-    const patch = atCreation
-    atCreation = {}
-    const refund = make(input, patch)
-    idByKey.set(idempotenceKey, refund.id)
-    return refund
-  }
+  const refunds = scripted('refund', make)
 
   const client: BillingDeps['yookassa'] & RefundDeps['yookassa'] = {
     ...shop.client,
-    createRefund(input, idempotenceKey) {
-      created.push({ input: structuredClone(input), idempotenceKey })
-      const failure = createFailures.shift()
-      try {
-        if (failure !== undefined) {
-          if (failure.processed) create(input, idempotenceKey)
-          return Promise.reject(failure.error)
-        }
-        return Promise.resolve(structuredClone(create(input, idempotenceKey)))
-      } catch (error) {
-        return Promise.reject(error)
-      }
-    },
-    getRefund(refundId) {
-      reads.push(refundId)
-      const failure = readFailures.shift()
-      if (failure !== undefined) return Promise.reject(failure)
-      const refund = refunds.get(refundId)
-      if (refund === undefined) {
-        return Promise.reject(new YookassaApiError('not_found', 404, 'not_found', {}))
-      }
-      return Promise.resolve(structuredClone(refund))
-    },
+    createRefund: refunds.create,
+    getRefund: refunds.read,
   }
 
   return {
     ...shop,
     client,
-    /** Every createRefund request, a failed and a refused one included. */
-    refundRequests: created,
-    /** The refund id of every getRefund request. */
-    refundReads: reads,
-    refunds,
-    /** The one refund the shop holds. */
-    onlyRefund(): Refund {
-      const [refund, ...others] = [...refunds.values()]
-      if (refund === undefined || others.length > 0) {
-        throw new Error(`The stub holds ${refunds.size} refunds, not one`)
-      }
-      return refund
-    },
+    refundRequests: refunds.created,
+    refundReads: refunds.reads,
+    refunds: refunds.items,
+    onlyRefund: refunds.only,
     /** A payment the customer has made: succeeded, with nothing returned. */
     paid(amount: string, metadata?: Record<string, string>): Payment {
       const id = randomUUID()
@@ -1208,30 +1116,19 @@ export function refundStub() {
       shop.payments.set(id, payment)
       return payment
     },
-    /**
-     * The next createRefund request fails with this error. `processed`: ЮKassa made the refund
-     * and only the answer was lost, so a repeat with the same key returns it.
-     */
-    failRefund(error: unknown, { processed = false } = {}) {
-      createFailures.push({ error, processed })
-    },
-    /** The next getRefund request fails with this error. */
-    failRefundRead(error: unknown) {
-      readFailures.push(error)
-    },
+    failRefund: refunds.failCreate,
+    failRefundRead: refunds.failRead,
     /** Fields the next created refund gets instead of the usual ones: `status: 'pending'`. */
-    refundAs(patch: Partial<Refund>) {
-      atCreation = patch
-    },
+    refundAs: refunds.createAs,
     /** A pending refund went through: the money left the payment. */
     succeedRefund(refundId: string) {
-      const refund = stored(refundId)
+      const refund = refunds.stored(refundId)
       refund.status = 'succeeded'
       moveMoney(refund)
     },
     /** ЮKassa cancelled a pending refund: no money moved. */
     cancelRefund(refundId: string, reason = 'insufficient_funds') {
-      const refund = stored(refundId)
+      const refund = refunds.stored(refundId)
       refund.status = 'canceled'
       refund.cancellation_details = { party: 'yoo_money', reason }
     },
@@ -1242,11 +1139,11 @@ export function refundStub() {
     },
     /** ЮKassa no longer knows the refund. */
     forgetRefund(refundId: string) {
-      refunds.delete(refundId)
+      refunds.items.delete(refundId)
     },
     /** A day has passed: ЮKassa has let go of every Idempotence-Key of a refund. */
     forgetRefundKeys() {
-      idByKey.clear()
+      refunds.idByKey.clear()
     },
   }
 }
