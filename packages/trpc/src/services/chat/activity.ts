@@ -10,7 +10,7 @@ import {
 } from '@repo/domain'
 import { z } from 'zod'
 
-import { accessibleTask, taskNotFound } from './access.ts'
+import { visibleTask } from './access.ts'
 
 // The work of the agent as it goes (owner's decision of 26.10.2026: «при работе агента выводи
 // всю информацию, все что он выводит»): what the agent wrote, ran and changed in one turn of a
@@ -306,11 +306,7 @@ export async function readTurnActivity(
   db: Pick<PrismaClient, 'task' | 'taskEvent' | 'taskTurn'>,
   input: { userId: string; taskId: string; turn: number; after: string },
 ): Promise<TurnActivity> {
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId),
-    select: { id: true },
-  })
-  if (task === null) throw taskNotFound()
+  const task = await visibleTask(db, input.userId, input.taskId, { id: true })
   const after = BigInt(input.after)
   const take = activityLimits.rows + 1
   const turn = await db.taskTurn.findUnique({

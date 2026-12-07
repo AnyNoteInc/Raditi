@@ -8,7 +8,7 @@ import {
   type TaskStatus,
 } from '@repo/domain'
 
-import { accessibleTask, lockTask, taskNotFound, type LockedTask } from './access.ts'
+import { lockTask, taskNotFound, visibleTask, type LockedTask } from './access.ts'
 
 type Tx = Prisma.TransactionClient
 
@@ -43,11 +43,7 @@ export async function underDialogLock<T>(
   act: (tx: Tx, task: LockedTask) => Promise<T>,
   beforeLock?: (tx: Tx) => Promise<void>,
 ): Promise<T> {
-  const visible = await db.task.findFirst({
-    where: accessibleTask(ids.userId, ids.taskId),
-    select: { id: true },
-  })
-  if (visible === null) throw taskNotFound()
+  const visible = await visibleTask(db, ids.userId, ids.taskId, { id: true })
   return db.$transaction(async (tx) => {
     await beforeLock?.(tx)
     const task = await lockTask(tx, visible.id)

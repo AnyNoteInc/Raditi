@@ -19,7 +19,7 @@ import {
 } from '@repo/domain'
 import { z } from 'zod'
 
-import { accessibleTask, taskNotFound } from './access.ts'
+import { taskNotFound, visibleTask } from './access.ts'
 import type { ChatContext } from './context.ts'
 import { personalWorkspaceOf, underDialogLock } from './dialog-lock.ts'
 import {
@@ -178,11 +178,7 @@ export async function listTaskAttachments(
   db: PrismaClient,
   input: { userId: string; taskId: string },
 ): Promise<TaskAttachmentItem[]> {
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId),
-    select: { id: true },
-  })
-  if (task === null) throw taskNotFound()
+  const task = await visibleTask(db, input.userId, input.taskId, { id: true })
   const rows = await taskAttachments(db, task.id)
   return rows.map((row) => ({
     id: row.id,

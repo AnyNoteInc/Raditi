@@ -54,7 +54,7 @@ import {
   setDialogModel,
 } from '../services/chat/dialog-manage.ts'
 import { dialogCommands, dialogFacts } from '../services/chat/dialog-facts.ts'
-import { accessibleTask, taskNotFound } from '../services/chat/access.ts'
+import { visibleTask } from '../services/chat/access.ts'
 import { readChatInfo } from '../services/chat/info.ts'
 import { readChatModelChoices } from '../services/chat/models.ts'
 import {
@@ -646,11 +646,11 @@ export const taskRouter = router({
     .input(z.strictObject({ taskId: z.uuid() }))
     .output(commandsOutput)
     .query(async ({ ctx, input }) => {
-      const task = await ctx.prisma.task.findFirst({
-        where: accessibleTask(ctx.user.id, input.taskId),
-        select: { id: true, workspaceId: true, status: true },
+      const task = await visibleTask(ctx.prisma, ctx.user.id, input.taskId, {
+        id: true,
+        workspaceId: true,
+        status: true,
       })
-      if (task === null) throw taskNotFound()
       return dialogCommands(await dialogFacts(ctx.prisma, task, ctx.user.id))
     }),
 })

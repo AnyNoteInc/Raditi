@@ -1,8 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto'
 
 import { confirmScheduledTask, readScheduledTask, type PrismaClient } from '@repo/db'
-import { gitConnectUnavailable, scheduleConfirmChanged, type RepoConfirmMac } from '@repo/domain'
+import { scheduleConfirmChanged, type RepoConfirmMac } from '@repo/domain'
 
+import { macOf } from '../git/merge.ts'
 import { readSchedule, type ScheduleDetail } from './manage.ts'
 
 // «Включить задачу» (docs/plan/84-projects.md, ПР19): a task the agent set up or changed in a chat
@@ -63,11 +64,6 @@ function same(a: string, b: string): boolean {
   let diff = 0
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
   return diff === 0
-}
-
-const macOf = (mac: RepoConfirmMac | null | undefined): RepoConfirmMac => {
-  if (!mac) throw gitConnectUnavailable()
-  return mac
 }
 
 /** What the card shows and the token of exactly that. */

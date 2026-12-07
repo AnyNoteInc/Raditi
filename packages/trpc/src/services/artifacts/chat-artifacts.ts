@@ -1,7 +1,6 @@
 import { artifactRole, type PrismaClient } from '@repo/db'
-import { DomainError } from '@repo/domain'
 
-import { accessibleTask } from '../chat/access.ts'
+import { visibleTask } from '../chat/access.ts'
 
 // The artifacts of a chat beside it (docs/plan/88-artifacts.md, Ар44, Ар46; slice 88.11): the menu
 // «+», the tabs and «Результаты» name them by group — made here (created or edited by its turns),
@@ -23,11 +22,7 @@ export async function chatArtifactsOf(
 ): Promise<
   { id: string; kind: string; title: string; version: number; group: ChatArtifactGroup }[]
 > {
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId),
-    select: { id: true, projectId: true },
-  })
-  if (!task) throw new DomainError('NOT_FOUND', 'No such chat', 404)
+  const task = await visibleTask(db, input.userId, input.taskId, { id: true, projectId: true })
   const live = { deletedAt: null, takenDownAt: null }
   const [links, project] = await Promise.all([
     db.artifactChat.findMany({
