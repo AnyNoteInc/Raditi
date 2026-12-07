@@ -1,6 +1,7 @@
 import { appearanceImageNotFound, appearanceInvalidOf } from './errors.ts'
 import { appearanceAreas, type AppearanceArea } from './feed.ts'
 import { appearancePresets } from './presets.ts'
+import { canonicalJson } from '../canonical-json.ts'
 import { APPEARANCE_DEFAULTS, appearanceLookOf, type AppearanceLook } from './resolve.ts'
 import {
   appearanceParts,
@@ -23,19 +24,6 @@ export interface AppearancePatchContext {
 
 type Group = 'colors' | 'text' | 'shape' | 'focus' | 'motion' | 'chat' | 'frame'
 const GROUPS: readonly Group[] = ['colors', 'text', 'shape', 'focus', 'motion', 'chat', 'frame']
-
-/** JSON with the keys of every object sorted: one text for one value. */
-export function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    item !== null && typeof item === 'object' && !Array.isArray(item)
-      ? Object.fromEntries(
-          Object.entries(item as Record<string, unknown>)
-            .filter(([, inner]) => inner !== undefined)
-            .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
-        )
-      : item,
-  )
-}
 
 const definedOf = <T extends object>(value: T | undefined): Partial<T> =>
   Object.fromEntries(

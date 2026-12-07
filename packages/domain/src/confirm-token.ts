@@ -42,8 +42,8 @@ function sameText(a: string, b: string): boolean {
 /**
  * The token of one kind of confirmation, `<claims in base64url>.<mac>`. `sign` hands it out;
  * `read` gives the claims of a token the platform signed and that has not expired — `invalid` for
- * anything else, never told apart from a stale one to the client, `expired` once `expiresAt` (Unix
- * seconds) has come.
+ * anything else, `expired` once `expiresAt` (Unix seconds) has come, and only for a token whose
+ * MAC holds. What the client reads for each is the kind's own text.
  */
 export function createConfirmTokenCodec<T extends { expiresAt: number }>(options: {
   schema: z.ZodType<T>

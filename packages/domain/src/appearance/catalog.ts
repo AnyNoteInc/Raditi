@@ -155,6 +155,13 @@ const roleDefault = (role: AppearanceRoleId): { light: string; dark: string } | 
 }
 
 type Pairs = readonly (readonly [string | number, string])[]
+/** A path as `entry` reads it: a typo in the group or in the kind of background does not compile. */
+type CatalogPath =
+  | 'preset'
+  | 'scheme'
+  | `${Exclude<AppearanceCatalogGroup, 'look' | 'overlay' | 'background'>}.${string}`
+  | 'background.kind'
+  | `background.${BackgroundKind}.${string}`
 type Extra = Partial<Pick<EntryBase, 'scheme' | 'who' | 'appliesTo'>>
 type Entry<T extends AppearanceCatalogEntry['type']> = Extract<AppearanceCatalogEntry, { type: T }>
 
@@ -163,7 +170,7 @@ type Entry<T extends AppearanceCatalogEntry['type']> = Extract<AppearanceCatalog
  * of background, `background.<kind>.…` — that kind, and its `overlay` a group of its own; else the
  * first word is the group. Not a colour and for the client and the agent, unless `extra` says so.
  */
-const entry = (path: string, name: string, extra: Extra = {}): EntryBase => {
+const entry = (path: CatalogPath, name: string, extra: Extra = {}): EntryBase => {
   const [head, kind, field] = path.split('.')
   const group = kind === undefined ? 'look' : field === 'overlay' ? 'overlay' : head
   return {
@@ -183,7 +190,7 @@ const COMMON: Extra = { scheme: 'common' }
 
 /** One of `options` — pairs of a value and its name. */
 const choice = (
-  path: string,
+  path: CatalogPath,
   name: string,
   fallback: string | number,
   options: Pairs,
@@ -197,7 +204,7 @@ const choice = (
 
 /** A number from `min` to `max` by `step`. */
 const range = (
-  path: string,
+  path: CatalogPath,
   name: string,
   fallback: number,
   [min, max, step]: readonly [number, number, number],
@@ -212,14 +219,14 @@ const range = (
 })
 
 /** A switch, off by default. */
-const flag = (path: string, name: string): Entry<'boolean'> => ({
+const flag = (path: CatalogPath, name: string): Entry<'boolean'> => ({
   ...entry(path, name),
   type: 'boolean',
   default: false,
 })
 
 const colour = (
-  path: string,
+  path: CatalogPath,
   name: string,
   fallback: Entry<'colour'>['default'],
   extra: Extra = COMMON,
@@ -227,7 +234,7 @@ const colour = (
 
 /** A colour of the background: a hex or a role. */
 const paint = (
-  path: string,
+  path: CatalogPath,
   name: string,
   fallback: ColourValue | null,
 ): Entry<'colour-value'> => ({
@@ -239,7 +246,7 @@ const paint = (
 
 /** From `min` to `max` colours of the background. */
 const paints = (
-  path: string,
+  path: CatalogPath,
   name: string,
   [min, max]: readonly [number, number],
   fallback: readonly ColourValue[],
@@ -253,7 +260,7 @@ const paints = (
 })
 
 const overlayEntries = (kind: BackgroundKind): AppearanceCatalogEntry[] => {
-  const at = `background.${kind}.overlay`
+  const at = `background.${kind}.overlay` as const
   return [
     range(`${at}.dim`, 'Приглушить', 0, [0, 0.7, 0.05]),
     range(`${at}.vignette`, 'Виньетка', 0, [0, 0.6, 0.05]),

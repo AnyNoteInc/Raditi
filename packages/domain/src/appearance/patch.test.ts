@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
+import { canonicalJson } from '../canonical-json.ts'
 import { isDomainError } from '../errors.ts'
 import { hexToOklch } from './colour.ts'
 import {
   appearanceAreasOf,
   applyAppearanceChanges,
   applyAppearanceRequests,
-  canonicalJson,
   resetParts,
 } from './patch.ts'
 import { resolveAppearance } from './resolve.ts'

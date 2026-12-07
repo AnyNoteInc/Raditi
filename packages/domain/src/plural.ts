@@ -1,4 +1,7 @@
-/** The form of a Russian noun that goes with the number: 1 кредит, 2 кредита, 5 кредитов. */
+/**
+ * The form of a Russian noun that goes with a whole count: 1 кредит, 2 кредита, 5 кредитов. A
+ * fraction is read by its whole part, a negative count by its size.
+ */
 export function pluralRu(count: number, one: string, few: string, many: string): string {
   const whole = Math.abs(Math.trunc(count))
   const lastTwo = whole % 100
