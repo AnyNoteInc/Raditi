@@ -27,7 +27,7 @@ import {
 } from './contrast-rules.ts'
 import { motionFlashBound } from './flash.ts'
 import type { MotionPresetId } from './ids.ts'
-import { DEFAULT_FONTS, type BodyFontId, type HeadingFontId, type MonoFontId } from './fonts.ts'
+import { DEFAULT_FONTS } from './fonts.ts'
 import { appearancePresets } from './presets.ts'
 import type {
   Adjustment,
@@ -82,43 +82,20 @@ export interface ResolveContext {
 // The look with every value filled in
 // ---------------------------------------------------------------------------------------------
 
-/** A spec merged over its ready look, every value filled in. */
-export interface AppearanceLook {
+/**
+ * A spec merged over its ready look, every value filled in: the groups are those of the spec
+ * (`schema.ts`), none of their values absent.
+ */
+export type AppearanceLook = {
   preset: AppearancePresetId
   scheme: AppearanceScheme
-  colors: {
-    accent: string
-    highlight: string
-    neutral: string
-    tint: number
-    contrast: ContrastMode
-  }
   roles: { light: AppearanceRoleOverrides; dark: AppearanceRoleOverrides }
-  text: {
-    body: BodyFontId
-    heading: HeadingFontId
-    mono: MonoFontId
-    headingWeight: 500 | 600 | 700
-    size: 'standard' | 'large' | 'larger'
-  }
-  shape: {
-    corners: 'sharp' | 'soft' | 'standard' | 'round'
-    buttons: 'pill' | 'rounded'
-    borders: 'hairline' | 'strong' | 'none'
-    shadows: 'none' | 'soft' | 'lifted'
-    surfaces: 'solid' | 'tinted'
-  }
-  focus: { ring: 'accent' | 'contrast'; width: 2 | 3 }
-  motion: { interface: 'standard' | 'calm' | 'reduced' }
-  chat: {
-    userBubble: 'soft' | 'accent' | 'outline' | 'filled'
-    agentBubble: 'plain' | 'card'
-    width: 'narrow' | 'standard' | 'wide'
-    wallpaper: boolean
-  }
-  frame: { gap: 10 | 16 | 24 | 32 }
   /** null — the solid ground of today. */
   background: AppearanceBackground | null
+} & {
+  [Group in 'colors' | 'text' | 'shape' | 'focus' | 'motion' | 'chat' | 'frame']: Required<
+    NonNullable<AppearanceSpec[Group]>
+  >
 }
 
 /** The look «Радити»: what a spec `{ v: 1 }` means. */
