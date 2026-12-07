@@ -1,5 +1,6 @@
 import { z } from 'zod'
 
+import { createConfirmTokenCodec, type ConfirmMac } from '../confirm-token.ts'
 import { DomainError } from '../errors.ts'
 import { vkActionKinds } from './feed.ts'
 
@@ -10,7 +11,6 @@ import { vkActionKinds } from './feed.ts'
 // publishes — maybe edited on the card — is named by its hash: core publishes only that text.
 
 export const VK_CONFIRM_TTL_SECONDS = 10 * 60
-export const VK_CONFIRM_TOKEN_MAX = 2048
 
 export const vkConfirmClaimsSchema = z.strictObject({
   kind: z.enum(vkActionKinds),
@@ -46,58 +46,17 @@ export function vkConfirmMaterial(claims: VkConfirmClaims): string {
 }
 
 /** HMAC-SHA256 of the material by VK_CONFIRM_SECRET, base64url: the transport's, passed in. */
-export type VkConfirmMac = (material: string) => string
-
-const toBase64Url = (text: string): string => {
-  let binary = ''
-  for (const byte of new TextEncoder().encode(text)) binary += String.fromCharCode(byte)
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
-}
-
-const fromBase64Url = (value: string): string | null => {
-  if (!/^[A-Za-z0-9_-]+$/.test(value)) return null
-  try {
-    const binary = atob(value.replaceAll('-', '+').replaceAll('_', '/'))
-    return new TextDecoder('utf-8', { fatal: true }).decode(
-      Uint8Array.from(binary, (char) => char.charCodeAt(0)),
-    )
-  } catch {
-    return null
-  }
-}
-
-function sameText(a: string, b: string): boolean {
-  if (a.length !== b.length) return false
-  let diff = 0
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i)
-  return diff === 0
-}
-
-export function signVkConfirmToken(claims: VkConfirmClaims, mac: VkConfirmMac): string {
-  const value = vkConfirmClaimsSchema.parse(claims)
-  return `${toBase64Url(JSON.stringify(value))}.${mac(vkConfirmMaterial(value))}`
-}
+export type VkConfirmMac = ConfirmMac
 
 export const vkConfirmInvalid = (): DomainError =>
   new DomainError('VK_CONFIRM_INVALID', 'The confirmation of the publication is not valid', 409)
 export const vkConfirmExpired = (): DomainError =>
   new DomainError('VK_CONFIRM_EXPIRED', 'The confirmation of the publication has expired', 409)
 
-/** The claims of a token whose HMAC holds and whose time has not passed; a refusal otherwise. */
-export function readVkConfirmToken(token: string, mac: VkConfirmMac, now: Date): VkConfirmClaims {
-  if (typeof token !== 'string' || token.length > VK_CONFIRM_TOKEN_MAX) throw vkConfirmInvalid()
-  const [body, given, ...rest] = token.split('.')
-  if (!body || !given || rest.length) throw vkConfirmInvalid()
-  const json = fromBase64Url(body)
-  if (json === null) throw vkConfirmInvalid()
-  let parsed: ReturnType<typeof vkConfirmClaimsSchema.safeParse>
-  try {
-    parsed = vkConfirmClaimsSchema.safeParse(JSON.parse(json))
-  } catch {
-    throw vkConfirmInvalid()
-  }
-  if (!parsed.success) throw vkConfirmInvalid()
-  if (!sameText(mac(vkConfirmMaterial(parsed.data)), given)) throw vkConfirmInvalid()
-  if (parsed.data.expiresAt * 1000 <= now.getTime()) throw vkConfirmExpired()
-  return parsed.data
-}
+/** `read…` — the claims of a token whose HMAC holds and whose time has not passed; a refusal otherwise. */
+export const { sign: signVkConfirmToken, read: readVkConfirmToken } = createConfirmTokenCodec({
+  schema: vkConfirmClaimsSchema,
+  material: vkConfirmMaterial,
+  invalid: vkConfirmInvalid,
+  expired: vkConfirmExpired,
+})
