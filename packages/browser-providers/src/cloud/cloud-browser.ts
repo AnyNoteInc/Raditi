@@ -835,84 +835,62 @@ class PlaywrightCloudBrowser implements CloudBrowserSession {
     if (entry.dialog && action.tool !== 'web_wait') throw browserTaskError('BROWSER_ACTION_FAILED')
     let extra: { matched?: boolean; uploaded?: number } = {}
     const page = entry.page
+    const run = (operation: (deadline: Deadline) => Promise<void>, budgetMs?: number) =>
+      this.#run(entry, operation, { budgetMs, signal })
     switch (action.tool) {
       case 'web_open':
-        await this.#run(entry, (deadline) => this.#goto(entry, action.url, deadline), { signal })
+        await run((deadline) => this.#goto(entry, action.url, deadline))
         break
       case 'web_click':
-        await this.#run(
-          entry,
-          async (deadline) => {
-            const target = await this.#target(entry, action.ref)
-            await target.click({
-              button: action.button ?? 'left',
-              clickCount: action.double ? 2 : 1,
-              timeout: deadline.left(),
-            })
-            await this.#settle(entry, deadline)
-          },
-          { signal },
-        )
+        await run(async (deadline) => {
+          const target = await this.#target(entry, action.ref)
+          await target.click({
+            button: action.button ?? 'left',
+            clickCount: action.double ? 2 : 1,
+            timeout: deadline.left(),
+          })
+          await this.#settle(entry, deadline)
+        })
         break
       case 'web_fill':
-        await this.#run(
-          entry,
-          async (deadline) => {
-            // An input, a text area or an editable block (the editor's paragraphs).
-            const target = await this.#target(entry, action.ref)
-            await target.fill(action.text, { timeout: deadline.left() })
-          },
-          { signal },
-        )
+        await run(async (deadline) => {
+          // An input, a text area or an editable block (the editor's paragraphs).
+          const target = await this.#target(entry, action.ref)
+          await target.fill(action.text, { timeout: deadline.left() })
+        })
         break
       case 'web_type':
-        await this.#run(
-          entry,
-          async (deadline) => {
-            await withTimeout(page.keyboard.insertText(action.text), deadline.left(), 'type')
-          },
-          { signal },
-        )
+        await run(async (deadline) => {
+          await withTimeout(page.keyboard.insertText(action.text), deadline.left(), 'type')
+        })
         break
       case 'web_press':
         // A key Playwright does not know would leave the combination's modifiers held.
         if (!isBrowserKeyCombo(action.key) || !knownKey(comboKey(action.key)))
           throw browserTaskError('BROWSER_ACTION_FAILED')
-        await this.#run(
-          entry,
-          async (deadline) => {
-            if (action.ref === undefined)
-              await withTimeout(page.keyboard.press(action.key), deadline.left(), 'press')
-            else
-              await (
-                await this.#target(entry, action.ref)
-              ).press(action.key, { timeout: deadline.left() })
-            await this.#settle(entry, deadline)
-          },
-          { signal },
-        )
+        await run(async (deadline) => {
+          if (action.ref === undefined)
+            await withTimeout(page.keyboard.press(action.key), deadline.left(), 'press')
+          else
+            await (
+              await this.#target(entry, action.ref)
+            ).press(action.key, { timeout: deadline.left() })
+          await this.#settle(entry, deadline)
+        })
         break
       case 'web_scroll':
-        await this.#run(entry, (deadline) => this.#scroll(entry, action, deadline), { signal })
+        await run((deadline) => this.#scroll(entry, action, deadline))
         break
       case 'web_upload':
-        await this.#run(
-          entry,
-          async (deadline) => {
-            extra = { uploaded: await this.#upload(entry, action.ref, action.files, deadline) }
-          },
-          { signal },
-        )
+        await run(async (deadline) => {
+          extra = { uploaded: await this.#upload(entry, action.ref, action.files, deadline) }
+        })
         break
       case 'web_wait':
         extra = { matched: false }
-        await this.#run(
-          entry,
-          async (deadline) => {
-            extra = { matched: await this.#wait(entry, action, deadline) }
-          },
-          { budgetMs: action.ms, signal },
-        )
+        await run(async (deadline) => {
+          extra = { matched: await this.#wait(entry, action, deadline) }
+        }, action.ms)
         break
     }
     return this.#result(entry, extra)
