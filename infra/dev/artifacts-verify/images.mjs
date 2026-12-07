@@ -4,40 +4,13 @@
 // a thumbnail each, and the PNG core builds in the very size of the picture.
 
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-function memoryBucket() {
-  const objects = new Map()
-  return {
-    objects,
-    async put(_bucket, key, body) {
-      objects.set(key, Buffer.from(body))
-    },
-    async delete(_bucket, key) {
-      objects.delete(key)
-    },
-    async exists(_bucket, key) {
-      return objects.has(key)
-    },
-    async get(_bucket, key) {
-      const bytes = objects.get(key)
-      return bytes === undefined
-        ? null
-        : (async function* () {
-            yield bytes
-          })()
-    },
-  }
-}
+import { chromiumPool, memoryBucket } from './kit.mjs'
 
 export async function imagesOnChromium({ root, databaseUrl, check }) {
   const dbModule = await import(resolve(root, 'packages/db/src/index.ts'))
   const { uuidv7 } = await import(resolve(root, 'packages/db/src/uuidv7.ts'))
-  const { createPlaywrightFrameRenderer } = await import(
-    resolve(root, 'packages/browser-providers/src/render/index.ts')
-  )
-  const { RenderPool } = await import(resolve(root, 'apps/browser/src/render/render-pool.ts'))
   const { RenderService } = await import(resolve(root, 'apps/browser/src/render/render-service.ts'))
   const { McpArtifactsService } = await import(
     resolve(root, 'apps/mcp/src/artifacts/artifacts-service.ts')
@@ -54,29 +27,9 @@ export async function imagesOnChromium({ root, databaseUrl, check }) {
   const { createGalleryArtifact } = await import(
     resolve(root, 'packages/trpc/src/services/artifacts/gallery.ts')
   )
-  const { chromium } = (
-    await import(
-      resolve(
-        root,
-        'node_modules/.pnpm/playwright-core@1.63.0/node_modules/playwright-core/index.js',
-      )
-    )
-  ).default
 
-  const executablePath = [
-    chromium.executablePath(),
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ].find((path) => existsSync(path))
   const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
-  const pool = new RenderPool({
-    runtime: null,
-    local: true,
-    containers: 1,
-    create: (target) =>
-      createPlaywrightFrameRenderer(
-        'launch' in target && executablePath ? { ...target, executablePath } : target,
-      ),
-  })
+  const { pool } = await chromiumPool(root)
   try {
     const bucket = memoryBucket()
     const renderer = new RenderService({ db, files: bucket, pool })
