@@ -1,6 +1,5 @@
 import 'server-only'
 
-import { TASK_SIGNALS_RESYNC_CHANNEL } from '@repo/domain'
 import {
   artifactPresenceKey,
   artifactSignalChannel,
@@ -15,7 +14,7 @@ import { Redis } from 'ioredis'
 
 import { env } from '@/env'
 
-import type { SignalSubscriber } from './task-signals'
+import { signalHub, type SignalSubscriber } from './task-signals'
 
 /** The commands of an ioredis client the marks of presence use. */
 export interface PresenceStore {
@@ -43,48 +42,13 @@ export function createArtifactSignals(
   subscriber: SignalSubscriber,
   store: PresenceStore,
 ): ArtifactSignals {
-  const listeners = new Map<string, Set<(signal: ArtifactSignal) => void>>()
-  const everyone = (signal: ArtifactSignal) => {
-    for (const set of listeners.values()) for (const listener of set) listener(signal)
-  }
-  let ready = false
-  subscriber.on('ready', () => {
-    if (ready) everyone('resync')
-    ready = true
-  })
-  subscriber.on('error', (error) => report('redis', error))
-  subscriber.on('message', (channel, message) => {
-    if (channel === TASK_SIGNALS_RESYNC_CHANNEL) return everyone('resync')
-    const kind = readArtifactSignal(message)
-    if (kind === null) return
-    for (const listener of listeners.get(channel) ?? []) listener(kind)
-  })
-  void subscriber
-    .subscribe(TASK_SIGNALS_RESYNC_CHANNEL)
-    .catch((error) => report('subscribe', error))
+  const subscribe = signalHub<ArtifactSignal>(subscriber, readArtifactSignal, 'resync', report)
   const say = (artifactId: string) =>
     store.publish(artifactSignalChannel(artifactId), 'presence').catch((error: unknown) => {
       report('publish', error)
     })
   return {
-    subscribe(artifactId, listener) {
-      const channel = artifactSignalChannel(artifactId)
-      let set = listeners.get(channel)
-      if (set === undefined) {
-        set = new Set()
-        listeners.set(channel, set)
-        void subscriber.subscribe(channel).catch((error) => report('subscribe', error))
-      }
-      set.add(listener)
-      return () => {
-        const known = listeners.get(channel)
-        if (known === undefined) return
-        known.delete(listener)
-        if (known.size > 0) return
-        listeners.delete(channel)
-        void subscriber.unsubscribe(channel).catch((error) => report('unsubscribe', error))
-      }
-    },
+    subscribe: (artifactId, listener) => subscribe(artifactSignalChannel(artifactId), listener),
     async mark(artifactId, userId, mark) {
       const key = artifactPresenceKey(artifactId)
       const before = await store.hget(key, userId)
