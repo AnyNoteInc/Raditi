@@ -28,6 +28,14 @@ export const headingType = {
   fontWeight: 'var(--look-heading-weight, 600)',
 } as const
 
+/** The heading of a page of the cabinet: the name of its section. */
+export const pageHeading = {
+  ...headingType,
+  fontSize: { xs: '1.75rem', md: '2rem' },
+  lineHeight: 1.2,
+  letterSpacing: '-0.025em',
+} as const
+
 /** The mark `Frame` carries when the account turned the motion of the interface off (§A.6). */
 export const REDUCED_MOTION_SELECTOR = '[data-cabinet-shell][data-motion="reduce"]'
 

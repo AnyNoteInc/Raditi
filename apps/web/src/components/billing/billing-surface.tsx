@@ -20,13 +20,7 @@ export const surface = {
 /** The inner fields of one section of a surface. */
 export const sectionPadding = { xs: 2.5, sm: 4 } as const
 
-/** The heading of a page: the name of its settings section. */
-export const pageHeading = {
-  ...headingType,
-  fontSize: { xs: '1.75rem', md: '2rem' },
-  lineHeight: 1.2,
-  letterSpacing: '-0.025em',
-} as const
+export { pageHeading } from '@/lib/look'
 
 /** The heading of a section. */
 export const sectionHeading = {
