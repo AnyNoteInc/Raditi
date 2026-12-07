@@ -1,4 +1,5 @@
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { billingPeriod, nextBillingPeriod } from '@repo/domain'
 import {
   YookassaApiError,
@@ -6,7 +7,7 @@ import {
   type ChargeSavedInput,
   type Payment,
 } from '@repo/yookassa'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { ZodError } from 'zod'
 
 import { startCheckout, startPastDuePayment, syncOrder } from './checkout.ts'
@@ -60,13 +61,9 @@ describe('the payment of an overdue tariff without a database', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL payment of an overdue tariff', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   const emails: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     for (const email of emails.splice(0)) {
       await db.outboxEvent.deleteMany({
@@ -74,9 +71,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL payment of an overdue tariff', () => {
       })
     }
     await fixtures.cleanup()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   const PERIOD_START = new Date('2026-09-03T09:00:00.000Z')

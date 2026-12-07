@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
 import { runnerLimits, type SiteLeaseGrant, type TurnPlan } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { createPrismaClient } from './client.ts'
-import type { PrismaClient } from './generated/prisma/client.ts'
 import { PostgresSiteLeaseStore } from './site-leases.ts'
+import { suiteDb } from './testing.ts'
 import { PostgresTurnAssignmentStore, UNFINISHED_PAGE } from './turn-assignments.ts'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -103,12 +102,11 @@ describe('turn assignment input validation', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL turn assignments', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let leases: PostgresSiteLeaseStore
   let store: PostgresTurnAssignmentStore
   const workspaces: string[] = []
   beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     leases = new PostgresSiteLeaseStore(db)
     store = new PostgresTurnAssignmentStore(db)
   })
@@ -121,9 +119,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL turn assignments', () => {
       await db.task.deleteMany({ where: { workspaceId } })
       await db.workspace.delete({ where: { id: workspaceId } })
     }
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function fixture(executor: 'local' | 'runner' = 'runner') {

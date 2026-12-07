@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { ProbeResult } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { sampleBackendId, sampleProviderSlug, sampleRoutePath } from '../testing/ids.ts'
 import { PostgresPoolHealthStore, type PoolHealthAccount } from './pool-health-store.ts'
@@ -20,7 +20,7 @@ const probe = (overrides: Partial<ProbeResult> = {}): ProbeResult => ({
 })
 
 describe.skipIf(!enabled)('pool health durable snapshots and bounded SQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let store: PostgresPoolHealthStore
   let providerId: string
   let driverId: string
@@ -31,7 +31,6 @@ describe.skipIf(!enabled)('pool health durable snapshots and bounded SQL', () =>
   let modelId: string | undefined
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     store = new PostgresPoolHealthStore(db)
     // Other gateway suites own toggling providers; this suite only reads their IDs.
     const provider = await db.llmProvider.findUniqueOrThrow({ where: { slug: sampleProviderSlug } })
@@ -90,10 +89,6 @@ describe.skipIf(!enabled)('pool health durable snapshots and bounded SQL', () =>
     await db.subscriptionAccount.delete({ where: { id: accountId } })
     await db.credentialRef.delete({ where: { id: credentialId } })
     await db.agentDriver.delete({ where: { id: driverId } })
-  })
-
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   it('writes health/capacity without changing the operator switch', async () => {

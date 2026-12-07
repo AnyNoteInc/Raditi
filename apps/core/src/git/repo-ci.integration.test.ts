@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, requestCiLog, type PrismaClient } from '@repo/db'
+import { requestCiLog } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   ENV_VALUE_MASK,
   signRepoConfirmToken,
@@ -10,7 +11,7 @@ import {
 } from '@repo/domain'
 import { createGitlabProvider, createGitTransport } from '@repo/git-providers'
 import { fakeSend } from '@repo/git-providers/testing'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { RepoActions, REPO_ACTION_LOST_MS } from './repo-actions.ts'
 import { RepoCi } from './repo-ci.ts'
@@ -40,12 +41,9 @@ function uuidv7(): string {
 }
 
 describe.skipIf(!enabled)('git.poll and git.log with PostgreSQL (plan 84, 84.21)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const userId of users.splice(0)) {
       const workspaces = { workspace: { createdById: userId } }
@@ -60,9 +58,6 @@ describe.skipIf(!enabled)('git.poll and git.log with PostgreSQL (plan 84, 84.21)
       await db.workspace.deleteMany({ where: { createdById: userId } })
       await db.user.deleteMany({ where: { id: userId } })
     }
-  })
-  afterAll(async () => {
-    await db?.$disconnect()
   })
 
   async function fixture() {

@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto'
 
 import {
   applyPageVersion,
-  createPrismaClient,
   diagramKey,
   insertFeedEvent,
   purgeExpiredPages,
@@ -10,11 +9,11 @@ import {
   saveDiagramRender,
   servedPage,
   verifyPagePassword,
-  type PrismaClient,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { readingPage } from '@repo/doc-render'
 import { chatFileKey, legalDocuments } from '@repo/domain'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import { cabinetDocMarkdown } from '../services/pages.ts'
@@ -47,7 +46,7 @@ const databaseUrl = process.env.DATABASE_URL
 const address = { baseDomain: 'pages.localhost', scheme: 'http' as const, port: 8092 }
 
 describe.skipIf(!databaseUrl)('pages router with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
   const workspaces: string[] = []
   const plans: string[] = []
@@ -81,11 +80,7 @@ describe.skipIf(!databaseUrl)('pages router with PostgreSQL', () => {
     })
   }
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterAll(async () => {
-    if (!db) return
     // The diagrams these tests asked core to draw (docs/plan/113); their pictures go with the
     // workspaces.
     if (workspaces.length > 0)
@@ -105,7 +100,6 @@ describe.skipIf(!databaseUrl)('pages router with PostgreSQL', () => {
     await db.workspace.deleteMany({ where: { id: { in: workspaces } } })
     await db.userConsent.deleteMany({ where: { userId: { in: users } } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-    await db.$disconnect()
   })
 
   async function person() {

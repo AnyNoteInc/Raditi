@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, reserveScheduleChange, type PrismaClient } from '@repo/db'
+import { reserveScheduleChange } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ScheduleChanges, scheduleLeftReasonOf } from './schedule-changes.ts'
@@ -32,12 +33,11 @@ describe('scheduleLeftReasonOf', () => {
 })
 
 describe.skipIf(!enabled)('the scheduled tasks a turn changed, with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let workspaceId: string
   let userId: string
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     workspaceId = (
       await db.workspace.create({ data: { name: 'Synthetic schedules', dataClass: 'synthetic' } })
     ).id
@@ -53,7 +53,6 @@ describe.skipIf(!enabled)('the scheduled tasks a turn changed, with PostgreSQL',
     await db.member.create({ data: { workspaceId, userId, role: 'owner' } })
   })
   afterAll(async () => {
-    if (!db) return
     const chats = await db.task.findMany({ where: { workspaceId }, select: { id: true } })
     await db.outboxEvent.deleteMany({
       where: {
@@ -67,7 +66,6 @@ describe.skipIf(!enabled)('the scheduled tasks a turn changed, with PostgreSQL',
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.delete({ where: { id: workspaceId } })
     await db.user.delete({ where: { id: userId } })
-    await db.$disconnect()
   })
 
   const changes = (now = new Date()) =>

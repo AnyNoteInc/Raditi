@@ -2,15 +2,14 @@ import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
 import { billingFixtures } from '@repo/billing/testing'
 import {
   closeBrowserSession,
-  createPrismaClient,
   markBrowserSessionReady,
   openBrowserSession,
   recordBrowserHelp,
-  type PrismaClient,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { BrowserSessionState } from '@repo/domain'
 import { DomainError } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { readBrowserTaskFacts } from './browser-facts.ts'
 import {
@@ -29,19 +28,12 @@ const quiet = { log: vi.fn(), warn: vi.fn() }
 const running = new AbortController().signal
 
 describe.skipIf(!enabled)('the browsers of tasks with PostgreSQL', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     await fixtures.cleanup()
     vi.clearAllMocks()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function browserTask(status = 'preparing') {

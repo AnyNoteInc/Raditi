@@ -3,18 +3,17 @@ import { randomUUID } from 'node:crypto'
 import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
 import { billingFixtures } from '@repo/billing/testing'
 import {
-  createPrismaClient,
   insertFeedEvent,
   markBrowserSessionWrote,
   openBrowserSession,
   recordBrowserControl,
   recordBrowserHelp,
   upsertBrowserCheckpoint,
-  type PrismaClient,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { freeChatModel, freeModelRequestsPerDay } from '@repo/domain'
 import type { BrowserVerifiedObject, TurnResult } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { sampleDriverId } from '../testing/ids.ts'
 import {
@@ -50,18 +49,11 @@ const result = (patch: Partial<TurnResult> = {}): TurnResult => ({
 })
 
 describe.skipIf(!enabled)('pass settlement with PostgreSQL', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     await fixtures.cleanup()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /** A chat in its first turn, with the gift of its client set aside for it. */

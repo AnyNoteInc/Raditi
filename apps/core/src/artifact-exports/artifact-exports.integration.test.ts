@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { applyArtifactOps, createArtifact, createPrismaClient, type PrismaClient } from '@repo/db'
+import { applyArtifactOps, createArtifact } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { artifactExportKey } from '@repo/domain/artifacts'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -12,7 +13,7 @@ import { ArtifactExports } from './artifact-exports.ts'
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('the exports of artifacts with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let userId: string
   let strangerId: string
   let workspaceId: string
@@ -30,7 +31,6 @@ describe.skipIf(!databaseUrl)('the exports of artifacts with PostgreSQL', () => 
   }
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     userId = (
       await db.user.create({ data: { name: 'Synthetic', email: `${randomUUID()}@example.test` } })
     ).id
@@ -45,12 +45,10 @@ describe.skipIf(!databaseUrl)('the exports of artifacts with PostgreSQL', () => 
     await db.member.create({ data: { workspaceId, userId, role: 'owner' } })
   })
   afterAll(async () => {
-    if (!db) return
     await db.artifact.deleteMany({ where: { workspaceId } })
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.delete({ where: { id: workspaceId } })
     await db.user.deleteMany({ where: { id: { in: [userId, strangerId] } } })
-    await db.$disconnect()
   })
 
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).toString('base64')

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, reserveAgentMail, type PrismaClient } from '@repo/db'
+import { reserveAgentMail } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { AgentMailChanges } from './agent-mail-changes.ts'
@@ -15,12 +16,11 @@ const SECRET = 'синтетическое-значение-клиента'
 const refuses = (text: string) => (text.includes(SECRET) ? ('client_value' as const) : null)
 
 describe.skipIf(!enabled)('the letters a turn reserved, with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let workspaceId: string
   let userId: string
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     workspaceId = (
       await db.workspace.create({ data: { name: 'Synthetic mail', dataClass: 'synthetic' } })
     ).id
@@ -32,7 +32,6 @@ describe.skipIf(!enabled)('the letters a turn reserved, with PostgreSQL', () => 
     await db.member.create({ data: { workspaceId, userId, role: 'owner' } })
   })
   afterAll(async () => {
-    if (!db) return
     const letters = await db.mailReservation.findMany({
       where: { workspaceId },
       select: { id: true },
@@ -47,7 +46,6 @@ describe.skipIf(!enabled)('the letters a turn reserved, with PostgreSQL', () => 
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.delete({ where: { id: workspaceId } })
     await db.user.delete({ where: { id: userId } })
-    await db.$disconnect()
   })
 
   const changes = () =>

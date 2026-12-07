@@ -9,7 +9,8 @@ import {
   syncOrder,
   type OrderSyncDto,
 } from '@repo/billing'
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import type { PrismaClient, User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   billingOrderNotFound,
   billingPackNeedsSubscription,
@@ -26,7 +27,7 @@ import {
 } from '@repo/domain'
 import { YookassaApiError, YookassaError, type Payment, type YookassaClient } from '@repo/yookassa'
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { INTERNAL_ERROR_MESSAGE } from '../errors.ts'
 import { appRouter, createCaller } from '../router.ts'
@@ -1374,11 +1375,8 @@ describe('billing over HTTP', () => {
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('PostgreSQL billing through the router', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     // Orders, subscriptions and billing accounts hold their workspace with Restrict keys, and
     // the ledger holds the accounts and the orders: what refers goes first.
@@ -1399,9 +1397,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL billing through the router', () => {
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: ids } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /** A user who accepted the documents and has no workspace yet, with a shop of their own. */

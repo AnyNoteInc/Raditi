@@ -7,7 +7,6 @@ import {
   applyPageVersion,
   bindAttachments,
   createAttachment,
-  createPrismaClient,
   insertFeedEvent,
   markAttachmentReady,
   openBrowserSession,
@@ -16,8 +15,8 @@ import {
   reservePagePublication,
   reserveScheduleChange,
   upsertBrowserCheckpoint,
-  type PrismaClient,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   BROWSER_ONLY,
   toTurnPlan,
@@ -26,7 +25,7 @@ import {
   type TurnAction,
   type TurnEvidence,
 } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { sampleDriverId } from '../testing/ids.ts'
 import { TaskEventTurnJournal } from '../turns/turn-journal.ts'
@@ -44,20 +43,13 @@ const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '
 const image = `registry.invalid/raditi/${sampleDriverId}@sha256:${'a'.repeat(64)}`
 const quiet = { log: vi.fn(), warn: vi.fn(), error: vi.fn() }
 describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   const queue = { enqueue: vi.fn(async () => {}) }
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     await fixtures.cleanup()
     vi.clearAllMocks()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   const sweep = (now = new Date(), extra: Partial<TaskSweepDependencies> = {}) =>

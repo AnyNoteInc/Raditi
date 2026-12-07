@@ -1,5 +1,5 @@
-import { createPrismaClient, type PrismaClient } from '@repo/db'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { suiteDb } from '@repo/db/testing'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { PostgresSkillServers } from './skill-servers.ts'
 
@@ -13,21 +13,17 @@ const url = 'https://mcp.example.com/v1/mcp'
  * back and a server turned to no authorization meanwhile is left alone.
  */
 describe.skipIf(!enabled)('the servers of the MCP relay with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let store: PostgresSkillServers
   const workspaces: string[] = []
 
   beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     store = new PostgresSkillServers(db)
   })
   afterEach(async () => {
     for (const workspaceId of workspaces.splice(0)) {
       await db.workspace.delete({ where: { id: workspaceId } })
     }
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function space() {

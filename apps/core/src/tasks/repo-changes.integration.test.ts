@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, reserveRepoProposal, type PrismaClient } from '@repo/db'
+import { reserveRepoProposal } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { readFeedRow } from '@repo/domain'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -59,7 +60,7 @@ describe('diffStat', () => {
 describe.skipIf(!enabled)(
   'the changes of a repository told in the chat with PostgreSQL (plan 84, 84.18)',
   () => {
-    let db: PrismaClient
+    const db = suiteDb(databaseUrl)
     let workspaceId: string
     let userId: string
     let projectRepositoryId: string
@@ -72,7 +73,6 @@ describe.skipIf(!enabled)(
     let changes: RepoChanges
 
     beforeAll(async () => {
-      db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
       userId = (
         await db.user.create({ data: { name: 'Synthetic', email: `${randomUUID()}@example.test` } })
       ).id
@@ -103,7 +103,6 @@ describe.skipIf(!enabled)(
       changes = new RepoChanges({ db, storage: storage as never, logger: quiet })
     })
     afterAll(async () => {
-      if (!db) return
       await db.taskEvent.deleteMany({ where: { task: { workspaceId } } })
       await db.taskTurn.deleteMany({ where: { task: { workspaceId } } })
       await db.task.deleteMany({ where: { workspaceId } })
@@ -111,7 +110,6 @@ describe.skipIf(!enabled)(
       await db.project.deleteMany({ where: { workspaceId } })
       await db.workspace.delete({ where: { id: workspaceId } })
       await db.user.delete({ where: { id: userId } })
-      await db.$disconnect()
     })
 
     const chatWithTurn = async () => {

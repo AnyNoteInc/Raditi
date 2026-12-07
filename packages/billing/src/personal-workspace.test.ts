@@ -1,12 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import {
-  createPrismaClient,
-  ensurePersonalWorkspace,
-  findPersonalWorkspace,
-  type PrismaClient,
-} from '@repo/db'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { ensurePersonalWorkspace, findPersonalWorkspace } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { giftAuditActions, ledgerKeys } from './ledger.ts'
 import { ensurePersonalWorkspaceWithGift } from './personal-workspace.ts'
@@ -16,16 +12,9 @@ import { billingFixtures, GIFT_ONLY, NO_GIFT } from './testing.ts'
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('PostgreSQL personal workspace with the gift', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   afterEach(() => fixtures.cleanup())
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   /** One caller: a transaction of its own, as `project.create` and `startCheckout` open it. */
   const ensure = (userId: string) =>

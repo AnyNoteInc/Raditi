@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { suiteDb } from '@repo/db/testing'
+import { describe, expect, it } from 'vitest'
 
 import { postgresArtifactsStore } from './artifacts-store.ts'
 
@@ -13,16 +13,9 @@ const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '
  * the latest render, its outcome by the CHECK; what `take` counted, read without counting.
  */
 describe.skipIf(!enabled)('the layout checks of a turn with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let clock = 1_800_000_000_000
   const now = () => clock
-
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   it('keeps the latest render of each frame of a turn, ok or problems', async () => {
     const store = postgresArtifactsStore(db, now)

@@ -10,9 +10,10 @@ import {
   renewalKey,
   writeBillingAudit,
 } from '@repo/billing'
-import { createPrismaClient, ensurePersonalWorkspace, type PrismaClient } from '@repo/db'
+import { ensurePersonalWorkspace } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { ChargeSavedInput, Payment } from '@repo/yookassa'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PRISMA } from '@repo/service-runtime'
 
 import type { BillingConfig } from '../config/config.ts'
@@ -77,16 +78,13 @@ function shop() {
 }
 
 describe.skipIf(!enabled)('renewal passes of core with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
   const workspaceIds: string[] = []
   const planIds: string[] = []
   const emails: string[] = []
   const apps: INestApplication[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const app of apps.splice(0)) await app.close()
     const workspaces = { workspaceId: { in: workspaceIds.splice(0) } }
@@ -103,9 +101,6 @@ describe.skipIf(!enabled)('renewal passes of core with PostgreSQL', () => {
     await db.workspace.deleteMany({ where: { id: workspaces.workspaceId } })
     await db.plan.deleteMany({ where: { id: { in: planIds.splice(0) } } })
     await db.user.deleteMany({ where: { id: { in: userIds.splice(0) } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /**

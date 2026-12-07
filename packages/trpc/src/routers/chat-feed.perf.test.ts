@@ -3,7 +3,8 @@ import { performance } from 'node:perf_hooks'
 import { randomUUID } from 'node:crypto'
 
 import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
-import { createPrismaClient, type Prisma, type PrismaClient, type User } from '@repo/db'
+import type { Prisma, User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { feedRowSchema, legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -69,7 +70,7 @@ function summarize(samples: readonly Sample[]) {
 }
 
 describe.skipIf(!enabled)('the chat from the database to the screen (perf)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let owner: User
   let caller: Caller
   const chats = { short: '', long: '', running: [] as string[] }
@@ -326,7 +327,6 @@ describe.skipIf(!enabled)('the chat from the database to the screen (perf)', () 
   }
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     owner = await person()
     const workspace = await db.$transaction((tx) =>
       ensurePersonalWorkspaceWithGift(tx, { userId: owner.id, appEnv: 'test' }),
@@ -386,7 +386,6 @@ describe.skipIf(!enabled)('the chat from the database to the screen (perf)', () 
     )
     if (process.env.RADITI_PERF_OUT)
       await writeFile(process.env.RADITI_PERF_OUT, `${JSON.stringify(report, null, 2)}\n`)
-    await db?.$disconnect()
   })
 
   it('measures what the page asks of the database', async () => {

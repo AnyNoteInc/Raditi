@@ -5,7 +5,6 @@ import {
   attachMentionedArtifacts,
   chatArtifactAccess,
   collectOriFactKeys,
-  createPrismaClient,
   diagramKey,
   exportOriJournals,
   listChatArtifacts,
@@ -13,11 +12,11 @@ import {
   recordOriFactPorts,
   saveDiagramRender,
   sweepOriJournals,
-  type PrismaClient,
   type User,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
@@ -35,12 +34,9 @@ const requiredConsents = legalDocuments.flatMap((document) =>
 )
 
 describe.skipIf(!databaseUrl)('PostgreSQL: access of other users to an artifact', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -75,9 +71,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: access of other users to an artifact'
     await db.rateLimit.deleteMany({ where: { key: { startsWith: 'artifact-open' } } })
     await db.outboxEvent.deleteMany({ where: { dedupeKey: { startsWith: 'artifact.invite:' } } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function person(name: string, emailVerified = true): Promise<User> {

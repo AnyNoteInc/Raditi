@@ -1,6 +1,6 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   REPO_CONFIRM_TTL_SECONDS,
   signRepoConfirmToken,
@@ -9,7 +9,7 @@ import {
 } from '@repo/domain'
 import { createGitlabProvider, createGitTransport } from '@repo/git-providers'
 import { fakeSend } from '@repo/git-providers/testing'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { endWaitingMerges, RepoActions } from './repo-actions.ts'
 import { RepoCi } from './repo-ci.ts'
@@ -49,12 +49,9 @@ const noWorkspace = {
 }
 
 describe.skipIf(!enabled)('merge and deploy with PostgreSQL (plan 84, 84.22)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const userId of users.splice(0)) {
       const workspaces = { workspace: { createdById: userId } }
@@ -68,9 +65,6 @@ describe.skipIf(!enabled)('merge and deploy with PostgreSQL (plan 84, 84.22)', (
       await db.workspace.deleteMany({ where: { createdById: userId } })
       await db.user.deleteMany({ where: { id: userId } })
     }
-  })
-  afterAll(async () => {
-    await db?.$disconnect()
   })
 
   async function fixture() {

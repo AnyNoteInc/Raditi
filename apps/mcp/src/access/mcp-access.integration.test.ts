@@ -2,10 +2,10 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
 import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { browserSessionLimits } from '@repo/domain'
 import request from 'supertest'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { PRISMA, SECRET_STORE } from '@repo/service-runtime'
 import { fakeInfra, notDocTool, testMcpConfig } from '../testing/fakes.ts'
@@ -22,7 +22,7 @@ const hash = (value: string) => createHash('sha256').update(value).digest('hex')
 // A turn of a chat (docs/plan/83-remove-projects.md, БП1): no site, no preview; the turn holds
 // the row of `site_leases` named by the chat's own id.
 describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let app: INestApplication | undefined
   let store: PostgresMcpAccess
   let fixture: {
@@ -35,11 +35,7 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
   }
 
   beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     store = new PostgresMcpAccess(db)
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   beforeEach(async () => {

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, reserveMemoryChange, type PrismaClient } from '@repo/db'
+import { reserveMemoryChange } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { MemoryChanges } from './memory-changes.ts'
@@ -18,13 +19,12 @@ const refuses = (text: string) => (text.includes(VALUE) ? ('client_value' as con
 const clean = { outside: false, commands: false }
 
 describe.skipIf(!enabled)('the memory of a pass with PostgreSQL (plan 84, 84.12)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let workspaceId: string
   let userId: string
   let changes: MemoryChanges
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     userId = (
       await db.user.create({
         data: { name: 'Автор', email: `memory-${randomUUID()}@example.test` },
@@ -37,14 +37,12 @@ describe.skipIf(!enabled)('the memory of a pass with PostgreSQL (plan 84, 84.12)
     changes = new MemoryChanges({ db, logger: quiet })
   })
   afterAll(async () => {
-    if (!db) return
     await db.memoryEntry.deleteMany({ where: { workspaceId } })
     await db.taskEvent.deleteMany({ where: { task: { workspaceId } } })
     await db.task.deleteMany({ where: { workspaceId } })
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.delete({ where: { id: workspaceId } })
     await db.user.delete({ where: { id: userId } })
-    await db.$disconnect()
   })
 
   const chat = () =>

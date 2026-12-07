@@ -1,7 +1,7 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { suiteDb } from '@repo/db/testing'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { contentMaskPath } from '../privacy/content-privacy.ts'
 import { CONTENT_SNAPSHOT_TTL_MS } from '../privacy/content-expiry.ts'
@@ -12,7 +12,7 @@ const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '
 const HOUR = 3_600_000
 
 describe.skipIf(!enabled)('the sweep of contact maps with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let f: {
     workspaceId: string
     driverId: string
@@ -31,13 +31,6 @@ describe.skipIf(!enabled)('the sweep of contact maps with PostgreSQL', () => {
       if (lost.delete(path)) throw new Error('Synthetic lost acknowledgement')
     }),
   }
-
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   beforeEach(async () => {
     paths.clear()

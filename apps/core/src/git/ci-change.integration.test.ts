@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   repoCiDiffKey,
   repoCiLintSchema,
@@ -17,7 +17,7 @@ import {
 } from '@repo/domain'
 import { createGitlabProvider, createGitTransport } from '@repo/git-providers'
 import { fakeSend } from '@repo/git-providers/testing'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { startGitWorker, type GitWorkerServer } from '../git-worker/server.ts'
 import { emptyUntrackedArchive } from '../git-workspace/archive.ts'
@@ -82,12 +82,9 @@ describe.skipIf(!enabled)(
   'build settings of a branch with PostgreSQL (plan 84, 84.20)',
   { timeout: 60_000 },
   () => {
-    let db: PrismaClient
+    const db = suiteDb(databaseUrl)
     const users: string[] = []
 
-    beforeAll(() => {
-      db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    })
     afterEach(async () => {
       for (const userId of users.splice(0)) {
         const workspaces = { workspace: { createdById: userId } }
@@ -103,9 +100,6 @@ describe.skipIf(!enabled)(
         await db.user.deleteMany({ where: { id: userId } })
       }
       await db.outboxEvent.deleteMany({ where: { topic: 'git', type: 'git.ci_lint' } })
-    })
-    afterAll(async () => {
-      await db?.$disconnect()
     })
 
     async function fixture(options: { ciPaths?: unknown; lintIncludes?: string[] } = {}) {

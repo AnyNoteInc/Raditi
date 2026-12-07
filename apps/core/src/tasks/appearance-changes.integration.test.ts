@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 
 import {
-  createPrismaClient,
   insertAppearanceImage,
   reserveAppearanceRequest,
   setAppearanceAgentAccess,
   type PrismaClient,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { feedAppearanceChangePayloadSchema, type AppearanceRequest } from '@repo/domain'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -30,14 +30,13 @@ const aurora: AppearanceRequest = {
 }
 
 describe.skipIf(!enabled)('the look of a pass with PostgreSQL (plan 109, 109.10)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let workspaceId: string
   let author: string
   let other: string
   let changes: AppearanceChanges
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     const user = (name: string) =>
       db.user.create({ data: { name, email: `appearance-${randomUUID()}@example.test` } })
     author = (await user('Автор')).id
@@ -50,7 +49,6 @@ describe.skipIf(!enabled)('the look of a pass with PostgreSQL (plan 109, 109.10)
     changes = new AppearanceChanges({ db, logger: quiet })
   })
   afterAll(async () => {
-    if (!db) return
     await db.taskEvent.deleteMany({ where: { task: { workspaceId } } })
     await db.appearanceChange.deleteMany({ where: { task: { workspaceId } } })
     await db.task.deleteMany({ where: { workspaceId } })
@@ -61,7 +59,6 @@ describe.skipIf(!enabled)('the look of a pass with PostgreSQL (plan 109, 109.10)
       await db.userAppearance.deleteMany({ where: { userId: id } })
       await db.user.delete({ where: { id } })
     }
-    await db.$disconnect()
   })
 
   const chat = (createdById = author) =>

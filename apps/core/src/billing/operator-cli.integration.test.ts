@@ -19,7 +19,8 @@ import {
   settleStuckOrders,
   writeBillingAudit,
 } from '@repo/billing'
-import { createPrismaClient, ensurePersonalWorkspace, type PrismaClient } from '@repo/db'
+import { ensurePersonalWorkspace } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { createYookassaClient, parseWebhookEvent, type YookassaClient } from '@repo/yookassa'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
@@ -61,7 +62,7 @@ const END = new Date('2026-11-04T09:00:00.000Z')
 const LATER = new Date('2036-11-04T09:00:00.000Z')
 
 describe.skipIf(!enabled)('operator billing commands with PostgreSQL and the fake ЮKassa', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let fake: FakeYookassa
   let receiver: Server
   let shop: YookassaClient
@@ -73,7 +74,6 @@ describe.skipIf(!enabled)('operator billing commands with PostgreSQL and the fak
   const emails: string[] = []
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     receiver = createServer((req, res) => {
       const chunks: Buffer[] = []
       req.on('data', (chunk: Buffer) => chunks.push(chunk))
@@ -121,7 +121,6 @@ describe.skipIf(!enabled)('operator billing commands with PostgreSQL and the fak
   afterAll(async () => {
     await fake.close()
     await new Promise((resolve) => receiver.close(resolve))
-    await db.$disconnect()
   })
 
   async function control<T = unknown>(name: string, body?: object): Promise<T> {

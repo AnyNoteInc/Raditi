@@ -13,7 +13,8 @@ import {
   type PaymentMethodSyncDto,
   type PaymentsPageDto,
 } from '@repo/billing'
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import type { PrismaClient, User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   billingNoLiveSubscription,
   billingNothingToChange,
@@ -28,7 +29,7 @@ import {
   type YookassaClient,
 } from '@repo/yookassa'
 import { fetchRequestHandler } from '@trpc/server/adapters/fetch'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { appRouter, createCaller } from '../router.ts'
 import type { BillingContext, Context } from '../trpc.ts'
@@ -694,11 +695,8 @@ describe('billing.unlinkPaymentMethod', () => {
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('PostgreSQL payments through the router', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     // What refers goes first: the ledger to its accounts and orders, everything to its workspace.
     const ids = userIds.splice(0)
@@ -718,9 +716,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL payments through the router', () => {
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: ids } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /** A user who accepted the documents and has no workspace yet, with a shop of their own. */

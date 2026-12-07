@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, insertFeedEvent, type PrismaClient, type User } from '@repo/db'
+import { insertFeedEvent, type User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { chatFileKey, legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import { serveArtifactFile, serveArtifactFrame } from '../services/artifacts/frame.ts'
@@ -43,12 +44,9 @@ const requiredConsents = legalDocuments.flatMap((document) =>
 )
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the frames of an artifact in the cabinet', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -70,9 +68,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the frames of an artifact in the cabi
     await db.member.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function person(name = 'Анна'): Promise<User> {

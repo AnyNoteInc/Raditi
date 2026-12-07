@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
 
 import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { GatewayRefusal } from '@repo/domain'
 import { GatewayRecordRejected, type GatewayFinish } from '@repo/turn-keys'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
@@ -29,7 +30,7 @@ const actual = (): GatewayFinish => ({
 })
 
 describe.skipIf(!enabled)('transactional subscription gateway accounting', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let store: PostgresGatewayStore
   let provider: { id: string; kind: 'api' | 'subscription'; enabled: boolean }
   let createdProvider = false
@@ -42,7 +43,6 @@ describe.skipIf(!enabled)('transactional subscription gateway accounting', () =>
   }[] = []
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     store = new PostgresGatewayStore(db)
     // The seeded provider of the sample backend. Files with a database run one at a time
     // (vitest.config.ts), and this suite puts the flags of the row back when it ends.
@@ -98,7 +98,6 @@ describe.skipIf(!enabled)('transactional subscription gateway accounting', () =>
           data: { enabled: provider.enabled, kind: provider.kind },
         })
     }
-    await db.$disconnect()
   })
 
   async function fixture(

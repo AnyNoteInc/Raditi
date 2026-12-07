@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { CreditAccountKind } from '@repo/domain'
 import { Decimal } from 'decimal.js'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { ZodError } from 'zod'
 
 import { ensureAccounts, lockCreditAccount } from './accounts.ts'
@@ -32,15 +32,10 @@ describe('usage activity input', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL usage activity', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(() => fixtures.cleanup())
-  afterAll(() => db.$disconnect())
 
   async function request(taskId: string, at: Date, kind = 'answer') {
     await db.taskEvent.create({

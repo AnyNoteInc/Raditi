@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { applyArtifactOps, createArtifact, createPrismaClient, type PrismaClient } from '@repo/db'
+import { applyArtifactOps, createArtifact } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { sampleDriverId } from '../testing/ids.ts'
@@ -13,12 +14,11 @@ import { TurnFacts, webSearchResultHash } from './turn-facts.ts'
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let userId: string
   let workspaceId: string
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     userId = (
       await db.user.create({ data: { name: 'Synthetic', email: `${randomUUID()}@example.test` } })
     ).id
@@ -30,13 +30,11 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
     await db.member.create({ data: { workspaceId, userId, role: 'owner' } })
   })
   afterAll(async () => {
-    if (!db) return
     await db.artifact.deleteMany({ where: { workspaceId } })
     await db.task.deleteMany({ where: { workspaceId } })
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.delete({ where: { id: workspaceId } })
     await db.user.delete({ where: { id: userId } })
-    await db.$disconnect()
   })
 
   it('writes one row: frames changed and checked since, links whose host was not opened', async () => {

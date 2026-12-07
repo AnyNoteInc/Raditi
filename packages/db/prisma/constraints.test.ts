@@ -3,10 +3,10 @@
 // (CI) and is skipped otherwise. Every write happens in a transaction that is rolled back.
 import { randomUUID } from 'node:crypto'
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
-import { createPrismaClient } from '../src/client.ts'
-import type { BillingUnit, Prisma, PrismaClient } from '../src/generated/prisma/client.ts'
+import type { BillingUnit, Prisma } from '../src/generated/prisma/client.ts'
+import { suiteDb } from '../src/testing.ts'
 
 type Tx = Prisma.TransactionClient
 
@@ -15,13 +15,7 @@ const databaseUrl = process.env.DATABASE_URL
 class Rollback extends Error {}
 
 describe.skipIf(!databaseUrl)('migration constraints', () => {
-  let db: PrismaClient
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
-  })
+  const db = suiteDb(databaseUrl)
 
   /** Runs `act` in a transaction that never commits; returns the error it raised, if any. */
   async function attempt(act: (tx: Tx) => Promise<unknown>): Promise<unknown> {

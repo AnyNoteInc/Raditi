@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, enabledBuiltinMcp, type PrismaClient, type User } from '@repo/db'
+import { enabledBuiltinMcp, type User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   legalDocuments,
   readVkConfirmToken,
@@ -11,7 +12,7 @@ import {
   type VkCommunityInfo,
 } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { BuiltinMcpServices } from '../services/builtin-mcp.ts'
@@ -99,12 +100,9 @@ const groups: Record<string, { community: VkCommunityInfo; rights: string[] }> =
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -125,9 +123,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   const chat: ChatContext = {

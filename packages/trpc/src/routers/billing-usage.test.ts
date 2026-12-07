@@ -9,10 +9,11 @@ import {
   type UsageHistoryPageDto,
   type UsageSummaryDto,
 } from '@repo/billing'
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import type { PrismaClient, User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, Money, signupGiftCredits } from '@repo/domain'
 import { YookassaApiError, type Payment, type YookassaClient } from '@repo/yookassa'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { BillingContext, Context } from '../trpc.ts'
@@ -690,11 +691,8 @@ describe('billing.usageHistory', () => {
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('PostgreSQL usage through the router', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     // What refers goes first: the ledger and the holds to their accounts and tasks, and
     // everything to its workspace.
@@ -717,9 +715,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL usage through the router', () => {
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: ids } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /** A user who accepted the documents and has no workspace yet, with a shop of their own. */

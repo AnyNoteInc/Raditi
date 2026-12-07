@@ -2,10 +2,11 @@ import { randomInt, randomUUID } from 'node:crypto'
 
 import { underPrivateCreditRate } from '@repo/billing/testing'
 import type { Prisma } from '@repo/db'
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import type { PrismaClient, User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
@@ -103,12 +104,9 @@ async function refusal(act: () => Promise<unknown>): Promise<{ code: string; tex
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -128,9 +126,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function person(): Promise<User> {

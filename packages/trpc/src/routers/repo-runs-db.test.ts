@@ -1,15 +1,10 @@
 import { createHmac, randomUUID } from 'node:crypto'
 
-import {
-  createPrismaClient,
-  ensureChatBranch,
-  insertFeedEvent,
-  type PrismaClient,
-  type User,
-} from '@repo/db'
+import { ensureChatBranch, insertFeedEvent, type User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import { dropGitJobsOf, gitJobsOf } from '../testing/git-jobs.ts'
@@ -49,12 +44,9 @@ async function refusal(act: () => Promise<unknown>): Promise<string> {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the builds of a repository (plan 84, 84.21)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -77,9 +69,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the builds of a repository (plan 84, 
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   // `raditi-artifacts` as core leaves it: the diffs of the build settings (ПР16).

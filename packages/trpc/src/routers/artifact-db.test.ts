@@ -4,15 +4,14 @@ import {
   applyArtifactOps,
   claimArtifactBlock,
   createArtifact,
-  createPrismaClient,
   settleArtifactWrites,
   trashArtifact,
-  type PrismaClient,
   type User,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import type { ArtifactPresenceMark, ArtifactSignal } from '@repo/domain/artifacts'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import { readArtifactSignals, type ArtifactSignals } from '../services/artifacts/signals.ts'
@@ -59,12 +58,9 @@ function fakeSignals() {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the signals and presence of artifacts', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const owned = {
@@ -82,9 +78,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the signals and presence of artifacts
     await db.member.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function person(name: string): Promise<User> {

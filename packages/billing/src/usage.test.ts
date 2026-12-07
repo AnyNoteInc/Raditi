@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { Money } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ZodError } from 'zod'
 
 import { lockCreditAccount } from './accounts.ts'
@@ -396,14 +397,10 @@ describe('promisedUsage', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL usage summary', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   const workspaceIds: string[] = []
   const patient = { maxWait: 15_000, timeout: 30_000 }
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     // An undo refers to the task it reverts, and the tasks of a workspace go in one statement.
     await db.task.updateMany({
@@ -411,9 +408,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL usage summary', () => {
       data: { revertsTaskId: null },
     })
     await fixtures.cleanup()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /**

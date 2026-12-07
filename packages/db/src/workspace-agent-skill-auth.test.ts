@@ -1,26 +1,19 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
-import { createPrismaClient } from './client.ts'
-import type { PrismaClient } from './generated/prisma/client.ts'
+import { suiteDb } from './testing.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 
 // The authorization of an MCP server of a workspace's agent (docs/plan/81-mcp-server-credentials.md;
 // per workspace since plan 83, БП11): the CHECKs of migration 20261116120100_workspace_agent_skills.
 describe.skipIf(!databaseUrl)('PostgreSQL authorization of MCP servers', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const workspaces: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const workspaceId of workspaces.splice(0)) {
       await db.credentialRef.deleteMany({ where: { workspaceId } })
       await db.workspace.delete({ where: { id: workspaceId } })
     }
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function space() {

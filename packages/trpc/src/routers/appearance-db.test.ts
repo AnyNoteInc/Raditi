@@ -1,15 +1,14 @@
 import { randomUUID } from 'node:crypto'
 
 import {
-  createPrismaClient,
   insertAppearanceImage,
   reserveAppearanceRequest,
   settleAppearanceChange,
-  type PrismaClient,
   type User,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { Context } from '../trpc.ts'
@@ -26,13 +25,10 @@ const requiredConsents = legalDocuments.flatMap((document) =>
 )
 
 describe.skipIf(!databaseUrl)('appearance on PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
   const workspaces: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     await db.task.deleteMany({ where: { workspaceId: { in: workspaces } } })
     await db.workspace.deleteMany({ where: { id: { in: workspaces } } })
@@ -41,9 +37,6 @@ describe.skipIf(!databaseUrl)('appearance on PostgreSQL', () => {
     await db.user.deleteMany({ where: { id: { in: users } } })
     users.length = 0
     workspaces.length = 0
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function signedIn() {

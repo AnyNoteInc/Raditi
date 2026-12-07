@@ -5,7 +5,6 @@ import { billingFixtures } from '@repo/billing/testing'
 import {
   bindProjectFiles,
   createArtifact,
-  createPrismaClient,
   createProjectFile,
   markProjectFileReady,
   createProject,
@@ -15,10 +14,10 @@ import {
   restoreProject,
   sweepArtifacts,
   trashProject,
-  type PrismaClient,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { isDomainError, projectLimits } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PassSettlement } from '../tasks/pass-settlement.ts'
 import { ProjectTrash } from './project-trash.ts'
@@ -38,15 +37,11 @@ function uuidv7(): string {
 }
 
 describe.skipIf(!enabled)('the trash of projects with PostgreSQL (plan 84, 84.5)', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   const projectIds: string[] = []
   const taskIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     await db.outboxEvent.deleteMany({
       where: { OR: taskIds.splice(0).map((id) => ({ dedupeKey: { contains: id } })) },
@@ -58,9 +53,6 @@ describe.skipIf(!enabled)('the trash of projects with PostgreSQL (plan 84, 84.5)
     })
     await db.project.deleteMany({ where: { id: { in: projectIds.splice(0) } } })
     await fixtures.cleanup()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /** A user's project with a chat in each status given. */

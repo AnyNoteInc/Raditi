@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import type { PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { LlmBackend, LlmBackendId, SecretStore } from '@repo/domain'
 import { llmBackends, zaiApiBackend, zaiCodingBackend } from '@repo/llm-backends'
 import { Pool } from 'pg'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { SessionSubscriptionLock } from './session-lock.ts'
@@ -63,15 +64,11 @@ const planKey = () => ({
 })
 
 describe.skipIf(!enabled)('subscription import and relogin on disposable PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const cleanup: (() => Promise<void>)[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const action of cleanup.splice(0).reverse()) await action()
   })
-  afterAll(async () => db?.$disconnect())
 
   /**
    * An account of a key-based backend by default. The other adapter (`fixture(identifiedBackend,

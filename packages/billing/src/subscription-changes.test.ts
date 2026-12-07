@@ -1,7 +1,8 @@
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { SubscriptionStatus } from '@repo/domain'
 import type { ChargeSavedInput } from '@repo/yookassa'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { ZodError } from 'zod'
 
 import { writeBillingAudit } from './audit.ts'
@@ -92,13 +93,9 @@ describe('the changes of a tariff without a database', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL changes of a tariff', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   const emails: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     for (const email of emails.splice(0)) {
       await db.outboxEvent.deleteMany({
@@ -106,9 +103,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL changes of a tariff', () => {
       })
     }
     await fixtures.cleanup()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   const PERIOD_END = new Date('2026-10-18T09:00:00Z')

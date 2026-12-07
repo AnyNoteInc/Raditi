@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
-import { markProjectFileReady, createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import { markProjectFileReady, type User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
@@ -68,13 +69,10 @@ function memoryInbox() {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the files of the context of a project', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
   const inbox = memoryInbox()
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -90,9 +88,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the files of the context of a project
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function owner() {

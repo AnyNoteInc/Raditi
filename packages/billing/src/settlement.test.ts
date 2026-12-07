@@ -1,12 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import {
-  createPrismaClient,
-  ensurePersonalWorkspace,
-  findPersonalWorkspace,
-  type PrismaClient,
-} from '@repo/db'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { ensurePersonalWorkspace, findPersonalWorkspace } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { startCheckout, syncOrder } from './checkout.ts'
 import type { BillingDeps } from './deps.ts'
@@ -50,16 +46,9 @@ describe('settlement input', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL settlement', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   afterEach(() => fixtures.cleanup())
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   /** A user without a workspace, a tariff of their own on sale and the scripted shop. */
   async function setup(planData: Parameters<typeof fixtures.plan>[0] = {}) {

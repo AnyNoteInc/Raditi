@@ -1,8 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { freeChatModel, freeChatSearchesPerTurn } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
 import { PostgresWebSearchStore } from './web-search-store.ts'
@@ -18,7 +18,7 @@ const DAY = 86_400_000
  * К14): each turn holds the lease of its own task.
  */
 describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let store: PostgresWebSearchStore
   let base: {
     workspaceId: string
@@ -31,11 +31,7 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
   const tasks: string[] = []
 
   beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     store = new PostgresWebSearchStore(db)
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   beforeEach(async () => {

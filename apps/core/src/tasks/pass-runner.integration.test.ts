@@ -3,14 +3,8 @@ import { randomUUID } from 'node:crypto'
 import type { AgentDriverRegistry } from '@repo/agent-drivers'
 import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
 import { billingFixtures } from '@repo/billing/testing'
-import {
-  bindAttachments,
-  createAttachment,
-  createPrismaClient,
-  insertFeedEvent,
-  markAttachmentReady,
-  type PrismaClient,
-} from '@repo/db'
+import { bindAttachments, createAttachment, insertFeedEvent, markAttachmentReady } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   siteBusy,
   subscriptionBusy,
@@ -75,19 +69,12 @@ type Run = (
 ) => Promise<unknown>
 
 describe.skipIf(!databaseUrl)('the handler of a pass with PostgreSQL', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     await fixtures.cleanup()
     vi.clearAllMocks()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /**

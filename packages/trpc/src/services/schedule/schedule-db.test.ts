@@ -4,12 +4,12 @@ import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
 import { placeReserve, settleTaskCharge, underPrivateCreditRate } from '@repo/billing/testing'
 import {
   artifactNamedByRun,
-  createPrismaClient,
   insertFeedEvent,
   type Prisma,
   type PrismaClient,
   type User,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   legalDocuments,
   signupGiftCredits,
@@ -19,7 +19,7 @@ import {
   type ObjectStorage,
   type SecretStore,
 } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../../router.ts'
 import type { ChatContext } from '../chat/context.ts'
@@ -136,7 +136,7 @@ function underRate(db: PrismaClient): PrismaClient {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: scheduled tasks of the cabinet and their runs', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
   const vault = memoryVault()
   const storage = { get: async () => null } as unknown as ObjectStorage
@@ -148,9 +148,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: scheduled tasks of the cabinet and th
     secrets: () => vault.secrets,
   }
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     vault.transit.failing = false
     const users = userIds.splice(0)
@@ -178,9 +175,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: scheduled tasks of the cabinet and th
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function person(options: { consents?: boolean } = {}): Promise<User> {
