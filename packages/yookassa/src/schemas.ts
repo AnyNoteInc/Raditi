@@ -18,7 +18,6 @@ export const amountSchema = z.object({
   value: amountValueSchema,
   currency: z.literal('RUB'),
 })
-export type Amount = z.infer<typeof amountSchema>
 
 const chargeAmountSchema = z.strictObject({
   value: positiveAmountValueSchema,
@@ -67,7 +66,6 @@ export type CreateRefundInput = z.input<typeof createRefundInputSchema>
 
 /** What can be saved without a payment (POST /payment_methods): a bank card or an СБП account. */
 export const savablePaymentMethodTypes = ['bank_card', 'sbp'] as const
-export type SavablePaymentMethodType = (typeof savablePaymentMethodTypes)[number]
 
 /**
  * Saves a payment method without charging it: the user confirms on the ЮKassa page and comes
@@ -87,7 +85,6 @@ const cancellationDetailsSchema = z.object({ party: z.string(), reason: z.string
 
 /** pending — waits for the user; active — saved, usable for charges; inactive — not saved. */
 export const paymentMethodStatuses = ['pending', 'active', 'inactive'] as const
-export type PaymentMethodStatus = (typeof paymentMethodStatuses)[number]
 
 const cardSchema = z.object({
   first6: z.string().optional(),
@@ -163,7 +160,6 @@ export const paymentSchema = z.object({
 export type Payment = z.infer<typeof paymentSchema>
 
 export const refundStatuses = ['pending', 'succeeded', 'canceled'] as const
-export type RefundStatus = (typeof refundStatuses)[number]
 
 export const refundSchema = z.object({
   id: z.string().min(1),
