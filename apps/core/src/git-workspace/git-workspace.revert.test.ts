@@ -1,14 +1,12 @@
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 
-import type { IssuedGitAccess } from '@repo/domain'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { startGitWorker, type GitWorkerServer } from '../git-worker/server.ts'
+import { anonymous, gitText as git } from '../testing/client-git.ts'
 import { GitWorkspaceService } from './git-workspace.service.ts'
 import { GitWorkerClient } from './worker-client.ts'
 
@@ -16,27 +14,9 @@ import { GitWorkerClient } from './worker-client.ts'
 // slice 84.26): real git in a real git worker over its socket, a local bare repository as the
 // client's remote (`local-test`). The remote takes a want of any commit, as GitHub and GitLab do.
 
-const execute = promisify(execFile)
 const roots: string[] = []
 const workers: GitWorkerServer[] = []
-const gitEnv = (cwd: string) => ({
-  PATH: process.env.PATH,
-  HOME: cwd,
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_AUTHOR_NAME: 'Client',
-  GIT_AUTHOR_EMAIL: 'client@example.test',
-  GIT_COMMITTER_NAME: 'Client',
-  GIT_COMMITTER_EMAIL: 'client@example.test',
-})
-const git = async (cwd: string, ...args: string[]) =>
-  (await execute('git', args, { cwd, encoding: 'utf8', env: gitEnv(cwd) })).stdout.trim()
 
-const anonymous: IssuedGitAccess = {
-  auth: { kind: 'anonymous' },
-  basic: null,
-  expiresAt: new Date(Date.now() + 60_000),
-}
 const at = '2026-11-17T10:00:00.000Z'
 
 afterEach(async () => {

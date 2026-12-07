@@ -1,14 +1,13 @@
-import { execFile } from 'node:child_process'
 import { randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 
-import type { IssuedGitAccess, TurnBundleSource } from '@repo/domain'
+import type { TurnBundleSource } from '@repo/domain'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { startGitWorker, type GitWorkerServer } from '../git-worker/server.ts'
+import { anonymous, git, gitText } from '../testing/client-git.ts'
 import { emptyUntrackedArchive } from './archive.ts'
 import { GitWorkspaceService } from './git-workspace.service.ts'
 import { GitWorkerClient, type GitRunner } from './worker-client.ts'
@@ -17,29 +16,9 @@ import { GitWorkerClient, type GitRunner } from './worker-client.ts'
 // 84.19): real git in a real git worker over its socket, a local bare repository as the client's
 // remote (`local-test`). The fixture git is the test's own, standing for the client.
 
-const execute = promisify(execFile)
 const roots: string[] = []
 const workers: GitWorkerServer[] = []
-const env = (cwd: string) => ({
-  PATH: process.env.PATH,
-  HOME: cwd,
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_AUTHOR_NAME: 'Client',
-  GIT_AUTHOR_EMAIL: 'client@example.test',
-  GIT_COMMITTER_NAME: 'Client',
-  GIT_COMMITTER_EMAIL: 'client@example.test',
-})
-const git = async (cwd: string, ...args: string[]) =>
-  (await execute('git', args, { cwd, encoding: 'buffer', env: env(cwd) })).stdout
-const gitText = async (cwd: string, ...args: string[]) =>
-  (await git(cwd, ...args)).toString().trim()
 
-const anonymous: IssuedGitAccess = {
-  auth: { kind: 'anonymous' },
-  basic: null,
-  expiresAt: new Date(Date.now() + 60_000),
-}
 const at = '2026-11-16T10:00:00.000Z'
 
 afterEach(async () => {
