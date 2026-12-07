@@ -1,11 +1,12 @@
-import { createPrismaClient, dbConfigFromEnv, operatorArtifactDecision } from '@repo/db'
-import { appEnvSchema, type Env } from '@repo/domain'
+import { dbConfigFromEnv, operatorArtifactDecision } from '@repo/db'
+import type { Env } from '@repo/domain'
 
 import {
   OperatorCommandError,
-  operatorName,
   parseOperatorArguments,
+  runOperatorCommand,
   type OperatorOptions,
+  type Write,
 } from '../operator/operator-args.ts'
 
 // The operator's commands of artifacts (docs/plan/88-artifacts.md, Ар57, slice 88.23):
@@ -24,7 +25,6 @@ import {
 // scripts/artifacts-take-down.mjs <address> …`. Nothing secret is taken or printed.
 
 export type ArtifactsCommand = 'take-down' | 'return'
-type Write = (text: string) => void
 
 const invalid = () =>
   new OperatorCommandError('Неверные параметры команды артефактов. Используйте --help.')
@@ -68,28 +68,21 @@ export async function runArtifactsCommand(
   env: Env = process.env,
   write: Write = (text) => void process.stdout.write(text),
 ): Promise<void> {
-  try {
-    const options = parseArtifactsArguments(args)
-    if (options.help) {
-      write(artifactsHelp(command))
-      return
-    }
-    const artifactId = artifactIdOf(options.value.address)
-    if (!appEnvSchema.safeParse(env.APP_ENV).success)
-      throw new OperatorCommandError('Задайте APP_ENV: development, test или production.')
-    let config
-    try {
-      config = dbConfigFromEnv(env)
-    } catch {
-      throw new OperatorCommandError('Окружение задано неверно: нужен DATABASE_URL.')
-    }
-    const operator = operatorName(options.value.operator)
-    const prisma = createPrismaClient({ ...config, log: [] })
-    try {
-      const result = await operatorArtifactDecision(prisma, {
+  await runOperatorCommand({
+    args,
+    env,
+    write,
+    invalid,
+    help: artifactsHelp(command),
+    target: artifactIdOf,
+    connections: (env) => ({ db: dbConfigFromEnv(env) }),
+    envProblem: 'Окружение задано неверно: нужен DATABASE_URL.',
+    failed: 'Команда артефактов не завершена. Проверьте окружение и доступность базы данных.',
+    run: async ({ db, target: artifactId, reason, operator }) => {
+      const result = await operatorArtifactDecision(db, {
         artifactId,
         decision: command === 'take-down' ? 'take_down' : 'return',
-        reason: options.value.reason,
+        reason,
         operator,
       })
       const what = `Артефакт ${artifactId}`
@@ -101,14 +94,6 @@ export async function runArtifactsCommand(
             ? `${what} закрыт поддержкой.\n`
             : `${what} снова открыт владельцу и тем, кому он открыт.\n`,
         )
-    } finally {
-      await prisma.$disconnect().catch(() => undefined)
-    }
-  } catch (error) {
-    if (error instanceof OperatorCommandError) throw new Error(error.message, { cause: error })
-    throw new Error(
-      'Команда артефактов не завершена. Проверьте окружение и доступность базы данных.',
-      { cause: error },
-    )
-  }
+    },
+  })
 }

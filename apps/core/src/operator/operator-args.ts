@@ -1,5 +1,7 @@
 import { userInfo } from 'node:os'
 
+import { createPrismaClient, type DbConfig, type PrismaClient } from '@repo/db'
+import { appEnvSchema, type Env } from '@repo/domain'
 import { z } from 'zod'
 
 // The arguments of the operator's commands on a complaint — of pages (docs/plan/73-pages-sites.md,
@@ -70,4 +72,58 @@ export function operatorName(given: string | undefined): string {
   if (!parsed.success)
     throw new OperatorCommandError('Имя оператора не определено: укажите --operator <имя>.')
   return parsed.data
+}
+
+export type Write = (text: string) => void
+
+/**
+ * The frame of an operator's command: `--help`; the target of the address, before the environment
+ * is read; APP_ENV and the connections the command names (`connections` throws when a variable is
+ * missing, `envProblem` says which); the operator's name; a database client for `run`, closed after
+ * it. A refusal of the command reads as it is; anything else as `failed`, with its cause.
+ */
+export async function runOperatorCommand<T, C extends { db: DbConfig }>(command: {
+  args: readonly string[]
+  env: Env
+  write: Write
+  invalid: () => Error
+  help: string
+  target: (address: string) => T
+  connections: (env: Env) => C
+  envProblem: string
+  failed: string
+  run: (input: {
+    db: PrismaClient
+    connections: C
+    target: T
+    reason: string
+    operator: string
+  }) => Promise<void>
+}): Promise<void> {
+  try {
+    const options = parseOperatorArguments(command.args, command.invalid)
+    if (options.help) {
+      command.write(command.help)
+      return
+    }
+    const target = command.target(options.value.address)
+    if (!appEnvSchema.safeParse(command.env.APP_ENV).success)
+      throw new OperatorCommandError('Задайте APP_ENV: development, test или production.')
+    let connections: C
+    try {
+      connections = command.connections(command.env)
+    } catch {
+      throw new OperatorCommandError(command.envProblem)
+    }
+    const operator = operatorName(options.value.operator)
+    const db = createPrismaClient({ ...connections.db, log: [] })
+    try {
+      await command.run({ db, connections, target, reason: options.value.reason, operator })
+    } finally {
+      await db.$disconnect().catch(() => undefined)
+    }
+  } catch (error) {
+    if (error instanceof OperatorCommandError) throw new Error(error.message, { cause: error })
+    throw new Error(command.failed, { cause: error })
+  }
 }

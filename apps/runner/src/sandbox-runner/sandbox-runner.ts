@@ -586,7 +586,13 @@ export class SandboxRunner {
             ? {
                 skillFiles: command.skillFiles.map((file, index) => ({
                   ...file,
-                  read: () => this.#inboxFile(held, fence, index, file.sizeBytes, 'skills'),
+                  read: () =>
+                    this.#fromCore(
+                      held,
+                      () =>
+                        this.deps.transport.inbox(held.id, index, fence, file.sizeBytes, 'skills'),
+                      'No file of the client',
+                    ),
                 })),
               }
             : {}),
@@ -650,7 +656,16 @@ export class SandboxRunner {
     fence: RunnerCommandFence,
     bundle: NonNullable<Command<'prepare'>['bundle']>,
   ): TurnBundleSource {
-    return { ...bundle, read: () => this.#bundle(held, fence, bundle.sizeBytes) }
+    // The importer checks the size and SHA-256 of the bundle anyway.
+    return {
+      ...bundle,
+      read: () =>
+        this.#fromCore(
+          held,
+          () => this.deps.transport.bundle(held.id, fence, bundle.sizeBytes),
+          'No base bundle',
+        ),
+    }
   }
 
   /**
@@ -665,7 +680,12 @@ export class SandboxRunner {
   ): TurnInboxFile[] {
     return inbox.map((file, index) => ({
       ...file,
-      read: () => this.#inboxFile(held, fence, index, file.sizeBytes, root),
+      read: () =>
+        this.#fromCore(
+          held,
+          () => this.deps.transport.inbox(held.id, index, fence, file.sizeBytes, root),
+          'No file of the client',
+        ),
     }))
   }
 
@@ -1161,48 +1181,24 @@ export class SandboxRunner {
   }
 
   /**
-   * The base bundle, fetched whole and retried like any other call to core: the importer checks
-   * its size and SHA-256 anyway. Each chunk is let go once the importer took it.
+   * A file from core — the base bundle or a file of the client — fetched whole and retried like
+   * any other call to core. Each chunk is let go once the reader took it.
    */
-  async *#bundle(
+  async *#fromCore(
     held: Held,
-    fence: RunnerCommandFence,
-    sizeBytes: number,
+    stream: () => AsyncIterable<Uint8Array>,
+    missing: string,
   ): AsyncIterable<Uint8Array> {
     const read = await this.#call(
       held,
       async () => {
         const chunks: Uint8Array[] = []
-        for await (const chunk of this.deps.transport.bundle(held.id, fence, sizeBytes))
-          chunks.push(chunk)
+        for await (const chunk of stream()) chunks.push(chunk)
         return chunks.reverse()
       },
       held.abort.signal,
     )
-    if (!read.ok) throw new Error('No base bundle')
-    const chunks = read.value
-    while (chunks.length > 0) yield chunks.pop()!
-  }
-
-  /** A file of the client, fetched whole and retried like any other call to core. */
-  async *#inboxFile(
-    held: Held,
-    fence: RunnerCommandFence,
-    index: number,
-    sizeBytes: number,
-    root: TurnFileRoot,
-  ): AsyncIterable<Uint8Array> {
-    const read = await this.#call(
-      held,
-      async () => {
-        const chunks: Uint8Array[] = []
-        for await (const chunk of this.deps.transport.inbox(held.id, index, fence, sizeBytes, root))
-          chunks.push(chunk)
-        return chunks.reverse()
-      },
-      held.abort.signal,
-    )
-    if (!read.ok) throw new Error('No file of the client')
+    if (!read.ok) throw new Error(missing)
     const chunks = read.value
     while (chunks.length > 0) yield chunks.pop()!
   }

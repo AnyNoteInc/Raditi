@@ -1,5 +1,5 @@
-import type { PrismaClient } from '@repo/db'
-import { crossBorderNotCleared, DomainError, llmPriceMissing, Money } from '@repo/domain'
+import { Prisma, type PrismaClient } from '@repo/db'
+import { DomainError, llmPriceMissing, Money } from '@repo/domain'
 import { quickEditLimits } from '@repo/domain/artifacts'
 import {
   gatewayTransaction,
@@ -9,6 +9,8 @@ import {
   quickKeySession,
   turnKeyHash,
 } from '@repo/turn-keys'
+
+import { requireCrossBorderCleared } from '../llm/pool-accounts.ts'
 
 // The key of one quick edit (docs/plan/98-quick-edits.md, БПр4): one transaction, no Vault, no
 // lease. The profile is an enabled `quick` one on a backend that declares the platform's own calls
@@ -48,6 +50,86 @@ export function quickKeyBudgetRub(
   return input.plus(output).div(1_000_000).mul(2).toDecimalPlaces(10, Money.ROUND_UP)
 }
 
+/**
+ * A key of a call of the platform's own on the `quick` profile, inside gatewayTransaction: the
+ * first enabled quick model of `backends`, the clearance when the data of the workspace is the
+ * client's, the price, then the least used account of the driver — no windows on the API (БПр16).
+ * `workspace` joins the workspace whose data goes as `w`: a Prisma.sql fragment with its values
+ * bound, never Prisma.raw of outside text. Throws QUICK_EDITS_OFF,
+ * CROSS_BORDER_NOT_CLEARED or LLM_PRICE_MISSING.
+ */
+export async function createQuickKey(
+  tx: Prisma.TransactionClient,
+  input: {
+    workspace: Prisma.Sql
+    backends: readonly string[]
+    estimatedInputTokens: number
+    key: { taskId: string; taskAttempt: number; sessionId: string; turnNo: number }
+  },
+): Promise<QuickKey> {
+  const [profile] = await tx.$queryRaw<
+    {
+      modelId: string
+      providerId: string
+      backendId: string
+      model: string
+      reserveOutputTokens: number
+      dataClass: string
+    }[]
+  >`
+    SELECT m.id AS "modelId", p.id AS "providerId", p.slug AS "backendId",
+      m.provider_model_id AS model,
+      m.reserve_output_tokens AS "reserveOutputTokens", w.data_class::text AS "dataClass"
+    FROM llm_models m JOIN llm_providers p ON p.id = m.provider_id
+    JOIN agent_drivers d ON d.id = ${QUICK_DRIVER} AND d.enabled
+    ${input.workspace}
+    WHERE p.slug = ANY(${[...input.backends]}::text[]) AND p.enabled AND m.enabled AND m.quick
+      AND m.provider_model_id IS NOT NULL AND m.reserve_output_tokens > 0
+    ORDER BY array_position(${[...input.backends]}::text[], p.slug::text), m.slug LIMIT 1
+    FOR SHARE OF m, p, d`
+  if (!profile) throw quickEditsOff()
+  if (profile.dataClass === 'client') await requireCrossBorderCleared(tx, profile.providerId)
+  const price = await tx.llmModelPrice.findFirst({
+    where: { modelId: profile.modelId, effectiveFrom: { lte: new Date() } },
+    orderBy: { effectiveFrom: 'desc' },
+    select: { inputPer1m: true, outputPer1m: true },
+  })
+  if (!price) throw llmPriceMissing()
+  await lockSubscriptionPool(tx, profile.backendId)
+  const [account] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT a.id FROM subscription_accounts a
+    WHERE a.provider_id = ${profile.providerId}::uuid AND a.driver_id = ${QUICK_DRIVER}
+      AND a.enabled AND a.credential_version > 0 AND a.credentials_revoked_at IS NULL
+      AND a.retire_requested_at IS NULL AND a.status = 'active' AND a.health = 'ok'
+      AND (a.cooling_until IS NULL OR a.cooling_until <= clock_timestamp())
+      AND (a.breaker_open_until IS NULL OR a.breaker_open_until <= clock_timestamp())
+    ORDER BY a.last_used_at NULLS FIRST, a.id LIMIT 1`
+  if (!account) throw quickEditsOff()
+  const secret = newQuickKey()
+  const expiresAt = new Date(Date.now() + QUICK_KEY_TTL_MS)
+  const key = await tx.llmKey.create({
+    data: {
+      ...input.key,
+      keyHash: turnKeyHash(secret),
+      firstEpoch: 1,
+      driverId: QUICK_DRIVER,
+      modelId: profile.modelId,
+      subscriptionAccountId: account.id,
+      reasoningEffort: QUICK_REASONING_EFFORT,
+      // The gateway reserves the profile's whole output for the call.
+      budgetRub: quickKeyBudgetRub(input.estimatedInputTokens, price, profile.reserveOutputTokens),
+      expiresAt,
+      validUntil: expiresAt,
+    },
+    select: { id: true },
+  })
+  await tx.subscriptionAccount.update({
+    where: { id: account.id },
+    data: { lastUsedAt: new Date() },
+  })
+  return { keyId: key.id, backendId: profile.backendId, secret, model: profile.model }
+}
+
 export async function issueQuickKey(
   prisma: Pick<PrismaClient, '$transaction'>,
   input: {
@@ -61,84 +143,21 @@ export async function issueQuickKey(
 ): Promise<QuickKey> {
   if (input.backends.length === 0) throw quickEditsOff()
   return gatewayTransaction(prisma, async (tx) => {
-    const [profile] = await tx.$queryRaw<
-      {
-        modelId: string
-        providerId: string
-        backendId: string
-        model: string
-        reserveOutputTokens: number
-        dataClass: string
-      }[]
-    >`
-      SELECT m.id AS "modelId", p.id AS "providerId", p.slug AS "backendId",
-        m.provider_model_id AS model,
-        m.reserve_output_tokens AS "reserveOutputTokens", w.data_class::text AS "dataClass"
-      FROM llm_models m JOIN llm_providers p ON p.id = m.provider_id
-      JOIN agent_drivers d ON d.id = ${QUICK_DRIVER} AND d.enabled
-      JOIN tasks t ON t.id = ${input.taskId}::uuid AND t.kind = 'quick_edits'
-      JOIN workspaces w ON w.id = t.workspace_id
-      WHERE p.slug = ANY(${[...input.backends]}::text[]) AND p.enabled AND m.enabled AND m.quick
-        AND m.provider_model_id IS NOT NULL AND m.reserve_output_tokens > 0
-      ORDER BY array_position(${[...input.backends]}::text[], p.slug::text), m.slug LIMIT 1
-      FOR SHARE OF m, p, d`
-    if (!profile) throw quickEditsOff()
-    if (profile.dataClass === 'client') {
-      const clearance = await tx.$queryRaw<{ id: string }[]>`
-        SELECT c.id FROM cross_border_clearances c
-        WHERE c.provider_id = ${profile.providerId}::uuid AND c.revoked_at IS NULL
-          AND c.transfer_allowed_from <= (clock_timestamp() AT TIME ZONE 'Europe/Moscow')::date
-        FOR SHARE OF c`
-      if (!clearance[0]) throw crossBorderNotCleared()
-    }
-    const price = await tx.llmModelPrice.findFirst({
-      where: { modelId: profile.modelId, effectiveFrom: { lte: new Date() } },
-      orderBy: { effectiveFrom: 'desc' },
-      select: { inputPer1m: true, outputPer1m: true },
-    })
-    if (!price) throw llmPriceMissing()
-    await lockSubscriptionPool(tx, profile.backendId)
-    // The least used account of the driver with no stop flag: no windows on the API (БПр16).
-    const [account] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT a.id FROM subscription_accounts a
-      WHERE a.provider_id = ${profile.providerId}::uuid AND a.driver_id = ${QUICK_DRIVER}
-        AND a.enabled AND a.credential_version > 0 AND a.credentials_revoked_at IS NULL
-        AND a.retire_requested_at IS NULL AND a.status = 'active' AND a.health = 'ok'
-        AND (a.cooling_until IS NULL OR a.cooling_until <= clock_timestamp())
-        AND (a.breaker_open_until IS NULL OR a.breaker_open_until <= clock_timestamp())
-      ORDER BY a.last_used_at NULLS FIRST, a.id LIMIT 1`
-    if (!account) throw quickEditsOff()
-    const secret = newQuickKey()
-    const expiresAt = new Date(Date.now() + QUICK_KEY_TTL_MS)
-    const key = await tx.llmKey.create({
-      data: {
-        keyHash: turnKeyHash(secret),
+    const key = await createQuickKey(tx, {
+      workspace: Prisma.sql`JOIN tasks t ON t.id = ${input.taskId}::uuid AND t.kind = 'quick_edits'
+        JOIN workspaces w ON w.id = t.workspace_id`,
+      backends: input.backends,
+      estimatedInputTokens: input.estimatedInputTokens,
+      key: {
         taskId: input.taskId,
         taskAttempt: input.attempt,
         sessionId: quickKeySession(input.quickEditId),
         turnNo: input.attempt,
-        firstEpoch: 1,
-        driverId: QUICK_DRIVER,
-        modelId: profile.modelId,
-        subscriptionAccountId: account.id,
-        reasoningEffort: QUICK_REASONING_EFFORT,
-        budgetRub: quickKeyBudgetRub(
-          input.estimatedInputTokens,
-          price,
-          profile.reserveOutputTokens,
-        ),
-        expiresAt,
-        validUntil: expiresAt,
       },
-      select: { id: true },
-    })
-    await tx.subscriptionAccount.update({
-      where: { id: account.id },
-      data: { lastUsedAt: new Date() },
     })
     await tx.$executeRaw`
       UPDATE tasks SET status = 'running', updated_at = now()
       WHERE id = ${input.taskId}::uuid AND status = 'preparing' AND attempt = ${input.attempt}`
-    return { keyId: key.id, backendId: profile.backendId, secret, model: profile.model }
+    return key
   })
 }

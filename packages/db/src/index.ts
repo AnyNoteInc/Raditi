@@ -711,3 +711,4 @@ export {
   type DiagramRenderRow,
 } from './diagram-renders.ts'
 export { readArtifactDiagram } from './document-diagrams.ts'
+export { uuidv7 } from './uuidv7.ts'

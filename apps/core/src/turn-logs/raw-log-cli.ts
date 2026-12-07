@@ -1,14 +1,9 @@
-import { createPrismaClient, dbConfigFromEnv, listTurnRawLogs, type PrismaClient } from '@repo/db'
-import { appEnvSchema, type Env, type ObjectStorage, type SecretStore } from '@repo/domain'
+import { dbConfigFromEnv, listTurnRawLogs, type PrismaClient } from '@repo/db'
+import type { Env, ObjectStorage, SecretStore } from '@repo/domain'
 import { createS3ObjectStorage, storageConfigFromEnv } from '@repo/storage'
 import { createVaultSecretStore, vaultConfigFromEnv } from '@repo/vault'
 
-import {
-  OperatorCommandError,
-  operatorName,
-  parseOperatorArguments,
-  type OperatorOptions,
-} from '../operator/operator-args.ts'
+import { OperatorCommandError, runOperatorCommand, type Write } from '../operator/operator-args.ts'
 import { openRawLog } from './raw-log-seal.ts'
 
 // The operator reads the raw log of a task's turns (docs/plan/101-harness-reliability.md, К2,
@@ -30,8 +25,6 @@ import { openRawLog } from './raw-log-seal.ts'
 // Environment, given explicitly (no `.env` is loaded): APP_ENV, DATABASE_URL, the S3 variables
 // (S3_ENDPOINT, S3_REGION, S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY, bucket names) and the Vault
 // variables (VAULT_ADDR, VAULT_ROLE_ID, VAULT_SECRET_ID) of the core role.
-
-type Write = (text: string) => void
 
 const invalid = () =>
   new OperatorCommandError('Неверные параметры команды сырого журнала. Используйте --help.')
@@ -131,30 +124,21 @@ export async function runRawLogCommand(
   env: Env = process.env,
   write: Write = (text) => void process.stdout.write(text),
 ): Promise<void> {
-  try {
-    const options: OperatorOptions = parseOperatorArguments(args, invalid)
-    if (options.help) {
-      write(rawLogHelp)
-      return
-    }
-    const target = rawLogTargetOf(options.value.address)
-    if (!appEnvSchema.safeParse(env.APP_ENV).success)
-      throw new OperatorCommandError('Задайте APP_ENV: development, test или production.')
-    let connections
-    try {
-      connections = {
-        db: dbConfigFromEnv(env),
-        storage: storageConfigFromEnv(env),
-        vault: vaultConfigFromEnv(env),
-      }
-    } catch {
-      throw new OperatorCommandError(
-        'Окружение задано неверно: нужны DATABASE_URL, переменные S3 и Vault роли core.',
-      )
-    }
-    const operator = operatorName(options.value.operator)
-    const db = createPrismaClient({ ...connections.db, log: [] })
-    try {
+  await runOperatorCommand({
+    args,
+    env,
+    write,
+    invalid,
+    help: rawLogHelp,
+    target: rawLogTargetOf,
+    connections: (env) => ({
+      db: dbConfigFromEnv(env),
+      storage: storageConfigFromEnv(env),
+      vault: vaultConfigFromEnv(env),
+    }),
+    envProblem: 'Окружение задано неверно: нужны DATABASE_URL, переменные S3 и Vault роли core.',
+    failed: 'Сырой журнал не прочитан. Проверьте окружение и доступность базы данных, S3 и Vault.',
+    run: async ({ db, connections, target, reason, operator }) => {
       const count = await readRawLogs(
         {
           db,
@@ -162,18 +146,10 @@ export async function runRawLogCommand(
           secrets: createVaultSecretStore(connections.vault),
         },
         target,
-        { operator, reason: options.value.reason },
+        { operator, reason },
         write,
       )
       process.stderr.write(`Прочитано частей журнала: ${count}. Чтение записано в журнал аудита.\n`)
-    } finally {
-      await db.$disconnect().catch(() => undefined)
-    }
-  } catch (error) {
-    if (error instanceof OperatorCommandError) throw new Error(error.message, { cause: error })
-    throw new Error(
-      'Сырой журнал не прочитан. Проверьте окружение и доступность базы данных, S3 и Vault.',
-      { cause: error },
-    )
-  }
+    },
+  })
 }
