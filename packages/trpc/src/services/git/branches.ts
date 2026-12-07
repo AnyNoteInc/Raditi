@@ -1,15 +1,14 @@
-import { createHash, randomBytes, randomUUID } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 
 import {
   chatBranch,
   enqueueOutbox,
-  Prisma,
   projectOwnedBy,
   unsentBranch,
   type PrismaClient,
+  type Prisma,
 } from '@repo/db'
 import {
-  gitConnectUnavailable,
   gitJobNames,
   repoAlreadyMerged,
   readRepoCiPaths,
@@ -24,7 +23,6 @@ import {
   repoCiDiffTooLarge,
   repoCiLintSchema,
   repoConfirmInvalid,
-  repoConfirmUsed,
   repoDiffKey,
   repoNothingToPush,
   repoProposalPayloadSchema,
@@ -45,7 +43,7 @@ import {
 } from '@repo/domain'
 
 import { accessibleTask, taskNotFound } from '../chat/access.ts'
-import { WRITE } from '../chat/dialog-lock.ts'
+import { macOf, recordPress } from './merge.ts'
 import { lastRunOf } from './runs.ts'
 
 // The chat's branch in the repository of its project, for the card «Изменения в ветке»
@@ -291,12 +289,6 @@ export interface PreparedPush {
   expiresAt: Date
 }
 
-/** The HMAC of the cards (REPO_CONFIRM_SECRET); none — no card is offered (ПР15). */
-const macOf = (mac: RepoConfirmMac | null | undefined): RepoConfirmMac => {
-  if (!mac) throw gitConnectUnavailable()
-  return mac
-}
-
 /** The press may go on: a repository that takes writes by the author's own connection. */
 function assertWritable(
   repo: Awaited<ReturnType<typeof ownChat>>['repo'],
@@ -507,39 +499,20 @@ async function confirmPress(
         reservedId: input.mergeRequest.reservedId,
       }
     : null
-  const tokenSha256 = createHash('sha256').update(input.confirmToken).digest('hex')
-  try {
-    return await db.$transaction(async (tx) => {
-      const { task, project, repo } = await ownChat(tx, input.userId, claims.taskId!)
+  const actionKind =
+    kind === 'ci_change' ? 'ci_push' : claims.opensMergeRequest ? 'open_mr' : 'push'
+  const { userId, confirmToken } = input
+  return recordPress(
+    db,
+    { userId, confirmToken, kind: actionKind, args: { mergeRequest } },
+    async (tx) => {
+      const { task, project, repo } = await ownChat(tx, userId, claims.taskId!)
       if (project.id !== claims.projectId || repo?.id !== claims.projectRepositoryId)
         throw repoChanged()
-      assertWritable(repo, input.userId)
-      if ((await tx.repoAction.count({ where: { tokenSha256 } })) > 0) throw repoConfirmUsed()
-      const actionId = randomUUID()
-      await tx.repoAction.create({
-        data: {
-          id: actionId,
-          projectRepositoryId: repo.id,
-          taskId: task.id,
-          createdById: input.userId,
-          kind: kind === 'ci_change' ? 'ci_push' : claims.opensMergeRequest ? 'open_mr' : 'push',
-          args: { token: input.confirmToken, mergeRequest },
-          tokenSha256,
-        },
-      })
-      await enqueueOutbox(tx, {
-        topic: 'git',
-        type: gitJobNames.action,
-        payload: { actionId },
-        dedupeKey: `git.action:${actionId}`,
-      })
-      return { actionId }
-    }, WRITE)
-  } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002')
-      throw repoConfirmUsed()
-    throw error
-  }
+      assertWritable(repo, userId)
+      return { repositoryId: repo.id, taskId: task.id }
+    },
+  )
 }
 
 // --- the card of build settings (ПР16) --------------------------------------------------------

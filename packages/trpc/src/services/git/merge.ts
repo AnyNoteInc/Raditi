@@ -174,39 +174,35 @@ export async function prepareMerge(
   }
 }
 
-/** A press of a trusted card, written once with its token, and the job of core — one transaction. */
-export async function writePress(
+/**
+ * A press of a trusted card, written once with its token, and the job of core — one transaction.
+ * `repository` reads the repository again inside it and refuses what changed since the card.
+ */
+export async function recordPress(
   db: PrismaClient,
-  input: {
+  press: {
     userId: string
     confirmToken: string
-    claims: RepoConfirmClaims
-    kind: Extract<RepoActionKind, 'merge' | 'deploy' | 'rerun' | 'cancel' | 'revert'>
-    merge: { mode: RepoMergeMode; deleteBranch: boolean } | null
+    kind: RepoActionKind
+    /** What core needs besides the token: the merge request of a push, the mode of a merge. */
+    args: Prisma.InputJsonObject
   },
+  repository: (tx: Tx) => Promise<{ repositoryId: string; taskId: string | null }>,
 ): Promise<{ actionId: string }> {
-  const tokenSha256 = createHash('sha256').update(input.confirmToken).digest('hex')
+  const tokenSha256 = createHash('sha256').update(press.confirmToken).digest('hex')
   try {
     return await db.$transaction(async (tx) => {
-      const { project, repo, provider } = await writableRepository(
-        tx,
-        input.userId,
-        input.claims.projectId,
-      )
-      if (project.id !== input.claims.projectId || repo.id !== input.claims.projectRepositoryId)
-        throw repoChanged()
-      if (input.merge?.mode === 'when_green' && !repoOffersWhenGreen(repoProviderOffers[provider]))
-        throw gitNotSupported('a merge when green')
+      const { repositoryId, taskId } = await repository(tx)
       if ((await tx.repoAction.count({ where: { tokenSha256 } })) > 0) throw repoConfirmUsed()
       const actionId = randomUUID()
       await tx.repoAction.create({
         data: {
           id: actionId,
-          projectRepositoryId: repo.id,
-          taskId: input.claims.taskId,
-          createdById: input.userId,
-          kind: input.kind,
-          args: { token: input.confirmToken, mergeRequest: null, merge: input.merge },
+          projectRepositoryId: repositoryId,
+          taskId,
+          createdById: press.userId,
+          kind: press.kind,
+          args: { token: press.confirmToken, ...press.args },
           tokenSha256,
         },
       })
@@ -223,6 +219,29 @@ export async function writePress(
       throw repoConfirmUsed()
     throw error
   }
+}
+
+/** A press of a card of the project: a merge, a deploy, a build, a revert. */
+export function writePress(
+  db: PrismaClient,
+  input: {
+    userId: string
+    confirmToken: string
+    claims: RepoConfirmClaims
+    kind: Extract<RepoActionKind, 'merge' | 'deploy' | 'rerun' | 'cancel' | 'revert'>
+    merge: { mode: RepoMergeMode; deleteBranch: boolean } | null
+  },
+): Promise<{ actionId: string }> {
+  const { userId, confirmToken, claims, kind, merge } = input
+  const args = { mergeRequest: null, merge }
+  return recordPress(db, { userId, confirmToken, kind, args }, async (tx) => {
+    const { project, repo, provider } = await writableRepository(tx, userId, claims.projectId)
+    if (project.id !== claims.projectId || repo.id !== claims.projectRepositoryId)
+      throw repoChanged()
+    if (merge?.mode === 'when_green' && !repoOffersWhenGreen(repoProviderOffers[provider]))
+      throw gitNotSupported('a merge when green')
+    return { repositoryId: repo.id, taskId: claims.taskId }
+  })
 }
 
 /** `projectRepo.confirmMerge` (ПР15): «Принять в основную ветку» or «…, когда сборка пройдёт». */
