@@ -179,14 +179,3 @@ export function assembleDocMarkdown(doc: DocForAssembly): string {
     })
   return markdown
 }
-
-/** «Разделы: N из M» of the card. */
-export function docProgressOf(sections: readonly Pick<DocSection, 'state'>[]): {
-  written: number
-  total: number
-} {
-  return {
-    written: sections.filter((section) => section.state === 'written').length,
-    total: sections.length,
-  }
-}

@@ -6,7 +6,6 @@ import { describe, expect, it } from 'vitest'
 
 import { focusRing, motionMs, radius } from '@/lib/look'
 
-import { REACH_CONTROLS, reachAllows } from './appearance/reach-flags'
 import { applyEdits, remOf, scanReach, withLookImport } from './appearance/reach-scan'
 
 // The literal sizes of the cabinet follow an appearance (docs/plan/109-appearance.md, §A.10,
@@ -170,11 +169,5 @@ describe('@/lib/look', () => {
       outline: 'var(--look-focus-width, 2px) solid',
       outlineColor: 'var(--mui-palette-brand-focus)',
     })
-  })
-})
-
-describe('reach flags', () => {
-  it('offers the controls that wait for the codemod', () => {
-    for (const id of [...REACH_CONTROLS, 'large-text']) expect(reachAllows(id)).toBe(true)
   })
 })

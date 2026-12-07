@@ -16,7 +16,6 @@ import { PAGE_SANDBOX } from '@repo/domain/pages'
 import {
   chatDocumentsOf,
   chatImageAt,
-  compareFeedIds,
   documentVersionOf,
   openingDocumentOf,
   type ChatDocument,
@@ -989,10 +988,3 @@ export const documentSx = {
   '& hr': { border: 0, borderTop: 1, borderColor: 'divider', my: 3 },
   '@media print': { maxWidth: 'none', color: '#000' },
 } as const
-
-/** The documents of the latest rows, for the opening of an arrival: names of those after `since`. */
-export function documentsAfter(rows: readonly ChatFileRow[], since: string): string[] {
-  return chatDocumentsOf(rows)
-    .filter((document) => compareFeedIds(document.versions.at(-1)!.rowId, since) > 0)
-    .map((document) => document.name)
-}

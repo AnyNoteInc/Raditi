@@ -79,7 +79,7 @@ import {
 } from './chat-texts'
 import type { FeedRow, ScheduledTaskItem } from './chat-types'
 import { offScreen } from './composer'
-import { feedEntries, type FeedEntry, type QuestionRow, type StepRow } from './feed-model'
+import { feedEntries, type FeedEntry, type QuestionRow } from './feed-model'
 import { CopyButton } from './copy-button'
 import { FeedDocuments } from './feed-document'
 import { workingPhraseOf } from './working-phrases'
@@ -787,12 +787,10 @@ function ceilingButtons(
 function QuestionCard({
   row,
   open,
-  withSite,
   actions,
 }: {
   row: QuestionRow
   open: boolean
-  withSite: boolean
   actions: FeedActions
 }) {
   if (row.kind === 'ceiling') {
@@ -808,8 +806,7 @@ function QuestionCard({
       </Card>
     )
   }
-  if (row.kind === 'browser')
-    return <BrowserQuestionCard row={row} open={open} withSite={withSite} actions={actions} />
+  if (row.kind === 'browser') return <BrowserQuestionCard row={row} open={open} actions={actions} />
   // The agent's words are its Markdown, as its answer (docs/plan/113-document-diagrams.md, СД13):
   // the diagrams of the intro are drawn by the server at the place of the row, which reads the
   // intro itself; a question has no place of its own, and its diagrams stay code.
@@ -859,12 +856,10 @@ const questionItemSx = { '& > div > :is(p, ul, ol, blockquote)': { my: 0.5 } } a
 function BrowserQuestionCard({
   row,
   open,
-  withSite,
   actions,
 }: {
   row: Extract<QuestionRow, { kind: 'browser' }>
   open: boolean
-  withSite: boolean
   actions: FeedActions
 }) {
   const help = row.reason !== 'unconfirmed'
@@ -905,7 +900,7 @@ function BrowserQuestionCard({
         tone={open ? 'primary.main' : 'text.primary'}
         actions={button ?? undefined}
       >
-        <Paragraph>{nbsp(feedBrowserQuestionTextOf(row.reason, withSite))}</Paragraph>
+        <Paragraph>{nbsp(feedBrowserQuestionTextOf(row.reason, false))}</Paragraph>
         {/* The agent's own words under the platform's: its Markdown, as its answer (СД13). */}
         {row.message ? <AgentMarkdown text={row.message} place={placeOf(row, actions)} /> : null}
       </Card>
@@ -1082,14 +1077,7 @@ const RowView = memo(function RowView({
       }
       return null
     case 'feed.question':
-      return (
-        <QuestionCard
-          row={row}
-          open={row.id === openQuestionId}
-          withSite={false}
-          actions={actions}
-        />
-      )
+      return <QuestionCard row={row} open={row.id === openQuestionId} actions={actions} />
     case 'feed.result': {
       const approval = row.next === 'awaiting_approval'
       // A pass that changed nothing left the dialog open for the next words (26.10.2026).
@@ -1543,8 +1531,6 @@ export function LiveBlock({
   activity,
 }: {
   head: FeedHeadState
-  /** The stages of the turn: no longer shown (owner's request of 14.11.2026). */
-  steps?: readonly StepRow[]
   stopping?: boolean
   /** «Ход работы» of the turn at work, as it goes (owner's decision of 26.10.2026). */
   activity?: ReactNode

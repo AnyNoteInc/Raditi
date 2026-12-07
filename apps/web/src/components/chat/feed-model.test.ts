@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest'
 import { feedReducer, initialFeedState } from './feed-state'
 import {
   feedEntries,
-  liveSteps,
   openQuestion,
   redoneAfter,
   requestShown,
@@ -45,8 +44,6 @@ describe('feedEntries', () => {
     const rows = [requestRow('1'), stepRow('2', 1)]
     const head = headOf({ status: 'running', task: { turnNo: 1 } })
     expect(feedEntries(rows, head).map((entry) => entry.key)).toEqual(['1'])
-    expect(liveSteps(rows, head).map((row) => row.id)).toEqual(['2'])
-    expect(liveSteps(rows, headOf({ status: 'awaiting_user', task: { turnNo: 1 } }))).toEqual([])
   })
 
   it('shows a line of the platform written after the client’s next words in its turn (plan 102, И4)', () => {

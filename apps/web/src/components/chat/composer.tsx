@@ -204,8 +204,6 @@ export interface ComposerCommands {
   onOpen?: () => void
   /** Why a command the server gave no verdict on cannot be run here: on «Новый чат». */
   closedReason?: string
-  /** A chat without the repository, or the start of one: the list goes by what it will have. */
-  plain?: boolean
   /**
    * The enabled skills of the account (docs/plan/97-skills.md, Нв18): listed under «Навыки» below
    * the commands; choosing one puts `/<name> ` into the field, nothing is run.
@@ -393,7 +391,7 @@ export function Composer({
     commands === undefined
       ? []
       : [
-          ...paletteOptions(words, commands.verdicts, commands.closedReason, commands.plain),
+          ...paletteOptions(words, commands.verdicts, commands.closedReason),
           ...skillOptions(words, commands.skills ?? []),
         ]
   const options = forced ? optionsFor(null) : typed && !disabled ? optionsFor(text) : []
@@ -711,7 +709,6 @@ export function Composer({
             options={options}
             active={activeIndex}
             focusable={forced}
-            plain={commands?.plain}
             onChoose={choose}
             onHover={setActive}
             onKeyDown={forced ? keyDown : undefined}

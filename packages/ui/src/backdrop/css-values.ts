@@ -14,10 +14,6 @@ export function isHex(value: unknown): value is string {
   return typeof value === 'string' && HEX_PATTERN.test(value)
 }
 
-export function isFiniteNumber(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value)
-}
-
 export function clamp(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min
   return Math.min(max, Math.max(min, value))

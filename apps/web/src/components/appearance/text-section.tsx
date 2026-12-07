@@ -8,7 +8,6 @@ import { radius } from '@/lib/look'
 
 import { AppearanceSection, SpecField, type SectionProps } from './appearance-section'
 import { appearanceText } from './appearance-texts'
-import { reachAllows } from './reach-flags'
 import { effectiveValue } from './spec-edit'
 
 const stackOf = (id: string | number): string =>
@@ -53,7 +52,7 @@ export function TextSection({ spec, onChange }: SectionProps) {
         </Typography>
       </Box>
       <SpecField path="text.headingWeight" hint={appearanceText.headingWeightHint} {...field} />
-      {reachAllows('text.size') ? <SpecField path="text.size" {...field} /> : null}
+      <SpecField path="text.size" {...field} />
     </AppearanceSection>
   )
 }

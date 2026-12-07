@@ -613,7 +613,7 @@ describe('palette helpers', () => {
 
   it('lists on a new chat what that chat will have, and no command of a site (plan 83)', () => {
     const reason = 'Команды работают внутри чата.'
-    expect(paletteOptions(null, [], reason, true)).toEqual([
+    expect(paletteOptions(null, [], reason)).toEqual([
       { id: 'compact', available: false, reason },
       { id: 'turn_undo', available: false, reason },
       { id: 'turn_redo', available: false, reason },
@@ -631,7 +631,7 @@ describe('palette helpers', () => {
       { id: 'help', available: true, reason: null },
     ])
     for (const typed of ['/release', '/preview', '/update', '/reset', '/init', '/rollback'])
-      expect(paletteOptions(typed, [], reason, true)).toEqual([])
+      expect(paletteOptions(typed, [], reason)).toEqual([])
   })
 
   it('finds `/compact` by its other word as well, as a command of a chat (К30)', () => {

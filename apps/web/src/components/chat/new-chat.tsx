@@ -183,8 +183,6 @@ export function NewChat({
             else if (isPageCommand(id)) return clientCommands.run(id)
           },
           closedReason: composerText.commandsInDialog,
-          // A chat has no site and no repository: none of their commands (К27).
-          plain: true,
           skills: slashSkills,
         }}
         fieldRef={field}

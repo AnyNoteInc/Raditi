@@ -7,7 +7,6 @@ import {
 import { defaultAppThemeTokens, type AppThemeTokens } from '@repo/ui/theme'
 
 import { appearanceTokensOf } from './appearance-bridge'
-import { reachAllows } from './reach-flags'
 
 // The ready looks as the gallery and `/themes` show them (docs/plan/109-appearance.md, §A.8).
 
@@ -24,9 +23,9 @@ export function presetTokens(id: AppearancePresetId): AppThemeTokens {
   return tokens
 }
 
-/** The ready looks offered now: those the codemod reaches (`reach-flags`). */
+/** The ready looks offered in the settings and by `/themes`. */
 export function offeredPresets(): AppearancePresetId[] {
-  return appearancePresetIds.filter((id) => reachAllows(id))
+  return [...appearancePresetIds]
 }
 
 export function presetName(id: AppearancePresetId): string {

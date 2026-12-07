@@ -29,16 +29,12 @@ export const pageLimits = Object.freeze({
   trashDays: 30,
   /** Publications (a new page or a new version) of a workspace in an hour (Дер29: 120, was 30). */
   publishesPerHour: 120,
-  /** Documents of a workspace. */
-  docsPerWorkspace: 500,
   /** Sections of one document. */
   docSections: 40,
   /** One section's Markdown, UTF-8: well under the MCP body limit of 100 KiB with JSON around it. */
   sectionBytes: 32 * 1024,
   /** A whole document as assembled. */
   docBytes: 512 * 1024,
-  /** Section writes (write, remove, move) of one turn. */
-  sectionWritesPerTurn: 120,
   /** Characters of a title, a heading or an intent: one line each. */
   titleChars: 200,
   /** A password of a page. */

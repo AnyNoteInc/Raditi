@@ -115,7 +115,6 @@ import {
 } from './feed-list'
 import { ModelMenu, scopeOfChat } from './model-menu'
 import {
-  liveSteps,
   openQuestion,
   redoneAfter,
   requestShown,
@@ -1379,7 +1378,6 @@ export function DialogView({
     verdicts: commands,
     onRun: runCommand,
     onOpen: refresh,
-    plain: true,
     skills: slashSkills,
   }
   // The reminder of the field names «Настройки → Переменные» (docs/plan/83-remove-projects.md,
@@ -1785,7 +1783,6 @@ export function DialogView({
             <WallpaperSurface on={wallpaper} sx={{ ...wallpaperPlateSx, alignSelf: 'flex-start' }}>
               <LiveBlock
                 head={head}
-                steps={liveSteps(rows, head)}
                 stopping={stopping}
                 activity={
                   head.task.status === 'running' && head.task.turnNo > 0 ? (
