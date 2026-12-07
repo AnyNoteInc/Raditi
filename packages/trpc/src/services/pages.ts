@@ -38,7 +38,13 @@ import {
   type PagesAddress,
 } from '@repo/domain'
 
-import { accessibleTask, isManagerRole, memberRole, taskNotFound } from './chat/access.ts'
+import {
+  accessibleTask,
+  isManagerRole,
+  memberRole,
+  taskNotFound,
+  visibleTask,
+} from './chat/access.ts'
 import { readChatFile } from './chat/files.ts'
 
 // The section «Страницы» of the cabinet and the card of a page in the chat (docs/plan/69-pages.md,
@@ -658,11 +664,10 @@ export async function publishChatFilePage(
   address: PagesAddress,
   input: { taskId: string; fileId: string; userId: string; target: FilePublicationTarget },
 ): Promise<ClientPublication> {
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId.toLowerCase()),
-    select: { id: true, workspaceId: true },
+  const task = await visibleTask(db, input.userId, input.taskId.toLowerCase(), {
+    id: true,
+    workspaceId: true,
   })
-  if (task === null) throw taskNotFound()
   if (!isManagerRole(await memberRole(db, task.workspaceId, input.userId))) throw managerOnly()
   const file = await readChatFile(db, storage, { taskId: task.id, fileId: input.fileId })
   if (file === null) throw taskNotFound()
@@ -719,11 +724,9 @@ export async function publishTargetsOfChat(
   db: PrismaClient,
   input: { taskId: string; userId: string },
 ): Promise<PublishTargetPage[]> {
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId.toLowerCase()),
-    select: { workspaceId: true },
+  const task = await visibleTask(db, input.userId, input.taskId.toLowerCase(), {
+    workspaceId: true,
   })
-  if (task === null) throw taskNotFound()
   if (!isManagerRole(await memberRole(db, task.workspaceId, input.userId))) return []
   const pages = await db.page.findMany({
     where: {

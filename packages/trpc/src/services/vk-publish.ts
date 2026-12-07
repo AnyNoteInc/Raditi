@@ -16,7 +16,7 @@ import {
   type VkConfirmMac,
 } from '@repo/domain'
 
-import { accessibleTask, isManagerRole, memberRole, taskNotFound } from './chat/access.ts'
+import { isManagerRole, memberRole, taskNotFound, visibleTask } from './chat/access.ts'
 import { WRITE } from './chat/dialog-lock.ts'
 import { builtinMcpNotAllowed, builtinMcpUnavailable } from './builtin-mcp.ts'
 
@@ -48,11 +48,7 @@ export async function publishVkProposal(
   })
   if (reservation === null) throw taskNotFound()
   // The chat is the presser's to see, and they manage the workspace whose community it speaks for.
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, reservation.taskId),
-    select: { id: true },
-  })
-  if (task === null) throw taskNotFound()
+  await visibleTask(db, input.userId, reservation.taskId, { id: true })
   if (!isManagerRole(await memberRole(db, reservation.workspaceId, input.userId)))
     throw builtinMcpNotAllowed()
   const community = await db.vkCommunity.findFirst({

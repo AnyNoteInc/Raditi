@@ -19,7 +19,7 @@ import {
   type TaskStatus,
 } from '@repo/domain'
 
-import { accessibleTask, taskNotFound } from './access.ts'
+import { accessibleTask, taskNotFound, visibleTask } from './access.ts'
 import { feedBrowser, type FeedBrowser } from './browser.ts'
 import { dialogCommands, dialogFacts } from './dialog-facts.ts'
 import type { DialogSchedule } from './dialog-list.ts'
@@ -287,11 +287,7 @@ export async function readDialogExport(
   return db.$transaction(
     async (tx) => {
       await tx.$executeRaw`SET TRANSACTION READ ONLY`
-      const task = await tx.task.findFirst({
-        where: accessibleTask(input.userId, input.taskId),
-        select: { id: true, title: true },
-      })
-      if (task === null) throw taskNotFound()
+      const task = await visibleTask(tx, input.userId, input.taskId, { id: true, title: true })
       // One snapshot: what it cannot see it never sees, so the pages go by id alone.
       const rows: FeedItem[] = []
       let cursor = '0'

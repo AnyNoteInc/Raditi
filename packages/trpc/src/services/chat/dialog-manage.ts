@@ -22,7 +22,7 @@ import {
 } from '@repo/domain'
 import { modelClassPriced } from '@repo/billing'
 
-import { accessibleTask, lockTask, taskNotFound } from './access.ts'
+import { lockTask, taskNotFound, visibleTask } from './access.ts'
 import { dialogFacts } from './dialog-facts.ts'
 import { quickTaskRefused, underDialogLock, WRITE } from './dialog-lock.ts'
 import {
@@ -69,11 +69,7 @@ export async function renameDialog(
   input: { userId: string; taskId: string; title: string },
 ): Promise<{ title: string }> {
   const title = dialogName(input.title)
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId),
-    select: { id: true },
-  })
-  if (task === null) throw taskNotFound()
+  const task = await visibleTask(db, input.userId, input.taskId, { id: true })
   await db.$executeRaw`
     UPDATE tasks SET title = ${title}, title_source = 'client'
     WHERE id = ${task.id}::uuid AND deleted_at IS NULL`
@@ -89,11 +85,7 @@ export async function pinDialog(
   db: PrismaClient,
   input: { userId: string; taskId: string; pinned: boolean; now: Date },
 ): Promise<{ pinned: boolean }> {
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId),
-    select: { id: true },
-  })
-  if (task === null) throw taskNotFound()
+  const task = await visibleTask(db, input.userId, input.taskId, { id: true })
   if (input.pinned)
     await db.$executeRaw`
       UPDATE tasks SET pinned_at = ${input.now}
@@ -114,11 +106,7 @@ export async function archiveDialog(
   db: PrismaClient,
   input: { userId: string; taskId: string; archived: boolean; now: Date },
 ): Promise<{ archived: boolean }> {
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId),
-    select: { id: true },
-  })
-  if (task === null) throw taskNotFound()
+  const task = await visibleTask(db, input.userId, input.taskId, { id: true })
   if (input.archived)
     await db.$executeRaw`
       UPDATE tasks SET archived_at = COALESCE(archived_at, ${input.now}), pinned_at = NULL
@@ -168,11 +156,7 @@ async function setDialogProfile(
     chatModel: ChatModel
   },
 ): Promise<{ modelClass: ModelClass; chatModel: ChatModel }> {
-  const visible = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId),
-    select: { id: true },
-  })
-  if (visible === null) throw taskNotFound()
+  const visible = await visibleTask(db, input.userId, input.taskId, { id: true })
   return db.$transaction(async (tx) => {
     const task = await lockTask(tx, visible.id)
     if (task === null) throw taskNotFound()

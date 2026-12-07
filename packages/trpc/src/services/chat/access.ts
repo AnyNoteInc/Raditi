@@ -9,6 +9,18 @@ export const accessibleTask = (userId: string, id: string) => ({ ...accessibleTa
 export const taskNotFound = () =>
   new DomainError('NOT_FOUND', 'No such chat among the chats of the user', 404)
 
+/** The chosen fields of a chat the user may open; a foreign chat is refused as a missing one. */
+export async function visibleTask<S extends Prisma.TaskSelect>(
+  db: Pick<Prisma.TransactionClient, 'task'>,
+  userId: string,
+  taskId: string,
+  select: S,
+): Promise<Prisma.TaskGetPayload<{ select: S }>> {
+  const task = await db.task.findFirst({ where: accessibleTask(userId, taskId), select })
+  if (task === null) throw taskNotFound()
+  return task
+}
+
 /** Who may change the variables of a workspace (docs/plan/83-remove-projects.md, БП4). */
 export const isManagerRole = (role: MemberRole | null): boolean =>
   role === 'owner' || role === 'admin'
