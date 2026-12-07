@@ -5,11 +5,17 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
   admitAppearanceImageUpload,
+  admitAttachmentUpload,
   admitAvatarUpload,
+  admitProjectFileUpload,
+  admitSkillUpload,
   APPEARANCE_IMAGE_UPLOAD_WINDOW_MS,
   APPEARANCE_IMAGE_UPLOADS_PER_WINDOW,
+  ATTACHMENT_UPLOADS_PER_WINDOW,
   AVATAR_UPLOAD_WINDOW_MS,
   AVATAR_UPLOADS_PER_WINDOW,
+  PROJECT_FILE_UPLOADS_PER_WINDOW,
+  SKILL_UPLOADS_PER_WINDOW,
 } from './avatar-upload-limit'
 
 const databaseUrl = process.env.DATABASE_URL
@@ -38,6 +44,21 @@ describe('avatar upload limit', () => {
     expect($queryRaw.mock.calls[0]).toContain(`appearance-image-upload:${userId}`)
     $queryRaw.mockResolvedValueOnce([{ count: APPEARANCE_IMAGE_UPLOADS_PER_WINDOW + 1 }])
     await expect(admitAppearanceImageUpload(db, userId)).resolves.toBe(false)
+  })
+
+  it.each([
+    ['attachment-upload', admitAttachmentUpload, ATTACHMENT_UPLOADS_PER_WINDOW],
+    ['project-file-upload', admitProjectFileUpload, PROJECT_FILE_UPLOADS_PER_WINDOW],
+    ['skill-upload', admitSkillUpload, SKILL_UPLOADS_PER_WINDOW],
+  ] as const)('counts %s under its own key up to its own limit', async (name, admit, limit) => {
+    const userId = randomUUID()
+    const $queryRaw = vi.fn(async (): Promise<{ count: number }[]> => [{ count: limit }])
+    const db = { $queryRaw } as unknown as Pick<PrismaClient, '$queryRaw'>
+    await expect(admit(db, userId)).resolves.toBe(true)
+    expect($queryRaw.mock.calls[0]).toContain(`${name}:${userId}`)
+    expect($queryRaw.mock.calls[0]).toContain(limit)
+    $queryRaw.mockResolvedValueOnce([{ count: limit + 1 }])
+    await expect(admit(db, userId)).resolves.toBe(false)
   })
 
   it('fails closed when the counter gives no answer', async () => {

@@ -24,49 +24,57 @@ export interface SignalSubscriber {
 const report = throttledLogger((line) => console.error(`[signals] ${line}`))
 
 /**
- * The signals of chats of this web process (spec §7): one connection to Redis in subscriber mode,
- * a channel per chat some page of this process watches, and the channel of `resync`. Once the
- * connection is back after a loss, ioredis subscribes again, and every page is told `resync`:
- * what was said meanwhile is lost to it.
+ * The listeners of one connection to Redis in subscriber mode: a channel per thing some page of
+ * this process watches, and the channel of `resync` — core says it after any loss of PostgreSQL.
+ * Once the connection is back after a loss, ioredis subscribes again, and every page is told
+ * `resync`: what was said meanwhile is lost to it.
  */
-export function createTaskSignals(redis: SignalSubscriber): TaskSignals {
-  const listeners = new Map<string, Set<(signal: TaskSignal) => void>>()
-  const everyone = (signal: TaskSignal) => {
-    for (const set of listeners.values()) for (const listener of set) listener(signal)
+export function signalHub<S>(
+  redis: SignalSubscriber,
+  read: (message: string) => S | null,
+  resync: S,
+  log: (operation: string, error: unknown) => void,
+): (channel: string, listener: (signal: S) => void) => () => void {
+  const listeners = new Map<string, Set<(signal: S) => void>>()
+  const everyone = () => {
+    for (const set of listeners.values()) for (const listener of set) listener(resync)
   }
   let ready = false
   redis.on('ready', () => {
-    if (ready) everyone('resync')
+    if (ready) everyone()
     ready = true
   })
-  redis.on('error', (error) => report('redis', error))
+  redis.on('error', (error) => log('redis', error))
   redis.on('message', (channel, message) => {
-    if (channel === TASK_SIGNALS_RESYNC_CHANNEL) return everyone('resync')
-    const kind = readTaskSignal(message)
+    if (channel === TASK_SIGNALS_RESYNC_CHANNEL) return everyone()
+    const kind = read(message)
     if (kind === null) return
     for (const listener of listeners.get(channel) ?? []) listener(kind)
   })
-  void redis.subscribe(TASK_SIGNALS_RESYNC_CHANNEL).catch((error) => report('subscribe', error))
-  return {
-    subscribe(taskId, listener) {
-      const channel = taskSignalChannel(taskId)
-      let set = listeners.get(channel)
-      if (set === undefined) {
-        set = new Set()
-        listeners.set(channel, set)
-        void redis.subscribe(channel).catch((error) => report('subscribe', error))
-      }
-      set.add(listener)
-      return () => {
-        const known = listeners.get(channel)
-        if (known === undefined) return
-        known.delete(listener)
-        if (known.size > 0) return
-        listeners.delete(channel)
-        void redis.unsubscribe(channel).catch((error) => report('unsubscribe', error))
-      }
-    },
+  void redis.subscribe(TASK_SIGNALS_RESYNC_CHANNEL).catch((error) => log('subscribe', error))
+  return (channel, listener) => {
+    let set = listeners.get(channel)
+    if (set === undefined) {
+      set = new Set()
+      listeners.set(channel, set)
+      void redis.subscribe(channel).catch((error) => log('subscribe', error))
+    }
+    set.add(listener)
+    return () => {
+      const known = listeners.get(channel)
+      if (known === undefined) return
+      known.delete(listener)
+      if (known.size > 0) return
+      listeners.delete(channel)
+      void redis.unsubscribe(channel).catch((error) => log('unsubscribe', error))
+    }
   }
+}
+
+/** The signals of chats of this web process (spec §7): a channel per chat a page watches. */
+export function createTaskSignals(redis: SignalSubscriber): TaskSignals {
+  const subscribe = signalHub<TaskSignal>(redis, readTaskSignal, 'resync', report)
+  return { subscribe: (taskId, listener) => subscribe(taskSignalChannel(taskId), listener) }
 }
 
 // Survives module reloads in dev (Next.js HMR), as the Prisma client does: one subscriber.
