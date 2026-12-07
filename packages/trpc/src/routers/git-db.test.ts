@@ -20,6 +20,7 @@ import {
   connectGitlabOAuth,
   type GitServices,
 } from '../services/git/connections.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The git connections of a user and the repository of a project on PostgreSQL
 // (docs/plan/84-projects.md, ПР9, ПР10, §4.4; slice 84.17): the routers `gitConnection` and
@@ -134,16 +135,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: git connections and project repositor
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `git-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
       git,

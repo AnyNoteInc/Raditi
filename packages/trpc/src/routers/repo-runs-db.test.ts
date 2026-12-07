@@ -10,6 +10,7 @@ import { createCaller } from '../router.ts'
 import { dropGitJobsOf, gitJobsOf } from '../testing/git-jobs.ts'
 import type { ChatContext } from '../services/chat/context.ts'
 import type { GitServices } from '../services/git/connections.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The builds of a repository in the cabinet on PostgreSQL (docs/plan/84-projects.md, ПР17, ПР25;
 // slice 84.21): the runs core polled, a look that asks core to poll once a minute, a log that is
@@ -100,16 +101,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the builds of a repository (plan 84, 
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `runs-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat: chatContext,
       git: {

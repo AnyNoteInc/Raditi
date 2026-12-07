@@ -16,6 +16,7 @@ import { createCaller } from '../router.ts'
 import { dropGitJobsOf, gitJobsOf } from '../testing/git-jobs.ts'
 import type { ChatContext } from '../services/chat/context.ts'
 import type { GitServices } from '../services/git/connections.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The cards of the second queue on PostgreSQL (docs/plan/84-projects.md, ПР15, ПР17, ПР24; slice
 // 84.26): «Запустить снова» and «Остановить» of a build — a rerun of the main branch or of a build
@@ -111,16 +112,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the cards of the second queue (plan 8
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `merge-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat: chatContext,
       git: {

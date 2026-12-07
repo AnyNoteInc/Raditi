@@ -7,6 +7,7 @@ import { legalDocuments, type ObjectStorage, type TaskSignal } from '@repo/domai
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../../router.ts'
+import { sessionOf } from '../../testing/session.ts'
 import type { ChatContext } from './context.ts'
 import type { TaskSignals } from './signals.ts'
 
@@ -63,16 +64,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the stream of signals of a chat', () 
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `signals-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })

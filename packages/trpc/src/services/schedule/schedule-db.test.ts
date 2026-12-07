@@ -22,6 +22,7 @@ import {
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../../router.ts'
+import { sessionOf } from '../../testing/session.ts'
 import type { ChatContext } from '../chat/context.ts'
 import { readChatNotification } from '../notifications.ts'
 import { deterministicUuidV7 } from '../deterministic-uuid.ts'
@@ -236,16 +237,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: scheduled tasks of the cabinet and th
       prisma: client,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `schedule-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
       git: {

@@ -16,6 +16,7 @@ import { createCaller } from '../router.ts'
 import { dropGitJobsOf, gitJobsOf } from '../testing/git-jobs.ts'
 import type { ChatContext } from '../services/chat/context.ts'
 import type { GitServices } from '../services/git/connections.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Принять в основную ветку» and «Выкатить» on PostgreSQL (docs/plan/84-projects.md, ПР15; slice
 // 84.22): the token binds the merge request, its target branch and its head — or a manual job of
@@ -93,16 +94,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: merge and deploy cards (plan 84, 84.2
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `merge-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat: chatContext,
       git: {

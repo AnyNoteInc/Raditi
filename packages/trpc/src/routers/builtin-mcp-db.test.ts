@@ -17,6 +17,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createCaller } from '../router.ts'
 import type { BuiltinMcpServices } from '../services/builtin-mcp.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Настройки → Встроенные MCP» on PostgreSQL (docs/plan/99-vk-community.md, ВК15): the router
 // `builtinMcp`. Vault is a fake that can only write, as `sites-writer`; VK is a fake that names the
@@ -154,16 +155,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `vk-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
       builtinMcp: {

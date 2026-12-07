@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { createCaller } from '../router.ts'
 import { readArtifactSignals, type ArtifactSignals } from '../services/artifacts/signals.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The live channel and presence of artifacts on PostgreSQL (docs/plan/88-artifacts.md, Ар20,
 // slice 88.5): the role decides who may listen and be seen; presence is a fake of Redis.
@@ -143,16 +144,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the signals and presence of artifacts
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `artifacts-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })

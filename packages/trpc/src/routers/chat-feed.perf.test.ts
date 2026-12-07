@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The chat from the database to the screen, measured (infra/dev/perf-verify/README.md): the
 // procedures the page calls, on synthetic chats of realistic volume, with the statements
@@ -347,16 +348,7 @@ describe.skipIf(!enabled)('the chat from the database to the screen (perf)', () 
       prisma: db,
       headers: new Headers(),
       user: owner,
-      session: {
-        id: randomUUID(),
-        userId: owner.id,
-        token: `perf-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(owner.id),
       billing: null,
       chat,
     })

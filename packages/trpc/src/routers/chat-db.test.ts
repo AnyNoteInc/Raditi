@@ -42,6 +42,7 @@ import {
 } from '../services/telegram/intake.ts'
 import { readTelegramUpdate } from '@repo/telegram'
 import { readChatModelChoices } from '../services/chat/models.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The procedures of a dialog on PostgreSQL (docs/plan/53-chat-preview-release.md, R2): what one
 // transaction writes together, what a repeat writes again (nothing), and what a refusal leaves
@@ -319,16 +320,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       prisma: options.client ?? underRate(db),
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `dialog-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })

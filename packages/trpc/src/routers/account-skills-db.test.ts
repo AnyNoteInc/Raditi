@@ -9,6 +9,7 @@ import { strToU8, zipSync } from 'fflate'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Навыки» on PostgreSQL (docs/plan/97-skills.md): installing from an address, a marketplace and
 // an archive, switching within the limits, an update of a skill of a repository, and the objects
@@ -136,16 +137,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the skills of an account (plan 97)', 
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `skills-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       skills: { sources: repo.sources, storage: () => store.storage },
     })

@@ -20,6 +20,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // Access of other users to an artifact on PostgreSQL (docs/plan/88-artifacts.md, Ар33–Ар36, §7.8;
 // slice 88.16-1): the matrix «role × path» — the owner, a recipient who «Смотрит», one who
@@ -98,16 +99,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: access of other users to an artifact'
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `artifacts-access-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })

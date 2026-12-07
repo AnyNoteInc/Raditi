@@ -16,6 +16,7 @@ import { createCaller } from '../router.ts'
 import { dropGitJobsOf } from '../testing/git-jobs.ts'
 import type { ChatContext } from '../services/chat/context.ts'
 import type { GitServices } from '../services/git/connections.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Отправить в ветку» and «Открыть запрос на слияние» on PostgreSQL (docs/plan/84-projects.md,
 // ПР13–ПР15; slice 84.19): the token binds the head of the chat and the diff of its card, the press
@@ -106,16 +107,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the push of a chat branch (plan 84, 8
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `push-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat: chatContext,
       git: {

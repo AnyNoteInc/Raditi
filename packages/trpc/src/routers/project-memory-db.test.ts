@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Память» on PostgreSQL (docs/plan/84-projects.md, ПР18, ПР28, §4.4; slice 84.13): the router
 // `projectMemory` and «Агент запоминает важное». Every test works with users and workspaces of its
@@ -81,16 +82,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the memory of a project and of the ac
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `memory-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })

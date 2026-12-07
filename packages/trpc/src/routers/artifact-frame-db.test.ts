@@ -9,6 +9,7 @@ import { createCaller } from '../router.ts'
 import { serveArtifactFile, serveArtifactFrame } from '../services/artifacts/frame.ts'
 import type { ChatContext } from '../services/chat/context.ts'
 import { pageKeys, signArtifactToken } from '../services/chat/page-tokens.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The frames of an artifact on PostgreSQL (docs/plan/88-artifacts.md, Ар9, Ар12, Ар28, §7.10;
 // slices 88.12 and 88.13; plan 93, АТ6): the calculator of the template — a canvas of one screen —,
@@ -95,16 +96,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the frames of an artifact in the cabi
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `artifacts-cabinet-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })

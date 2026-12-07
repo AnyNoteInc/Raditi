@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The files and texts of the context of a project on PostgreSQL (docs/plan/84-projects.md, ПР8;
 // slice 84.8): `projectFile.*`, `project.create({ fileIds })` and the room of a project. The bytes
@@ -102,16 +103,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the files of the context of a project
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `project-files-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })

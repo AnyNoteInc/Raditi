@@ -10,6 +10,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Проекты» on PostgreSQL (docs/plan/84-projects.md, 84.4): the router `project`, a chat that
 // starts in a project, the list of the chats of a project and «Перенести в проект…». Every test
@@ -146,16 +147,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
       prisma: underRate(db),
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `projects-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })
