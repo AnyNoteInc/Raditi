@@ -1,6 +1,4 @@
 export { vaultConfigFromEnv } from './config.ts'
-export type { VaultAppRole, VaultConfig } from './config.ts'
-export { VaultError } from './errors.ts'
+export type { VaultConfig } from './config.ts'
 export { createVaultSecretStore } from './vault-secret-store.ts'
-export type { VaultSecretStoreOptions } from './vault-secret-store.ts'
-export { createDevSubscriptionToken, type DevSubscriptionTokenOptions } from './operator-token.ts'
+export { createDevSubscriptionToken } from './operator-token.ts'
