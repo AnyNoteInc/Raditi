@@ -8,9 +8,7 @@ import {
   undoArtifactTurn,
   type PrismaClient,
 } from '@repo/db'
-import { DomainError } from '@repo/domain'
-
-import { accessibleTask } from '../chat/access.ts'
+import { visibleTask } from '../chat/access.ts'
 
 // The history of an artifact in the cabinet (docs/plan/88-artifacts.md, Ар13; board D-history;
 // slice 88.11а): «Версии / Все изменения», a version to read, «Вернуть эту версию» with what it
@@ -69,11 +67,7 @@ export async function cabinetTurnArtifacts(
   db: PrismaClient,
   input: { userId: string; taskId: string; turnNo: number },
 ) {
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId),
-    select: { id: true },
-  })
-  if (!task) throw new DomainError('NOT_FOUND', 'No such chat', 404)
+  await visibleTask(db, input.userId, input.taskId, { id: true })
   return artifactsChangedByTurn(db, input)
 }
 
@@ -82,10 +76,6 @@ export async function cabinetUndoTurn(
   db: PrismaClient,
   input: { userId: string; artifactId: string; taskId: string; turnNo: number },
 ) {
-  const task = await db.task.findFirst({
-    where: accessibleTask(input.userId, input.taskId),
-    select: { id: true },
-  })
-  if (!task) throw new DomainError('NOT_FOUND', 'No such chat', 404)
+  await visibleTask(db, input.userId, input.taskId, { id: true })
   return undoArtifactTurn(db, input)
 }

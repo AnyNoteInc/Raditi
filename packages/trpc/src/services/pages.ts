@@ -184,22 +184,25 @@ export async function listCabinetPages(
   })
 }
 
-/** The workspace of a page the user may manage; NOT_FOUND for a stranger, FORBIDDEN for a member. */
-async function managedWorkspace(db: PrismaClient, pageId: string, userId: string): Promise<string> {
-  const page = await db.page.findUnique({ where: { id: pageId }, select: { workspaceId: true } })
+/** The site of a page the user may manage; NOT_FOUND for a stranger, FORBIDDEN for a member. */
+async function managedSite(db: PrismaClient, pageId: string, userId: string) {
+  const page = await db.page.findUnique({
+    where: { id: pageId },
+    select: { workspaceId: true, treeId: true },
+  })
   if (!page) throw pageNotFound()
   const role = await memberRole(db, page.workspaceId, userId)
   if (role === null) throw pageNotFound()
   if (!isManagerRole(role))
     throw new DomainError('FORBIDDEN', 'Only the owner or an administrator manages a page', 403)
-  return page.workspaceId
+  return page
 }
 
 export async function setCabinetPagePassword(
   db: PrismaClient,
   input: { pageId: string; password: string | null; userId: string },
 ): Promise<void> {
-  const workspaceId = await managedWorkspace(db, input.pageId, input.userId)
+  const { workspaceId } = await managedSite(db, input.pageId, input.userId)
   if (input.password !== null && pagePasswordProblem(input.password) !== null)
     throw new DomainError('BAD_REQUEST', 'The password is out of its bounds', 400)
   const passwordHash = input.password === null ? null : await hashPagePassword(input.password)
@@ -210,7 +213,7 @@ export async function takeDownCabinetPage(
   db: PrismaClient,
   input: { pageId: string; userId: string },
 ): Promise<void> {
-  const workspaceId = await managedWorkspace(db, input.pageId, input.userId)
+  const { workspaceId } = await managedSite(db, input.pageId, input.userId)
   await takeDownPage(db, { pageId: input.pageId, by: 'client', workspaceId })
 }
 
@@ -218,7 +221,7 @@ export async function restoreCabinetPage(
   db: PrismaClient,
   input: { pageId: string; userId: string },
 ): Promise<void> {
-  const workspaceId = await managedWorkspace(db, input.pageId, input.userId)
+  const { workspaceId } = await managedSite(db, input.pageId, input.userId)
   await restorePage(db, { pageId: input.pageId, workspaceId })
 }
 
@@ -227,7 +230,7 @@ export async function deleteCabinetPage(
   db: PrismaClient,
   input: { pageId: string; userId: string },
 ): Promise<{ purgeAfter: string }> {
-  const workspaceId = await managedWorkspace(db, input.pageId, input.userId)
+  const { workspaceId } = await managedSite(db, input.pageId, input.userId)
   const { purgeAfter } = await deletePage(db, {
     pageId: input.pageId,
     workspaceId,
@@ -252,7 +255,7 @@ export async function updateCabinetPage(
     position?: number
   },
 ): Promise<{ path: string }> {
-  const workspaceId = await managedWorkspace(db, input.pageId, input.userId)
+  const { workspaceId } = await managedSite(db, input.pageId, input.userId)
   const { userId: _, ...change } = input
   return updatePage(db, { ...change, workspaceId })
 }
@@ -262,7 +265,7 @@ export async function nameCabinetSite(
   db: PrismaClient,
   input: { pageId: string; userId: string; name: string },
 ): Promise<{ name: string }> {
-  const workspaceId = await managedWorkspace(db, input.pageId, input.userId)
+  const { workspaceId } = await managedSite(db, input.pageId, input.userId)
   return setTreeName(db, { pageId: input.pageId, workspaceId, name: input.name })
 }
 
@@ -294,9 +297,8 @@ export async function deleteCabinetSiteFile(
   db: PrismaClient,
   input: { pageId: string; userId: string; path: string },
 ): Promise<void> {
-  const workspaceId = await managedWorkspace(db, input.pageId, input.userId)
-  const site = await readableSite(db, input.pageId, input.userId)
-  await deleteTreeFile(db, { workspaceId, treeId: site.treeId, path: input.path })
+  const site = await managedSite(db, input.pageId, input.userId)
+  await deleteTreeFile(db, { ...site, path: input.path })
 }
 
 /** «Вернуть» from the trash: the same address and version, as before. */
@@ -304,7 +306,7 @@ export async function returnCabinetPage(
   db: PrismaClient,
   input: { pageId: string; userId: string },
 ): Promise<void> {
-  const workspaceId = await managedWorkspace(db, input.pageId, input.userId)
+  const { workspaceId } = await managedSite(db, input.pageId, input.userId)
   await returnDeletedPage(db, {
     pageId: input.pageId,
     workspaceId,
@@ -317,7 +319,7 @@ export async function purgeCabinetPage(
   db: PrismaClient,
   input: { pageId: string; userId: string },
 ): Promise<void> {
-  const workspaceId = await managedWorkspace(db, input.pageId, input.userId)
+  const { workspaceId } = await managedSite(db, input.pageId, input.userId)
   await purgeDeletedPage(db, {
     pageId: input.pageId,
     workspaceId,
