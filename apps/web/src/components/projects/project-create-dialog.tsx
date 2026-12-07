@@ -6,11 +6,8 @@ import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Chip from '@mui/material/Chip'
-import Dialog from '@mui/material/Dialog'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
-import useMediaQuery from '@mui/material/useMediaQuery'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 
@@ -18,8 +15,9 @@ import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { uuidv7 } from '@/components/chat/uuid'
 import { useTRPC } from '@/trpc/client'
-import { headingType, radius } from '@/lib/look'
+import { headingType } from '@/lib/look'
 
+import { ProjectWindow } from './project-window'
 import { ContextAddMenu } from './context-add-menu'
 import { ContextDropArea, ContextUploadChips } from './context-parts'
 import { ContextTextDialog } from './context-text-dialog'
@@ -53,32 +51,13 @@ export function ProjectCreateDialog({
   /** «Начать с примера» fills the form. */
   initial?: { name: string; goal: string } | null
 }) {
-  const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'))
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullScreen={fullScreen}
-      maxWidth={false}
-      aria-labelledby="project-create-title"
-      slotProps={{
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: { sm: 600 },
-            m: { sm: 2 },
-            border: { sm: 1 },
-            borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: radius(14) },
-          },
-        },
-      }}
-    >
+    <ProjectWindow open={open} onClose={onClose} titleId="project-create-title" width={600}>
       {/* A new form for every opening: nothing of the last one stays. */}
       {open ? (
         <CreateForm onClose={onClose} onCreated={onCreated} initial={initial ?? null} />
       ) : null}
-    </Dialog>
+    </ProjectWindow>
   )
 }
 

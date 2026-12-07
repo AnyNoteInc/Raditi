@@ -6,12 +6,9 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import ButtonBase from '@mui/material/ButtonBase'
 import CircularProgress from '@mui/material/CircularProgress'
-import Dialog from '@mui/material/Dialog'
 import IconButton from '@mui/material/IconButton'
 import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
-import useMediaQuery from '@mui/material/useMediaQuery'
 import { useQuery } from '@tanstack/react-query'
 import NextLink from 'next/link'
 import { useId, useRef, useState } from 'react'
@@ -39,6 +36,7 @@ import { useNow } from '@/components/scheduled/use-now'
 import { useTRPC } from '@/trpc/client'
 import { focusRing, headingType, radius } from '@/lib/look'
 
+import { ProjectWindow } from './project-window'
 import type { ProjectDetails } from './project-types'
 
 /** The lines «<name> · <when>» the column shows before «и ещё N задач». */
@@ -226,7 +224,6 @@ export function ProjectSchedulesDialog({
 }) {
   const trpc = useTRPC()
   const now = useNow()
-  const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'))
   const titleId = useId()
   const actions = useScheduleActions(onNotice)
   const list = useQuery({
@@ -235,25 +232,7 @@ export function ProjectSchedulesDialog({
   })
   const items = sortSchedules(list.data?.schedules ?? [], 'next')
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullScreen={fullScreen}
-      aria-labelledby={titleId}
-      maxWidth={false}
-      slotProps={{
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: { sm: 640 },
-            m: { sm: 2 },
-            border: { sm: 1 },
-            borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: radius(14) },
-          },
-        },
-      }}
-    >
+    <ProjectWindow open={open} onClose={onClose} titleId={titleId}>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2, p: { xs: 2.5, sm: 3 } }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
           <Typography
@@ -321,6 +300,6 @@ export function ProjectSchedulesDialog({
           </Link>
         </Typography>
       </Box>
-    </Dialog>
+    </ProjectWindow>
   )
 }

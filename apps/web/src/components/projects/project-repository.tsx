@@ -13,23 +13,21 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import ButtonBase from '@mui/material/ButtonBase'
 import CircularProgress from '@mui/material/CircularProgress'
-import Dialog from '@mui/material/Dialog'
 import IconButton from '@mui/material/IconButton'
 import InputAdornment from '@mui/material/InputAdornment'
 import MenuItem from '@mui/material/MenuItem'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
-import useMediaQuery from '@mui/material/useMediaQuery'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import Link from 'next/link'
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
 import { focusRing, headingType, radius } from '@/lib/look'
 
+import { ProjectWindow } from './project-window'
 import type { ProjectDetails } from './project-types'
 import { repositoryHref, RepositoryRunsLine } from './repo-runs'
 import { repoText } from './repo-texts'
@@ -40,45 +38,6 @@ import { repoText } from './repo-texts'
 // after it is attached: the row asks again every two seconds while it syncs.
 
 const POLL_MS = 2000
-
-function WindowFrame({
-  open,
-  onClose,
-  titleId,
-  width = 560,
-  children,
-}: {
-  open: boolean
-  onClose: () => void
-  titleId: string
-  width?: number
-  children: ReactNode
-}) {
-  const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'))
-  return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullScreen={fullScreen}
-      aria-labelledby={titleId}
-      maxWidth={false}
-      slotProps={{
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: { sm: width },
-            m: { sm: 2 },
-            border: { sm: 1 },
-            borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: radius(14) },
-          },
-        },
-      }}
-    >
-      {open ? children : null}
-    </Dialog>
-  )
-}
 
 /** Reads the repository of the project, asking again while core syncs it. */
 export function useProjectRepository(project: Pick<ProjectDetails, 'id' | 'repository'>) {
@@ -230,9 +189,9 @@ export function RepoLinkDialog({
 }) {
   const titleId = useId()
   return (
-    <WindowFrame open={open} onClose={onClose} titleId={titleId}>
-      <LinkForm titleId={titleId} onClose={onClose} onAdd={onAdd} />
-    </WindowFrame>
+    <ProjectWindow open={open} onClose={onClose} titleId={titleId} width={560}>
+      {open ? <LinkForm titleId={titleId} onClose={onClose} onAdd={onAdd} /> : null}
+    </ProjectWindow>
   )
 }
 
@@ -346,15 +305,17 @@ export function GitConnectDialog({
 }) {
   const titleId = useId()
   return (
-    <WindowFrame open={open} onClose={onClose} titleId={titleId} width={600}>
-      <ConnectForm
-        titleId={titleId}
-        project={project}
-        onClose={onClose}
-        onConnection={onConnection}
-        initialWay={way ?? 'gitlab'}
-      />
-    </WindowFrame>
+    <ProjectWindow open={open} onClose={onClose} titleId={titleId} width={600}>
+      {open ? (
+        <ConnectForm
+          titleId={titleId}
+          project={project}
+          onClose={onClose}
+          onConnection={onConnection}
+          initialWay={way ?? 'gitlab'}
+        />
+      ) : null}
+    </ProjectWindow>
   )
 }
 
@@ -733,13 +694,13 @@ export function GitRepoPickDialog({
 }) {
   const titleId = useId()
   return (
-    <WindowFrame
+    <ProjectWindow
       open={open && connectionId !== null}
       onClose={onClose}
       titleId={titleId}
       width={600}
     >
-      {connectionId ? (
+      {open && connectionId ? (
         <PickForm
           titleId={titleId}
           project={project}
@@ -748,7 +709,7 @@ export function GitRepoPickDialog({
           onBack={onBack}
         />
       ) : null}
-    </WindowFrame>
+    </ProjectWindow>
   )
 }
 
