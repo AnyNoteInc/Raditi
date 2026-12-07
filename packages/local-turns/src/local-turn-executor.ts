@@ -5,6 +5,7 @@ import {
   assertTurnProjectFiles,
   assertTurnSkillFiles,
   badRequest,
+  canonicalJson,
   conflict,
   createLeftNothing,
   DomainError,
@@ -320,15 +321,6 @@ function warmKeyOf({ sandbox, driverId, bundle }: TurnPrepareInput): string {
     sandbox.env,
     bundle !== undefined,
   ])
-}
-
-/** JSON with the keys of every object in order: two equal specs give one text. */
-function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, item: unknown) =>
-    item !== null && typeof item === 'object' && !Array.isArray(item)
-      ? Object.fromEntries(Object.entries(item).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
-      : item,
-  )
 }
 
 const removalOnly = () => conflict('The container was adopted only for removal')

@@ -1198,7 +1198,7 @@ describe('billing sources', () => {
     // And the phrases are there: the check above reads the files it means to.
     const all = sources.map((name) => readFileSync(`${here}${name}`, 'utf8')).join('\n')
     expect(all).toContain('Отмена запроса')
-    expect(all).toContain('небольших задач')
+    expect(all).toContain('только пока есть подарочные кредиты')
   })
 })
 

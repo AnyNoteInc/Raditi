@@ -3,15 +3,7 @@
 // jargon (rule 10). The names of kinds are `artifactKindSpecs[kind].label`, of refusals —
 // `artifactRefusalTexts`; the domain's `artifactTexts` holds the words several surfaces share.
 
-/** «1 раздел», «2 раздела», «5 разделов». */
-function pluralRu(count: number, one: string, few: string, many: string): string {
-  const tens = count % 100
-  const units = count % 10
-  if (tens >= 11 && tens <= 14) return many
-  if (units === 1) return one
-  if (units >= 2 && units <= 4) return few
-  return many
-}
+import { plural } from '@/lib/plural'
 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' })
 const dateTime = new Intl.DateTimeFormat('ru-RU', {
@@ -31,7 +23,7 @@ function updatedText(at: string, now: Date): string {
   if (hours < 24) return `изменено ${hours} ч назад`
   const days = Math.floor(hours / 24)
   if (days === 1) return 'изменено вчера'
-  if (days < 7) return `изменено ${days} ${pluralRu(days, 'день', 'дня', 'дней')} назад`
+  if (days < 7) return `изменено ${days} ${plural(days, 'день', 'дня', 'дней')} назад`
   return `изменено ${dateFormat.format(then)}`
 }
 

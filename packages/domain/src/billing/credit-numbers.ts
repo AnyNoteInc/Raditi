@@ -1,4 +1,5 @@
 import { badRequest } from '../errors.ts'
+import { pluralRu } from '../plural.ts'
 
 // The customer's side of the credits model in numbers (docs/plan/37-billing-plan.md, «Числа»):
 // what a task costs at least, on average and typically, how much one attempt may set aside, how
@@ -11,7 +12,7 @@ import { badRequest } from '../errors.ts'
 // what the customer is promised stays. The credits of the tariffs, of their days and of the pack
 // are not here: they are plan terms, rows of `plans`.
 //
-// The module imports nothing that runs but the error of the domain: the pages of the browser
+// The module imports nothing that runs but the error and the plural of the domain: the pages of the browser
 // take it by its own path, `@repo/domain/billing/credit-numbers`, without the rest of the
 // package. `credits.ts` exports the same names for everything else.
 
@@ -127,4 +128,47 @@ export function giftTaskCounts(credits: number): GiftTaskCounts {
       to: averageTaskCount(credits),
     },
   }
+}
+
+const FEMININE_COUNTS = [
+  'одну',
+  'две',
+  'три',
+  'четыре',
+  'пять',
+  'шесть',
+  'семь',
+  'восемь',
+  'девять',
+  'десять',
+]
+
+/** «семь», «две»: how many of a feminine thing after «на» — a word up to ten, digits above. */
+const countWord = (count: number) => FEMININE_COUNTS[count - 1] ?? String(count)
+
+/**
+ * «на семь небольших задач или на две-три задачи побольше»: what a number of gift credits is
+ * enough for, by `giftTaskCounts`. Without the larger tasks when the credits hold none; null when
+ * they are not enough for one small task. The settings pages and the welcome letter say it by
+ * this one function, so the letter and the page promise the same.
+ */
+export function giftIsEnoughFor(credits: number): string | null {
+  const { small, larger } = giftTaskCounts(credits)
+  if (small === 0) return null
+  const edits = `на ${countWord(small)} ${pluralRu(small, 'небольшую задачу', 'небольшие задачи', 'небольших задач')}`
+  if (larger.from === 0) return edits
+  const range =
+    larger.from === larger.to
+      ? countWord(larger.to)
+      : `${countWord(larger.from)}-${countWord(larger.to)}`
+  return `${edits} или на ${range} ${pluralRu(larger.to, 'задачу', 'задачи', 'задач')} побольше`
+}
+
+/**
+ * The gift and pack credits that are left can start a task — they are spent without a tariff
+ * (owner's decision of 10.11.2026): what a page or a letter says of new tasks in the days without
+ * a paid tariff. The limit of that day and its unpaid work are not known in advance.
+ */
+export function giftTakesTasks(gift: number): boolean {
+  return gift >= minStartCredits
 }

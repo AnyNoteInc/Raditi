@@ -33,6 +33,7 @@ import {
   scheduleConfirmChanged,
   scheduleNeedsClient,
   scheduleProjectGone,
+  pluralRu,
   scheduleRunBusy,
   scheduleTemplatePlaceholder,
   scheduleTooOften,
@@ -333,15 +334,6 @@ export function trpcCodeForStatus(httpStatus: number): TRPC_ERROR_CODE_KEY {
   )
 }
 
-/** One of three forms of a word by the number before it: 1 кредит, 2 кредита, 5 кредитов. */
-function plural(count: number, one: string, few: string, many: string): string {
-  const tens = count % 100
-  const units = count % 10
-  if (tens >= 11 && tens <= 14) return many
-  if (units === 1) return one
-  return units >= 2 && units <= 4 ? few : many
-}
-
 /** «2 500»: a count of credits, its thousands held together like those of a sum of money. */
 const counted = (count: number) =>
   String(count).replace(/\B(?=(\d{3})+$)/g, String.fromCharCode(0xa0))
@@ -382,8 +374,8 @@ function withoutTariff({ reason, spendable, needed }: TaskRefusalDetails): strin
     case 'gift_spent':
       return 'Кредиты закончились.'
     case 'gift_below_start': {
-      const left = plural(spendable, 'Остался', 'Осталось', 'Осталось')
-      const gift = plural(spendable, 'кредит', 'кредита', 'кредитов')
+      const left = pluralRu(spendable, 'Остался', 'Осталось', 'Осталось')
+      const gift = pluralRu(spendable, 'кредит', 'кредита', 'кредитов')
       return `${left} ${counted(spendable)} ${gift}, а на новую задачу нужно не меньше ${counted(needed)}.`
     }
     default:
@@ -518,8 +510,8 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
       return MESSAGE_BY_DOMAIN_CODE.BILLING_NOT_ENOUGH_CREDITS!
     }
     const { spendable, needed } = refusal
-    const left = plural(spendable, 'остался', 'осталось', 'осталось')
-    const credits = plural(spendable, 'кредит', 'кредита', 'кредитов')
+    const left = pluralRu(spendable, 'остался', 'осталось', 'осталось')
+    const credits = pluralRu(spendable, 'кредит', 'кредита', 'кредитов')
     return `Лимиты закончились: ${left} ${counted(spendable)} ${credits}, а на новую задачу нужно не меньше ${counted(needed)}. Купите пакет кредитов, дождитесь начисления по тарифу или начните новый чат на бесплатной модели`
   },
   // The tariff credits of the day: what is left of it and the gift and the pack cannot start
@@ -532,7 +524,7 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
     }
     const { spendableNow, needed } = refusal
     if (day.used < day.limit && spendableNow !== undefined && spendableNow >= 1) {
-      const credits = plural(spendableNow, 'кредит', 'кредита', 'кредитов')
+      const credits = pluralRu(spendableNow, 'кредит', 'кредита', 'кредитов')
       return `Сегодня можно потратить ещё ${counted(spendableNow)} ${credits}, а на новую задачу нужно не меньше ${counted(needed)}. Купите пакет кредитов — он дневным лимитом не ограничен — или поставьте задачу завтра`
     }
     // The day can have taken more than the limit of now after a retry, which the day does not
@@ -542,7 +534,7 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
       day.used <= day.limit
         ? `потрачено ${counted(day.used)} из ${counted(day.limit)}`
         : `дневной лимит — ${counted(day.limit)}`
-    const upTo = plural(day.limit, 'кредита', 'кредитов', 'кредитов')
+    const upTo = pluralRu(day.limit, 'кредита', 'кредитов', 'кредитов')
     return `Кредиты по тарифу на сегодня закончились: ${spent}. Завтра снова можно будет потратить до ${counted(day.limit)} ${upTo}, а продолжить сегодня можно с пакетом кредитов`
   },
   BILLING_CREDITS_HELD: (details) => {
