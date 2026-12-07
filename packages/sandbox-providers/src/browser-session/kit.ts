@@ -193,9 +193,9 @@ export const hostlessBridge = (
 /**
  * Fixed addresses on a subnet Docker picked (Docker Engine ≥ 29.1): `offset` from the network
  * address. Without a gateway Docker hands out `.1` and up to the containers it addresses itself,
- * so the fixed ones are asked for before those exist.
+ * so the fixed ones are asked for before those exist. `narrowest` is the longest prefix taken.
  */
-export function subnetAddress(cidr: string, offset: number): string {
+export function subnetAddress(cidr: string, offset: number, narrowest = 28): string {
   const [host, prefix] = cidr.split('/')
   const octets = host?.split('.').map(Number)
   if (
@@ -205,7 +205,7 @@ export function subnetAddress(cidr: string, offset: number): string {
     !prefix ||
     !/^\d+$/.test(prefix) ||
     +prefix < 8 ||
-    +prefix > 28
+    +prefix > narrowest
   )
     throw commandError()
   const number = octets.reduce((value, part) => value * 256 + part, 0)

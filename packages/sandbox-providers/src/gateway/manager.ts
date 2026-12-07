@@ -23,6 +23,7 @@ import {
   hostlessBridge,
   isHostlessBridge,
   logConfig,
+  subnetAddress,
 } from '../browser-session/kit.ts'
 import type { DockerGatewayManager } from '../gateway-types.ts'
 import { gatewayConfigSchema, type GatewayConfig } from './config.ts'
@@ -112,26 +113,10 @@ const entrypoint = (program: string) => [
 export const bridgeName = (resourceId: string): string =>
   `rdx${resourceId.replaceAll('-', '').slice(0, 12)}`
 
-function addresses(cidr: string): { gateway: string; client: string } {
-  const [host, prefix] = cidr.split('/')
-  const octets = host?.split('.').map(Number)
-  if (
-    !octets ||
-    octets.length !== 4 ||
-    octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255) ||
-    !prefix ||
-    !/^\d+$/.test(prefix) ||
-    +prefix < 8 ||
-    +prefix > 29
-  )
-    throw commandError()
-  const number = octets.reduce((value, part) => value * 256 + part, 0)
-  const block = 2 ** (32 - +prefix)
-  if (number % block !== 0) throw commandError()
-  const ip = (offset: number) =>
-    [24, 16, 8, 0].map((shift) => ((number + offset) >>> shift) & 255).join('.')
-  return { gateway: ip(2), client: ip(3) }
-}
+const addresses = (cidr: string): { gateway: string; client: string } => ({
+  gateway: subnetAddress(cidr, 2, 29),
+  client: subnetAddress(cidr, 3, 29),
+})
 
 async function ready(
   container: Docker.Container,
