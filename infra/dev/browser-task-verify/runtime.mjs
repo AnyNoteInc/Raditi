@@ -128,6 +128,65 @@ export function createRuntime({ root }) {
   return rt
 }
 
+/** The lines of an output that say something. */
+export const lines = (output) =>
+  output
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean)
+
+/** A stand kept for a look stays until it is interrupted. */
+export async function keptUntilInterrupted(rt) {
+  const hold = setInterval(() => {}, 60_000)
+  try {
+    await new Promise((done) => rt.signal.addEventListener('abort', done, { once: true }))
+  } finally {
+    clearInterval(hold)
+  }
+}
+
+/**
+ * Removes what the filters name — the containers with the volumes they mount, the volumes and the
+ * networks — and returns what is left of it after that: nothing, when the cleanup worked.
+ */
+export async function removeByFilters(rt, filters) {
+  const quiet = { allowFailure: true, cleanup: true }
+  const volumes = new Set()
+  const mounts = '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}'
+  for (const filter of filters)
+    for (const id of lines((await rt.docker(['ps', '-aq', '--filter', filter], quiet)).output)) {
+      for (const volume of lines(
+        (await rt.docker(['inspect', '--format', mounts, id], quiet)).output,
+      ))
+        volumes.add(volume)
+      await rt.docker(['rm', '-f', '-v', id], quiet)
+    }
+  for (const filter of filters) {
+    for (const volume of lines(
+      (await rt.docker(['volume', 'ls', '-q', '--filter', filter], quiet)).output,
+    ))
+      volumes.add(volume)
+    for (const network of lines(
+      (await rt.docker(['network', 'ls', '-q', '--filter', filter], quiet)).output,
+    ))
+      await rt.docker(['network', 'rm', network], quiet)
+  }
+  for (const volume of volumes) await rt.docker(['volume', 'rm', '-f', volume], quiet)
+  const left = []
+  for (const filter of filters)
+    for (const kind of [
+      ['ps', '-aq'],
+      ['volume', 'ls', '-q'],
+      ['network', 'ls', '-q'],
+    ])
+      left.push(
+        ...lines((await rt.docker([...kind, '--filter', filter], quiet)).output).map(
+          (id) => `${kind[0]} ${id}`,
+        ),
+      )
+  return left
+}
+
 export async function freeLoopbackPort() {
   const server = createServer()
   await new Promise((done, reject) => {

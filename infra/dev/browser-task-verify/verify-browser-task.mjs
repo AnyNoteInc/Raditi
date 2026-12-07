@@ -20,7 +20,16 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { lockCopy } from '../billing-verify/verify-billing.mjs'
 import { buildCopy, buildImages, copyDirectory } from './build.mjs'
 import { startModel } from './model.mjs'
-import { callerEnv, createRuntime, exchange, freeLoopbackPort, startProcess } from './runtime.mjs'
+import {
+  callerEnv,
+  createRuntime,
+  exchange,
+  freeLoopbackPort,
+  keptUntilInterrupted,
+  lines,
+  removeByFilters,
+  startProcess,
+} from './runtime.mjs'
 import { runScenarios } from './scenarios.mjs'
 import {
   createCertificates,
@@ -298,16 +307,7 @@ async function main(options, owned) {
   })
   if (options.keep) {
     console.log(`KEEP the stand is up: web http://127.0.0.1:${ports.web}; Ctrl-C cleans it up`)
-    await keptUntilInterrupted()
-  }
-}
-
-async function keptUntilInterrupted() {
-  const hold = setInterval(() => {}, 60_000)
-  try {
-    await new Promise((done) => rt.signal.addEventListener('abort', done, { once: true }))
-  } finally {
-    clearInterval(hold)
+    await keptUntilInterrupted(rt)
   }
 }
 
@@ -375,12 +375,6 @@ async function diagnose(owned) {
 
 // ─── Cleanup ──────────────────────────────────────────────────────────────────
 
-const lines = (output) =>
-  output
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-
 /**
  * Everything of the run: the processes of the platform (the worker closes its sessions as it
  * stops), the synthetic Z.ai, then every container, network and volume — the stand's by its label,
@@ -417,40 +411,7 @@ async function cleanup(owned) {
   await owned.model?.close().catch(() => {})
   await owned.db?.$disconnect().catch(() => {})
   if (!owned.containers) return { left: [], platformLeft }
-  const volumes = new Set()
-  const mounts = '{{range .Mounts}}{{if eq .Type "volume"}}{{println .Name}}{{end}}{{end}}'
-  for (const filter of filters)
-    for (const id of lines((await rt.docker(['ps', '-aq', '--filter', filter], quiet)).output)) {
-      for (const volume of lines(
-        (await rt.docker(['inspect', '--format', mounts, id], quiet)).output,
-      ))
-        volumes.add(volume)
-      await rt.docker(['rm', '-f', '-v', id], quiet)
-    }
-  for (const filter of filters) {
-    for (const volume of lines(
-      (await rt.docker(['volume', 'ls', '-q', '--filter', filter], quiet)).output,
-    ))
-      volumes.add(volume)
-    for (const network of lines(
-      (await rt.docker(['network', 'ls', '-q', '--filter', filter], quiet)).output,
-    ))
-      await rt.docker(['network', 'rm', network], quiet)
-  }
-  for (const volume of volumes) await rt.docker(['volume', 'rm', '-f', volume], quiet)
-  const left = []
-  for (const filter of filters)
-    for (const kind of [
-      ['ps', '-aq'],
-      ['volume', 'ls', '-q'],
-      ['network', 'ls', '-q'],
-    ])
-      left.push(
-        ...lines((await rt.docker([...kind, '--filter', filter], quiet)).output).map(
-          (id) => `${kind[0]} ${id}`,
-        ),
-      )
-  return { left, platformLeft }
+  return { left: await removeByFilters(rt, filters), platformLeft }
 }
 
 async function keepLogs(owned) {
@@ -488,7 +449,7 @@ export async function verifyBrowserTask(argv) {
     if (owned.db) await diagnose(owned).catch(() => {})
     if (owned.keep && !rt.signal.aborted) {
       console.log('KEEP the failed stand is up for inspection; Ctrl-C cleans it up')
-      await keptUntilInterrupted()
+      await keptUntilInterrupted(rt)
     }
   } finally {
     rt.setStage('cleanup')
