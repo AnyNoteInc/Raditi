@@ -10,19 +10,19 @@ import { useId, type ReactNode } from 'react'
 
 import { headingType, radius } from '@/lib/look'
 
-/** The sheet of a confirmation about money: 480 wide, locked while its request is on its way. */
-export const confirmSheet = {
-  ...lockedSlotProps,
-  paper: {
-    sx: {
-      width: '100%',
-      maxWidth: 480,
-      m: 2,
-      p: 3,
-      border: 1,
-      borderColor: 'divider',
-      borderRadius: radius(14),
-    },
+/**
+ * The sheet of a confirmation about money. Each dialog names `lockedSlotProps` in its own tag:
+ * the registry of locked surfaces reads the tags (`appearance/locked-registry.test.ts`).
+ */
+export const confirmPaper = {
+  sx: {
+    width: '100%',
+    maxWidth: 480,
+    m: 2,
+    p: 3,
+    border: 1,
+    borderColor: 'divider',
+    borderRadius: radius(14),
   },
 }
 
@@ -68,7 +68,7 @@ export function ConfirmDialog({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       maxWidth={false}
-      slotProps={confirmSheet}
+      slotProps={{ ...lockedSlotProps, paper: confirmPaper }}
     >
       <Typography
         component="h2"
