@@ -33,7 +33,7 @@ export function signalHub<S>(
   redis: SignalSubscriber,
   read: (message: string) => S | null,
   resync: S,
-  report: (operation: string, error: unknown) => void,
+  log: (operation: string, error: unknown) => void,
 ): (channel: string, listener: (signal: S) => void) => () => void {
   const listeners = new Map<string, Set<(signal: S) => void>>()
   const everyone = () => {
@@ -44,20 +44,20 @@ export function signalHub<S>(
     if (ready) everyone()
     ready = true
   })
-  redis.on('error', (error) => report('redis', error))
+  redis.on('error', (error) => log('redis', error))
   redis.on('message', (channel, message) => {
     if (channel === TASK_SIGNALS_RESYNC_CHANNEL) return everyone()
     const kind = read(message)
     if (kind === null) return
     for (const listener of listeners.get(channel) ?? []) listener(kind)
   })
-  void redis.subscribe(TASK_SIGNALS_RESYNC_CHANNEL).catch((error) => report('subscribe', error))
+  void redis.subscribe(TASK_SIGNALS_RESYNC_CHANNEL).catch((error) => log('subscribe', error))
   return (channel, listener) => {
     let set = listeners.get(channel)
     if (set === undefined) {
       set = new Set()
       listeners.set(channel, set)
-      void redis.subscribe(channel).catch((error) => report('subscribe', error))
+      void redis.subscribe(channel).catch((error) => log('subscribe', error))
     }
     set.add(listener)
     return () => {
@@ -66,7 +66,7 @@ export function signalHub<S>(
       known.delete(listener)
       if (known.size > 0) return
       listeners.delete(channel)
-      void redis.unsubscribe(channel).catch((error) => report('unsubscribe', error))
+      void redis.unsubscribe(channel).catch((error) => log('unsubscribe', error))
     }
   }
 }
