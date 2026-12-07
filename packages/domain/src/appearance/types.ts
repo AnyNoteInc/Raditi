@@ -8,8 +8,9 @@ import type {
   PatternId,
 } from './ids.ts'
 
-// The output of the resolver (docs/plan/109-appearance.md, §A.9): what web maps field by field to
-// the tokens of `@repo/ui`.
+// The output of the resolver (docs/plan/109-appearance.md, §A.9): what web maps to the tokens of
+// `@repo/ui`. A scheme, an overlay and a gradient, pattern or motion background are copied whole,
+// so their field names are those of the tokens (`apps/web/src/lib/appearance/parity.test.ts`).
 
 export type SchemeId = 'light' | 'dark'
 export type SchemePair<T> = { light: T; dark: T }

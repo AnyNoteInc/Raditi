@@ -11,7 +11,8 @@ import {
  * The colours of one scheme, already resolved and checked (plan 109, §E.3). Every value is a
  * lowercase `#rrggbb`, except `textDisabled`, the strings of `action` and the shadows, which may
  * be `rgba(r, g, b, a)`. The field names are those of `ResolvedScheme` in `@repo/domain`, which
- * ui does not import: apps/web maps one onto the other field by field.
+ * ui does not import: apps/web copies one into the other, and its `parity.test.ts` holds the two
+ * sets of names equal.
  */
 export type SchemeTokens = {
   ground: string
