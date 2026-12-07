@@ -18,6 +18,12 @@ import {
   isMissing,
   startDetachedExec,
 } from '../docker-api.ts'
+import {
+  hostFirewallOptions,
+  hostlessBridge,
+  isHostlessBridge,
+  logConfig,
+} from '../browser-session/kit.ts'
 import type { DockerGatewayManager } from '../gateway-types.ts'
 import { gatewayConfigSchema, type GatewayConfig } from './config.ts'
 import { EGRESS_COUNTS_BYTES, type GatewayEgressTally } from './egress-tally.ts'
@@ -66,10 +72,6 @@ const PREFIX = 'io.raditi.gateway.'
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const scopes = ['workspaceId', 'siteId', 'taskId', 'sessionId', 'turn', 'leaseEpoch'] as const
 const SCRIPTS = '/usr/local/lib/raditi'
-const logConfig = {
-  Type: 'local',
-  Config: { 'max-size': '1m', 'max-file': '1', compress: 'false' },
-}
 const ownLabels = (resourceId: string): Record<string, string> => ({
   [`${PREFIX}owner`]: 'raditi',
   [`${PREFIX}protocol`]: '1',
@@ -109,25 +111,6 @@ const entrypoint = (program: string) => [
 /** Linux bridge of the attempt (≤ 15 bytes): the host firewall rule is keyed by this name. */
 export const bridgeName = (resourceId: string): string =>
   `rdx${resourceId.replaceAll('-', '').slice(0, 12)}`
-
-/**
- * Fail closed on what Docker built, not on the options it was asked for: an attempt bridge
- * must have no host address at all (spec §8), so the sandbox cannot reach host services.
- */
-function hostless(network: Docker.NetworkInspectInfo, resourceId: string): boolean {
-  const configs = network.IPAM?.Config ?? []
-  const options = network.Options ?? {}
-  return (
-    network.Driver === 'bridge' &&
-    network.Internal &&
-    !network.EnableIPv6 &&
-    options['com.docker.network.bridge.name'] === bridgeName(resourceId) &&
-    options['com.docker.network.bridge.gateway_mode_ipv4'] === 'isolated' &&
-    options['com.docker.network.bridge.gateway_mode_ipv6'] === 'isolated' &&
-    configs.length === 1 &&
-    !configs[0]!.Gateway
-  )
-}
 
 function addresses(cidr: string): { gateway: string; client: string } {
   const [host, prefix] = cidr.split('/')
@@ -261,36 +244,19 @@ export function createDockerGatewayManager(
   /** host-firewall.mjs in the host netns: runc, NET_ADMIN only, no Docker socket, no network. */
   const hostFirewall = async (resourceId: string, args: string[], signal?: AbortSignal) => {
     const helper = await createOwned(
-      docker.createContainer({
-        // Unique: validations of one attempt may check its rule concurrently.
-        name: `raditi-gateway-firewall-${resourceId}-${args[0]}-${randomUUID().slice(0, 8)}`,
-        Image: config.guardImage,
-        User: '0:0',
-        Entrypoint: entrypoint('host-firewall.mjs'),
-        Cmd: args,
-        Labels: {
-          ...ownLabels(resourceId),
-          [`${PREFIX}role`]: 'firewall',
-          [`${PREFIX}deadline`]: String(Date.now() + 60_000),
-        },
-        HostConfig: {
-          Runtime: 'runc',
-          NetworkMode: 'host',
-          ReadonlyRootfs: true,
-          Privileged: false,
-          CapDrop: ['ALL'],
-          CapAdd: ['NET_ADMIN'],
-          SecurityOpt: ['no-new-privileges'],
-          NanoCpus: 250_000_000,
-          Memory: 64 * 1024 * 1024,
-          MemorySwap: 64 * 1024 * 1024,
-          PidsLimit: 16,
-          RestartPolicy: { Name: 'no' },
-          AutoRemove: false,
-          LogConfig: logConfig,
-          Tmpfs: { '/run': 'rw,noexec,nosuid,nodev,size=1m,mode=0755' },
-        },
-      }),
+      docker.createContainer(
+        hostFirewallOptions({
+          // Unique: validations of one attempt may check its rule concurrently.
+          name: `raditi-gateway-firewall-${resourceId}-${args[0]}-${randomUUID().slice(0, 8)}`,
+          image: config.guardImage,
+          args,
+          labels: {
+            ...ownLabels(resourceId),
+            [`${PREFIX}role`]: 'firewall',
+            [`${PREFIX}deadline`]: String(Date.now() + 60_000),
+          },
+        }),
+      ),
       (created) => created.remove({ force: true, v: true }),
       signal,
     )
@@ -390,23 +356,18 @@ export function createDockerGatewayManager(
           if (Object.keys(info.Config?.Volumes ?? {}).length) throw commandError()
         }
         const network = await createOwned(
-          docker.createNetwork({
-            Name: `raditi-gateway-${resourceId}`,
-            Driver: 'bridge',
-            Internal: true,
-            EnableIPv6: false,
-            Labels: label('network'),
-            Options: {
-              'com.docker.network.bridge.name': bridgeName(resourceId),
-              'com.docker.network.bridge.gateway_mode_ipv4': 'isolated',
-              'com.docker.network.bridge.gateway_mode_ipv6': 'isolated',
-            },
-          }),
+          docker.createNetwork(
+            hostlessBridge(
+              `raditi-gateway-${resourceId}`,
+              bridgeName(resourceId),
+              label('network'),
+            ),
+          ),
           (created) => created.remove(),
           signal,
         )
         const networkInfo = await bounded(network.inspect(), 10_000, signal)
-        if (!hostless(networkInfo, resourceId)) throw commandError()
+        if (!isHostlessBridge(networkInfo, bridgeName(resourceId))) throw commandError()
         const ips = addresses(networkInfo.IPAM!.Config![0]!.Subnet ?? '')
         // Before anything that runs code joins the bridge.
         if (runsc) await hostFirewall(resourceId, ['install', bridgeName(resourceId)], signal)
@@ -501,7 +462,11 @@ export function createDockerGatewayManager(
         const networks = await bounded(docker.listNetworks({ filters }))
         if (networks.length !== 1) return false
         const network = await bounded(docker.getNetwork(networks[0]!.Id).inspect())
-        if (!labelsMatch(network.Labels, expected) || !hostless(network, resourceId)) return false
+        if (
+          !labelsMatch(network.Labels, expected) ||
+          !isHostlessBridge(network, bridgeName(resourceId))
+        )
+          return false
         const ips = addresses(network.IPAM!.Config![0]!.Subnet ?? '')
         // Traffic inside the bridge is not filtered: only the sandbox side and its gateway attach.
         if (
