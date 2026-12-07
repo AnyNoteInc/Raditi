@@ -5,16 +5,16 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import Typography from '@mui/material/Typography'
-import { lockedSlotProps } from '@repo/ui/components'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState } from 'react'
 
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { headingType, radius } from '@/lib/look'
+import { headingType } from '@/lib/look'
 
 import { PaymentTile, sectionHeading, sectionPadding } from './billing-surface'
 import type { BillingOverview, RenewalCharge, Subscription } from './billing-types'
+import { confirmSheet } from './confirm-dialog'
 import { billingErrorText, domainCodeOf, type BillingCallError } from './error-text'
 import { usePaymentStart } from './payment-dialog'
 import { methodNote, noMethodNote, unlinkedText, unlinkWarning } from './payment-format'
@@ -76,20 +76,7 @@ function UnlinkDialog({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       maxWidth={false}
-      slotProps={{
-        ...lockedSlotProps,
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: 480,
-            m: 2,
-            p: 3,
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: radius(14),
-          },
-        },
-      }}
+      slotProps={confirmSheet}
     >
       <Typography
         component="h2"

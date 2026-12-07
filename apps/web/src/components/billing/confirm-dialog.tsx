@@ -10,6 +10,22 @@ import { useId, type ReactNode } from 'react'
 
 import { headingType, radius } from '@/lib/look'
 
+/** The sheet of a confirmation about money: 480 wide, locked while its request is on its way. */
+export const confirmSheet = {
+  ...lockedSlotProps,
+  paper: {
+    sx: {
+      width: '100%',
+      maxWidth: 480,
+      m: 2,
+      p: 3,
+      border: 1,
+      borderColor: 'divider',
+      borderRadius: radius(14),
+    },
+  },
+}
+
 /**
  * The frame of a confirmation that changes the tariff without a payment page: a question, what
  * the answer leads to, and two buttons. Nothing closes the dialog while the request is on its
@@ -52,20 +68,7 @@ export function ConfirmDialog({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       maxWidth={false}
-      slotProps={{
-        ...lockedSlotProps,
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: 480,
-            m: 2,
-            p: 3,
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: radius(14),
-          },
-        },
-      }}
+      slotProps={confirmSheet}
     >
       <Typography
         component="h2"
