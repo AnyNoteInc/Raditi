@@ -6,8 +6,8 @@ import Button from '@mui/material/Button'
 import Dialog from '@mui/material/Dialog'
 import Link from '@mui/material/Link'
 import Typography from '@mui/material/Typography'
-import { useMutation, useQueryClient, type UseMutationOptions } from '@tanstack/react-query'
 import { lockedSlotProps } from '@repo/ui/components'
+import { useMutation, useQueryClient, type UseMutationOptions } from '@tanstack/react-query'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
 import { hardNavigate } from '@/lib/hard-navigate'
@@ -15,7 +15,7 @@ import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
 import { headingType } from '@/lib/look'
 
-import { confirmPaper } from './confirm-dialog'
+import { confirmPaper } from './billing-surface'
 import { billingErrorText, domainCodeOf, type BillingCallError } from './error-text'
 
 // What the dialogs that end on the ЮKassa page share: how a payment is started and how the

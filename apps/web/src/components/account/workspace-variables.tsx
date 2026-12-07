@@ -10,18 +10,13 @@ import Typography from '@mui/material/Typography'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useId, useRef, useState, type FormEvent } from 'react'
 
-import {
-  pageHeading,
-  sectionHeading,
-  sectionPadding,
-  surface,
-} from '@/components/billing/billing-surface'
+import { sectionHeading, sectionPadding, surface } from '@/components/billing/billing-surface'
 import { ConfirmDialog } from '@/components/billing/confirm-dialog'
 import { callErrorCode, callErrorText } from '@/components/chat/call-error'
 import { formatMoscowMoment } from '@/lib/moscow-date'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { headingType } from '@/lib/look'
+import { headingType, pageHeading } from '@/lib/look'
 
 // «Настройки → Переменные» (docs/plan/83-remove-projects.md, БП4): keys and passwords of services
 // the agent needs. Every chat of the workspace gets them in the commands the agent runs; the value
