@@ -269,6 +269,36 @@ describe.skipIf(!databaseUrl)('pages router with PostgreSQL', () => {
     expect((await servedFlat(db, page.slug))?.state).toBe('live')
   })
 
+  it('deletes a shared file of the site, for the owner only: a member is refused, a stranger sees no page', async () => {
+    const { owner, member, page } = await workspaceWithPage()
+    const { treeId } = await db.page.findUniqueOrThrow({
+      where: { id: page.pageId },
+      select: { treeId: true },
+    })
+    await db.pageFile.create({
+      data: {
+        treeId,
+        path: '/_files/logo.svg',
+        contentType: 'image/svg+xml',
+        bytes: new TextEncoder().encode('<svg/>'),
+        sha256: 'a'.repeat(64),
+      },
+    })
+    const file = { pageId: page.pageId, path: '/_files/logo.svg' }
+    await expect(callerOf(await person()).pages.deleteFile(file)).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    })
+    await expect(callerOf(member).pages.deleteFile(file)).rejects.toMatchObject({
+      code: 'FORBIDDEN',
+    })
+    // A member reads the files it may not delete.
+    expect(await callerOf(member).pages.files({ pageId: page.pageId })).toMatchObject([
+      { path: '/_files/logo.svg', type: 'image/svg+xml', sizeBytes: 6 },
+    ])
+    await callerOf(owner).pages.deleteFile(file)
+    expect(await callerOf(owner).pages.files({ pageId: page.pageId })).toEqual([])
+  })
+
   it('lets no stranger take a page down, no client put back what the support took down, and shows no hash', async () => {
     const { owner, page } = await workspaceWithPage()
     const stranger = callerOf(await person())

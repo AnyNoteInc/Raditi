@@ -23,6 +23,7 @@ import {
   repoReadOnly,
   signRepoConfirmToken,
   type ChecksState,
+  type RepoActionArgs,
   type RepoActionKind,
   type RepoActionState,
   type RepoConfirmClaims,
@@ -185,7 +186,7 @@ export async function recordPress(
     confirmToken: string
     kind: RepoActionKind
     /** What core needs besides the token: the merge request of a push, the mode of a merge. */
-    args: Prisma.InputJsonObject
+    args: Omit<RepoActionArgs, 'token'>
   },
   repository: (tx: Tx) => Promise<{ repositoryId: string; taskId: string | null }>,
 ): Promise<{ actionId: string }> {
@@ -202,7 +203,7 @@ export async function recordPress(
           taskId,
           createdById: press.userId,
           kind: press.kind,
-          args: { token: press.confirmToken, ...press.args },
+          args: { ...press.args, token: press.confirmToken },
           tokenSha256,
         },
       })
