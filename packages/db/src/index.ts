@@ -47,7 +47,6 @@ export {
   type BrowserCheckpointRecord,
 } from './browser-checkpoints.ts'
 export {
-  ATTACHMENT_UNSENT_HOURS,
   bindAttachments,
   createAttachment,
   listExpiredAttachments,
@@ -74,7 +73,6 @@ export {
   type ArtifactGalleryFilter,
   type ArtifactGallerySort,
 } from './artifact-gallery.ts'
-
 export {
   artifactFileFor,
   artifactFilesByIds,
@@ -108,7 +106,6 @@ export {
 export {
   applyArtifactOps,
   artifactRole,
-  canonicalJson,
   claimArtifactBlock,
   createArtifact,
   dropArtifactWrites,
@@ -233,7 +230,6 @@ export {
   updatePage,
   type PageChange,
   type PageEdit,
-  type PagePlace,
   type ServedNode,
   type ServedNodeMeta,
   type ServedSiteMeta,
@@ -263,7 +259,6 @@ export {
   rememberUserTimezone,
   reserveScheduleChange,
   scheduledRunClosed,
-  scheduleReservationOutcomes,
   scheduleTriggersOf,
   setScheduledTaskEnabled,
   stalePendingRuns,
@@ -304,7 +299,6 @@ export {
   touchProjectActivity,
   trashProject,
   updateProject,
-  type ProjectView,
 } from './projects.ts'
 export {
   lockProjectChats,
@@ -367,12 +361,10 @@ export {
 } from './repo-work.ts'
 export { ciRunOf, ciRunsOf, requestCiLog, type CiLogAnswer, type CiRunRow } from './repo-ci.ts'
 export { PostgresSiteLeaseStore } from './site-leases.ts'
-
 export { PostgresTaskTurnAssignmentStore } from './task-turn-assignments.ts'
 export {
   cancelWaitingTask,
   claimQueuedPass,
-  claimQueuedTask,
   rejectTurn,
   settleTurn,
   redoTurn,
@@ -394,14 +386,12 @@ export {
   ChangeType,
   ConsentDocumentType,
   ConsentSource,
-  LeaseOperation,
   LedgerKind,
   MemberRole,
   ModelClass,
   OperatingCostCategory,
   OrderKind,
   OrderStatus,
-  PlanKind,
   SubscriptionStatus,
   TaskKind,
   TaskStatus,
@@ -412,11 +402,9 @@ export {
 } from './generated/prisma/client.ts'
 export type {
   Account,
-  AgentDriver,
   Attachment,
   CreditHold,
   CreditLedger,
-  CreditRate,
   Order,
   Plan,
   Project,
@@ -425,8 +413,6 @@ export type {
   Subscription,
   Task,
   TaskTurn,
-  TokenUsage,
-  TurnAssignment,
   User,
   Verification,
   Workspace,
@@ -501,11 +487,7 @@ export {
   type StoredTurnRawLog,
 } from './turn-raw-logs.ts'
 export { deleteExpiredLayoutChecks, deleteExpiredWebSearchCalls } from './usage-retention.ts'
-export {
-  WEB_PAGE_READ_RETENTION_DAYS,
-  deleteExpiredWebPageReads,
-  recordWebPageRead,
-} from './web-page-reads.ts'
+export { deleteExpiredWebPageReads, recordWebPageRead } from './web-page-reads.ts'
 export {
   appearanceChangeStatuses,
   appearanceChangesOf,
@@ -529,7 +511,6 @@ export {
   settleAppearanceChange,
   sweepReservedAppearanceChanges,
   userAppearanceOf,
-  type AppearanceChangeRow,
   type AppearanceChangeStatus,
   type AppearanceImageRow,
   type SettledAppearanceChange,
