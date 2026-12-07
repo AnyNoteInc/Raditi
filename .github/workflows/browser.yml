@@ -17,6 +17,8 @@ on:
       - packages/domain/**
       - packages/sandbox-providers/**
       - packages/browser-providers/**
+      # Their Vitest config is a preset of it.
+      - packages/typescript-config/**
       - apps/browser/**
       - packages/browser-link/**
       - infra/preview/**

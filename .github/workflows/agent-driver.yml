@@ -18,6 +18,8 @@ on:
       - packages/agent-drivers/**
       # The provider, its gateway and guard, the watchdog and the images they run in.
       - packages/sandbox-providers/**
+      # Its Vitest config is a preset of it.
+      - packages/typescript-config/**
       - infra/sandbox/**
   workflow_dispatch:
 
