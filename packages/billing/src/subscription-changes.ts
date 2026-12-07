@@ -9,11 +9,10 @@ import {
   billingSubscriptionPastDue,
   conflict,
   liveSubscriptionStatuses,
-  type SubscriptionStatus,
 } from '@repo/domain'
 import { z } from 'zod'
 
-import type { BillingTx } from './accounts.ts'
+import { lockSubscription, type BillingTx, type LockedSubscription } from './accounts.ts'
 import { writeBillingAudit } from './audit.ts'
 import { switchAutoRenewalOff } from './auto-renewal.ts'
 import type { BillingDeps } from './deps.ts'
@@ -97,17 +96,6 @@ async function liveSubscriptionOf(
   return found
 }
 
-interface LockedSubscription {
-  id: string
-  workspaceId: string
-  status: SubscriptionStatus
-  planId: string
-  nextPlanId: string | null
-  currentPeriodEnd: Date
-  cancelAtPeriodEnd: boolean
-  paymentMethodId: string | null
-}
-
 /**
  * The subscription, locked until the transaction ends: a renewal, a settlement and every other
  * change wait here. Only a tariff that is paid for or waits for its payment is changed:
@@ -117,13 +105,7 @@ async function lockChangeable(
   tx: Pick<BillingTx, '$queryRaw'>,
   subscriptionId: string,
 ): Promise<LockedSubscription> {
-  const [row] = await tx.$queryRaw<LockedSubscription[]>`
-    SELECT id, workspace_id AS "workspaceId", status::text AS status, plan_id AS "planId",
-      next_plan_id AS "nextPlanId", current_period_end AS "currentPeriodEnd",
-      cancel_at_period_end AS "cancelAtPeriodEnd", payment_method_id AS "paymentMethodId"
-    FROM subscriptions WHERE id = ${subscriptionId}::uuid
-    FOR NO KEY UPDATE
-  `
+  const row = await lockSubscription(tx, subscriptionId)
   if (row === undefined || (row.status !== 'active' && row.status !== 'past_due')) {
     throw billingNoLiveSubscription()
   }

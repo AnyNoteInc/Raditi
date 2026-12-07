@@ -17,8 +17,13 @@ import { YookassaApiError, type Payment, type Refund, type YookassaClient } from
 import type { Decimal } from 'decimal.js'
 import { z } from 'zod'
 
-import { lockCreditAccount, type BillingTx } from './accounts.ts'
-import { writeBillingAudit } from './audit.ts'
+import {
+  lockCreditAccount,
+  lockSubscription,
+  type BillingTx,
+  type LockedSubscription,
+} from './accounts.ts'
+import { SYSTEM_ACTOR, writeBillingAudit } from './audit.ts'
 import { repeatOnce, type BillingDeps } from './deps.ts'
 import { orderFailureReasons } from './failure-text.ts'
 import { expireTariffRemainder, ledgerKeys, post, posted } from './ledger.ts'
@@ -223,8 +228,6 @@ export type RefundSettlement =
       orderId: string
     }
 
-const SYSTEM_ACTOR = { type: 'system', id: 'billing' } as const
-
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text)
 
 /**
@@ -413,22 +416,16 @@ async function confirmCabinetRefund({ yookassa }: RefundDeps, order: Order): Pro
   }
 }
 
-interface TariffRow {
-  id: string
-  workspaceId: string
-  status: SubscriptionStatus
-  currentPeriodStart: Date
-  currentPeriodEnd: Date
-  cancelledAt: Date | null
-}
-
 /**
  * Whether the tariff still stands in the period the order paid for. An order that paid for no
  * period — a renewal the subscription did not wait for — never does, and neither does one of a
  * period the tariff has renewed past: ending the tariff for it would take away a month that
  * another order paid for.
  */
-function standsInPaidPeriod(order: Order, tariff: Pick<TariffRow, 'currentPeriodEnd'>): boolean {
+function standsInPaidPeriod(
+  order: Order,
+  tariff: Pick<LockedSubscription, 'currentPeriodEnd'>,
+): boolean {
   return order.periodEnd !== null && order.periodEnd.getTime() >= tariff.currentPeriodEnd.getTime()
 }
 
@@ -487,13 +484,7 @@ async function endTariff(
 ): Promise<TariffEnding> {
   const subscriptionId = order.subscriptionId
   if (subscriptionId === null) throw conflict(refundRefusals.noTariff)
-  const [tariff] = await tx.$queryRaw<TariffRow[]>`
-    SELECT id, workspace_id AS "workspaceId", status::text AS status,
-      current_period_start AS "currentPeriodStart", current_period_end AS "currentPeriodEnd",
-      cancelled_at AS "cancelledAt"
-    FROM subscriptions WHERE id = ${subscriptionId}::uuid
-    FOR NO KEY UPDATE
-  `
+  const tariff = await lockSubscription(tx, subscriptionId)
   if (tariff === undefined || !isLiveSubscription(tariff.status)) {
     return { outcome: 'already_ended', subscriptionId }
   }

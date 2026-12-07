@@ -13,7 +13,6 @@ import {
   paymentMethodLabel,
   type BillingPeriod,
   type OrderStatus,
-  type SubscriptionStatus,
 } from '@repo/domain'
 import { enqueueNotification, notificationCatalog } from '@repo/notifications'
 import {
@@ -24,8 +23,8 @@ import {
 } from '@repo/yookassa'
 import { z } from 'zod'
 
-import type { BillingTx } from './accounts.ts'
-import { writeBillingAudit, type BillingAuditEntry } from './audit.ts'
+import { lockSubscription, type BillingTx, type LockedSubscription } from './accounts.ts'
+import { SYSTEM_ACTOR, writeBillingAudit, type BillingAuditEntry } from './audit.ts'
 import type { BillingDeps } from './deps.ts'
 import { orderFailureReasons } from './failure-text.ts'
 import { recordPaymentFact } from './payment-fact.ts'
@@ -106,8 +105,6 @@ export interface SettledOrder {
 
 /** The key of the «payment succeeded» letter in the outbox: one letter per order. */
 export const paymentLetterKey = (orderId: string) => `billing.payment_succeeded:${orderId}`
-
-const SYSTEM_ACTOR = { type: 'system', id: 'billing' } as const
 
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max) : text)
 
@@ -790,51 +787,14 @@ export const renewalAuditActions = {
 /** The key of the «payment failed» letter in the outbox: one letter per order. */
 export const paymentFailedLetterKey = (orderId: string) => `billing.payment_failed:${orderId}`
 
-interface RenewedSubscription {
-  status: SubscriptionStatus
-  planId: string
-  nextPlanId: string | null
-  currentPeriodEnd: Date
-  periodAnchor: Date
-  pastDueSince: Date | null
-  cancelAtPeriodEnd: boolean
-  paymentMethodId: string | null
-  paymentMethodType: string | null
-  paymentMethodCardType: string | null
-  paymentMethodLast4: string | null
-}
-
-/**
- * The subscription of a renewal order, locked until the transaction ends — after the order
- * row and before any credit account, the order every billing transaction keeps. Undefined when
- * the row is gone.
- */
-async function lockRenewedSubscription(
-  tx: Pick<BillingTx, '$queryRaw'>,
-  subscriptionId: string,
-): Promise<RenewedSubscription | undefined> {
-  const [row] = await tx.$queryRaw<RenewedSubscription[]>`
-    SELECT status::text AS status, plan_id AS "planId", next_plan_id AS "nextPlanId",
-      current_period_end AS "currentPeriodEnd", period_anchor AS "periodAnchor",
-      past_due_since AS "pastDueSince", cancel_at_period_end AS "cancelAtPeriodEnd",
-      payment_method_id AS "paymentMethodId",
-      payment_method_type AS "paymentMethodType",
-      payment_method_card_type AS "paymentMethodCardType",
-      payment_method_last4 AS "paymentMethodLast4"
-    FROM subscriptions WHERE id = ${subscriptionId}::uuid
-    FOR NO KEY UPDATE
-  `
-  return row
-}
-
 /**
  * Whether the subscription still stands where the renewal order found it: active, in the
  * period the order was made to renew. Only then may the outcome of the charge move it.
  */
 function awaitsRenewal(
-  subscription: RenewedSubscription | undefined,
+  subscription: LockedSubscription | undefined,
   periodEnd: Date,
-): subscription is RenewedSubscription {
+): subscription is LockedSubscription {
   return (
     subscription !== undefined &&
     subscription.status === 'active' &&
@@ -883,7 +843,7 @@ async function applyRenewalPayment(deps: ApplyDeps, order: Order, payment: Payme
       if (paid.count === 0) return
       await recordPaymentFact(tx, order, payment, paidAt)
 
-      const subscription = await lockRenewedSubscription(tx, subscriptionId)
+      const subscription = await lockSubscription(tx, subscriptionId)
       if (!awaitsRenewal(subscription, renewed)) {
         // The subscription moved on without this payment. The order stays paid, and its
         // money goes back.
@@ -1001,7 +961,7 @@ async function applyPastDuePayment(deps: ApplyDeps, order: Order, payment: Payme
       if (paid.count === 0) return
       await recordPaymentFact(tx, order, payment, paidAt)
 
-      const subscription = await lockRenewedSubscription(tx, subscriptionId)
+      const subscription = await lockSubscription(tx, subscriptionId)
       if (subscription?.status !== 'past_due') {
         await writeBillingAudit(tx, refundEntry(order, payment, refundReasons.notPastDue, 'paid'))
         return
@@ -1167,7 +1127,7 @@ export async function failRenewal(
       if (failure.refund !== undefined) await writeBillingAudit(tx, failure.refund)
 
       const amount = order.amount.toFixed(2)
-      const subscription = await lockRenewedSubscription(tx, subscriptionId)
+      const subscription = await lockSubscription(tx, subscriptionId)
       const pastDue =
         awaitsRenewal(subscription, renewed) &&
         subscription.paymentMethodId !== null &&
@@ -1238,7 +1198,7 @@ export async function failRenewal(
 
 /** The columns a payment method is named by in a letter. */
 type NamedMethod = Pick<
-  RenewedSubscription,
+  LockedSubscription,
   'paymentMethodType' | 'paymentMethodCardType' | 'paymentMethodLast4'
 >
 

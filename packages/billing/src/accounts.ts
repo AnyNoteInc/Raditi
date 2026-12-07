@@ -7,6 +7,7 @@ import {
   type Credits,
   type CreditAccountSnapshot,
   type CreditAccountUnit,
+  type SubscriptionStatus,
 } from '@repo/domain'
 
 /**
@@ -75,4 +76,50 @@ export async function lockCreditAccount(
         debt: toCredits(row.debt.toFixed()),
       }
     : null
+}
+
+/** A subscription under its lock: the columns the writers of this package read from the row. */
+export interface LockedSubscription {
+  id: string
+  workspaceId: string
+  status: SubscriptionStatus
+  planId: string
+  nextPlanId: string | null
+  currentPeriodStart: Date
+  currentPeriodEnd: Date
+  periodAnchor: Date
+  pastDueSince: Date | null
+  cancelAtPeriodEnd: boolean
+  cancelledAt: Date | null
+  paymentMethodId: string | null
+  pendingPaymentMethodId: string | null
+  paymentMethodType: string | null
+  paymentMethodCardType: string | null
+  paymentMethodLast4: string | null
+}
+
+/**
+ * The subscription, locked until the transaction ends: a renewal, a settlement, a refund and
+ * every change of the tariff or of its payment method wait here. A settlement takes it after the
+ * order row and before any credit account, the order every billing transaction keeps. NO KEY:
+ * orders that refer to the subscription are not held up. Undefined when the row is gone.
+ */
+export async function lockSubscription(
+  tx: Pick<BillingTx, '$queryRaw'>,
+  subscriptionId: string,
+): Promise<LockedSubscription | undefined> {
+  const [row] = await tx.$queryRaw<LockedSubscription[]>`
+    SELECT id, workspace_id AS "workspaceId", status::text AS status, plan_id AS "planId",
+      next_plan_id AS "nextPlanId", current_period_start AS "currentPeriodStart",
+      current_period_end AS "currentPeriodEnd", period_anchor AS "periodAnchor",
+      past_due_since AS "pastDueSince", cancel_at_period_end AS "cancelAtPeriodEnd",
+      cancelled_at AS "cancelledAt", payment_method_id AS "paymentMethodId",
+      pending_payment_method_id AS "pendingPaymentMethodId",
+      payment_method_type AS "paymentMethodType",
+      payment_method_card_type AS "paymentMethodCardType",
+      payment_method_last4 AS "paymentMethodLast4"
+    FROM subscriptions WHERE id = ${subscriptionId}::uuid
+    FOR NO KEY UPDATE
+  `
+  return row
 }
