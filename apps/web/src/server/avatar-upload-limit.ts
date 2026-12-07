@@ -2,6 +2,15 @@ import 'server-only'
 
 import type { PrismaClient } from '@repo/db'
 
+/**
+ * The counter of one kind of upload: an attempt of the user under `<name>:<userId>`, `limit` of
+ * them in a window of `windowMs`.
+ */
+const admitUploads =
+  (name: string, limit: number, windowMs: number) =>
+  (db: Pick<PrismaClient, '$queryRaw'>, userId: string, now: number = Date.now()) =>
+    admitInWindow(db, { key: `${name}:${userId}`, limit, windowMs, now })
+
 export const AVATAR_UPLOADS_PER_WINDOW = 10
 export const AVATAR_UPLOAD_WINDOW_MS = 10 * 60_000
 
@@ -9,18 +18,11 @@ export const AVATAR_UPLOAD_WINDOW_MS = 10 * 60_000
  * Counts one upload attempt of the user and tells whether it fits the current window. The
  * counter lives in `rate_limits` (admitInWindow).
  */
-export function admitAvatarUpload(
-  db: Pick<PrismaClient, '$queryRaw'>,
-  userId: string,
-  now: number = Date.now(),
-): Promise<boolean> {
-  return admitInWindow(db, {
-    key: `avatar-upload:${userId}`,
-    limit: AVATAR_UPLOADS_PER_WINDOW,
-    windowMs: AVATAR_UPLOAD_WINDOW_MS,
-    now,
-  })
-}
+export const admitAvatarUpload = admitUploads(
+  'avatar-upload',
+  AVATAR_UPLOADS_PER_WINDOW,
+  AVATAR_UPLOAD_WINDOW_MS,
+)
 
 /**
  * Files a user may attach to messages in a window (docs/plan/57-browser-tasks.md, Б26): ten a
@@ -30,18 +32,11 @@ export const ATTACHMENT_UPLOADS_PER_WINDOW = 60
 export const ATTACHMENT_UPLOAD_WINDOW_MS = 10 * 60_000
 
 /** One upload of an attached file (`PUT /api/attachments/<id>`), counted like the avatar's. */
-export function admitAttachmentUpload(
-  db: Pick<PrismaClient, '$queryRaw'>,
-  userId: string,
-  now: number = Date.now(),
-): Promise<boolean> {
-  return admitInWindow(db, {
-    key: `attachment-upload:${userId}`,
-    limit: ATTACHMENT_UPLOADS_PER_WINDOW,
-    windowMs: ATTACHMENT_UPLOAD_WINDOW_MS,
-    now,
-  })
-}
+export const admitAttachmentUpload = admitUploads(
+  'attachment-upload',
+  ATTACHMENT_UPLOADS_PER_WINDOW,
+  ATTACHMENT_UPLOAD_WINDOW_MS,
+)
 
 /**
  * Files of the context of projects in a window (docs/plan/84-projects.md, ПР8): a folder of a
@@ -51,18 +46,11 @@ export const PROJECT_FILE_UPLOADS_PER_WINDOW = 200
 export const PROJECT_FILE_UPLOAD_WINDOW_MS = 10 * 60_000
 
 /** One upload of a file of a project (`PUT /api/project-files/<id>`). */
-export function admitProjectFileUpload(
-  db: Pick<PrismaClient, '$queryRaw'>,
-  userId: string,
-  now: number = Date.now(),
-): Promise<boolean> {
-  return admitInWindow(db, {
-    key: `project-file-upload:${userId}`,
-    limit: PROJECT_FILE_UPLOADS_PER_WINDOW,
-    windowMs: PROJECT_FILE_UPLOAD_WINDOW_MS,
-    now,
-  })
-}
+export const admitProjectFileUpload = admitUploads(
+  'project-file-upload',
+  PROJECT_FILE_UPLOADS_PER_WINDOW,
+  PROJECT_FILE_UPLOAD_WINDOW_MS,
+)
 
 /**
  * Archives of skills a user may upload in a window (docs/plan/97-skills.md, Нв9): each is read
@@ -72,18 +60,11 @@ export const SKILL_UPLOADS_PER_WINDOW = 20
 export const SKILL_UPLOAD_WINDOW_MS = 10 * 60_000
 
 /** One upload of an archive of a skill (`POST /api/skills/upload`). */
-export function admitSkillUpload(
-  db: Pick<PrismaClient, '$queryRaw'>,
-  userId: string,
-  now: number = Date.now(),
-): Promise<boolean> {
-  return admitInWindow(db, {
-    key: `skill-upload:${userId}`,
-    limit: SKILL_UPLOADS_PER_WINDOW,
-    windowMs: SKILL_UPLOAD_WINDOW_MS,
-    now,
-  })
-}
+export const admitSkillUpload = admitUploads(
+  'skill-upload',
+  SKILL_UPLOADS_PER_WINDOW,
+  SKILL_UPLOAD_WINDOW_MS,
+)
 
 /**
  * Pictures for the background of the cabinet a user may upload in a window
@@ -93,18 +74,11 @@ export const APPEARANCE_IMAGE_UPLOADS_PER_WINDOW = 20
 export const APPEARANCE_IMAGE_UPLOAD_WINDOW_MS = 60 * 60_000
 
 /** One upload of a background picture (`POST /api/appearance/images`). */
-export function admitAppearanceImageUpload(
-  db: Pick<PrismaClient, '$queryRaw'>,
-  userId: string,
-  now: number = Date.now(),
-): Promise<boolean> {
-  return admitInWindow(db, {
-    key: `appearance-image-upload:${userId}`,
-    limit: APPEARANCE_IMAGE_UPLOADS_PER_WINDOW,
-    windowMs: APPEARANCE_IMAGE_UPLOAD_WINDOW_MS,
-    now,
-  })
-}
+export const admitAppearanceImageUpload = admitUploads(
+  'appearance-image-upload',
+  APPEARANCE_IMAGE_UPLOADS_PER_WINDOW,
+  APPEARANCE_IMAGE_UPLOAD_WINDOW_MS,
+)
 
 /**
  * Counts one attempt under `key` and tells whether it fits the current window. The counter
