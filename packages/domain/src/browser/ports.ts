@@ -1,5 +1,4 @@
 import type { BrowserTaskPolicy } from './policy.ts'
-import type { BrowserVerificationPlan, BrowserVerificationReading } from './checkpoint.ts'
 import type { BrowserDownload, BrowserDownloadText } from './downloads.ts'
 import type {
   BrowserChooser,
@@ -46,7 +45,8 @@ type ByRef<T> = Omit<T, 'observation'>
  * (references are of the latest one of the shown page) and read the attachments, so a reference
  * comes alone and an upload carries the files — without a reference, into the file chooser that
  * waits. `web_observe`, `web_tab`, `web_help`, `web_verify`, `web_screenshot` and `web_download` are the
- * worker's own (`observe`, the tab methods, its state, `verify`, `screenshot`, `downloads`).
+ * worker's own (`observe`, the tab methods, its state, `screenshot`, `downloads`); `web_verify`
+ * finds nothing since plan 83 (plan 115, 1.4).
  */
 export type CloudBrowserAction =
   | Omit<ActionOf<'web_open'>, 'observe'>
@@ -186,12 +186,6 @@ export interface CloudBrowserSession {
    * navigation of the pages for them — the agent's when never set.
    */
   setController(controller: BrowserController): void
-  /**
-   * Runs a read of the site with the session's own sign-in (the context's request API, no page
-   * script): the plan's steps in order within `browserVerificationLimits`, then its `read`. Any
-   * failure of a step is `unreadable`, never a guess.
-   */
-  verify(plan: BrowserVerificationPlan): Promise<BrowserVerificationReading>
   /**
    * The files pages of the session downloaded, oldest first, after those still under way finish
    * (at most `browserDownloadLimits.settleMs`). Their bytes stay in the session's memory alone.

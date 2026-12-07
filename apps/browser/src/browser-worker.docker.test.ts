@@ -192,7 +192,6 @@ describe.skipIf(!enabled)('the browser worker with Docker and Chromium', () => {
         code: 'BROWSER_ADDRESS_DENIED',
       })
     expect(await act({ tool: 'web_verify' })).toMatchObject({ objects: [], matched: false })
-    expect(store.checkpointRows.size).toBe(0)
 
     // The client sees the page and, holding the browser, opens another address (К13).
     const user = randomUUID()

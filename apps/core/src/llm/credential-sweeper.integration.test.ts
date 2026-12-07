@@ -36,7 +36,6 @@ describe.skipIf(!enabled)('core credential cleanup with PostgreSQL', () => {
       await db.agentDriver.create({
         data: {
           id: `sweep-${suffix.slice(0, 16)}`,
-          image: 'synthetic.invalid/sweep',
           capabilities: {},
         },
       })

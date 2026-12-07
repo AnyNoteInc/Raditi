@@ -11,12 +11,6 @@ export interface SecretStoreHealth {
   version: string
 }
 
-export interface IssuedToken {
-  token: string
-  accessor: string
-  expiresAt: Date
-}
-
 /** The version is returned with the data, so a refresh needs no metadata permission. */
 export interface KvSecret {
   data: Record<string, string>
@@ -46,26 +40,6 @@ export interface KvWriteOptions {
 export interface KvListPage {
   after?: string
   limit: number
-}
-
-/**
- * Data behind a single-use response-wrapping token (sys/wrapping/wrap, spec §15; plan 53, Р29).
- * The token is the secret: whoever holds it unwraps once, and then nobody can. The accessor
- * names it without opening it, so it may be kept in the database for a revocation.
- */
-export interface WrappedSecret {
-  token: string
-  accessor: string
-  /** Counted from before the request: the wrapping lives at least this long. */
-  expiresAt: Date
-}
-
-/** What a live wrapping token says about itself; its data stays wrapped. */
-export interface WrappingInfo {
-  /** The endpoint that wrapped it: `sys/wrapping/wrap` for data of SecretStore.wrap. */
-  creationPath: string
-  createdAt: Date
-  expiresAt: Date
 }
 
 export interface SecretStore {
@@ -108,21 +82,4 @@ export interface SecretStore {
    * creates a task (docs/plan/57-browser-tasks.md, Б32).
    */
   transitEnsureKey(key: string): Promise<void>
-
-  /** SSH CA: short-lived certificates for client servers (ssh/sign/deploy). */
-  sshSign(role: string, publicKey: string, ttlSeconds: number): Promise<string>
-
-  /** A token with the given policies; the release flow of plan 53 creates none (Р29). */
-  createToken(policies: string[], ttlSeconds: number): Promise<IssuedToken>
-  /** Wraps `data` for one unwrap within `ttlSeconds`; nothing of it is stored in KV. */
-  wrap(data: Record<string, string>, ttlSeconds: number): Promise<WrappedSecret>
-  /**
-   * Opens a wrapping with the wrapping token itself, needing no credential of its own. Null
-   * when the token is spent, revoked or expired: the data is gone for everybody.
-   */
-  unwrap(token: string): Promise<Record<string, string> | null>
-  /** Whether a wrapping is still unopened, without opening it; null when it is not. */
-  lookupWrapping(token: string): Promise<WrappingInfo | null>
-  /** Revokes the token this accessor names; one that is already gone counts as revoked. */
-  revokeAccessor(accessor: string): Promise<void>
 }

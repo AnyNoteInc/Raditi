@@ -1,4 +1,4 @@
-import type { BrowserObjects, BrowserTaskPolicy } from './policy.ts'
+import type { BrowserTaskPolicy } from './policy.ts'
 import { browserForeignPageAllowed, browserNavigationAllowed } from './hosts.ts'
 import { PAGE_SLUG_LENGTH } from '../pages/slug.ts'
 import { browserSessionLimits } from './session.ts'
@@ -95,13 +95,4 @@ export const OPEN_WEB_POLICY: BrowserTaskPolicy = Object.freeze({
   extraHosts: [],
   requestDenied: () => false,
   pageDenied: () => false,
-})
-
-/** No object of a task lives on the open internet: nothing to record, to hold back or to read. */
-export const OPEN_WEB_OBJECTS: BrowserObjects = Object.freeze({
-  browserCheckpointOf: () => null,
-  browserCommitAction: () => null,
-  browserVerification: () => {
-    throw new Error('A chat without a site has no object to read')
-  },
 })

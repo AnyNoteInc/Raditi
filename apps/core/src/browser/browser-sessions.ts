@@ -180,23 +180,6 @@ export class BrowserSessions {
   }
 
   /**
-   * Asks the worker to read every checkpoint of the task again on the site (Б22–Б24); it records
-   * what it found. Best effort: false — no live session, or the worker did not answer, and the
-   * last recorded state stands.
-   */
-  async verify(taskId: string): Promise<boolean> {
-    try {
-      const session = await openBrowserSessionOfTask(this.deps.db, taskId)
-      if (!session) return false
-      await this.deps.client.verify(session.id)
-      return true
-    } catch (error) {
-      this.#logger.warn(`browser_verify_failed task=${taskId} cause=${codeOf(error)}`)
-      return false
-    }
-  }
-
-  /**
    * The task ended (Б18): its live session is closed in the database, then on the worker —
    * containers and files go. Best effort, never throws: the collector closes what is left.
    */

@@ -625,7 +625,7 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
     }
 
     const browserSweep = (
-      browser: { verify: ReturnType<typeof vi.fn>; sweep?: ReturnType<typeof vi.fn> },
+      browser: { sweep?: ReturnType<typeof vi.fn> } = {},
       live = new LivePasses(),
       extra: Partial<ConstructorParameters<typeof TaskSweep>[0]> = {},
     ) =>
@@ -637,38 +637,34 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
         journal: new TaskEventTurnJournal(db),
         drivers: { has: () => true, get: () => driver } as unknown as AgentDriverRegistry,
         queue,
-        browser: { verify: browser.verify, sweep: browser.sweep ?? vi.fn() } as never,
+        browser: { sweep: browser.sweep ?? vi.fn() } as never,
         logger: quiet,
       })
 
-    it('ends a closed turn without a head: what the task saved is read on the site first', async () => {
+    it('ends a closed turn without a head: the feed names what the task saved on the site', async () => {
       const { taskId } = await closedTurn([['running'], ['completed', { result: turnResult }]])
       const session = await openBrowserSession(db, { taskId })
-      const verify = vi.fn(async () => {
-        // The worker records what it found on the site.
-        const editUrl = 'https://example.ru/wp-admin/post.php?post=7&action=edit'
-        await upsertBrowserCheckpoint(db, {
-          taskId,
-          sessionId: session.id,
-          ref: { kind: 'post', objectId: '7', editUrl },
-          state: 'verified',
-          verified: {
-            kind: 'post',
-            objectId: '7',
-            title: 'Новость',
-            status: 'draft',
-            editUrl,
-            images: 0,
-            files: 0,
-            featuredImage: false,
-          },
-        })
-        return true
+      // A checkpoint of a task before plan 83, as its worker recorded it: still read.
+      const editUrl = 'https://example.ru/wp-admin/post.php?post=7&action=edit'
+      await upsertBrowserCheckpoint(db, {
+        taskId,
+        sessionId: session.id,
+        ref: { kind: 'post', objectId: '7', editUrl },
+        state: 'verified',
+        verified: {
+          kind: 'post',
+          objectId: '7',
+          title: 'Новость',
+          status: 'draft',
+          editUrl,
+          images: 0,
+          files: 0,
+          featuredImage: false,
+        },
       })
 
-      expect(await browserSweep({ verify }).settleOrphans()).toBe(1)
+      expect(await browserSweep().settleOrphans()).toBe(1)
 
-      expect(verify).toHaveBeenCalledExactlyOnceWith(taskId)
       // The answer leaves the dialog open, as with the repository (owner's answer of 26.10.2026).
       expect((await db.task.findUniqueOrThrow({ where: { id: taskId } })).status).toBe(
         'awaiting_user',
@@ -693,7 +689,7 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
         ['checkpoint_recovered'],
       ])
 
-      expect(await browserSweep({ verify: vi.fn(async () => false) }).settleOrphans()).toBe(1)
+      expect(await browserSweep().settleOrphans()).toBe(1)
 
       // Nothing confirmed on the site: the agent's answer stands all the same, and the dialog
       // stays open (owner's answer of 26.10.2026: no result needs confirming).
@@ -747,7 +743,7 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
         journal: new TaskEventTurnJournal(db),
         drivers: { has: () => true, get: () => driver } as unknown as AgentDriverRegistry,
         queue,
-        browser: { verify: vi.fn(async () => false), sweep: vi.fn() } as never,
+        browser: { sweep: vi.fn() } as never,
         repositories: { workspace: { buildSettingsChange }, changes: { apply } },
         logger: quiet,
       })
@@ -797,7 +793,7 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
       ]
       const { taskId } = await closedTurn(phases, 'compact')
 
-      expect(await browserSweep({ verify: vi.fn(async () => false) }).settleOrphans()).toBe(1)
+      expect(await browserSweep().settleOrphans()).toBe(1)
 
       expect(await db.taskEvent.count({ where: { taskId, type: 'feed.failure' } })).toBe(0)
       const [row] = await db.taskEvent.findMany({ where: { taskId, type: 'feed.result' } })
@@ -945,7 +941,7 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
           journal: new TaskEventTurnJournal(db),
           drivers: { has: () => true, get: () => driver } as unknown as AgentDriverRegistry,
           queue,
-          browser: { verify: vi.fn(async () => false), sweep: vi.fn() } as never,
+          browser: { sweep: vi.fn() } as never,
           memory: new MemoryChanges({ db, logger: quiet }),
           schedules: new ScheduleChanges({ db, logger: quiet }),
           pageChanges: new PageChanges({ db, logger: quiet }),
@@ -1120,7 +1116,7 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
         statuses.push((await db.task.findUniqueOrThrow({ where: { id: taskId } })).status)
         return outcome
       })
-      const sweep = browserSweep({ verify: vi.fn(async () => true) }, new LivePasses(), {
+      const sweep = browserSweep({}, new LivePasses(), {
         artifacts,
         values: values as never,
       })
@@ -1145,7 +1141,7 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
         fail: vi.fn(),
         sweep: vi.fn(async (_options: { busy: (id: string) => boolean }) => 0),
       }
-      await browserSweep({ verify: vi.fn(), sweep: vi.fn() }, live, { artifacts }).tick()
+      await browserSweep({ sweep: vi.fn() }, live, { artifacts }).tick()
       expect(artifacts.sweep).toHaveBeenCalledOnce()
       const { busy } = artifacts.sweep.mock.calls[0]![0]
       expect(busy('0199b2f4-6c1e-7a52-9f3d-2b8e4c7d1a60')).toBe(true)
@@ -1156,7 +1152,6 @@ describe.skipIf(!enabled)('the sweep of dialogs with PostgreSQL', () => {
       const live = new LivePasses()
       live.enter('0199b2f4-6c1e-7a52-9f3d-2b8e4c7d1a60')
       const browser = {
-        verify: vi.fn(),
         sweep: vi.fn(async (_options: { busy: (taskId: string) => boolean }) => ({
           closed: 0,
           lost: 0,

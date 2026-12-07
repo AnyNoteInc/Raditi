@@ -257,13 +257,14 @@ export function* openTheWeb(ctx, facts) {
 
 /**
  * Scenario P: a pass that fails after the agent acted in the browser of a chat without a project:
- * a public page typed on, then an answer that is no result — the product ends the pass as a failure.
+ * a public page typed on, then a broken result object — the product ends the pass as a failure. Plain
+ * words without a brace are an answer to the client since plan 111 (БМ10), not a failure.
  */
 export function* failAfterWriting(ctx, facts) {
   yield* openAndObserve('https://example.com/')
   yield* act('web_type', { text: 'stand' })
   facts.wrote = true
-  return { final: 'Синтетическая модель: это не итог хода.' }
+  return { final: '{"summary": "Синтетическая модель: это не итог хода' }
 }
 
 /** Scenario P: a chat that holds a browser, or is refused one. */

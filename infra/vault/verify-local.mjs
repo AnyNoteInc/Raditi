@@ -153,13 +153,9 @@ export async function verifyLocalVault({ verifyClient = verifyKvClient } = {}) {
         ...init,
         headers: { ...init.headers, 'Content-Type': 'application/merge-patch+json' },
       })
-    // sys/wrapping/wrap answers 400 without the lifetime of the wrapping in this header.
-    const wrapping = (ttl) => (input, init) =>
-      fetch(input, { ...init, headers: { ...init.headers, 'X-Vault-Wrap-TTL': String(ttl) } })
     const expect = async (token, path, status, options) => {
-      const { wrapTtl, ...request } = options ?? {}
-      const fetchImpl =
-        request.method === 'PATCH' ? mergePatch : wrapTtl ? wrapping(wrapTtl) : fetch
+      const request = options ?? {}
+      const fetchImpl = request.method === 'PATCH' ? mergePatch : fetch
       const result = await localVaultRequest({ address, token, fetchImpl }, path, request)
       assert.equal(result.status, status, `Unexpected ACL result for ${path}`)
       checks += 1
@@ -1369,15 +1365,15 @@ async function verifyKvClient({ address, scopedTokens, rootToken, content }) {
     () => contentOnly.kvRead(content.variable),
     403,
   )
-  for (const [name, store] of [
-    ['the content policy', contentOnly],
-    ['the writer of variables', web],
-  ])
-    await expectRejected(
-      `${name} cannot wrap`,
-      () => store.wrap({ synthetic: 'synthetic-wrapping' }, 60),
-      403,
+  // The writer and core are refused sys/wrapping/wrap above; nothing in the product wraps.
+  await checked('the content policy cannot wrap', async () => {
+    const result = await localVaultRequest(
+      { address, token: scopedTokens['mcp-content'] },
+      'sys/wrapping/wrap',
+      { method: 'POST', body: { value: 'synthetic' } },
     )
+    assert.equal(result.status, 403, 'sys/wrapping/wrap')
+  })
 
   // Last: a refusal drops the cached AppRole token, and the SecretID is already spent.
   await expectRejected(

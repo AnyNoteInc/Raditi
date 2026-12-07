@@ -6,7 +6,7 @@ import { WORKER_STORE } from './store.tokens.ts'
 import { PostgresBrowserWorkerStore, type BrowserWorkerStore } from './worker-store.ts'
 
 /**
- * What the worker records of its sessions (`browser_sessions`, `browser_checkpoints`) and reads of
+ * What the worker records of its sessions (`browser_sessions`) and reads of
  * their tasks, on the Prisma client of DatabaseModule (global).
  */
 @Module({

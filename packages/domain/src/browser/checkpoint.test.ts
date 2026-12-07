@@ -1,17 +1,11 @@
 import { describe, expect, it } from 'vitest'
 
 import {
-  browserCheckpointAfterRead,
-  browserCheckpointCommitted,
   browserCheckpointRefSchema,
-  browserCheckpointsBlock,
   browserFeedObjectOf,
   browserObjectStatuses,
   browserVerifiedObjectSchema,
-  isBrowserVerificationPlan,
   type BrowserCheckpointRef,
-  type BrowserVerificationPlan,
-  type BrowserVerificationStep,
   type BrowserVerifiedObject,
 } from './checkpoint.ts'
 import { feedLimits, feedObjectSchema, feedObjectStatuses } from '../tasks/client-feed.ts'
@@ -69,23 +63,6 @@ describe('checkpoints', () => {
       { ...verified, content: '<p>…</p>' },
     ])
       expect(browserVerifiedObjectSchema.safeParse(bad).success).toBe(false)
-  })
-
-  it('moves to unverified on a commit and to what the site says on a read', () => {
-    expect(browserCheckpointCommitted()).toBe('unverified')
-    expect(browserCheckpointAfterRead('unverified', { state: 'verified', object: verified })).toBe(
-      'verified',
-    )
-    expect(browserCheckpointAfterRead('verified', { state: 'missing' })).toBe('missing')
-    // A failed read changes nothing that was known.
-    for (const state of ['seen', 'unverified', 'verified', 'missing'] as const)
-      expect(browserCheckpointAfterRead(state, { state: 'unreadable' })).toBe(state)
-  })
-
-  it('blocks a new object or another publish while a saved one is unconfirmed', () => {
-    expect(browserCheckpointsBlock([])).toBe(false)
-    expect(browserCheckpointsBlock(['seen', 'verified', 'missing'])).toBe(false)
-    expect(browserCheckpointsBlock(new Set(['verified', 'unverified'] as const))).toBe(true)
   })
 })
 
@@ -153,54 +130,5 @@ describe('feed objects', () => {
     expect(line?.title?.length).toBeLessThanOrEqual(feedLimits.objectTitle)
     expect(line?.title?.startsWith('😀')).toBe(true)
     expect(feedObjectSchema.safeParse(line).success).toBe(true)
-  })
-})
-
-describe('isBrowserVerificationPlan', () => {
-  const nonce: BrowserVerificationStep = {
-    id: 'nonce',
-    method: 'GET',
-    path: '/wp-admin/admin-ajax.php?action=rest-nonce',
-    readAs: 'text',
-  }
-  const post: BrowserVerificationStep = {
-    id: 'post',
-    method: 'GET',
-    path: '/wp-json/wp/v2/posts/12?context=edit',
-    headers: { 'X-WP-Nonce': { fromStep: 'nonce' } },
-    readAs: 'json',
-  }
-  const plan = (steps: BrowserVerificationStep[]): BrowserVerificationPlan => ({
-    steps,
-    read: () => ({ state: 'unreadable' }),
-  })
-
-  it('takes a few GET requests to paths of the site, a header from an earlier step', () => {
-    expect(isBrowserVerificationPlan(plan([nonce, post]))).toBe(true)
-    expect(
-      isBrowserVerificationPlan(plan([{ ...post, headers: { Accept: 'application/json' } }])),
-    ).toBe(true)
-  })
-
-  it('refuses anything else', () => {
-    for (const steps of [
-      [],
-      [nonce, post, { ...post, id: 'a' }, { ...post, id: 'b' }, { ...post, id: 'c' }],
-      [post, nonce],
-      [nonce, { ...nonce }],
-      [{ ...nonce, id: 'Nonce' }],
-      [{ ...nonce, method: 'POST' as 'GET' }],
-      [{ ...nonce, path: 'https://evil.example.com/' }],
-      [{ ...nonce, path: '//evil.example.com/' }],
-      [{ ...nonce, path: '/wp-json/../wp-admin/users.php' }],
-      [{ ...nonce, path: '/wp-admin/ x' }],
-      [{ ...nonce, headers: { Cookie: 'wordpress_logged_in=1' } }],
-      [{ ...nonce, headers: { authorization: 'Bearer x' } }],
-      [{ ...nonce, headers: { 'X-A': 'one\r\nX-B: two' } }],
-      [{ ...nonce, headers: { 'X A': 'x' } }],
-    ] as BrowserVerificationStep[][])
-      expect(isBrowserVerificationPlan(plan(steps)), JSON.stringify(steps).slice(0, 120)).toBe(
-        false,
-      )
   })
 })

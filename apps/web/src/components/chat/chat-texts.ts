@@ -491,9 +491,6 @@ export const dialogMenuText = Object.freeze({
 })
 
 export const taskWayText = Object.freeze({
-  /** The site's address is not https in production: the words of TASK_NOT_ACCEPTED browser_insecure. */
-  insecure:
-    'В браузере агент работает только с сайтами, которые открываются по защищённому адресу. Адрес сайта в кабинете поменять нельзя: добавьте сайт заново с адресом, который начинается с https://.',
   /**
    * The reminder under the field: keys and passwords go to «Настройки → Переменные», where every
    * chat of the workspace gets them (docs/plan/83-remove-projects.md, БП4); a sign-in to a site is

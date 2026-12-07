@@ -84,13 +84,11 @@ function foreignOrigin(url: URL, rules: PageRules): boolean {
 
 /**
  * Where a request or a commit comes from: the page's main frame or a frame inside it, and the
- * address the page's main frame shows (null for a request of no frame — a worker's). `siteOnly`:
- * nothing leaves for another site — while the saved sign-in is typed (Ч7).
+ * address the page's main frame shows (null for a request of no frame — a worker's).
  */
 export interface PagePlace {
   main: boolean
   document: string | null
-  siteOnly?: boolean
 }
 
 /** A place nothing of another site is reached from: a frame inside a page of the site. */
@@ -109,7 +107,7 @@ function onAnotherSite(place: PagePlace, rules: PageRules): boolean {
  * a service its stack's adapter does not list (`extraHosts`).
  */
 function reaches(url: URL, rules: PageRules, place: PagePlace, navigates: boolean): boolean {
-  if (place.siteOnly === true || !foreignOrigin(url, rules)) return false
+  if (!foreignOrigin(url, rules)) return false
   if (fromAgentPage(url, rules, place)) return false
   return navigates || onAnotherSite(place, rules)
 }

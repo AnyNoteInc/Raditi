@@ -37,7 +37,7 @@ import type { LivePasses } from './live-passes.ts'
 import { readPassFacts } from './pass-facts.ts'
 import { turnDurationOutcomes, type PassMetrics, type TurnDurationOutcome } from './pass-metrics.ts'
 import type { TurnCapacity } from './turn-capacity.ts'
-import type { PassEnding, PassRef, PassSettlement, SettleAnswer } from './pass-settlement.ts'
+import type { PassEnding, PassRef, PassSettlement } from './pass-settlement.ts'
 import { causeOf, failureFactsOf, feedFailureOf } from './turn-outcome.ts'
 import { planTurn, type PassPlan } from './turn-planner.ts'
 
@@ -83,7 +83,7 @@ export interface PassRunnerDependencies {
    * The cloud browser of tasks that need one (docs/plan/57, Б18); null while no worker is
    * configured: the planner refuses such a task `unavailable`.
    */
-  browser?: Pick<BrowserSessions, 'reclaim' | 'verify'> | null
+  browser?: Pick<BrowserSessions, 'reclaim'> | null
   drivers: AgentDriverRegistry
   backends: readonly LlmBackend[]
   /** The probe of the pool before a pass leaves a plan the forecast alone closed (`poolHasRoom`). */
@@ -239,9 +239,6 @@ export class PassRunner {
       select: { status: true, attempt: true, turnNo: true, needsBrowser: true },
     })
     if (!task) return
-    // «Остановить» of a task in the browser: what it saved is read on the site first, and the
-    // feed tells the client what stays there — nothing on the site is deleted (Б24).
-    if (task.needsBrowser) await this.deps.browser?.verify(job.taskId)
     const answer =
       task.status === 'preparing' || task.status === 'running'
         ? await this.deps.settlement.settle(
@@ -378,7 +375,7 @@ export class PassRunner {
     const browser = plan.requirements.browser
     if (await this.#cancelRequested(job)) controller.abort()
     if (controller.signal.aborted) {
-      await this.#settle(ref, { kind: 'cancelled', turn: null }, browser)
+      await this.deps.settlement.settle(ref, { kind: 'cancelled', turn: null })
       return 'ended'
     }
     // The browser lives with the task, not with the turn (Б18), and starts with the agent's first
@@ -386,7 +383,7 @@ export class PassRunner {
     if (browser) {
       await this.deps.browser?.reclaim(job.taskId, controller.signal)
       if (controller.signal.aborted) {
-        await this.#settle(ref, { kind: 'cancelled', turn: null }, true)
+        await this.deps.settlement.settle(ref, { kind: 'cancelled', turn: null })
         return 'ended'
       }
     }
@@ -464,7 +461,7 @@ export class PassRunner {
         'turn' in ending ? ending.turn : null,
         await live.refuses(),
       )
-    const answer = await this.#settle({ ...ref, turnNo }, ending, browser)
+    const answer = await this.deps.settlement.settle({ ...ref, turnNo }, ending)
     this.#logger.log(
       `pass_settled task=${job.taskId} ending=${ending.kind} answer=${answer}${cause ? ` cause=${cause}` : ''}`,
     )
@@ -557,17 +554,6 @@ export class PassRunner {
       return 'sent_back'
     }
     return 'ended'
-  }
-
-  /**
-   * Ends the pass. A task in the browser has what it saved on the site read again first (Б23,
-   * Б24): the ending reads the checkpoints as the worker recorded them — best effort, the last
-   * recorded state stands when the worker does not answer.
-   */
-  async #settle(ref: PassRef, ending: PassEnding, browser: boolean): Promise<SettleAnswer> {
-    if (browser && ['completed', 'failed', 'cancelled'].includes(ending.kind))
-      await this.deps.browser?.verify(ref.taskId)
-    return this.deps.settlement.settle(ref, ending)
   }
 
   async #plan(job: AgentTurnJob, ref: PassRef): Promise<PassPlan> {

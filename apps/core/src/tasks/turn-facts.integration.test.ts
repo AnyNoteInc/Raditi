@@ -79,7 +79,7 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
     await db.agentDriver.upsert({
       where: { id: sampleDriverId },
       update: {},
-      create: { id: sampleDriverId, image, capabilities: {}, enabled: true },
+      create: { id: sampleDriverId, capabilities: {}, enabled: true },
     })
     const turn = await db.taskTurn.create({
       data: { taskId: task.id, turnNo: 1, status: 'completed', driverId: sampleDriverId, image },
@@ -255,7 +255,7 @@ describe.skipIf(!databaseUrl)('the facts of a turn with PostgreSQL', () => {
     await db.agentDriver.upsert({
       where: { id: sampleDriverId },
       update: {},
-      create: { id: sampleDriverId, image, capabilities: {}, enabled: true },
+      create: { id: sampleDriverId, capabilities: {}, enabled: true },
     })
     await db.taskTurn.create({
       data: { taskId: task.id, turnNo: 1, status: 'completed', driverId: sampleDriverId, image },

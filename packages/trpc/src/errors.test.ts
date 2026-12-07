@@ -656,12 +656,7 @@ describe('the refusals of a chat and of its variables', () => {
           reason === undefined ? undefined : { reason },
         ),
       ).message
-    expect(text('site_not_active')).toContain('сайт ещё не подключён')
-    expect(text('not_synthetic')).toContain('тестовая среда')
     expect(text('class_unavailable')).toContain('эта модель на этом уровне размышления недоступна')
-    expect(text('browser_unavailable')).toBe(
-      'Сейчас этот проект недоступен для чата. Попробуйте ещё раз немного позже',
-    )
     expect(text('other')).toBe('Задания для этого сайта сейчас не принимаются')
     expect(text()).toBe('Задания для этого сайта сейчас не принимаются')
   })

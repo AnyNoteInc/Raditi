@@ -9,12 +9,10 @@ import {
 import { browserSessionLimits } from './session.ts'
 
 /**
- * What a task made on the site through its browser, and what the site says about it now
- * (docs/plan/57-browser-tasks.md, Б22–Б24). The worker records a checkpoint when a page shows the
- * editor of an object (`SiteAdapter.browserCheckpointOf`); after a save or publish click it is
- * `unverified` until a trusted read of the site (`SiteAdapter.browserVerification`) finds the
- * object (`verified`) or does not (`missing`). `done` needs a verified one; until then the agent
- * may not start another object or publish again, so an unclear outcome leaves no duplicate.
+ * What a task made on a site through its browser, and what the site said about it
+ * (docs/plan/57-browser-tasks.md, Б22–Б24). Since plan 83 (БП9) a chat's browser has no site and
+ * records no object: these are the shapes of the rows of the tasks before it, which are still read
+ * (`browser_checkpoints`, the feed). The recording and the reads of the site went in plan 115, 1.4.
  */
 export const browserCheckpointKinds = ['post'] as const
 export type BrowserCheckpointKind = (typeof browserCheckpointKinds)[number]
@@ -40,12 +38,6 @@ export const browserCheckpointLimits = Object.freeze({
   titleChars: 1000,
   /** Images or files one object holds, as counted. */
   attachments: 10_000,
-  /**
-   * Objects one task may save or publish through its browser (CLAUDE.md rule 4: a mass edit
-   * needs `request_approval`, which is not built yet — N19, N20). The changes reach the live site
-   * at once, so past this the worker refuses a save of another object, counted per task (Б34).
-   */
-  changedObjects: 20,
 })
 
 /** An absolute http(s) address, one line, no credentials. */
@@ -140,112 +132,4 @@ export function browserFeedObjectOf(checkpoint: {
         title: null,
         editUrl: ref.editUrl,
       })
-}
-
-// ---------------------------------------------------------------------------------------------
-// How a checkpoint moves
-// ---------------------------------------------------------------------------------------------
-
-/** What a click on a button of the stack's editor does to the object (`browserCommitAction`). */
-export const browserCommitActions = ['publish', 'save'] as const
-export type BrowserCommitAction = (typeof browserCommitActions)[number]
-
-/** The page saved or published the object (a commit click, Б22): nothing is known until a read. */
-export const browserCheckpointCommitted = (): BrowserCheckpointState => 'unverified'
-
-/**
- * After a trusted read: found, gone, or the read failed (the site did not answer, the session is
- * not signed in) — then what was known stays: a saved object is still `unverified`.
- */
-export function browserCheckpointAfterRead(
-  state: BrowserCheckpointState,
-  reading: BrowserVerificationReading,
-): BrowserCheckpointState {
-  if (reading.state === 'verified') return 'verified'
-  if (reading.state === 'missing') return 'missing'
-  return state
-}
-
-/**
- * Whether the agent must verify before it starts another object or publishes again (Б22): some
- * object of the task was saved and the site has not confirmed it.
- */
-export const browserCheckpointsBlock = (states: Iterable<BrowserCheckpointState>): boolean =>
-  [...states].includes('unverified')
-
-// ---------------------------------------------------------------------------------------------
-// A trusted read of the site (`SiteAdapter.browserVerification`)
-// ---------------------------------------------------------------------------------------------
-
-/**
- * One request of a read, sent with the session's own cookies (Playwright's request context of
- * the page). A header may carry the trimmed text body of an earlier step (`{ fromStep }`): a
- * nonce the site issues to the signed-in session. The path is of the site's origin.
- */
-export interface BrowserVerificationStep {
-  id: string
-  method: 'GET'
-  path: string
-  headers?: Readonly<Record<string, string | { fromStep: string }>>
-  readAs: 'text' | 'json'
-}
-
-/**
- * The answer to a step: its status and body — a string for `text`, the parsed value for `json`,
- * null when the response did not read as asked or was larger than `replyBytes`.
- */
-export interface BrowserVerificationReply {
-  id: string
-  status: number
-  body: unknown
-}
-
-/** What a read of the site found. */
-export type BrowserVerificationReading =
-  | { state: 'verified'; object: BrowserVerifiedObject }
-  | { state: 'missing' }
-  | { state: 'unreadable' }
-
-/** The plan of a read: its requests in order, and the stack's pure reading of the answers. */
-export interface BrowserVerificationPlan {
-  steps: readonly BrowserVerificationStep[]
-  read(replies: readonly BrowserVerificationReply[]): BrowserVerificationReading
-}
-
-/** Bounds of a plan the browser adapter runs; a plan outside them is not run. */
-export const browserVerificationLimits = Object.freeze({
-  steps: 4,
-  /** A text or JSON body of one reply. */
-  replyBytes: 1024 * 1024,
-  stepTimeoutMs: 10_000,
-})
-
-const STEP_ID = /^[a-z][a-z0-9-]{0,31}$/
-const HEADER_NAME = /^[A-Za-z0-9-]{1,64}$/
-/** Headers of the read are the stack's own; never what the browser sets for a session. */
-const RESERVED_HEADERS = new Set(['cookie', 'authorization', 'host', 'origin', 'referer'])
-
-/**
- * Whether a plan is one the browser adapter may run: up to `steps` GET requests to paths of the
- * site (one leading `/`, printable ASCII, no `..`), unique ids, headers that are not the
- * session's own and take the body only of an earlier step.
- */
-export function isBrowserVerificationPlan(plan: BrowserVerificationPlan): boolean {
-  if (plan.steps.length === 0 || plan.steps.length > browserVerificationLimits.steps) return false
-  const seen = new Set<string>()
-  for (const step of plan.steps) {
-    if (!STEP_ID.test(step.id) || seen.has(step.id) || step.method !== 'GET') return false
-    if (
-      !/^\/(?!\/)[\x21-\x7e]{0,2047}$/.test(step.path) ||
-      /(?:^|\/)\.\.(?:\/|$|\?)/.test(step.path)
-    )
-      return false
-    for (const [name, value] of Object.entries(step.headers ?? {})) {
-      if (!HEADER_NAME.test(name) || RESERVED_HEADERS.has(name.toLowerCase())) return false
-      if (typeof value === 'string' ? /\p{Cc}/u.test(value) : !seen.has(value.fromStep))
-        return false
-    }
-    seen.add(step.id)
-  }
-  return true
 }

@@ -49,7 +49,6 @@ function fakeSession(events: CloudBrowserEvent[], connection: CloudBrowserConnec
     setController: () => undefined,
     downloads: async () => [],
     downloadText: () => null,
-    verify: async () => ({ state: 'unreadable' }),
     isConnected: () => true,
     close: async () => {
       events.push({ kind: 'closed' })

@@ -560,18 +560,10 @@ const MESSAGE_FROM_DETAILS: Readonly<Record<string, (details: unknown) => string
   // Why a dialog is not taken (task.create): `details.reason`.
   TASK_NOT_ACCEPTED: (details) => {
     const reason = reasonOf(details)
-    if (reason === 'site_not_active')
-      return 'Задания для этого сайта пока не принимаются: сайт ещё не подключён или его работа приостановлена. Подробности — в разделе «Обзор»'
-    if (reason === 'not_synthetic')
-      return 'Это тестовая среда: здесь принимаются задания только для проверочных сайтов. Настоящие данные в неё не передаются'
     // A new dialog, «Попробовать ещё» and a switch of the model or the level alike: the pair of
     // the model and the level (docs/plan/108-chat-models.md) has no profile with a price now.
     if (reason === 'class_unavailable')
       return 'Сейчас эта модель на этом уровне размышления недоступна. Выберите другую модель или уровень либо попробуйте немного позже'
-    if (reason === 'browser_unavailable')
-      return 'Сейчас этот проект недоступен для чата. Попробуйте ещё раз немного позже'
-    if (reason === 'browser_insecure')
-      return 'В браузере агент работает только с сайтами, которые открываются по защищённому адресу. Адрес сайта в кабинете поменять нельзя: добавьте сайт заново с адресом, который начинается с https://'
     return MESSAGE_BY_DOMAIN_CODE.TASK_NOT_ACCEPTED!
   },
   // Why a file is not attached (attachment.start): `details.reason`, in the words of the domain.

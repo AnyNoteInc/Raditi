@@ -5,13 +5,7 @@ import {
   browserSessionStateSchema,
   browserSessionStatuses,
 } from './session.ts'
-import {
-  browserActionSchema,
-  browserTaskCodeNames,
-  browserToolLimits,
-  browserToolResultSchema,
-  browserVerifiedCheckpointSchema,
-} from './tools.ts'
+import { browserActionSchema, browserTaskCodeNames, browserToolResultSchema } from './tools.ts'
 
 /**
  * The internal API of the browser worker (`apps/browser`, docs/plan/57-browser-tasks.md, §3.5):
@@ -23,7 +17,6 @@ export const browserWorkerPaths = Object.freeze({
   ensure: '/v1/sessions/ensure',
   list: '/v1/sessions',
   close: (sessionId: string) => `/v1/sessions/${encodeURIComponent(sessionId)}/close`,
-  verify: (sessionId: string) => `/v1/sessions/${encodeURIComponent(sessionId)}/verify`,
   actions: (sessionId: string) => `/v1/sessions/${encodeURIComponent(sessionId)}/actions`,
   stream: (sessionId: string) => `/v1/sessions/${encodeURIComponent(sessionId)}/stream`,
 })
@@ -62,17 +55,6 @@ export const browserCloseResponseSchema = z.strictObject({
   sessionId: z.uuid(),
   status: z.enum(browserSessionStatuses),
 })
-
-/**
- * `POST /v1/sessions/:id/verify` (core at the end of a pass and on «Остановить», mcp for
- * `web_verify`): every checkpoint of the task read again through the session; the worker records
- * what it found (`browser_checkpoints`) and answers it.
- */
-export const browserVerifyRequestSchema = z.strictObject({})
-export const browserVerifyResponseSchema = z.strictObject({
-  checkpoints: z.array(browserVerifiedCheckpointSchema).max(browserToolLimits.verifyObjects),
-})
-export type BrowserVerifyResponse = z.infer<typeof browserVerifyResponseSchema>
 
 /** `GET /v1/sessions` (core's collector): what the worker holds, to compare with the database. */
 export const browserListResponseSchema = z.strictObject({

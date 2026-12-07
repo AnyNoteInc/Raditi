@@ -46,7 +46,6 @@ describe.skipIf(!enabled)('the web search counts with PostgreSQL', () => {
     const driver = await db.agentDriver.create({
       data: {
         id: `search-${suffix}`,
-        image: `synthetic@sha256:${'a'.repeat(64)}`,
         capabilities: {},
         enabled: true,
       },

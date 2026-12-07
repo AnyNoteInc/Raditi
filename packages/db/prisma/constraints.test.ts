@@ -528,10 +528,10 @@ describe.skipIf(!databaseUrl)('migration constraints', () => {
       expectRejected('token_usage_tokens_check', async (tx) => {
         const t = await task(tx)
         const driver = await tx.agentDriver.create({
-          data: { id: `test-${unique()}`, image: 'raditi/agent-test', capabilities: {} },
+          data: { id: `test-${unique()}`, capabilities: {} },
         })
         const turn = await tx.taskTurn.create({
-          data: { taskId: t.id, turnNo: 1, driverId: driver.id, image: driver.image },
+          data: { taskId: t.id, turnNo: 1, driverId: driver.id, image: 'raditi/agent-test' },
         })
         const p = await price(tx)
         const m = await tx.llmModel.findUniqueOrThrow({ where: { id: p.modelId } })

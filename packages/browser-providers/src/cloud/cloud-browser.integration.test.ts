@@ -13,7 +13,6 @@ import {
   isPageBrowserError,
   OPEN_WEB_POLICY,
   type BrowserTaskPolicy,
-  type BrowserVerificationPlan,
   type CloudBrowserEvent,
   type CloudBrowserFrame,
   type CloudBrowserSession,
@@ -304,12 +303,11 @@ function signInAnswer(req: IncomingMessage, res: ServerResponse) {
   })
 }
 
-/** The site: pages, a redirect to a closed page, a session cookie and a REST read behind a nonce. */
+/** The site: pages, a redirect to a closed page and a session cookie. */
 function site(hits: string[]) {
   return (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1')
     hits.push(`${req.method} ${url.pathname}`)
-    const signedIn = (req.headers.cookie ?? '').includes('raditi_test_session=1')
     if (url.pathname === '/wp-login.php') {
       if (req.method === 'POST') return signInAnswer(req, res)
       // `nosubmit`: a form whose button is not there — a step of the sign-in fails; `away`: a
@@ -366,19 +364,10 @@ function site(hits: string[]) {
           'content-disposition': 'attachment; filename="../big.bin"',
         })
         .end(Buffer.alloc(21 * 1024 * 1024))
-    if (url.pathname === '/nonce')
-      return signedIn ? res.writeHead(200).end(' nonce-123 \n') : res.writeHead(403).end('0')
-    if (url.pathname === '/posts/12') {
-      if (!signedIn || req.headers['x-wp-nonce'] !== 'nonce-123')
-        return res.writeHead(401).end('{}')
-      return res
-        .writeHead(200, { 'content-type': 'application/json' })
-        .end(JSON.stringify({ id: 12, status: 'draft', title: 'Новость' }))
-    }
     const body = PAGES[url.pathname]
     if (!body) return res.writeHead(404).end()
     const headers: Record<string, string> = { 'content-type': 'text/html; charset=utf-8' }
-    // Signing in: the cookie of the session the trusted read must send along.
+    // Signing in: the cookie of the session.
     if (url.pathname === '/login') headers['set-cookie'] = 'raditi_test_session=1; Path=/; HttpOnly'
     res.writeHead(200, headers).end(body)
   }
@@ -1013,43 +1002,6 @@ describe.skipIf(!enabled || !installed)('the cloud browser on a local Chromium',
     await expect(
       browser.act({ tool: 'web_click', ref: refOf(tree, 'button', 'Войти') }),
     ).rejects.toSatisfy((error) => codeOf(error) === 'BROWSER_STALE_OBSERVATION')
-  }, 30_000)
-
-  it('reads the site with the session’s own sign-in, and answers only what it found', async () => {
-    const browser = await open('/login')
-    const plan: BrowserVerificationPlan = {
-      steps: [
-        { id: 'nonce', method: 'GET', path: '/nonce', readAs: 'text' },
-        {
-          id: 'post',
-          method: 'GET',
-          path: '/posts/12',
-          headers: { 'X-WP-Nonce': { fromStep: 'nonce' } },
-          readAs: 'json',
-        },
-      ],
-      read: ([, post]) => {
-        const body = post?.body as { id?: number; status?: string; title?: string } | null
-        if (post?.status !== 200 || body?.id !== 12) return { state: 'unreadable' }
-        return {
-          state: 'verified',
-          object: {
-            kind: 'post',
-            objectId: '12',
-            title: body.title ?? '',
-            status: body.status === 'draft' ? 'draft' : 'unknown',
-            editUrl: `${origin}/wp-admin/post.php?post=12&action=edit`,
-            images: 0,
-            files: 0,
-            featuredImage: false,
-          },
-        }
-      },
-    }
-    expect(await browser.verify(plan)).toMatchObject({
-      state: 'verified',
-      object: { objectId: '12', title: 'Новость', status: 'draft' },
-    })
   }, 30_000)
 
   it('finds the element the agent reached with Tab, inside a frame too, and keeps its tree', async () => {

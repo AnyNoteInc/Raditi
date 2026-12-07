@@ -12,8 +12,8 @@ import {
 // What the end of a pass of a task in the cloud browser depends on (docs/plan/57-browser-tasks.md,
 // Б23, Б24, Б28), as the database holds it: the browser worker records the session — who drives
 // it, what the agent asked of the client — and the checkpoints with what the last trusted read of
-// the site found. Read right before a pass is settled, after its caller asked the worker to check
-// the checkpoints again (BrowserSessions.verify).
+// the site found (rows of tasks before plan 83: a chat's browser records none). Read right before
+// a pass is settled.
 
 type Reader = Pick<Prisma.TransactionClient, '$queryRaw' | 'browserSession'>
 type TurnReader = Pick<Prisma.TransactionClient, 'browserSession' | 'turnAssignment'>

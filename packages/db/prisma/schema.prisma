@@ -425,20 +425,14 @@ model ChatSession {
   /// `telegramProgressChain` — the run that edits it: a newer run takes over, an older one stops.
   telegramProgressId    Int?     @map("telegram_progress_id")
   telegramProgressChain String?  @map("telegram_progress_chain") @db.Uuid
-  agentDriverId         String?  @map("agent_driver_id") @db.VarChar(32)
-  lastTurnId            String?  @map("last_turn_id") @db.Uuid
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
-  agentDriver AgentDriver? @relation(fields: [agentDriverId], references: [id], onDelete: Restrict)
-  lastTurn    TaskTurn?    @relation(fields: [lastTurnId], references: [id], onDelete: SetNull)
-  tasks       Task[]
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  tasks     Task[]
 
   @@index([workspaceId])
   @@index([channel, externalChatId, telegramTopicId])
-  @@index([agentDriverId])
-  @@index([lastTurnId])
   @@map("chat_sessions")
 }
 
@@ -632,19 +626,18 @@ model GitConnection {
 /// The repositories of a connection core sees, for the choice (P-git-repo-pick); of a github_app
 /// connection only those where the user who connected it has `permissions.push` (ПР10).
 model GitConnectionRepository {
-  connectionId   String    @map("connection_id") @db.Uuid
-  providerRepoId String    @map("provider_repo_id") @db.VarChar(40)
-  path           String    @db.VarChar(300)
-  name           String    @db.VarChar(200)
+  connectionId   String   @map("connection_id") @db.Uuid
+  providerRepoId String   @map("provider_repo_id") @db.VarChar(40)
+  path           String   @db.VarChar(300)
+  name           String   @db.VarChar(200)
   /// public, internal or private (CHECK git_connection_repositories_visibility_check).
-  visibility     String    @db.VarChar(10)
-  defaultBranch  String    @map("default_branch") @db.VarChar(255)
+  visibility     String   @db.VarChar(10)
+  defaultBranch  String   @map("default_branch") @db.VarChar(255)
   /// Up to 100 names of branches, by git.repo.inspect (CHECK).
   branches       Json?
-  canPush        Boolean   @map("can_push")
-  canHook        Boolean   @map("can_hook")
-  pushedAt       DateTime? @map("pushed_at") @db.Timestamptz(6)
-  syncedAt       DateTime  @map("synced_at") @db.Timestamptz(6)
+  canPush        Boolean  @map("can_push")
+  canHook        Boolean  @map("can_hook")
+  syncedAt       DateTime @map("synced_at") @db.Timestamptz(6)
 
   connection GitConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
 
@@ -928,8 +921,6 @@ model Task {
   pricingRuleId String?         @map("pricing_rule_id") @db.Uuid
   /// Σ token_usage.cost_rub plus sandbox cost, full precision, never rounded.
   costRub       Decimal         @default(0) @map("cost_rub") @db.Decimal(18, 10)
-  /// Charged to the wallet on done, rounded HALF_UP once; NULL on quota plans or until charged.
-  billedRub     Decimal?        @map("billed_rub") @db.Decimal(12, 2)
   /// false for «Отменить» and operator retries: no hold, no charge.
   billable      Boolean         @default(true)
   /// Set from the first request (feed design, «Ограничения в базе»); the client may rename the
@@ -1087,9 +1078,6 @@ model TaskTurn {
   nativeSessionId String?    @map("native_session_id") @db.VarChar(200)
   /// raditi-sessions prefix: sessions/<sessionId>/turns/<NNNN>/.
   snapshotPrefix  String?    @map("snapshot_prefix") @db.VarChar(512)
-  /// Unused legacy per-turn key hash; retained until the P4 contract migration.
-  /// The key itself is never stored.
-  litellmKeyHash  String?    @unique @map("litellm_key_hash") @db.VarChar(64)
   baseSha         String?    @map("base_sha") @db.VarChar(64)
   headSha         String?    @map("head_sha") @db.VarChar(64)
   failureReason   String?    @map("failure_reason") @db.VarChar(2000)
@@ -1101,12 +1089,11 @@ model TaskTurn {
   rejectedAt      DateTime?  @map("rejected_at") @db.Timestamptz(6)
   undoneAt        DateTime?  @map("undone_at") @db.Timestamptz(6)
 
-  task         Task          @relation(fields: [taskId], references: [id], onDelete: Cascade)
-  driver       AgentDriver   @relation(fields: [driverId], references: [id], onDelete: Restrict)
-  model        LlmModel?     @relation(fields: [modelId], references: [id], onDelete: Restrict)
-  events       TaskEvent[]
-  chatSessions ChatSession[]
-  tokenUsages  TokenUsage[]
+  task        Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  driver      AgentDriver  @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  model       LlmModel?    @relation(fields: [modelId], references: [id], onDelete: Restrict)
+  events      TaskEvent[]
+  tokenUsages TokenUsage[]
 
   @@unique([taskId, turnNo])
   @@index([driverId])
@@ -1505,9 +1492,6 @@ enum AttachmentStatus {
 /// checks it). A string, not an enum: adding a driver needs no migration.
 model AgentDriver {
   id           String   @id @db.VarChar(32)
-  /// Unread: every driver runs the shared SANDBOX_IMAGE pinned by digest (spec §8). The seed
-  /// writes a placeholder until the B16 contract migration drops the column.
-  image        String   @db.VarChar(512)
   /// AgentCapabilities: resume, jsonEvents, outputSchema, mcp, images, reasoningEvents, compaction.
   capabilities Json
   enabled      Boolean  @default(false)
@@ -1515,7 +1499,6 @@ model AgentDriver {
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   turns                TaskTurn[]
-  chatSessions         ChatSession[]
   tokenUsage           TokenUsage[]
   subscriptionAccounts SubscriptionAccount[]
   llmKeys              LlmKey[]
@@ -1678,8 +1661,6 @@ model SubscriptionAccount {
   /// whichever row it meets first, a retired predecessor included.
   label                 String                    @db.VarChar(255)
   credentialRefId       String                    @unique @map("credential_ref_id") @db.Uuid
-  /// Unused legacy limits; dropped by the P4 contract migration.
-  limits                Json                      @default("{}")
   plan                  String                    @db.VarChar(32)
   /// Provider account id, not a secret. Relogin must retain this identity.
   externalAccountId     String?                   @map("external_account_id") @db.VarChar(128)
@@ -1697,21 +1678,11 @@ model SubscriptionAccount {
   limitWindows          Json                      @default("[]") @map("limit_windows")
   headroomPct           Decimal?                  @map("headroom_pct") @db.Decimal(5, 2)
   limitsSeenAt          DateTime?                 @map("limits_seen_at") @db.Timestamptz(6)
-  /// No reader and no writer since the removal of OAuth; dropped by a contract migration.
-  creditsSeen           Json?                     @map("credits_seen")
   credentialVersion     Int                       @default(0) @map("credential_version")
   credentialExpiresAt   DateTime?                 @map("credential_expires_at") @db.Timestamptz(6)
   credentialRefreshedAt DateTime?                 @map("credential_refreshed_at") @db.Timestamptz(6)
-  /// The three refresh columns: no reader and no writer since the removal of OAuth; dropped
-  /// by a contract migration.
-  refreshStartedAt      DateTime?                 @map("refresh_started_at") @db.Timestamptz(6)
-  refreshFinishedAt     DateTime?                 @map("refresh_finished_at") @db.Timestamptz(6)
-  refreshFailures       Int                       @default(0) @map("refresh_failures")
   retireRequestedAt     DateTime?                 @map("retire_requested_at") @db.Timestamptz(6)
   credentialsRevokedAt  DateTime?                 @map("credentials_revoked_at") @db.Timestamptz(6)
-  /// Device and installation identifiers, not authentication secrets. No reader and no writer
-  /// since the removal of OAuth; dropped by a contract migration.
-  clientIdentity        Json                      @default("{}") @map("client_identity")
   lastUsedAt            DateTime?                 @map("last_used_at") @db.Timestamptz(6)
   enabled               Boolean                   @default(false)
   createdAt             DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
@@ -1838,7 +1809,6 @@ model LlmCall {
   estimatedInputTokens  Int?         @map("estimated_input_tokens")
   responseBytes         BigInt       @default(0) @map("response_bytes")
   upstreamStatus        Int?         @map("upstream_status")
-  upstreamResponseId    String?      @map("upstream_response_id") @db.VarChar(256)
   signal                String?      @db.VarChar(32)
   /// The adapter's allowlisted code of what the provider answered (`zai_1305`, `zai_http_429`),
   /// never its text: tells a throttle from an overload afterwards (docs/plan/111-free-model.md).
@@ -1899,8 +1869,6 @@ model Plan {
   /// Monthly price (quota), one-off price (pack), 0 for pay-per-action.
   price           Decimal  @db.Decimal(12, 2)
   creditsPerMonth Int?     @map("credits_per_month")
-  /// Unused since 17.10.2026 (the daily limit is in credits, `creditsPerDay`); dropped in M5.18.
-  tasksPerDay     Int?     @map("tasks_per_day")
   /// Tariff credits a quota plan gives a Moscow day, never more than its month; NULL: no daily
   /// cap. Gift and pack credits are outside it.
   creditsPerDay   Int?     @map("credits_per_day")
@@ -2186,42 +2154,39 @@ enum LedgerKind {
 /// seller is self-employed: the amount carries no VAT and no 54-FZ receipt goes with the
 /// payment. A workspace has at most one pending subscription order.
 model Order {
-  id                String        @id @default(uuid(7)) @db.Uuid
-  workspaceId       String        @map("workspace_id") @db.Uuid
+  id                String      @id @default(uuid(7)) @db.Uuid
+  workspaceId       String      @map("workspace_id") @db.Uuid
   /// Who paid; kept as NULL if the user is deleted.
-  userId            String?       @map("user_id") @db.Uuid
+  userId            String?     @map("user_id") @db.Uuid
   kind              OrderKind
   /// Plan for subscription and pack orders; NULL for top-ups (CHECK in the init migration).
-  planId            String?       @map("plan_id") @db.Uuid
-  subscriptionId    String?       @map("subscription_id") @db.Uuid
-  amount            Decimal       @db.Decimal(12, 2)
-  status            OrderStatus   @default(pending)
-  yookassaPaymentId String?       @unique @map("yookassa_payment_id") @db.VarChar(64)
+  planId            String?     @map("plan_id") @db.Uuid
+  subscriptionId    String?     @map("subscription_id") @db.Uuid
+  amount            Decimal     @db.Decimal(12, 2)
+  status            OrderStatus @default(pending)
+  yookassaPaymentId String?     @unique @map("yookassa_payment_id") @db.VarChar(64)
   /// Idempotence-Key of the create-payment request.
-  idempotenceKey    String        @unique @map("idempotence_key") @db.VarChar(64)
-  /// No longer used: nothing reads or writes it, a new row keeps the default. There are no
-  /// 54-FZ receipts; a later contract migration drops the column and the ReceiptStatus type.
-  receiptStatus     ReceiptStatus @default(pending) @map("receipt_status")
+  idempotenceKey    String      @unique @map("idempotence_key") @db.VarChar(64)
   /// The customer's consent to auto-renewal, given at checkout (off by default). The payment
   /// asks ЮKassa to save the method only when it is true, and only then is the saved method
   /// written to the subscription.
-  savePaymentMethod Boolean       @default(false) @map("save_payment_method")
+  savePaymentMethod Boolean     @default(false) @map("save_payment_method")
   /// The subscription period the order pays for. Both are set or both are NULL, and the end is
   /// after the start (CHECK in the billing_subscriptions migration).
-  periodStart       DateTime?     @map("period_start") @db.Timestamptz(6)
-  periodEnd         DateTime?     @map("period_end") @db.Timestamptz(6)
+  periodStart       DateTime?   @map("period_start") @db.Timestamptz(6)
+  periodEnd         DateTime?   @map("period_end") @db.Timestamptz(6)
   /// Why the payment did not go through, as a short code; the payment history turns it into
   /// text for the customer.
-  failureReason     String?       @map("failure_reason") @db.VarChar(64)
-  paidAt            DateTime?     @map("paid_at") @db.Timestamptz(6)
+  failureReason     String?     @map("failure_reason") @db.VarChar(64)
+  paidAt            DateTime?   @map("paid_at") @db.Timestamptz(6)
   /// ЮKassa refund id: a repeated refund finds it here and sends no second request.
-  yookassaRefundId  String?       @unique @map("yookassa_refund_id") @db.VarChar(64)
+  yookassaRefundId  String?     @unique @map("yookassa_refund_id") @db.VarChar(64)
   /// RUB returned to the customer: positive and not above amount (CHECK in the
   /// billing_subscriptions migration).
-  refundedAmount    Decimal?      @map("refunded_amount") @db.Decimal(12, 2)
-  refundedAt        DateTime?     @map("refunded_at") @db.Timestamptz(6)
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+  refundedAmount    Decimal?    @map("refunded_amount") @db.Decimal(12, 2)
+  refundedAt        DateTime?   @map("refunded_at") @db.Timestamptz(6)
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
   user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
@@ -2295,13 +2260,6 @@ enum OrderStatus {
   paid
   failed
   refunded
-  cancelled
-}
-
-/// No longer used, like orders.receipt_status; dropped together with it.
-enum ReceiptStatus {
-  pending
-  succeeded
   cancelled
 }
 

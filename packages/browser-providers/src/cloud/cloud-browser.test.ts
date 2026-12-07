@@ -395,14 +395,6 @@ describe('the cloud browser session', () => {
       expect(codeOf(await session.navigate(url).catch((error: unknown) => error)), url).toBe(
         'denied',
       )
-    // Nothing of a site to read, and no form to fill.
-    expect(
-      codeOf(
-        await session
-          .verify({ steps: [], read: { path: '/', fields: {} } } as never)
-          .catch((error: unknown) => error),
-      ),
-    ).toBe('denied')
     await session.close()
   })
 
@@ -987,28 +979,6 @@ describe('the cloud browser session', () => {
     await expect(session.setViewport({ width: 1000, height: 700 })).rejects.toThrow()
     await stop()
     expect(popup.cast).toBeNull()
-  })
-
-  it('reads the site through the context’s request API, no redirect followed by it', async () => {
-    const { session, context } = await opened()
-    context.request.get.mockResolvedValue({
-      status: () => 200,
-      headers: () => ({ 'content-length': '7' }),
-      body: async () => Buffer.from('nonce-1'),
-      dispose: async () => undefined,
-    })
-    const reading = await session.verify({
-      steps: [{ id: 'nonce', method: 'GET', path: '/nonce', readAs: 'text' }],
-      read: ([reply]) =>
-        reply?.body === 'nonce-1' ? { state: 'missing' } : { state: 'unreadable' },
-    })
-    expect(reading).toEqual({ state: 'missing' })
-    expect(context.request.get).toHaveBeenCalledWith(`${ORIGIN}/nonce`, {
-      headers: {},
-      timeout: 10_000,
-      maxRedirects: 0,
-      failOnStatusCode: false,
-    })
   })
 
   it('reports the browser gone once, and nothing after it closed it itself', async () => {

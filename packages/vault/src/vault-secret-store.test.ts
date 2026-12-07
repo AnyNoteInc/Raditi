@@ -1,6 +1,5 @@
 import { Buffer } from 'node:buffer'
 
-import { isDomainError } from '@repo/domain'
 import { describe, expect, it, vi } from 'vitest'
 
 import { VaultError } from './errors.ts'
@@ -316,19 +315,5 @@ describe('createVaultSecretStore().health with Transit in use', () => {
     )
     await store.health()
     expect(paths(fetchMock)).toEqual(['sys/health'])
-  })
-})
-
-describe('createVaultSecretStore() methods planned for P7', () => {
-  const store = storeWith(fakeFetch(200, healthBody()))
-
-  it.each([
-    ['sshSign', () => store.sshSign('deploy', 'ssh-ed25519 AAAA', 900)],
-    ['createToken', () => store.createToken(['site-1-deploy'], 900)],
-  ])('%s rejects with NOT_IMPLEMENTED', async (method, call) => {
-    const error = await call().catch((e: unknown) => e)
-    expect(isDomainError(error)).toBe(true)
-    expect(error).toMatchObject({ code: 'NOT_IMPLEMENTED' })
-    expect((error as Error).message).toContain(`${method} (P7)`)
   })
 })

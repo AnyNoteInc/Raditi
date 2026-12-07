@@ -1551,7 +1551,7 @@ describe.skipIf(!enabled)('fenced turn keys, write-once recovery and admission c
     // binding still naming it. The task cannot go on under another driver.
     const removed = `removed-${randomUUID().slice(0, 8)}`
     await db.agentDriver.create({
-      data: { id: removed, image: 'synthetic.invalid/removed', capabilities: {}, enabled: false },
+      data: { id: removed, capabilities: {}, enabled: false },
     })
     try {
       await db.taskAccountBinding.create({

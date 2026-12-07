@@ -951,7 +951,7 @@ try {
   // A TaskTurn names its driver. A seeded database has the row; a migrated one gets it here.
   if (!(await db.agentDriver.findUnique({ where: { id: driverId } }))) {
     await db.agentDriver.create({
-      data: { id: driverId, image: images.sandbox, capabilities: {}, enabled: false },
+      data: { id: driverId, capabilities: {}, enabled: false },
     })
     driverCreated = true
   }

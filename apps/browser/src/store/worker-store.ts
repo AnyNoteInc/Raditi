@@ -8,20 +8,14 @@ import {
   recordBrowserControl,
   recordBrowserHelp,
   taskAttachment,
-  taskBrowserCheckpoints,
   touchBrowserSession,
-  upsertBrowserCheckpoint,
-  type BrowserCheckpointRecord,
   type PrismaClient,
 } from '@repo/db'
 import type {
-  BrowserCheckpointRef,
-  BrowserCheckpointState,
   BrowserCloseReason,
   BrowserController,
   BrowserHelp,
   BrowserSessionStatus,
-  BrowserVerifiedObject,
 } from '@repo/domain'
 
 /** A session as the database keeps it: what the worker checks before it starts a browser. */
@@ -53,7 +47,7 @@ export interface StoredAttachment {
 /**
  * What the worker reads and writes in PostgreSQL (docs/plan/57-browser-tasks.md, §3.4): the
  * session rows core opened, the hand-overs, the help request, the first
- * write, the checkpoints of the task and its attachments. Nothing secret is ever written.
+ * write and the attachments of the task. Nothing secret is ever written.
  */
 export interface BrowserWorkerStore {
   session(sessionId: string): Promise<StoredBrowserSession | null>
@@ -73,14 +67,6 @@ export interface BrowserWorkerStore {
     reason: BrowserCloseReason
     errorCode?: string
   }): Promise<{ status: BrowserSessionStatus } | null>
-  checkpoints(taskId: string): Promise<BrowserCheckpointRecord[]>
-  upsertCheckpoint(input: {
-    taskId: string
-    sessionId: string
-    ref: BrowserCheckpointRef
-    state: BrowserCheckpointState
-    verified?: BrowserVerifiedObject
-  }): Promise<BrowserCheckpointRecord>
   attachment(input: { id: string; taskId: string }): Promise<StoredAttachment | null>
   viewerAllowed(input: { sessionId: string; userId: string }): Promise<boolean>
   /** Snapshots the dialog of a task shows so far (`feed.screenshot` rows). */
@@ -157,20 +143,6 @@ export class PostgresBrowserWorkerStore implements BrowserWorkerStore {
   }): Promise<{ status: BrowserSessionStatus } | null> {
     const row = await closeBrowserSession(this.#db, input)
     return row ? { status: row.status } : null
-  }
-
-  checkpoints(taskId: string): Promise<BrowserCheckpointRecord[]> {
-    return taskBrowserCheckpoints(this.#db, taskId)
-  }
-
-  upsertCheckpoint(input: {
-    taskId: string
-    sessionId: string
-    ref: BrowserCheckpointRef
-    state: BrowserCheckpointState
-    verified?: BrowserVerifiedObject
-  }): Promise<BrowserCheckpointRecord> {
-    return upsertBrowserCheckpoint(this.#db, input)
   }
 
   async attachment(input: { id: string; taskId: string }): Promise<StoredAttachment | null> {

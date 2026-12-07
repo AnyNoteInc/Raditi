@@ -96,13 +96,13 @@ describe.skipIf(!databaseUrl)('retired subscription accounts release their ident
 
   it('keeps the accounts written before the migration unchanged', async () => {
     expect(migratedRows).toEqual(legacyRows)
-    // A later migration may add columns of its own: only the ones of these rows are compared.
-    const columns = Object.keys(legacyRows[0]!)
-    expect(
-      (await rows()).map((row) =>
-        Object.fromEntries(columns.map((column) => [column, row[column]])),
-      ),
-    ).toEqual(legacyRows)
+    // A later migration may add columns of its own or drop unused ones (plan 115): the columns
+    // these rows still share are compared.
+    const current = await rows()
+    const columns = Object.keys(legacyRows[0]!).filter((column) => column in current[0]!)
+    const only = (row: Record<string, unknown>) =>
+      Object.fromEntries(columns.map((column) => [column, row[column]]))
+    expect(current.map(only)).toEqual(legacyRows.map(only))
   })
 
   it('admits the same label and provider account again once the earlier row is retired', async () => {

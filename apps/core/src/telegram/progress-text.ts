@@ -48,7 +48,6 @@ function toolText(tool: string): string {
   if (name.startsWith('page_')) return 'Работает со страницами'
   const artifact = artifactToolLine(name)
   if (artifact) return artifact
-  if (name === 'wp_rest' || name === 'restore') return 'Работает с содержимым сайта'
   if (name === 'site_info') return 'Смотрит сведения о сайте'
   // The look of the client's own cabinet (docs/plan/109-appearance.md, §C.6).
   if (name === 'appearance_get' || name === 'appearance_check') return 'Смотрит оформление кабинета'

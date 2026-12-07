@@ -391,7 +391,7 @@ describe('the browser of a chat without a site (plan 61, К12)', () => {
   })
 
   it('records no object and holds nothing back: a press anywhere is only a press', async () => {
-    const { ensuredWithoutSite, act, store } = setup()
+    const { ensuredWithoutSite, act } = setup()
     const { row, browser } = await ensuredWithoutSite()
     const observed = async () => {
       const result = await act(row, { tool: 'web_observe' })
@@ -407,9 +407,7 @@ describe('the browser of a chat without a site (plan 61, К12)', () => {
       ref: 'e5', // «Опубликовать», a commit in a session with a site
     })
     await act(row, { tool: 'web_open', url: 'https://example.com/' })
-    expect(store.checkpointRows.size).toBe(0)
     expect(await act(row, { tool: 'web_verify' })).toMatchObject({ objects: [], matched: false })
-    expect(browser.verified).toEqual([])
   })
 
   it('goes past the limit of 20 objects: there are none to count', async () => {
@@ -1242,8 +1240,7 @@ describe('a snapshot for the client (web_screenshot)', () => {
     ])
     expect(key).toContain(store.screenshotRows[0]!.screenshotId)
     expect(await act(row, { tool: 'web_screenshot' })).toMatchObject({ number: 2 })
-    // Not a change of the site: no checkpoint, no first write of the session.
-    expect(store.checkpointRows.size).toBe(0)
+    // Not a change of the site: no first write of the session.
     expect(store.wrote).toBe(0)
   })
 
@@ -1322,7 +1319,6 @@ describe('the files the site gave to download (web_download, the owner’s decis
     ] as const)
       expect(await codeOf(act(row, action))).toBe('BROWSER_ACTION_FAILED')
     // A read, not a change of the site, and nothing of it stored anywhere.
-    expect(store.checkpointRows.size).toBe(0)
     expect(store.wrote).toBe(0)
     expect(inbox.written.size).toBe(0)
   })

@@ -115,48 +115,25 @@ describe('the HTTP client of the browser worker', () => {
     expect(init.signal).toBeInstanceOf(AbortSignal)
   })
 
-  it('closes, verifies and lists with their paths and bodies', async () => {
-    const verified = {
-      checkpoints: [
-        {
-          kind: 'post',
-          objectId: '12',
-          state: 'verified',
-          object: {
-            kind: 'post',
-            objectId: '12',
-            title: 'Новость',
-            status: 'draft',
-            editUrl: 'https://news.example.ru/wp-admin/post.php?post=12&action=edit',
-            images: 2,
-            files: 1,
-            featuredImage: true,
-          },
-        },
-        { kind: 'post', objectId: '13', state: 'missing' },
-      ],
-    }
+  it('closes and lists with their paths and bodies', async () => {
     const listed = { sessions: [{ sessionId, taskId, status: 'ready' }] }
     const { client, calls } = workerWith((url) => {
       if (url.endsWith('/close')) return json({ sessionId, status: 'closed' })
-      if (url.endsWith('/verify')) return json(verified)
       return json(listed)
     })
     await expect(client.close(sessionId, { reason: 'task_done' })).resolves.toEqual({
       sessionId,
       status: 'closed',
     })
-    await expect(client.verify(sessionId)).resolves.toEqual(verified)
     await expect(client.list()).resolves.toEqual(listed)
     expect(
       calls.map(({ url, init }) => [url.slice(BASE_URL.length), init.method, init.body]),
     ).toEqual([
       [`/v1/sessions/${sessionId}/close`, 'POST', JSON.stringify({ reason: 'task_done' })],
-      [`/v1/sessions/${sessionId}/verify`, 'POST', '{}'],
       ['/v1/sessions', 'GET', undefined],
     ])
     // A GET carries no body and says so.
-    expect(calls[2]?.init.headers).not.toHaveProperty('content-type')
+    expect(calls[1]?.init.headers).not.toHaveProperty('content-type')
   })
 
   it('answers an action with the result of its tool', async () => {
@@ -213,11 +190,11 @@ describe('the HTTP client of the browser worker', () => {
 
   it('passes the worker’s own code of a 4xx through', async () => {
     const { client } = workerWith(() => json({ code: 'BROWSER_SESSION_UNKNOWN' }, 404))
-    const unknown = await rejection(client.verify(sessionId))
+    const unknown = await rejection(client.close(sessionId, { reason: 'idle' }))
     expect(unknown.code).toBe('BROWSER_SESSION_UNKNOWN')
     expect(unknown.httpStatus).toBe(404)
     expect(unknown.message).toBe('The browser worker refused the request')
-    expect(unknown.details).toEqual({ operation: 'verify', failure: 'refused', status: 404 })
+    expect(unknown.details).toEqual({ operation: 'close', failure: 'refused', status: 404 })
 
     // A code of the tools keeps its own status and text.
     const denied = workerWith(() => json({ code: 'BROWSER_ADDRESS_DENIED' }, 403))
@@ -356,7 +333,6 @@ describe('the HTTP client of the browser worker', () => {
       () => client.ensure({ ...ensureRequest, extra: true } as never),
       () => client.close('../../etc', { reason: 'idle' }),
       () => client.close(sessionId, { reason: 'bored' as never }),
-      () => client.verify('not-a-uuid'),
       () =>
         client.action(sessionId, {
           ...click,
@@ -371,15 +347,14 @@ describe('the HTTP client of the browser worker', () => {
   })
 
   it('gives each call its own time, and a timed-out page action is a timeout', async () => {
-    const timeouts = { ensureMs: 20, closeMs: 20, verifyMs: 20, listMs: 20, actionMs: 20 }
+    const timeouts = { ensureMs: 20, closeMs: 20, listMs: 20, actionMs: 20 }
     const { client } = workerWith(silent, { timeouts })
     const expected: [() => Promise<unknown>, string][] = [
       [() => client.ensure(ensureRequest), 'BROWSER_SESSION_UNAVAILABLE'],
       [() => client.close(sessionId, { reason: 'idle' }), 'BROWSER_SESSION_UNAVAILABLE'],
       [() => client.list(), 'BROWSER_SESSION_UNAVAILABLE'],
-      // The action or the check may still have happened in the page: the agent looks again.
+      // The action may still have happened in the page: the agent looks again.
       [() => client.action(sessionId, click), 'BROWSER_TIMEOUT'],
-      [() => client.verify(sessionId), 'BROWSER_TIMEOUT'],
     ]
     for (const [run, code] of expected) {
       const error = await rejection(run())
@@ -395,7 +370,6 @@ describe('the HTTP client of the browser worker', () => {
       createBrowserWorkerClient({ baseUrl: BASE_URL, token: TOKEN, timeouts })
     expect(make({ actionMs: 50_000 })).not.toThrow()
     expect(make({ actionMs: 50_001 })).toThrow('actionMs must be 1 to 50000 ms')
-    expect(make({ verifyMs: 60_000 })).toThrow('verifyMs')
     expect(make({ ensureMs: 90_001 })).toThrow('ensureMs')
     expect(make({ listMs: 0 })).toThrow('listMs')
     expect(make({ closeMs: 1.5 })).toThrow('closeMs')

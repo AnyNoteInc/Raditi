@@ -136,7 +136,7 @@ describe.skipIf(!databaseUrl)('the handler of a pass with PostgreSQL', () => {
     run: Run | null,
     inspect: () => Promise<unknown> = async () => null,
     options: {
-      browser?: { reclaim: ReturnType<typeof vi.fn>; verify: ReturnType<typeof vi.fn> } | null
+      browser?: { reclaim: ReturnType<typeof vi.fn> } | null
       artifacts?: {
         settle: ReturnType<typeof vi.fn>
         checkLive: ReturnType<typeof vi.fn>

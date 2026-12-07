@@ -44,7 +44,7 @@ describe.skipIf(!databaseUrl)(
         data: { slug: `test-${randomUUID()}`, name: 'Тест', kind: 'subscription' },
       })
       const driver = await db.agentDriver.create({
-        data: { id: `t-${randomUUID().slice(0, 8)}`, image: 'raditi/agent-test', capabilities: {} },
+        data: { id: `t-${randomUUID().slice(0, 8)}`, capabilities: {} },
       })
       const credentialRef = await db.credentialRef.create({
         data: { kind: 'subscription', vaultPath: `subs/test-${randomUUID()}` },

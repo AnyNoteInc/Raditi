@@ -304,7 +304,7 @@ describe.skipIf(!databaseUrl)('turn audit and post-mortem in the database', () =
     await db.agentDriver.upsert({
       where: { id: sampleDriverId },
       update: {},
-      create: { id: sampleDriverId, image, capabilities: {}, enabled: true },
+      create: { id: sampleDriverId, capabilities: {}, enabled: true },
     })
     const turn = await db.taskTurn.create({
       data: { taskId: task.id, turnNo: 1, status: 'running', driverId: sampleDriverId, image },
