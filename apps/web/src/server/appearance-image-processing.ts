@@ -9,6 +9,8 @@ import {
 import sharp from 'sharp'
 import { z } from 'zod'
 
+import { decodeQueue, imageTypes, sniffMime } from './avatar-image'
+
 // A picture for the background of the cabinet (docs/plan/109-appearance.md, §E.8, §C.8): the
 // pipeline of the avatar (avatar-image.ts) with a larger frame and the colours of the picture.
 
@@ -35,7 +37,6 @@ export const BACKGROUND_TYPE_MESSAGE = 'Подходят картинки в ф�
 // One libvips thread per image, process-wide (as avatar-image.ts sets it).
 sharp.concurrency(1)
 
-const imageTypes = ['image/jpeg', 'image/png', 'image/webp'] as const
 const fileSchema = z.file()
 
 /** A public message with its HTTP status; decoder details never leave the server. */
@@ -47,18 +48,6 @@ export class AppearanceImageError extends Error {
     this.name = 'AppearanceImageError'
     this.status = status
   }
-}
-
-/** Both the claimed MIME and the bytes must be an allowed raster format. */
-function sniffMime(bytes: Uint8Array): (typeof imageTypes)[number] | null {
-  const startsWith = (prefix: number[], offset = 0) =>
-    bytes.length >= offset + prefix.length && prefix.every((byte, i) => bytes[offset + i] === byte)
-
-  if (startsWith([0xff, 0xd8, 0xff])) return 'image/jpeg'
-  if (startsWith([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) return 'image/png'
-  if (startsWith([0x52, 0x49, 0x46, 0x46]) && startsWith([0x57, 0x45, 0x42, 0x50], 8))
-    return 'image/webp'
-  return null
 }
 
 /**
@@ -77,31 +66,12 @@ function isAnimatedPng(bytes: Uint8Array): boolean {
   return false
 }
 
-let decoding = false
-const waiting: (() => void)[] = []
-
-/**
- * One decode of a background at a time in this process: a frame of 50 Mpx takes about 200 MB.
- * A full queue refuses rather than piling files up in memory.
- */
-async function decodeInTurn<T>(decode: () => Promise<T>): Promise<T> {
-  if (decoding) {
-    if (waiting.length >= MAX_WAITING_BACKGROUNDS)
-      throw new AppearanceImageError(
-        503,
-        'Сейчас загружается много картинок. Попробуйте через минуту.',
-      )
-    await new Promise<void>((resolve) => waiting.push(resolve))
-  }
-  decoding = true
-  try {
-    return await decode()
-  } finally {
-    const next = waiting.shift()
-    if (next) next()
-    else decoding = false
-  }
-}
+/** One decode of a background at a time in this process: a frame of 50 Mpx takes about 200 MB. */
+const decodeInTurn = decodeQueue(
+  MAX_WAITING_BACKGROUNDS,
+  () =>
+    new AppearanceImageError(503, 'Сейчас загружается много картинок. Попробуйте через минуту.'),
+)
 
 export interface ProcessedBackground {
   bytes: Uint8Array

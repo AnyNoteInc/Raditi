@@ -14,7 +14,7 @@ export const MAX_WAITING_AVATARS = 4
 // One libvips thread per image, process-wide: a decode must not take every core of the server.
 sharp.concurrency(1)
 
-const imageTypes = ['image/jpeg', 'image/png', 'image/webp'] as const
+export const imageTypes = ['image/jpeg', 'image/png', 'image/webp'] as const
 const fileSchema = z.file()
 
 /** A public message with its HTTP status; image decoder details never leave the server. */
@@ -29,7 +29,7 @@ export class AvatarError extends Error {
 }
 
 /** Both the claimed MIME and the bytes must be an allowed raster format. */
-function sniffMime(bytes: Uint8Array): (typeof imageTypes)[number] | null {
+export function sniffMime(bytes: Uint8Array): (typeof imageTypes)[number] | null {
   const startsWith = (prefix: number[], offset = 0) =>
     bytes.length >= offset + prefix.length && prefix.every((byte, i) => bytes[offset + i] === byte)
 
@@ -40,29 +40,38 @@ function sniffMime(bytes: Uint8Array): (typeof imageTypes)[number] | null {
   return null
 }
 
-let decoding = false
-const waiting: (() => void)[] = []
-
 /**
- * One decode at a time in this process: a frame of MAX_AVATAR_PIXELS takes about 100 MB and a
- * libuv thread that DNS, file and compression work of the server share. A full queue refuses.
+ * A queue of its own with one decode at a time: `maxWaiting` uploads may wait, each holding its
+ * file; a full queue refuses with `full` rather than piling files up in memory.
  */
-async function decodeInTurn<T>(decode: () => Promise<T>): Promise<T> {
-  if (decoding) {
-    if (waiting.length >= MAX_WAITING_AVATARS)
-      throw new AvatarError(503, 'Сейчас загружается много фото. Попробуйте через минуту.')
-    await new Promise<void>((resolve) => waiting.push(resolve))
-  }
-  decoding = true
-  try {
-    return await decode()
-  } finally {
-    // Hand the slot straight to the next upload, so a newcomer cannot overtake the queue.
-    const next = waiting.shift()
-    if (next) next()
-    else decoding = false
+export function decodeQueue(maxWaiting: number, full: () => Error) {
+  let decoding = false
+  const waiting: (() => void)[] = []
+  return async <T>(decode: () => Promise<T>): Promise<T> => {
+    if (decoding) {
+      if (waiting.length >= maxWaiting) throw full()
+      await new Promise<void>((resolve) => waiting.push(resolve))
+    }
+    decoding = true
+    try {
+      return await decode()
+    } finally {
+      // Hand the slot straight to the next upload, so a newcomer cannot overtake the queue.
+      const next = waiting.shift()
+      if (next) next()
+      else decoding = false
+    }
   }
 }
+
+/**
+ * One decode of an avatar at a time in this process: a frame of MAX_AVATAR_PIXELS takes about
+ * 100 MB and a libuv thread that DNS, file and compression work of the server share.
+ */
+const decodeInTurn = decodeQueue(
+  MAX_WAITING_AVATARS,
+  () => new AvatarError(503, 'Сейчас загружается много фото. Попробуйте через минуту.'),
+)
 
 /** Decodes every pixel, strips metadata, applies EXIF rotation and produces a bounded WebP. */
 export async function normalizeAvatar(value: unknown): Promise<Uint8Array> {
