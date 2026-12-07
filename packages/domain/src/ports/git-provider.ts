@@ -10,7 +10,6 @@
  * (docs/plan/84-projects.md, §4.5); no adapter serves it.
  */
 export const gitProviderKinds = ['gitea', 'github', 'gitlab'] as const
-export type GitProviderKind = (typeof gitProviderKinds)[number]
 
 /** The providers a project repository may live on. */
 export const repoProviderKinds = ['github', 'gitlab'] as const

@@ -259,8 +259,6 @@ export const MAX_SANDBOX_RESOURCES: Readonly<SandboxResources> = Object.freeze({
 export const MAX_SANDBOX_LEASE_MS = 20 * 60 * 1000
 
 const imageRepository = String.raw`[a-z0-9]+(?:[._-][a-z0-9]+)*(?::[0-9]+(?=\/))?(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*`
-/** A repository without tag or digest, optionally with a registry host and port. */
-export const IMAGE_REPOSITORY = new RegExp(`^${imageRepository}$`)
 /** `repository@sha256:<64 hex>`; no tag. */
 export const DIGEST_PINNED_IMAGE = new RegExp(`^${imageRepository}@sha256:[0-9a-f]{64}$`)
 
