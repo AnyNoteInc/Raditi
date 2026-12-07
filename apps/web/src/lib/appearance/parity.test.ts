@@ -11,6 +11,9 @@ import {
   RADITI_RESOLVED,
   resolveAppearance,
   resolvedAppearanceSchema,
+  type ResolvedBackground,
+  type ResolvedOverlay,
+  type ResolvedScheme,
 } from '@repo/domain/appearance'
 import {
   BODY_FONT_IDS,
@@ -19,8 +22,10 @@ import {
   HEADING_FONT_IDS,
   MONO_FONT_IDS,
   safeTokens,
+  type AppThemeTokens,
+  type SchemeTokens,
 } from '@repo/ui/theme'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
 
 import { appearanceImageSrc, toThemeTokens } from './to-theme-tokens'
 
@@ -82,6 +87,21 @@ describe('the look «Радити» in the domain and in ui', () => {
     const tokens = toThemeTokens(resolved)
     expect(safeTokens(tokens)).toEqual(tokens)
     expect(tokens).not.toEqual(defaultAppThemeTokens)
+  })
+
+  // toThemeTokens copies these by spread: a field only one side names must fail to compile here.
+  it('names the same fields in the domain and in ui wherever the mapping is a copy', () => {
+    type Backdrop = AppThemeTokens['backdrop']
+    type Overlay = Extract<Backdrop, { kind: 'gradient' }>['overlay']
+    expectTypeOf<keyof ResolvedScheme>().toEqualTypeOf<keyof SchemeTokens>()
+    expectTypeOf<keyof ResolvedScheme['dots']>().toEqualTypeOf<keyof SchemeTokens['dots']>()
+    expectTypeOf<keyof ResolvedScheme['action']>().toEqualTypeOf<keyof SchemeTokens['action']>()
+    expectTypeOf<keyof ResolvedOverlay>().toEqualTypeOf<keyof Overlay>()
+    type Fields<T, K> = keyof Extract<T, { kind: K }>
+    type Was = ResolvedBackground
+    expectTypeOf<Fields<Was, 'gradient'>>().toEqualTypeOf<Fields<Backdrop, 'gradient'>>()
+    expectTypeOf<Fields<Was, 'pattern'>>().toEqualTypeOf<Fields<Backdrop, 'pattern'>>()
+    expectTypeOf<Fields<Was, 'motion'>>().toEqualTypeOf<Fields<Backdrop, 'motion'>>()
   })
 
   it('turns a picture into an address of two uuids, or a solid ground', () => {

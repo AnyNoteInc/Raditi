@@ -7,9 +7,10 @@ import type {
 import type { AppThemeTokens, SchemeTokens } from '@repo/ui/theme'
 
 // The resolved look of an account as `@repo/ui` takes it (docs/plan/109-appearance.md, §E.3,
-// contracts §2): a plain field-by-field mapping. The resolver's output is checked by
-// `resolvedAppearanceSchema` before it comes here, and ui checks the tokens again with its own
-// grammar. The only thing added is the address of a background picture: built from two uuids.
+// contracts §2): a copy, field for field where the names differ. The resolver's output is checked
+// by `resolvedAppearanceSchema` (strict: no field of its own) before it comes here, and ui checks
+// the tokens again with its own grammar. The only thing added is the address of a background
+// picture: built from two uuids.
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -24,61 +25,12 @@ export interface ToThemeTokensOptions {
   imageSrc: (imageId: string) => string | null
 }
 
-function scheme(source: ResolvedScheme): SchemeTokens {
-  return {
-    ground: source.ground,
-    background: source.background,
-    surface: source.surface,
-    plate: source.plate,
-    text: source.text,
-    textMuted: source.textMuted,
-    textDisabled: source.textDisabled,
-    divider: source.divider,
-    outline: source.outline,
-    accent: source.accent,
-    onAccent: source.onAccent,
-    accentHover: source.accentHover,
-    accentText: source.accentText,
-    onAccentText: source.onAccentText,
-    accentSoft: source.accentSoft,
-    highlight: source.highlight,
-    onHighlight: source.onHighlight,
-    markerSoft: source.markerSoft,
-    focus: source.focus,
-    bubble: source.bubble,
-    onBubble: source.onBubble,
-    bubbleBorder: source.bubbleBorder,
-    success: source.success,
-    onSuccess: source.onSuccess,
-    error: source.error,
-    onError: source.onError,
-    warning: source.warning,
-    onWarning: source.onWarning,
-    info: source.info,
-    onInfo: source.onInfo,
-    dots: {
-      ok: source.dots.ok,
-      waiting: source.dots.waiting,
-      broken: source.dots.broken,
-      off: source.dots.off,
-    },
-    action: {
-      active: source.action.active,
-      hover: source.action.hover,
-      selected: source.action.selected,
-      disabled: source.action.disabled,
-      disabledBackground: source.action.disabledBackground,
-      focus: source.action.focus,
-      hoverOpacity: source.action.hoverOpacity,
-      selectedOpacity: source.action.selectedOpacity,
-      disabledOpacity: source.action.disabledOpacity,
-      focusOpacity: source.action.focusOpacity,
-      activatedOpacity: source.action.activatedOpacity,
-    },
-    shadowSoft: source.shadowSoft,
-    shadowStrong: source.shadowStrong,
-  }
-}
+/** The two shapes name the same fields (parity.test.ts): a copy two levels deep. */
+const scheme = (source: ResolvedScheme): SchemeTokens => ({
+  ...source,
+  dots: { ...source.dots },
+  action: { ...source.action },
+})
 
 const pair = <T>(value: { light: T; dark: T }) => ({ light: value.light, dark: value.dark })
 const listPair = (value: { light: string[]; dark: string[] }) => ({
@@ -86,15 +38,10 @@ const listPair = (value: { light: string[]; dark: string[] }) => ({
   dark: [...value.dark],
 })
 
-function overlay(source: ResolvedOverlay) {
-  return {
-    dim: source.dim,
-    vignette: source.vignette,
-    grain: source.grain,
-    tint: source.tint ? pair(source.tint) : null,
-    tintStrength: source.tintStrength,
-  }
-}
+const overlay = (source: ResolvedOverlay) => ({
+  ...source,
+  tint: source.tint ? pair(source.tint) : null,
+})
 
 function backdrop(
   source: ResolvedBackground,
@@ -105,25 +52,12 @@ function backdrop(
     case 'solid':
       return { kind: 'solid', color: pair(source.color) }
     case 'gradient':
-      return {
-        kind: 'gradient',
-        type: source.type,
-        angle: source.angle,
-        center: source.center,
-        stops: listPair(source.stops),
-        drift: source.drift,
-        overlay: overlay(source.overlay),
-      }
+      return { ...source, stops: listPair(source.stops), overlay: overlay(source.overlay) }
     case 'pattern':
       return {
-        kind: 'pattern',
-        pattern: source.pattern,
+        ...source,
         ink: pair(source.ink),
         base: pair(source.base),
-        scale: source.scale,
-        weight: source.weight,
-        strength: source.strength,
-        angle: source.angle,
         overlay: overlay(source.overlay),
       }
     case 'image': {
@@ -147,16 +81,7 @@ function backdrop(
       }
     }
     case 'motion':
-      return {
-        kind: 'motion',
-        preset: source.preset,
-        colors: listPair(source.colors),
-        speed: source.speed,
-        intensity: source.intensity,
-        scale: source.scale,
-        cursor: source.cursor,
-        overlay: overlay(source.overlay),
-      }
+      return { ...source, colors: listPair(source.colors), overlay: overlay(source.overlay) }
   }
 }
 
