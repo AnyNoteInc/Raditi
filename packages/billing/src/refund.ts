@@ -13,19 +13,13 @@ import {
   type OrderStatus,
   type SubscriptionStatus,
 } from '@repo/domain'
-import {
-  YookassaApiError,
-  YookassaError,
-  type Payment,
-  type Refund,
-  type YookassaClient,
-} from '@repo/yookassa'
+import { YookassaApiError, type Payment, type Refund, type YookassaClient } from '@repo/yookassa'
 import type { Decimal } from 'decimal.js'
 import { z } from 'zod'
 
 import { lockCreditAccount, type BillingTx } from './accounts.ts'
 import { writeBillingAudit } from './audit.ts'
-import type { BillingDeps } from './deps.ts'
+import { repeatOnce, type BillingDeps } from './deps.ts'
 import { orderFailureReasons } from './failure-text.ts'
 import { expireTariffRemainder, ledgerKeys, post, posted } from './ledger.ts'
 import { getCreditBalances } from './read-models.ts'
@@ -307,22 +301,6 @@ const refundRequest = (order: Order, paymentId: string) => ({
   description: refundDescription(order.id),
 })
 
-/** One repeat with the same key after a failure whose outcome is unknown. */
-async function requestRefund(
-  yookassa: RefundDeps['yookassa'],
-  order: Order,
-  paymentId: string,
-  key: string,
-): Promise<Refund> {
-  const request = refundRequest(order, paymentId)
-  try {
-    return await yookassa.createRefund(request, key)
-  } catch (error) {
-    if (!(error instanceof YookassaError) || !error.retryable) throw error
-    return yookassa.createRefund(request, key)
-  }
-}
-
 /**
  * How many refunds of the order ЮKassa has cancelled, by the operator's entries that met them:
  * what the key of the next request is numbered with (`refundKey`). An entry is written in the
@@ -415,7 +393,8 @@ async function findOrRequestRefund(
     if (!returned.equals(order.amount)) throw conflict(refundRefusals.refundedElsewhere)
     return { refund: await lostRefund(yookassa, order, paymentId, key), requested: false }
   }
-  return { refund: await requestRefund(yookassa, order, paymentId, key), requested: true }
+  const request = refundRequest(order, paymentId)
+  return { refund: await repeatOnce(() => yookassa.createRefund(request, key)), requested: true }
 }
 
 /**

@@ -23,11 +23,10 @@ import {
   YookassaError,
   type CreatePaymentInput,
   type Payment,
-  type YookassaClient,
 } from '@repo/yookassa'
 import { z } from 'zod'
 
-import type { BillingDeps } from './deps.ts'
+import { repeatOnce, type BillingDeps } from './deps.ts'
 import {
   checkoutRequestSchema,
   checkoutSchema,
@@ -437,20 +436,6 @@ async function supersede(prisma: PrismaClient, orderId: string): Promise<void> {
   })
 }
 
-/** One repeat with the same key after a failure whose outcome is unknown. */
-async function createPayment(
-  yookassa: Pick<YookassaClient, 'createPayment'>,
-  request: CreatePaymentInput,
-  idempotenceKey: string,
-): Promise<Payment> {
-  try {
-    return await yookassa.createPayment(request, idempotenceKey)
-  } catch (error) {
-    if (!(error instanceof YookassaError) || !error.retryable) throw error
-    return yookassa.createPayment(request, idempotenceKey)
-  }
-}
-
 /**
  * Creates the payment of a pending order, outside any transaction, and stores its id. The
  * request is built from the order and the name of what it buys, so a repeat with the order's
@@ -481,7 +466,7 @@ async function requestPayment(
   }
   let payment: Payment
   try {
-    payment = await createPayment(yookassa, request, order.idempotenceKey)
+    payment = await repeatOnce(() => yookassa.createPayment(request, order.idempotenceKey))
   } catch (error) {
     const retryable = error instanceof YookassaError && error.retryable
     // Nobody was given a page to pay on, unless a concurrent request of the same order got

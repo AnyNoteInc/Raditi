@@ -1,6 +1,6 @@
 import type { PrismaClient } from '@repo/db'
 import type { AppEnv } from '@repo/domain'
-import type { YookassaClient } from '@repo/yookassa'
+import { YookassaError, type YookassaClient } from '@repo/yookassa'
 
 /**
  * What checkout and settlement work with. The caller builds it once from its configuration;
@@ -24,4 +24,17 @@ export interface BillingDeps {
   autopayments: boolean
   /** The clock; the system one unless given. */
   now?: () => Date
+}
+
+/**
+ * One repeat of a request to ЮKassa after a failure whose outcome is unknown. The request must
+ * carry the same Idempotence-Key both times: the caller makes the key before, not inside.
+ */
+export async function repeatOnce<T>(request: () => Promise<T>): Promise<T> {
+  try {
+    return await request()
+  } catch (error) {
+    if (!(error instanceof YookassaError) || !error.retryable) throw error
+    return request()
+  }
 }

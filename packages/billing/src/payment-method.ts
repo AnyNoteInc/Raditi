@@ -21,7 +21,7 @@ import { z } from 'zod'
 import type { BillingTx } from './accounts.ts'
 import { writeBillingAudit } from './audit.ts'
 import { confirmationUrlOf, paymentsUnavailable } from './checkout.ts'
-import type { BillingDeps } from './deps.ts'
+import { repeatOnce, type BillingDeps } from './deps.ts'
 import {
   paymentMethodChangeSchema,
   paymentMethodSyncSchema,
@@ -183,20 +183,6 @@ async function lockSubscription(
   return row
 }
 
-/** One repeat with the same key after a failure whose outcome is unknown. */
-async function createBinding(
-  yookassa: Pick<YookassaClient, 'createPaymentMethod'>,
-  request: CreatePaymentMethodInput,
-  idempotenceKey: string,
-): Promise<SavedPaymentMethod> {
-  try {
-    return await yookassa.createPaymentMethod(request, idempotenceKey)
-  } catch (error) {
-    if (!(error instanceof YookassaError) || !error.retryable) throw error
-    return yookassa.createPaymentMethod(request, idempotenceKey)
-  }
-}
-
 /**
  * Starts binding a bank card to the live subscription of the user's personal workspace and
  * returns the ЮKassa page to send the customer to. Nothing is charged there. The method that
@@ -236,19 +222,16 @@ export async function startBinding(
   if (subscription === null) throw billingNoLiveSubscription()
 
   const returnUrl = paymentMethodReturnUrl(appUrl)
+  const request: CreatePaymentMethodInput = {
+    type: 'bank_card',
+    confirmation: { type: 'redirect', return_url: returnUrl },
+    metadata: { subscription_id: subscription.id },
+  }
+  // Every start is a binding of its own: nothing is repeated under this key but the request.
+  const key = randomUUID()
   let method: SavedPaymentMethod
   try {
-    method = await createBinding(
-      yookassa,
-      {
-        type: 'bank_card',
-        confirmation: { type: 'redirect', return_url: returnUrl },
-        metadata: { subscription_id: subscription.id },
-      },
-      // Every start is a binding of its own: nothing is repeated under this key but the
-      // request itself.
-      randomUUID(),
-    )
+    method = await repeatOnce(() => yookassa.createPaymentMethod(request, key))
   } catch (error) {
     if (!(error instanceof YookassaError)) throw error
     throw paymentsUnavailable(error)
