@@ -5,9 +5,16 @@ import type { BrowserController } from '@repo/domain'
 import { z } from 'zod'
 
 import type { McpTurnAccess } from '../access/mcp-access.ts'
-import { MCP_REQUEST_ACCESS, type McpRequest } from '../access/mcp-request.ts'
-import type { McpBrowserTasks } from './browser-tasks.ts'
-import { MCP_BROWSER_TASKS } from './site-info.tokens.ts'
+import { mcpScopeOf, mcpUnauthorized } from '../access/mcp-tool-helpers.ts'
+
+/** What site_info tells of the cloud browser of a chat (docs/plan/57-browser-tasks.md, Б20). */
+export interface McpBrowserTasks {
+  /** Who controls the open browser session of the chat; null — none is open. */
+  controller(taskId: string): Promise<BrowserController | null>
+}
+
+/** McpBrowserTasks of the app. */
+export const MCP_BROWSER_TASKS = Symbol('MCP_BROWSER_TASKS')
 
 /**
  * The browser of a chat as the agent is told it: who drives it. A chat has no site
@@ -39,9 +46,8 @@ export class McpToolsController {
     annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
   })
   async siteInfo(@Ctx() context: McpContext) {
-    const access = context.getRawRequest<McpRequest>()?.[MCP_REQUEST_ACCESS]
-    if (!access)
-      return { isError: true, content: [{ type: 'text', text: 'MCP authorization is required' }] }
+    const access = mcpScopeOf(context)
+    if (!access) return mcpUnauthorized
     let browser: SiteBrowserInfo | null = null
     if (access.requirements.browser)
       try {

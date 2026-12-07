@@ -3,8 +3,12 @@ import { Ctx, Payload } from '@nestjs/microservices'
 import { readPageLimits } from '@repo/domain'
 import { McpController, Tool, ToolScopes, type McpContext } from '@rekog/mcp-nest'
 
-import { MCP_REQUEST_ACCESS, type McpRequest } from '../access/mcp-request.ts'
-import { mcpCanonicalJson } from '../common/canonical-json.ts'
+import {
+  mcpJsonResult,
+  mcpRefusalResult,
+  mcpScopeOf,
+  mcpUnauthorized,
+} from '../access/mcp-tool-helpers.ts'
 import type { McpPageReader } from './read-page.ts'
 import { readPageArgumentsSchema, type ReadPageArguments } from './reader-arguments.ts'
 import { MCP_PAGE_READER } from './reader.tokens.ts'
@@ -50,24 +54,12 @@ export class McpReaderController {
     },
   })
   async readPage(@Payload() args: ReadPageArguments, @Ctx() context: McpContext) {
-    const scope = context.getRawRequest<McpRequest>()?.[MCP_REQUEST_ACCESS]
-    if (!scope)
-      return { isError: true, content: [{ type: 'text', text: 'MCP authorization is required' }] }
+    const scope = mcpScopeOf(context)
+    if (!scope) return mcpUnauthorized
     const answer = await this.reader.read(scope, args.url, args.page ?? 1)
-    if (!answer.ok)
-      // The platform's refusal (`mcpToolRefusalBody`): `ok: false` tells the driver its code (С1).
-      return {
-        isError: true,
-        content: [
-          {
-            type: 'text',
-            text: JSON.stringify({ ok: false, code: answer.code, message: answer.message }),
-          },
-        ],
-      }
+    // The refusal tells the driver its code (С1).
+    if (!answer.ok) return mcpRefusalResult(answer.code, answer.message)
     const { ok: _ok, ...result } = answer
-    return {
-      content: [{ type: 'text', text: mcpCanonicalJson({ ...result, note: READ_PAGE_NOTE }) }],
-    }
+    return mcpJsonResult({ ...result, note: READ_PAGE_NOTE })
   }
 }

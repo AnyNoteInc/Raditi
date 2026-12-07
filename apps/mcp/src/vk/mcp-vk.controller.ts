@@ -10,35 +10,11 @@ import {
 } from '@repo/domain'
 import { McpController, Tool, ToolScopes, type McpContext } from '@rekog/mcp-nest'
 
-import { MCP_REQUEST_ACCESS, type McpRequest } from '../access/mcp-request.ts'
-import { mcpCanonicalJson } from '../common/canonical-json.ts'
-import type { McpVkAnswer, McpVkService } from './vk-service.ts'
+import { mcpAnswerResult, mcpReads, mcpWrites, runMcpTool } from '../access/mcp-tool-helpers.ts'
+import type { McpVkService } from './vk-service.ts'
 import { MCP_VK } from './vk.tokens.ts'
 
-const answerOf = (answer: McpVkAnswer) =>
-  answer.ok
-    ? { content: [{ type: 'text', text: mcpCanonicalJson(answer) }] }
-    : { isError: true, content: [{ type: 'text', text: JSON.stringify(answer) }] }
-
-const unauthorized = {
-  isError: true,
-  content: [{ type: 'text', text: 'MCP authorization is required' }],
-}
-
-const reads = {
-  readOnlyHint: true,
-  destructiveHint: false,
-  idempotentHint: true,
-  openWorldHint: true,
-}
-const proposes = {
-  readOnlyHint: false,
-  destructiveHint: false,
-  idempotentHint: false,
-  openWorldHint: false,
-}
-
-const scopeOf = (context: McpContext) => context.getRawRequest<McpRequest>()?.[MCP_REQUEST_ACCESS]
+const reads = { ...mcpReads, openWorldHint: true }
 
 /** Said in the tools that read other people's words. */
 const UNTRUSTED =
@@ -66,9 +42,7 @@ export class McpVkController {
     annotations: { ...reads, openWorldHint: false },
   })
   async communities(@Payload() _args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.vk.communities(scope))
+    return runMcpTool(context, mcpAnswerResult, (scope) => this.vk.communities(scope))
   }
 
   @ToolScopes(['vk'])
@@ -79,9 +53,7 @@ export class McpVkController {
     annotations: reads,
   })
   async posts(@Payload() args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.vk.posts(scope, args))
+    return runMcpTool(context, mcpAnswerResult, (scope) => this.vk.posts(scope, args))
   }
 
   @ToolScopes(['vk'])
@@ -92,9 +64,7 @@ export class McpVkController {
     annotations: reads,
   })
   async comments(@Payload() args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.vk.comments(scope, args))
+    return runMcpTool(context, mcpAnswerResult, (scope) => this.vk.comments(scope, args))
   }
 
   @ToolScopes(['vk'])
@@ -106,9 +76,7 @@ export class McpVkController {
     annotations: reads,
   })
   async stats(@Payload() args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.vk.stats(scope, args))
+    return runMcpTool(context, mcpAnswerResult, (scope) => this.vk.stats(scope, args))
   }
 
   @ToolScopes(['vk'])
@@ -116,12 +84,10 @@ export class McpVkController {
     name: 'vk_post_propose',
     description: `Prepare a post for the wall of a connected community, from the community. publishAt — an ISO time with its offset, 10 minutes to a year ahead — makes it a delayed post of VK; without it the post goes out when the client presses. Text only: pictures cannot be attached yet. At most 3 proposals a turn. ${PROPOSES}`,
     parameters: vkPostProposeArgumentsSchema,
-    annotations: proposes,
+    annotations: mcpWrites,
   })
   async proposePost(@Payload() args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.vk.proposePost(scope, args))
+    return runMcpTool(context, mcpAnswerResult, (scope) => this.vk.proposePost(scope, args))
   }
 
   @ToolScopes(['vk'])
@@ -129,11 +95,9 @@ export class McpVkController {
     name: 'vk_reply_propose',
     description: `Prepare a reply from the community to a comment (vk_comments) under a post of a connected community. Be polite and brief; never promise what the client did not say. At most 3 proposals a turn. ${PROPOSES}`,
     parameters: vkReplyProposeArgumentsSchema,
-    annotations: proposes,
+    annotations: mcpWrites,
   })
   async proposeReply(@Payload() args: unknown, @Ctx() context: McpContext) {
-    const scope = scopeOf(context)
-    if (!scope) return unauthorized
-    return answerOf(await this.vk.proposeReply(scope, args))
+    return runMcpTool(context, mcpAnswerResult, (scope) => this.vk.proposeReply(scope, args))
   }
 }

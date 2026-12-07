@@ -1,10 +1,25 @@
 import { Module } from '@nestjs/common'
-import type { PrismaClient } from '@repo/db'
+import { openBrowserSessionOfTask, type PrismaClient } from '@repo/db'
 import { PRISMA } from '@repo/service-runtime'
 
-import { mcpBrowserTasksOf } from './browser-tasks.ts'
-import { McpToolsController } from './mcp-tools.controller.ts'
-import { MCP_BROWSER_TASKS } from './site-info.tokens.ts'
+import {
+  MCP_BROWSER_TASKS,
+  McpToolsController,
+  type McpBrowserTasks,
+} from './mcp-tools.controller.ts'
+
+/**
+ * The browser of a chat as PostgreSQL tells it: the session starts with the agent's first
+ * `web_*` call (docs/plan/61-chats-first.md, К11).
+ */
+export function mcpBrowserTasksOf(deps: {
+  db: Pick<PrismaClient, 'browserSession'>
+}): McpBrowserTasks {
+  return {
+    controller: async (taskId) =>
+      (await openBrowserSessionOfTask(deps.db, taskId))?.controller ?? null,
+  }
+}
 
 /** site_info, the one tool of every composition: what the chat has and who drives its browser. */
 @Module({

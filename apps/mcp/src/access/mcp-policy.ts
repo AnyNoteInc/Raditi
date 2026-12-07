@@ -260,57 +260,11 @@ export interface McpSecurity {
    */
   webTools?: boolean
   /**
-   * `search_web` for every turn (spec §20, «Веб-поиск агента — 08.11.2026»): a product path,
-   * like the worker's. The guard drops it while the key of the search is not in Vault.
-   */
-  searchTools?: boolean
-  /**
-   * `read_page` for every turn (docs/plan/101-harness-reliability.md, К1, ОН18): the main text of a
-   * public page, fetched by this role with its address checks. A product path, every composition.
-   */
-  readerTools?: boolean
-  /**
    * The pages of a workspace (docs/plan/69-pages.md, Ст20): every turn, with a site or without,
    * where the pages are configured (PAGES_BASE_DOMAIN); their changes only where the client
    * watches (docs/plan/82-scheduled-tasks.md, Зп28, Зп32).
    */
   pagesTools?: boolean
-  /**
-   * The artifacts of a workspace (docs/plan/88-artifacts.md, Ар22): every turn, every composition;
-   * the synonyms `doc_*` of plan 69 only for `tools/call` (Ар3).
-   */
-  artifactsTools?: boolean
-  /**
-   * The memory of a chat (docs/plan/84-projects.md, ПР18): every composition, a turn whose chat has
-   * its memory on.
-   */
-  memoryTools?: boolean
-  /**
-   * The repository of a chat's project (docs/plan/84-projects.md, §4.4): every composition, a turn
-   * whose plan names a repository. `mcp` holds no token of git: the tools read the database only.
-   */
-  repoTools?: boolean
-  /**
-   * The scheduled tasks of the chat's author (docs/plan/82-scheduled-tasks.md, Зп31): every turn,
-   * every composition; their changes only where the client watches (Зп32).
-   */
-  scheduleTools?: boolean
-  /**
-   * The built-in server «ВКонтакте» (docs/plan/99-vk-community.md, ВК15): every composition, a turn
-   * whose workspace has it on.
-   */
-  vkTools?: boolean
-  /**
-   * The built-in server «Почта» (docs/plan/107-agent-mail.md, Пч1): every composition, a turn whose
-   * workspace has it on (on by default).
-   */
-  mailTools?: boolean
-  /**
-   * The look of the cabinet of the chat's author (docs/plan/109-appearance.md, §C.1, Оф17): every
-   * composition, a turn whose chat has an author who lets the agent change it and whose client
-   * watches (`appearanceToolsOffered`).
-   */
-  appearanceTools?: boolean
 }
 
 /** The security of the role's MCP endpoint, as the profiles of its configuration make it. */
@@ -320,16 +274,7 @@ export function mcpSecurityOf(config: McpConfig): McpSecurity {
     allowedHosts: config.allowedHosts,
     allowLocalOrigin: config.appEnv !== 'production',
     ...(worker ? { webTools: true } : {}),
-    searchTools: true,
-    readerTools: true,
-    artifactsTools: true,
-    memoryTools: true,
-    repoTools: true,
     ...(config.pages ? { pagesTools: true } : {}),
-    scheduleTools: true,
-    vkTools: true,
-    mailTools: true,
-    appearanceTools: true,
   }
 }
 
@@ -375,26 +320,48 @@ export const mcpToolFamilies = [
 ] as const
 export type McpToolFamily = (typeof mcpToolFamilies)[number]
 
+/** The calls each family admits: its tools with their arguments. */
+const callsOf: Record<McpToolFamily, z.ZodType> = {
+  web: webCall,
+  search: searchCall,
+  reader: readerCall,
+  artifacts: artifactsCall,
+  artifact_changes: artifactChangesCall,
+  artifact_synonyms: artifactSynonymsCall,
+  artifact_layout: artifactLayoutCall,
+  artifact_vision: artifactVisionCall,
+  pages: pagesCall,
+  pages_changes: pagesChangeCall,
+  memory: memoryCall,
+  repo: repoCall,
+  schedule: scheduleCall,
+  schedule_changes: scheduleChangeCall,
+  vk: vkCall,
+  mail: mailCall,
+  appearance: appearanceCall,
+  appearance_changes: appearanceChangesCall,
+}
+
 /** What a request of this scope is offered: `web` to a chat that needs a browser (Б20). */
 export function mcpToolFamiliesOf(access: McpTurnAccess, security: McpSecurity): McpToolFamily[] {
   const families: McpToolFamily[] = []
   if (security.webTools && access.requirements.browser) families.push('web')
-  if (security.searchTools) families.push('search')
-  if (security.readerTools) families.push('reader')
-  return [...families, ...contentFamiliesOf(access, security), ...chatFamiliesOf(access, security)]
+  // The web search (spec §20, «Веб-поиск агента»; the guard drops it while its key is not in
+  // Vault) and the page reader (docs/plan/101-harness-reliability.md, К1): every turn.
+  families.push('search', 'reader')
+  return [...families, ...contentFamiliesOf(access, security), ...chatFamiliesOf(access)]
 }
 
 /** The artifacts and the pages of the workspace, and what changes them. */
 function contentFamiliesOf(access: McpTurnAccess, security: McpSecurity): McpToolFamily[] {
   const families: McpToolFamily[] = []
-  if (security.artifactsTools) {
-    families.push('artifacts')
-    if (!access.unattended) families.push('artifact_changes')
-    // The renderer of frames lives in the browser worker (docs/plan/88-artifacts.md, Ар32).
-    if (security.webTools) {
-      families.push('artifact_layout')
-      if (access.vision) families.push('artifact_vision')
-    }
+  // The artifacts of the workspace, every turn (docs/plan/88-artifacts.md, Ар22).
+  families.push('artifacts')
+  if (!access.unattended) families.push('artifact_changes')
+  // The renderer of frames lives in the browser worker (docs/plan/88-artifacts.md, Ар32).
+  if (security.webTools) {
+    families.push('artifact_layout')
+    if (access.vision) families.push('artifact_vision')
   }
   if (security.pagesTools) {
     families.push('pages')
@@ -404,24 +371,22 @@ function contentFamiliesOf(access: McpTurnAccess, security: McpSecurity): McpToo
 }
 
 /** What belongs to the chat: its memory, its repository, its author's tasks, the built-in servers. */
-function chatFamiliesOf(access: McpTurnAccess, security: McpSecurity): McpToolFamily[] {
+function chatFamiliesOf(access: McpTurnAccess): McpToolFamily[] {
   const families: McpToolFamily[] = []
   // The memory of the chat while it is on (docs/plan/84-projects.md, ПР18).
-  if (security.memoryTools && access.memory) families.push('memory')
+  if (access.memory) families.push('memory')
   // The repository of the chat's project, as the plan of the turn names it (§4.4).
-  if (security.repoTools && access.repository) families.push('repo')
-  if (security.scheduleTools) {
-    families.push('schedule')
-    if (!access.unattended) families.push('schedule_changes')
-  }
+  if (access.repository) families.push('repo')
+  // The scheduled tasks of the author, every turn (docs/plan/82-scheduled-tasks.md, Зп31).
+  families.push('schedule')
+  if (!access.unattended) families.push('schedule_changes')
   // A built-in server that is off is not in the turn at all (ВК15).
-  if (security.vkTools && access.builtinMcp?.includes('vk')) families.push('vk')
+  if (access.builtinMcp?.includes('vk')) families.push('vk')
   // A letter goes only to the author's verified email: a scheduled run may send one too (Пч6).
-  if (security.mailTools && access.builtinMcp?.includes('mail')) families.push('mail')
+  if (access.builtinMcp?.includes('mail')) families.push('mail')
   // The look of the author's cabinet (docs/plan/109-appearance.md, §C.1): one predicate with the
   // section of the instructions core writes (К12) — an author, their permission, the client there.
   if (
-    security.appearanceTools &&
     appearanceToolsOffered({
       authorId: access.appearance?.userId ?? null,
       agentMayChange: access.appearance?.agentMayChange ?? false,
@@ -488,30 +453,7 @@ export function mcpBodyAllowed(body: unknown, families: readonly McpToolFamily[]
   if (request.method === 'tools/call')
     return (
       siteInfoCall.safeParse(request.params).success ||
-      (families.includes('web') && webCall.safeParse(request.params).success) ||
-      (families.includes('search') && searchCall.safeParse(request.params).success) ||
-      (families.includes('reader') && readerCall.safeParse(request.params).success) ||
-      (families.includes('artifacts') && artifactsCall.safeParse(request.params).success) ||
-      (families.includes('artifact_changes') &&
-        artifactChangesCall.safeParse(request.params).success) ||
-      (families.includes('artifact_layout') &&
-        artifactLayoutCall.safeParse(request.params).success) ||
-      (families.includes('artifact_vision') &&
-        artifactVisionCall.safeParse(request.params).success) ||
-      (families.includes('artifact_synonyms') &&
-        artifactSynonymsCall.safeParse(request.params).success) ||
-      (families.includes('pages') && pagesCall.safeParse(request.params).success) ||
-      (families.includes('pages_changes') && pagesChangeCall.safeParse(request.params).success) ||
-      (families.includes('memory') && memoryCall.safeParse(request.params).success) ||
-      (families.includes('repo') && repoCall.safeParse(request.params).success) ||
-      (families.includes('schedule') && scheduleCall.safeParse(request.params).success) ||
-      (families.includes('schedule_changes') &&
-        scheduleChangeCall.safeParse(request.params).success) ||
-      (families.includes('vk') && vkCall.safeParse(request.params).success) ||
-      (families.includes('mail') && mailCall.safeParse(request.params).success) ||
-      (families.includes('appearance') && appearanceCall.safeParse(request.params).success) ||
-      (families.includes('appearance_changes') &&
-        appearanceChangesCall.safeParse(request.params).success)
+      families.some((family) => callsOf[family].safeParse(request.params).success)
     )
   return true
 }

@@ -12,7 +12,7 @@ import { fakeInfra, notDocTool, testMcpConfig } from '../testing/fakes.ts'
 import { PostgresMcpAccess } from './mcp-access.ts'
 import { AppModule } from '../app.module.ts'
 import { mountMcp } from '../server/mount-mcp.ts'
-import { mcpBrowserTasksOf } from '../site-info/browser-tasks.ts'
+import { mcpBrowserTasksOf } from '../site-info/site-info.module.ts'
 import { PostgresMcpWebStore } from '../web/mcp-web-store.ts'
 
 const databaseUrl = process.env.DATABASE_URL
