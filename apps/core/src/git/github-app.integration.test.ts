@@ -12,6 +12,7 @@ import { createGithubProvider, createGitTransport } from '@repo/git-providers'
 import { fakeSend } from '@repo/git-providers/testing'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { removeRepoRows } from '../testing/repo-rows.ts'
 import { GitAuthSource } from './git-auth-source.ts'
 import { GitJobs } from './git-jobs.ts'
 import { RepoActions } from './repo-actions.ts'
@@ -60,17 +61,7 @@ describe.skipIf(!enabled)('the GitHub App in core with PostgreSQL (plan 84, 84.2
   const users: string[] = []
 
   afterEach(async () => {
-    for (const userId of users.splice(0)) {
-      const workspaces = { workspace: { createdById: userId } }
-      await db.repoAction.deleteMany({ where: { createdById: userId } })
-      await db.taskEvent.deleteMany({ where: { task: workspaces } })
-      await db.task.deleteMany({ where: workspaces })
-      await db.projectRepository.deleteMany({ where: workspaces })
-      await db.project.deleteMany({ where: workspaces })
-      await db.gitConnection.deleteMany({ where: { createdById: userId } })
-      await db.workspace.deleteMany({ where: { createdById: userId } })
-      await db.user.deleteMany({ where: { id: userId } })
-    }
+    for (const userId of users.splice(0)) await removeRepoRows(db, userId)
   })
 
   async function fixture() {

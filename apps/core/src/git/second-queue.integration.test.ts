@@ -1,4 +1,3 @@
-import { uuidv7 } from '@repo/db'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 
 import { suiteDb } from '@repo/db/testing'
@@ -8,6 +7,7 @@ import { fakeSend } from '@repo/git-providers/testing'
 import { gitlabHookKeyId, gitlabHookSecrets } from '@repo/git-providers/webhooks'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+import { gitlabRepoRows, removeRepoRows } from '../testing/repo-rows.ts'
 import { RepoActions } from './repo-actions.ts'
 import { RepoCi } from './repo-ci.ts'
 import { RepoHooks } from './repo-hooks.ts'
@@ -59,79 +59,14 @@ describe.skipIf(!enabled)('the second queue with PostgreSQL (plan 84, 84.26)', (
         await db.outboxEvent.deleteMany({
           where: { payload: { path: ['projectRepositoryId'], equals: repo.id } },
         })
-      await db.repoAction.deleteMany({ where: { createdById: userId } })
-      await db.taskEvent.deleteMany({ where: { task: workspaces } })
-      await db.task.deleteMany({ where: workspaces })
-      await db.projectRepository.deleteMany({ where: workspaces })
-      await db.project.deleteMany({ where: workspaces })
-      await db.gitConnection.deleteMany({ where: { createdById: userId } })
-      await db.credentialRef.deleteMany({ where: workspaces })
-      await db.workspace.deleteMany({ where: { createdById: userId } })
-      await db.user.deleteMany({ where: { id: userId } })
+      await removeRepoRows(db, userId)
     }
   })
 
   async function fixture() {
     let now = new Date(Math.floor(Date.now() / 1000) * 1000)
-    const user = await db.user.create({
-      data: { name: 'Synthetic', email: `${randomUUID()}@example.test` },
-    })
-    users.push(user.id)
-    const ws = await db.workspace.create({
-      data: { name: 'Synthetic', dataClass: 'synthetic', createdById: user.id },
-    })
-    await db.member.create({ data: { workspaceId: ws.id, userId: user.id, role: 'owner' } })
-    const project = await db.project.create({
-      data: { id: uuidv7(), workspaceId: ws.id, createdById: user.id, name: 'Колос' },
-    })
-    const connectionId = randomUUID()
-    const ref = await db.credentialRef.create({
-      data: {
-        workspaceId: ws.id,
-        kind: 'git_connection',
-        vaultPath: `kv/workspaces/${ws.id}/git/${connectionId}`,
-      },
-    })
-    await db.gitConnection.create({
-      data: {
-        id: connectionId,
-        workspaceId: ws.id,
-        createdById: user.id,
-        kind: 'gitlab_token',
-        host,
-        accountLogin: 'kolos',
-        accountId: '11',
-        credentialRefId: ref.id,
-        state: 'ok',
-      },
-    })
-    const projectRepositoryId = randomUUID()
-    await db.projectRepository.create({
-      data: {
-        id: projectRepositoryId,
-        projectId: project.id,
-        workspaceId: ws.id,
-        connectionId,
-        provider: 'gitlab',
-        host,
-        providerRepoId: '42',
-        path: 'kolos/site',
-        webUrl: `https://${host}/kolos/site`,
-        defaultBranch: 'main',
-        mode: 'write',
-        mirrorState: 'ready',
-        lastFetchedSha: mainSha,
-      },
-    })
-    const task = await db.task.create({
-      data: {
-        id: uuidv7(),
-        workspaceId: ws.id,
-        projectId: project.id,
-        createdById: user.id,
-        status: 'awaiting_user',
-        title: 'Новое меню',
-      },
+    const { user, project, projectRepositoryId, task } = await gitlabRepoRows(db, host, users, {
+      lastFetchedSha: mainSha,
     })
     await db.projectRepoBranch.create({
       data: {

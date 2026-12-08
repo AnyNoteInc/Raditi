@@ -2,14 +2,13 @@ import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { readPageLimits } from '@repo/domain'
 import { PRISMA, SECRET_STORE } from '@repo/service-runtime'
-import request from 'supertest'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { MCP_ACCESS, type McpAccessStore } from '../access/mcp-access.ts'
 import { mcpBodyAllowed, mcpSecurityOf, mcpToolFamiliesOf } from '../access/mcp-policy.ts'
 import { AppModule } from '../app.module.ts'
-import { MCP_ENDPOINT } from '../server/mcp-runtime.ts'
 import { mountMcp } from '../server/mount-mcp.ts'
+import { postMcp, toolCall } from '../testing/client.ts'
 import { fakeInfra, testMcpConfig } from '../testing/fakes.ts'
 import { READ_PAGE_NOTE } from './mcp-reader.controller.ts'
 import { McpPageReader } from './read-page.ts'
@@ -49,20 +48,9 @@ async function start(reader?: McpPageReader) {
   return app.getHttpServer()
 }
 
-const post = (server: unknown, body: object) =>
-  request(server as Parameters<typeof request>[0])
-    .post(MCP_ENDPOINT)
-    .set('Authorization', `Bearer ${token}`)
-    .set('Accept', 'application/json, text/event-stream')
-    .set('mcp-protocol-version', '2025-06-18')
-    .send(body)
+const post = (server: unknown, body: object) => postMcp(server, token, body)
 
-const callRead = (args: unknown) => ({
-  jsonrpc: '2.0',
-  id: 3,
-  method: 'tools/call',
-  params: { name: 'read_page', arguments: args },
-})
+const callRead = (args: unknown) => toolCall('read_page', args)
 
 describe('read_page through the gateway', () => {
   it('is offered to every turn as a read-only tool of the open world', async () => {

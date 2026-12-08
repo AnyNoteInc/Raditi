@@ -11,7 +11,6 @@ import {
   HIDDEN_FILE_STUB,
   hiddenFileStub,
   isSnapshotCredential,
-  type IssuedGitAccess,
   type TurnBundleSource,
 } from '@repo/domain'
 import { bundleHead } from '@repo/local-turns'
@@ -20,6 +19,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 import { directoryBytes } from '../git-worker/disk.ts'
 import { startGitWorker, type GitWorkerServer } from '../git-worker/server.ts'
+import { anonymous } from '../testing/client-git.ts'
 import { emptyUntrackedArchive } from './archive.ts'
 import { GitWorkspaceService, type RepoCandidate } from './git-workspace.service.ts'
 import { GitWorkerClient, type GitRunner } from './worker-client.ts'
@@ -45,12 +45,6 @@ const git = async (cwd: string, ...args: string[]) =>
   (await execute('git', args, { cwd, encoding: 'buffer', env: fixtureEnv(cwd) })).stdout
 const gitText = async (cwd: string, ...args: string[]) =>
   (await git(cwd, ...args)).toString().trim()
-
-const anonymous: IssuedGitAccess = {
-  auth: { kind: 'anonymous' },
-  basic: null,
-  expiresAt: new Date(Date.now() + 60_000),
-}
 
 afterEach(async () => {
   await Promise.all(candidates.splice(0).map((candidate) => candidate.dispose()))

@@ -9,7 +9,7 @@ import {
   type ScheduleTrigger,
 } from '@repo/domain'
 import { PRISMA, SECRET_STORE } from '@repo/service-runtime'
-import request from 'supertest'
+import type request from 'supertest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { MCP_ACCESS, type McpAccessStore, type McpTurnAccess } from '../access/mcp-access.ts'
@@ -17,8 +17,8 @@ import { AppModule } from '../app.module.ts'
 import type { McpConfig } from '../config/config.ts'
 import { McpPagesService, type McpPagesStore } from '../pages/pages-service.ts'
 import { MCP_PAGES } from '../pages/pages.tokens.ts'
-import { MCP_ENDPOINT } from '../server/mcp-runtime.ts'
 import { mountMcp } from '../server/mount-mcp.ts'
+import { postMcp, toolCall as call } from '../testing/client.ts'
 import { fakeInfra, testMcpConfig } from '../testing/fakes.ts'
 import {
   McpScheduleService,
@@ -199,20 +199,7 @@ async function start(
   return { server: app.getHttpServer(), store, pages }
 }
 
-const post = (server: unknown, body: object) =>
-  request(server as Parameters<typeof request>[0])
-    .post(MCP_ENDPOINT)
-    .set('Authorization', `Bearer ${token}`)
-    .set('Accept', 'application/json, text/event-stream')
-    .set('mcp-protocol-version', '2025-06-18')
-    .send(body)
-
-const call = (name: string, args?: unknown) => ({
-  jsonrpc: '2.0',
-  id: 3,
-  method: 'tools/call',
-  params: { name, ...(args === undefined ? {} : { arguments: args }) },
-})
+const post = (server: unknown, body: object) => postMcp(server, token, body)
 
 const listTools = async (server: unknown) =>
   (await post(server, { jsonrpc: '2.0', id: 2, method: 'tools/list' })).body.result.tools as {

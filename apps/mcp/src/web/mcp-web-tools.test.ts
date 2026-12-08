@@ -3,15 +3,14 @@ import type { INestApplication } from '@nestjs/common'
 import { Test } from '@nestjs/testing'
 import { browserTaskCodes, browserTaskError, browserToolNames } from '@repo/domain'
 import { PRISMA, SECRET_STORE } from '@repo/service-runtime'
-import request from 'supertest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { MCP_ACCESS, type McpTurnAccess } from '../access/mcp-access.ts'
 import { AppModule } from '../app.module.ts'
 import type { McpConfig } from '../config/config.ts'
-import { MCP_ENDPOINT } from '../server/mcp-runtime.ts'
 import { mountMcp } from '../server/mount-mcp.ts'
 import { MCP_BROWSER_TASKS, type McpBrowserTasks } from '../site-info/mcp-tools.controller.ts'
+import { postMcp } from '../testing/client.ts'
 import { fakeInfra, notDocTool, testMcpConfig } from '../testing/fakes.ts'
 import type { McpWebService } from './mcp-web.ts'
 import { MCP_WEB, WEB_MASK_SWEEP } from './web.tokens.ts'
@@ -68,13 +67,7 @@ async function start(scope: McpTurnAccess, roleConfig = config(), doubles = fake
   await mountMcp(app)
   await app.listen(0, '127.0.0.1')
   const server = app.getHttpServer()
-  const post = (body: object) =>
-    request(server)
-      .post(MCP_ENDPOINT)
-      .set('Authorization', `Bearer ${token}`)
-      .set('Accept', 'application/json, text/event-stream')
-      .set('mcp-protocol-version', '2025-06-18')
-      .send(body)
+  const post = (body: object) => postMcp(server, token, body)
   const list = () => post({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
   const names = async () =>
     ((await list()).body.result.tools as Array<{ name: string }>)

@@ -1,16 +1,12 @@
-import { uuidv7 } from '@repo/db'
-import { execFile } from 'node:child_process'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { promisify } from 'node:util'
 
 import { suiteDb } from '@repo/db/testing'
 import {
   signRepoConfirmToken,
   type GitProvider,
-  type IssuedGitAccess,
   type RepoConfirmClaims,
   type TurnBundleSource,
 } from '@repo/domain'
@@ -23,6 +19,8 @@ import { emptyUntrackedArchive } from '../git-workspace/archive.ts'
 import { GitWorkspaceService } from '../git-workspace/git-workspace.service.ts'
 import { GitWorkerClient } from '../git-workspace/worker-client.ts'
 import { RepoChanges } from '../tasks/repo-turns.ts'
+import { anonymous, git, gitText } from '../testing/client-git.ts'
+import { gitlabRepoRows, removeRepoRows } from '../testing/repo-rows.ts'
 import { RepoActions } from './repo-actions.ts'
 
 // `git.action` on PostgreSQL (docs/plan/84-projects.md, ПР13–ПР15; slice 84.19): a press written as
@@ -32,31 +30,11 @@ import { RepoActions } from './repo-actions.ts'
 const databaseUrl = process.env.DATABASE_URL
 const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '1')
 
-const execute = promisify(execFile)
 const quiet = { log: vi.fn(), warn: vi.fn() }
 const SECRET = 'synthetic-repo-confirm-secret-for-the-test-of-84-19'
 const mac = (material: string) => createHmac('sha256', SECRET).update(material).digest('base64url')
 const at = '2026-11-16T10:00:00.000Z'
 const host = 'gitlab.example.ru'
-const gitEnv = (cwd: string) => ({
-  PATH: process.env.PATH,
-  HOME: cwd,
-  GIT_CONFIG_NOSYSTEM: '1',
-  GIT_CONFIG_GLOBAL: '/dev/null',
-  GIT_AUTHOR_NAME: 'Client',
-  GIT_AUTHOR_EMAIL: 'client@example.test',
-  GIT_COMMITTER_NAME: 'Client',
-  GIT_COMMITTER_EMAIL: 'client@example.test',
-})
-const git = async (cwd: string, ...args: string[]) =>
-  (await execute('git', args, { cwd, encoding: 'buffer', env: gitEnv(cwd) })).stdout
-const gitText = async (cwd: string, ...args: string[]) =>
-  (await git(cwd, ...args)).toString().trim()
-const anonymous: IssuedGitAccess = {
-  auth: { kind: 'anonymous' },
-  basic: null,
-  expiresAt: new Date(Date.now() + 60_000),
-}
 
 const roots: string[] = []
 const workers: GitWorkerServer[] = []
@@ -73,19 +51,7 @@ describe.skipIf(!enabled)(
     const users: string[] = []
 
     afterEach(async () => {
-      for (const userId of users.splice(0)) {
-        const workspaces = { workspace: { createdById: userId } }
-        await db.repoAction.deleteMany({ where: { createdById: userId } })
-        await db.taskEvent.deleteMany({ where: { task: workspaces } })
-        await db.taskTurn.deleteMany({ where: { task: workspaces } })
-        await db.task.deleteMany({ where: workspaces })
-        await db.projectRepository.deleteMany({ where: workspaces })
-        await db.project.deleteMany({ where: workspaces })
-        await db.gitConnection.deleteMany({ where: { createdById: userId } })
-        await db.credentialRef.deleteMany({ where: workspaces })
-        await db.workspace.deleteMany({ where: { createdById: userId } })
-        await db.user.deleteMany({ where: { id: userId } })
-      }
+      for (const userId of users.splice(0)) await removeRepoRows(db, userId)
     })
 
     /** A project with a connected GitLab repository of its author, a chat in it and one turn. */
@@ -119,65 +85,7 @@ describe.skipIf(!enabled)(
         gitleaks: false,
       })
 
-      const user = await db.user.create({
-        data: { name: 'Synthetic', email: `${randomUUID()}@example.test` },
-      })
-      users.push(user.id)
-      const ws = await db.workspace.create({
-        data: { name: 'Synthetic', dataClass: 'synthetic', createdById: user.id },
-      })
-      await db.member.create({ data: { workspaceId: ws.id, userId: user.id, role: 'owner' } })
-      const project = await db.project.create({
-        data: { id: uuidv7(), workspaceId: ws.id, createdById: user.id, name: 'Колос' },
-      })
-      const connectionId = randomUUID()
-      const ref = await db.credentialRef.create({
-        data: {
-          workspaceId: ws.id,
-          kind: 'git_connection',
-          vaultPath: `kv/workspaces/${ws.id}/git/${connectionId}`,
-        },
-      })
-      await db.gitConnection.create({
-        data: {
-          id: connectionId,
-          workspaceId: ws.id,
-          createdById: user.id,
-          kind: 'gitlab_token',
-          host,
-          accountLogin: 'kolos',
-          accountId: '11',
-          credentialRefId: ref.id,
-          state: 'ok',
-        },
-      })
-      const projectRepositoryId = randomUUID()
-      await db.projectRepository.create({
-        data: {
-          id: projectRepositoryId,
-          projectId: project.id,
-          workspaceId: ws.id,
-          connectionId,
-          provider: 'gitlab',
-          host,
-          providerRepoId: '42',
-          path: 'kolos/site',
-          webUrl: `https://${host}/kolos/site`,
-          defaultBranch: 'main',
-          mode: 'write',
-          mirrorState: 'ready',
-        },
-      })
-      const task = await db.task.create({
-        data: {
-          id: uuidv7(),
-          workspaceId: ws.id,
-          projectId: project.id,
-          createdById: user.id,
-          status: 'awaiting_user',
-          title: 'Новое меню',
-        },
-      })
+      const { user, project, projectRepositoryId, task } = await gitlabRepoRows(db, host, users)
       await workspace.fetch({
         projectRepositoryId,
         remote: { cloneUrl: remote, access: anonymous },
