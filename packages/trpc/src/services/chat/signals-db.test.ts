@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto'
 
 import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import type { User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type TaskSignal } from '@repo/domain'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../../router.ts'
+import { sessionOf } from '../../testing/session.ts'
 import type { ChatContext } from './context.ts'
 import type { TaskSignals } from './signals.ts'
 
@@ -15,7 +17,7 @@ import type { TaskSignals } from './signals.ts'
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the stream of signals of a chat', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let owner: User
   let stranger: User
   let workspaceId: string
@@ -62,23 +64,13 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the stream of signals of a chat', () 
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `signals-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })
   }
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     owner = await person()
     stranger = await person()
     workspaceId = (
@@ -106,7 +98,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the stream of signals of a chat', () 
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.deleteMany({ where: { id: workspaceId } })
     await db.user.deleteMany({ where: { id: { in: [owner.id, stranger.id] } } })
-    await db.$disconnect()
   })
 
   it('streams resync and then the signals of the chat to its member, until the page goes', async () => {

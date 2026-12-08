@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import type { PrismaClient, User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments } from '@repo/domain'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { Context } from '../trpc.ts'
@@ -148,13 +149,7 @@ const databaseUrl = process.env.DATABASE_URL
 class Rollback extends Error {}
 
 describe.skipIf(!databaseUrl)('PostgreSQL profile persistence', () => {
-  let db: PrismaClient
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
-  })
+  const db = suiteDb(databaseUrl)
 
   it('persists a surname and its removal without changing another account or the avatar', async () => {
     try {

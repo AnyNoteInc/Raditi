@@ -1,3 +1,4 @@
+import { uuidv7 } from '@repo/db'
 import { execFile } from 'node:child_process'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
@@ -5,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   signRepoConfirmToken,
   type GitProvider,
@@ -15,7 +16,7 @@ import {
 } from '@repo/domain'
 import { createGitlabProvider, createGitTransport } from '@repo/git-providers'
 import { fakeSend } from '@repo/git-providers/testing'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { startGitWorker, type GitWorkerServer } from '../git-worker/server.ts'
 import { emptyUntrackedArchive } from '../git-workspace/archive.ts'
@@ -57,12 +58,6 @@ const anonymous: IssuedGitAccess = {
   expiresAt: new Date(Date.now() + 60_000),
 }
 
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 const roots: string[] = []
 const workers: GitWorkerServer[] = []
 afterEach(async () => {
@@ -74,12 +69,9 @@ describe.skipIf(!enabled)(
   'git.action with PostgreSQL (plan 84, 84.19)',
   { timeout: 60_000 },
   () => {
-    let db: PrismaClient
+    const db = suiteDb(databaseUrl)
     const users: string[] = []
 
-    beforeAll(() => {
-      db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    })
     afterEach(async () => {
       for (const userId of users.splice(0)) {
         const workspaces = { workspace: { createdById: userId } }
@@ -94,9 +86,6 @@ describe.skipIf(!enabled)(
         await db.workspace.deleteMany({ where: { createdById: userId } })
         await db.user.deleteMany({ where: { id: userId } })
       }
-    })
-    afterAll(async () => {
-      await db?.$disconnect()
     })
 
     /** A project with a connected GitLab repository of its author, a chat in it and one turn. */

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import { type User, uuidv7 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   gitHostRefused,
   legalDocuments,
@@ -9,7 +10,7 @@ import {
   type SecretStore,
 } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import { dropGitJobsOf } from '../testing/git-jobs.ts'
@@ -19,6 +20,7 @@ import {
   connectGitlabOAuth,
   type GitServices,
 } from '../services/git/connections.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The git connections of a user and the repository of a project on PostgreSQL
 // (docs/plan/84-projects.md, ПР9, ПР10, §4.4; slice 84.17): the routers `gitConnection` and
@@ -32,12 +34,6 @@ const requiredConsents = legalDocuments.flatMap((document) =>
     ? [{ documentType: document.consentType, documentVersion: document.version, granted: true }]
     : [],
 )
-
-function v7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 async function refusal(act: () => Promise<unknown>): Promise<{ code: string; text: string }> {
   try {
@@ -81,12 +77,9 @@ function writerVault() {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: git connections and project repositories', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -105,9 +98,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: git connections and project repositor
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function person(): Promise<User> {
@@ -145,22 +135,13 @@ describe.skipIf(!databaseUrl)('PostgreSQL: git connections and project repositor
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `git-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
       git,
     })
     const project = async () => {
-      const projectId = v7()
+      const projectId = uuidv7()
       await caller.project.create({ projectId, name: 'Сайт пекарни' })
       return projectId
     }
@@ -285,7 +266,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: git connections and project repositor
 
   it('a link whose host resolves to a private address is refused, a project is not made', async () => {
     const { caller } = await owner()
-    const projectId = v7()
+    const projectId = uuidv7()
     const refused = await refusal(() =>
       caller.project.create({
         projectId,
@@ -300,7 +281,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: git connections and project repositor
 
   it('a project with a link: read only, syncing, and a private repository is REPO_LINK_PRIVATE', async () => {
     const { caller } = await owner()
-    const projectId = v7()
+    const projectId = uuidv7()
     await caller.project.create({
       projectId,
       name: 'Сайт пекарни',
@@ -418,7 +399,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: git connections and project repositor
       names: ['main', 'develop'],
     })
     const projectId = await (async () => {
-      const id = v7()
+      const id = uuidv7()
       await caller.project.create({ projectId: id, name: 'Сайт' })
       return id
     })()
@@ -599,14 +580,14 @@ describe.skipIf(!databaseUrl)('PostgreSQL: git connections and project repositor
 
   it('a repository is not taken away while a chat of the project is at work', async () => {
     const { caller, user } = await owner()
-    const projectId = v7()
+    const projectId = uuidv7()
     await caller.project.create({
       projectId,
       name: 'Сайт',
       publicRepositoryUrl: 'https://gitlab.com/kolos/site',
     })
     const project = await db.project.findUniqueOrThrow({ where: { id: projectId } })
-    const taskId = v7()
+    const taskId = uuidv7()
     await db.task.create({
       data: {
         id: taskId,

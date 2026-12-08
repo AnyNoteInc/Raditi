@@ -5,7 +5,6 @@ import { settleTaskCharge, underPrivateCreditRate } from '@repo/billing/testing'
 import {
   addArtifactCommentReply,
   createArtifact,
-  createPrismaClient,
   resolveArtifactComment,
   ensurePersonalWorkspace,
   insertFeedEvent,
@@ -15,6 +14,7 @@ import {
   type PrismaClient,
   type User,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   feedLimits,
   feedRowText,
@@ -27,7 +27,7 @@ import {
   type SecretStore,
   type ChatCommandFacts,
 } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import { dispatchArtifactComments } from '../services/artifacts/comment-dispatch.ts'
@@ -42,6 +42,7 @@ import {
 } from '../services/telegram/intake.ts'
 import { readTelegramUpdate } from '@repo/telegram'
 import { readChatModelChoices } from '../services/chat/models.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The procedures of a dialog on PostgreSQL (docs/plan/53-chat-preview-release.md, R2): what one
 // transaction writes together, what a repeat writes again (nothing), and what a refusal leaves
@@ -248,14 +249,11 @@ function underRateAndModel(db: PrismaClient, chatModel: string): PrismaClient {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
   const taskIds: string[] = []
   const planIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const tasks = taskIds.splice(0)
@@ -284,9 +282,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.plan.deleteMany({ where: { id: { in: planIds.splice(0) } } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function person(): Promise<User> {
@@ -325,16 +320,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the procedures of a dialog', () => {
       prisma: options.client ?? underRate(db),
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `dialog-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })

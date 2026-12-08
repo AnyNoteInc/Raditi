@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { Money } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { writeBillingAudit, type BillingAuditEntry } from './audit.ts'
 import { billingFixtures, inRolledBackTransaction } from './testing.ts'
@@ -164,16 +164,9 @@ describe('billing audit entry', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL billing audit', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   afterEach(() => fixtures.cleanup())
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   it('commits the row with the change it describes', async () => {
     const { userId, workspaceId } = await fixtures.workspace()

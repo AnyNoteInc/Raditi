@@ -1,4 +1,5 @@
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma, PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { paymentMethodLabel } from '@repo/domain'
 import {
   YookassaApiError,
@@ -6,7 +7,7 @@ import {
   type ChargeSavedInput,
   type Payment,
 } from '@repo/yookassa'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { startCheckout } from './checkout.ts'
 import { orderFailureReasons } from './failure-text.ts'
@@ -166,15 +167,11 @@ describe('whether an order is a checkout nobody will finish', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL renewal', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   const emails: string[] = []
   /** Audit entries a fixture wrote: `written` shows only what renewal itself did. */
   const fixtureAudit = new Set<string>()
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     fixtureAudit.clear()
     for (const email of emails.splice(0)) {
@@ -183,9 +180,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL renewal', () => {
       })
     }
     await fixtures.cleanup()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   interface Subscribed {

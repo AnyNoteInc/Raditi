@@ -5,9 +5,10 @@ import {
   writeModelPool,
   writeModelPrice,
 } from '@repo/billing/testing'
-import { createPrismaClient, PostgresSiteLeaseStore, type PrismaClient } from '@repo/db'
+import { PostgresSiteLeaseStore } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { SiteLeaseGrant, TurnEvidence } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { sampleDriverId } from '../testing/ids.ts'
 
@@ -279,11 +280,8 @@ describe('the journal schedules the audit', () => {
 
 const databaseUrl = process.env.DATABASE_URL
 describe.skipIf(!databaseUrl)('turn audit and post-mortem in the database', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const workspaces: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const workspaceId of workspaces.splice(0)) {
       const chats = await db.task.findMany({ where: { workspaceId }, select: { id: true } })
@@ -291,9 +289,6 @@ describe.skipIf(!databaseUrl)('turn audit and post-mortem in the database', () =
       await db.task.deleteMany({ where: { workspaceId } })
       await db.workspace.delete({ where: { id: workspaceId } })
     }
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   it('writes one turn.audit from the journal, drafts and hosts left out, and reads it back', async () => {

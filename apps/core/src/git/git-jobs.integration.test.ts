@@ -1,6 +1,7 @@
+import { uuidv7 } from '@repo/db'
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   gitAccessDenied,
   gitHostRefused,
@@ -11,7 +12,7 @@ import {
   type GitProvider,
   type RepositoryInfo,
 } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { GitJobs, ownCiPath, type GitJobsOptions } from './git-jobs.ts'
 
@@ -24,12 +25,6 @@ const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '
 
 const SHA = 'a'.repeat(40)
 
-/** A UUID of version 7, as the browser makes the id of a project. */
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 const quiet = { log: vi.fn(), warn: vi.fn() }
 
 function info(overrides: Partial<RepositoryInfo> & { path?: string; id?: string } = {}) {
@@ -77,12 +72,9 @@ function fakeProvider(answers: Partial<GitProvider>) {
 }
 
 describe.skipIf(!enabled)('GitJobs with PostgreSQL (plan 84, 84.17)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const userId of users.splice(0)) {
       await db.projectRepository.deleteMany({ where: { project: { createdById: userId } } })
@@ -98,9 +90,6 @@ describe.skipIf(!enabled)('GitJobs with PostgreSQL (plan 84, 84.17)', () => {
       await db.workspace.deleteMany({ where: { createdById: userId } })
       await db.user.deleteMany({ where: { id: userId } })
     }
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function owner() {

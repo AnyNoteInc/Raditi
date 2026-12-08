@@ -3,12 +3,14 @@ import { performance } from 'node:perf_hooks'
 import { randomUUID } from 'node:crypto'
 
 import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
-import { createPrismaClient, type Prisma, type PrismaClient, type User } from '@repo/db'
+import type { Prisma, User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { feedRowSchema, legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The chat from the database to the screen, measured (infra/dev/perf-verify/README.md): the
 // procedures the page calls, on synthetic chats of realistic volume, with the statements
@@ -69,7 +71,7 @@ function summarize(samples: readonly Sample[]) {
 }
 
 describe.skipIf(!enabled)('the chat from the database to the screen (perf)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let owner: User
   let caller: Caller
   const chats = { short: '', long: '', running: [] as string[] }
@@ -326,7 +328,6 @@ describe.skipIf(!enabled)('the chat from the database to the screen (perf)', () 
   }
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     owner = await person()
     const workspace = await db.$transaction((tx) =>
       ensurePersonalWorkspaceWithGift(tx, { userId: owner.id, appEnv: 'test' }),
@@ -347,16 +348,7 @@ describe.skipIf(!enabled)('the chat from the database to the screen (perf)', () 
       prisma: db,
       headers: new Headers(),
       user: owner,
-      session: {
-        id: randomUUID(),
-        userId: owner.id,
-        token: `perf-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(owner.id),
       billing: null,
       chat,
     })
@@ -386,7 +378,6 @@ describe.skipIf(!enabled)('the chat from the database to the screen (perf)', () 
     )
     if (process.env.RADITI_PERF_OUT)
       await writeFile(process.env.RADITI_PERF_OUT, `${JSON.stringify(report, null, 2)}\n`)
-    await db?.$disconnect()
   })
 
   it('measures what the page asks of the database', async () => {

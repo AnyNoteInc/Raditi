@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
 import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
-import { createPrismaClient, insertFeedEvent, type PrismaClient } from '@repo/db'
+import { insertFeedEvent } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { feedLimits, feedReadCursorSchema, legalDocuments } from '@repo/domain'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -14,12 +15,11 @@ import { readDialogExport, readDialogFeed } from './feed.ts'
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the cursor of the feed', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let userId: string
   let workspaceId: string
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     const user = await db.user.create({
       data: { name: 'Feed cursor', email: `${randomUUID()}@feed-cursor.example.ru` },
     })
@@ -50,7 +50,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the cursor of the feed', () => {
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.deleteMany({ where: { id: workspaceId } })
     await db.user.deleteMany({ where: { id: userId } })
-    await db.$disconnect()
   })
 
   /** A chat without a project, waiting for the client. */

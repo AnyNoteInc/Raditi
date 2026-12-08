@@ -5,20 +5,20 @@ import { billingFixtures } from '@repo/billing/testing'
 import {
   bindProjectFiles,
   createArtifact,
-  createPrismaClient,
-  createProjectFile,
-  markProjectFileReady,
   createProject,
+  createProjectFile,
   insertFeedEvent,
+  markProjectFileReady,
   purgeProject,
   purgeProjectNow,
   restoreProject,
   sweepArtifacts,
   trashProject,
-  type PrismaClient,
+  uuidv7,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { isDomainError, projectLimits } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PassSettlement } from '../tasks/pass-settlement.ts'
 import { ProjectTrash } from './project-trash.ts'
@@ -30,23 +30,12 @@ const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '
 const DAY = 24 * 60 * 60_000
 const quiet = { log: vi.fn(), warn: vi.fn() }
 
-/** A UUID of version 7, as the browser makes the id of a project. */
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 describe.skipIf(!enabled)('the trash of projects with PostgreSQL (plan 84, 84.5)', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   const projectIds: string[] = []
   const taskIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     await db.outboxEvent.deleteMany({
       where: { OR: taskIds.splice(0).map((id) => ({ dedupeKey: { contains: id } })) },
@@ -58,9 +47,6 @@ describe.skipIf(!enabled)('the trash of projects with PostgreSQL (plan 84, 84.5)
     })
     await db.project.deleteMany({ where: { id: { in: projectIds.splice(0) } } })
     await fixtures.cleanup()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /** A user's project with a chat in each status given. */

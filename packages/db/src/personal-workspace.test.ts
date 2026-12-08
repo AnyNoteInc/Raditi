@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { createPrismaClient } from './client.ts'
-import type { PrismaClient } from './generated/prisma/client.ts'
 import {
   ensurePersonalWorkspace,
   findPersonalWorkspace,
@@ -11,6 +9,7 @@ import {
   PERSONAL_WORKSPACE_NAME,
   personalWorkspaceDataClass,
 } from './personal-workspace.ts'
+import { suiteDb } from './testing.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 const USER = '0199a000-0000-7000-8000-00000000000a'
@@ -107,19 +106,13 @@ describe('personal workspace rule', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL personal workspace', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const ids = userIds.splice(0)
     // Members go with their workspace; a workspace does not go with its creator.
     await db.workspace.deleteMany({ where: { createdById: { in: ids } } })
     await db.user.deleteMany({ where: { id: { in: ids } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function user() {

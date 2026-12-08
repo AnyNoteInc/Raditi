@@ -6,7 +6,6 @@ import {
   applyArtifactOps,
   attachMentionedArtifacts,
   claimArtifactBlock,
-  createPrismaClient,
   dropAgentCommentReplies,
   dropStaleAgentCommentReplies,
   insertFeedEvent,
@@ -20,13 +19,15 @@ import {
   type PrismaClient,
   type User,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import { artifactLimits } from '@repo/domain/artifacts'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import { canvasThumbs } from '../services/artifacts/canvas.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // The procedures of artifacts in the cabinet on PostgreSQL (docs/plan/88-artifacts.md, stage Э4):
 // the gallery and «Создать» (88.9). Every test works in workspaces of its own and removes them.
@@ -46,13 +47,10 @@ const v7 = () => {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: artifacts in the cabinet', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
   const dispatchChatIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const chats = dispatchChatIds.splice(0)
     if (chats.length > 0) {
@@ -80,9 +78,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: artifacts in the cabinet', () => {
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
   })
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   async function person(name = 'Анна'): Promise<User> {
     const row = await db.user.create({
@@ -109,16 +104,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: artifacts in the cabinet', () => {
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `artifacts-cabinet-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })

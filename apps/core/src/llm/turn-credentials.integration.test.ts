@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma, PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   workspaceEnvVarPath,
   type LlmBackendId,
@@ -11,7 +12,7 @@ import {
 } from '@repo/domain'
 import { llmBackends, zaiApiBackend } from '@repo/llm-backends'
 import { lockSubscriptionPool, recordRefusal, turnCredentialPath } from '@repo/turn-keys'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import {
   sampleBackendId,
@@ -168,7 +169,7 @@ const operatorSwitchOn = {
 }
 
 describe.skipIf(!enabled)('fenced turn keys, write-once recovery and admission closure', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let providerId: string
   const tracked: {
     workspaceId: string
@@ -180,7 +181,6 @@ describe.skipIf(!enabled)('fenced turn keys, write-once recovery and admission c
   const restores: (() => Promise<void>)[] = []
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     const provider = await db.llmProvider.findUniqueOrThrow({
       where: { slug: sampleProviderSlug },
     })
@@ -224,11 +224,8 @@ describe.skipIf(!enabled)('fenced turn keys, write-once recovery and admission c
     for (const restore of restores.splice(0).reverse()) await restore()
   })
 
-  afterAll(async () => {
-    // This database is discarded by verify:db. The store suite owns provider flags and may
-    // still be running; this suite must never disable its provider from another worker.
-    await db.$disconnect()
-  })
+  // Nothing after the suite: this database is discarded by verify:db. The store suite owns provider
+  // flags and may still be running; this suite must never disable its provider from another worker.
 
   /** The provider of another backend, switched on for one test as the operator would, and back after. */
   async function switchedOn(backend: LlmBackendId): Promise<string> {

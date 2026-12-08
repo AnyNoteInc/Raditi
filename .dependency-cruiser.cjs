@@ -298,7 +298,7 @@ module.exports = {
       },
       to: {
         path: [
-          '^packages/(turn-keys|snapshots|local-turns)/src/testing\\.ts$',
+          '^packages/(db|turn-keys|snapshots|local-turns)/src/testing\\.ts$',
           '^packages/(app-bootstrap|service-runtime)/src/testing/',
           '^packages/git-providers/src/testing/',
           '^packages/doc-bridge/src/testing/',

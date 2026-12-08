@@ -1,6 +1,7 @@
+import { uuidv7 } from '@repo/db'
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   REPO_CONFIRM_TTL_SECONDS,
   signRepoConfirmToken,
@@ -9,7 +10,7 @@ import {
 } from '@repo/domain'
 import { createGitlabProvider, createGitTransport } from '@repo/git-providers'
 import { fakeSend } from '@repo/git-providers/testing'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { endWaitingMerges, RepoActions } from './repo-actions.ts'
 import { RepoCi } from './repo-ci.ts'
@@ -33,12 +34,6 @@ const branch = 'raditi/novoe-menyu-12345678'
 const SECRET = 'synthetic-repo-confirm-secret-for-the-test-of-84-22'
 const mac = (material: string) => createHmac('sha256', SECRET).update(material).digest('base64url')
 
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 /** The workspace of git is never reached by a merge or a deploy. */
 const noWorkspace = {
   pushChatBranch: () => Promise.reject(new Error('no push in a merge')),
@@ -49,12 +44,9 @@ const noWorkspace = {
 }
 
 describe.skipIf(!enabled)('merge and deploy with PostgreSQL (plan 84, 84.22)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const userId of users.splice(0)) {
       const workspaces = { workspace: { createdById: userId } }
@@ -68,9 +60,6 @@ describe.skipIf(!enabled)('merge and deploy with PostgreSQL (plan 84, 84.22)', (
       await db.workspace.deleteMany({ where: { createdById: userId } })
       await db.user.deleteMany({ where: { id: userId } })
     }
-  })
-  afterAll(async () => {
-    await db?.$disconnect()
   })
 
   async function fixture() {

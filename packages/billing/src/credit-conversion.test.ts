@@ -1,6 +1,7 @@
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { chargeForOutcome, creditsFromCost, Money, taskCharge } from '@repo/domain'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import { getCreditConversion } from './credit-conversion.ts'
 import { creditRatePreview } from './credit-rate-approval.ts'
@@ -174,13 +175,7 @@ describe('credit conversion DTO', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL credit conversion', () => {
-  let db: PrismaClient
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
-  })
+  const db = suiteDb(databaseUrl)
 
   const PRICES_FROM = new Date('2026-09-01T00:00:00.000Z')
   const RATE_FROM = new Date('2026-09-01T00:00:00.000Z')

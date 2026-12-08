@@ -1,14 +1,16 @@
 import { randomInt, randomUUID } from 'node:crypto'
 
 import { underPrivateCreditRate } from '@repo/billing/testing'
-import type { Prisma } from '@repo/db'
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import { type Prisma, uuidv7 } from '@repo/db'
+import type { PrismaClient, User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage, type SecretStore } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Проекты» on PostgreSQL (docs/plan/84-projects.md, 84.4): the router `project`, a chat that
 // starts in a project, the list of the chats of a project and «Перенести в проект…». Every test
@@ -21,13 +23,6 @@ const requiredConsents = legalDocuments.flatMap((document) =>
     ? [{ documentType: document.consentType, documentVersion: document.version, granted: true }]
     : [],
 )
-
-/** A UUID of version 7, as the browser makes the id of a project and of a chat. */
-function v7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 /**
  * Every writing transaction under a credit rate and a priced class `standard` no other transaction
@@ -103,12 +98,9 @@ async function refusal(act: () => Promise<unknown>): Promise<{ code: string; tex
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -128,9 +120,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function person(): Promise<User> {
@@ -158,16 +147,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
       prisma: underRate(db),
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `projects-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
     })
@@ -177,12 +157,12 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
     const user = await person()
     const caller = callerOf(user)
     const project = async (name = 'Сайт кофейни', goal?: string) => {
-      const projectId = v7()
+      const projectId = uuidv7()
       await caller.project.create({ projectId, name, ...(goal === undefined ? {} : { goal }) })
       return projectId
     }
     const chat = async (projectId: string | null, text = 'Напишите текст для витрины') => {
-      const taskId = v7()
+      const taskId = uuidv7()
       await caller.task.create({ taskId, text, projectId })
       return taskId
     }
@@ -194,7 +174,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
 
   it('creates a project once, in the personal workspace of its author', async () => {
     const { user, caller } = await owner()
-    const projectId = v7()
+    const projectId = uuidv7()
     const input = { projectId, name: '  Рассылки\nи тексты ', goal: 'Писать письма' }
     expect(await caller.project.create(input)).toEqual({ projectId, created: true })
     expect(await caller.project.create(input)).toEqual({ projectId, created: false })
@@ -211,7 +191,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
 
   it('refuses a name, a goal and instructions out of shape, in the client words', async () => {
     const { caller, project } = await owner()
-    expect(await refusal(() => caller.project.create({ projectId: v7(), name: ' ' }))).toEqual({
+    expect(await refusal(() => caller.project.create({ projectId: uuidv7(), name: ' ' }))).toEqual({
       code: 'PROJECT_NAME_INVALID',
       text: 'Назовите проект — до 80 знаков',
     })
@@ -247,7 +227,9 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
     expect(await refusal(() => stranger.caller.project.purge({ projectId }))).toEqual(notFound)
     expect(await refusal(() => stranger.caller.task.list({ projectId }))).toEqual(notFound)
     expect(
-      await refusal(() => stranger.caller.task.create({ taskId: v7(), text: 'Привет', projectId })),
+      await refusal(() =>
+        stranger.caller.task.create({ taskId: uuidv7(), text: 'Привет', projectId }),
+      ),
     ).toEqual(notFound)
     expect((await stranger.caller.project.list()).items).toEqual([])
     // An id taken by someone else is not created again for another user either.
@@ -276,7 +258,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
     expect(await ids()).toEqual([a])
     expect(await ids('archive')).toEqual([b])
     expect(
-      await refusal(() => caller.task.create({ taskId: v7(), text: 'Привет', projectId: b })),
+      await refusal(() => caller.task.create({ taskId: uuidv7(), text: 'Привет', projectId: b })),
     ).toEqual({ code: 'PROJECT_ARCHIVED', text: 'Проект в архиве — верните его, чтобы начать чат' })
     const { purgeAfter } = await caller.project.remove({ projectId: a })
     expect(purgeAfter.getTime() - Date.now()).toBeGreaterThan(29 * 24 * 3600 * 1000)
@@ -416,7 +398,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: projects and the chats in them', () =
     expect((await caller.task.list({})).items).toEqual([])
     expect((await refusal(() => caller.task.get({ taskId }))).code).toBe('NOT_FOUND')
     expect(
-      (await refusal(() => caller.task.create({ taskId: v7(), text: 'Ещё', projectId }))).code,
+      (await refusal(() => caller.task.create({ taskId: uuidv7(), text: 'Ещё', projectId }))).code,
     ).toBe('PROJECT_NOT_FOUND')
     await caller.project.restore({ projectId })
     expect((await caller.task.list({})).items.map((item) => item.id)).toEqual([taskId])

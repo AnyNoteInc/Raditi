@@ -4,11 +4,10 @@ import {
   applyArtifactOps,
   claimArtifactBlock,
   createArtifact,
-  createPrismaClient,
   readArtifact,
   type ArtifactActor,
-  type PrismaClient,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ARTIFACT_STALE_WRITE_MS, ArtifactChecks } from './artifact-checks.ts'
@@ -23,13 +22,12 @@ const refuses = (text: string) => (text.includes(VALUE) ? ('client_value' as con
 describe.skipIf(!databaseUrl)(
   'the check of the agent’s writes in artifacts with PostgreSQL',
   () => {
-    let db: PrismaClient
+    const db = suiteDb(databaseUrl)
     let userId: string
     let workspaceId: string
     const quiet = { log: vi.fn(), warn: vi.fn() }
 
     beforeAll(async () => {
-      db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
       userId = (
         await db.user.create({ data: { name: 'Synthetic', email: `${randomUUID()}@example.test` } })
       ).id
@@ -41,13 +39,11 @@ describe.skipIf(!databaseUrl)(
       await db.member.create({ data: { workspaceId, userId, role: 'owner' } })
     })
     afterAll(async () => {
-      if (!db) return
       await db.artifact.deleteMany({ where: { workspaceId } })
       await db.task.deleteMany({ where: { workspaceId } })
       await db.member.deleteMany({ where: { workspaceId } })
       await db.workspace.delete({ where: { id: workspaceId } })
       await db.user.delete({ where: { id: userId } })
-      await db.$disconnect()
     })
 
     const person = (): ArtifactActor => ({ kind: 'user', userId })

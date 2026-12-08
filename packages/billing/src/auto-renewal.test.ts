@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { SubscriptionStatus } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { ZodError } from 'zod'
 
 import {
@@ -51,21 +52,17 @@ describe('auto-renewal switched off by an operator, without a database', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL auto-renewal switched off by an operator', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let fixtures: ReturnType<typeof billingFixtures>
   let deps: Pick<BillingDeps, 'prisma' | 'appEnv' | 'now'>
   const strayUsers: string[] = []
   beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     fixtures = billingFixtures(db)
     deps = { prisma: db, appEnv: 'test', now: () => TEST_NOW }
   })
   afterEach(async () => {
     await fixtures.cleanup()
     await db.user.deleteMany({ where: { id: { in: strayUsers.splice(0) } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   const PERIOD_END = new Date('2026-10-18T09:00:00Z')

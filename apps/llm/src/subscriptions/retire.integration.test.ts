@@ -1,7 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { LlmBackendId, SecretStore, TurnCredentialRef } from '@repo/domain'
 import { llmBackends, zaiApiBackend } from '@repo/llm-backends'
 import {
@@ -11,7 +12,7 @@ import {
   turnCredentialPath,
   turnKeyHash,
 } from '@repo/turn-keys'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { PostgresGatewayStore } from '../accounting/gateway-store.ts'
 import { SessionSubscriptionLock } from './session-lock.ts'
@@ -78,7 +79,7 @@ function memoryVault() {
 }
 
 describe.skipIf(!enabled)('operator retirement with disposable PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const cleanups: (() => Promise<void>)[] = []
   const fixtures: {
     workspaceId: string
@@ -87,11 +88,8 @@ describe.skipIf(!enabled)('operator retirement with disposable PostgreSQL', () =
     credentialId: string
   }[] = []
 
-  beforeAll(async () => {
-    // The keys of the suite name the driver of the sample backend as the migrations and the
-    // seeds leave it, switched on: core issues keys only to an enabled driver.
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
+  // The keys of the suite name the driver of the sample backend as the migrations and the
+  // seeds leave it, switched on: core issues keys only to an enabled driver.
   afterEach(async () => {
     for (const cleanup of cleanups.splice(0).reverse()) await cleanup()
     for (const f of fixtures.splice(0)) {
@@ -113,9 +111,6 @@ describe.skipIf(!enabled)('operator retirement with disposable PostgreSQL', () =
       await db.subscriptionAccount.delete({ where: { id: f.accountId } })
       await db.credentialRef.delete({ where: { id: f.credentialId } })
     }
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   /**

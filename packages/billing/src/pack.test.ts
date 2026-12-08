@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, findPersonalWorkspace, type Prisma, type PrismaClient } from '@repo/db'
+import { findPersonalWorkspace, type Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { Money, signupGiftCredits, type SubscriptionStatus } from '@repo/domain'
 import { YookassaApiError, YookassaError } from '@repo/yookassa'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ZodError } from 'zod'
 
 import { startPackCheckout, syncOrder } from './checkout.ts'
@@ -65,16 +66,9 @@ describe('pack checkout without a database', () => {
 // their own there: a pack checkout has no choice of a pack, so one on sale for the length of a
 // test would be bought by whoever else pays for a pack in the same database meanwhile.
 describe.skipIf(!databaseUrl)('PostgreSQL pack', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   afterEach(() => fixtures.cleanup())
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   async function packOnSale() {
     const pack = await db.plan.findFirst(PACK_ON_SALE)

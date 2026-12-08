@@ -1,6 +1,7 @@
 import { createHmac, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, requestCiLog, type PrismaClient } from '@repo/db'
+import { requestCiLog, uuidv7 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   ENV_VALUE_MASK,
   signRepoConfirmToken,
@@ -10,7 +11,7 @@ import {
 } from '@repo/domain'
 import { createGitlabProvider, createGitTransport } from '@repo/git-providers'
 import { fakeSend } from '@repo/git-providers/testing'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { RepoActions, REPO_ACTION_LOST_MS } from './repo-actions.ts'
 import { RepoCi } from './repo-ci.ts'
@@ -33,19 +34,10 @@ const SECRET_VALUE = 'synthetic-deploy-password-84-21'
 const SECRET = 'synthetic-repo-confirm-secret-for-the-test-of-84-21'
 const mac = (material: string) => createHmac('sha256', SECRET).update(material).digest('base64url')
 
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 describe.skipIf(!enabled)('git.poll and git.log with PostgreSQL (plan 84, 84.21)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const userId of users.splice(0)) {
       const workspaces = { workspace: { createdById: userId } }
@@ -60,9 +52,6 @@ describe.skipIf(!enabled)('git.poll and git.log with PostgreSQL (plan 84, 84.21)
       await db.workspace.deleteMany({ where: { createdById: userId } })
       await db.user.deleteMany({ where: { id: userId } })
     }
-  })
-  afterAll(async () => {
-    await db?.$disconnect()
   })
 
   async function fixture() {

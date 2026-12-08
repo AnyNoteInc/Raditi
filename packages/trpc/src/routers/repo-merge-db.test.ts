@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomBytes, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import { type User, uuidv7 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   legalDocuments,
   readRepoConfirmToken,
@@ -9,12 +10,13 @@ import {
   type SecretStore,
 } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import { dropGitJobsOf, gitJobsOf } from '../testing/git-jobs.ts'
 import type { ChatContext } from '../services/chat/context.ts'
 import type { GitServices } from '../services/git/connections.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Принять в основную ветку» and «Выкатить» on PostgreSQL (docs/plan/84-projects.md, ПР15; slice
 // 84.22): the token binds the merge request, its target branch and its head — or a manual job of
@@ -32,12 +34,6 @@ const requiredConsents = legalDocuments.flatMap((document) =>
     : [],
 )
 
-function v7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 async function refusal(act: () => Promise<unknown>): Promise<string> {
   try {
     await act()
@@ -50,12 +46,9 @@ async function refusal(act: () => Promise<unknown>): Promise<string> {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: merge and deploy cards (plan 84, 84.22)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -76,9 +69,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: merge and deploy cards (plan 84, 84.2
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   const chatContext: ChatContext = {
@@ -104,16 +94,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: merge and deploy cards (plan 84, 84.2
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `merge-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat: chatContext,
       git: {
@@ -130,7 +111,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: merge and deploy cards (plan 84, 84.2
   async function fixture(options: { mode?: 'read' | 'write'; mr?: Record<string, unknown> } = {}) {
     const user = await person()
     const caller = callerOf(user)
-    const projectId = v7()
+    const projectId = uuidv7()
     await caller.project.create({ projectId, name: 'Колос' })
     const { workspaceId } = await db.project.findUniqueOrThrow({ where: { id: projectId } })
     const connectionId = randomUUID()
@@ -173,7 +154,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: merge and deploy cards (plan 84, 84.2
     })
     const task = await db.task.create({
       data: {
-        id: v7(),
+        id: uuidv7(),
         workspaceId,
         projectId,
         createdById: user.id,

@@ -1,5 +1,6 @@
 import { createOpencodeDriver } from '@repo/agent-drivers'
-import { createPrismaClient, PostgresSiteLeaseStore, type PrismaClient } from '@repo/db'
+import { PostgresSiteLeaseStore } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   agentOutputLimits,
   COMMAND_OUTPUT_GAP,
@@ -7,7 +8,7 @@ import {
   type SiteLeaseGrant,
   type TurnEvidence,
 } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { sampleDriverId } from '../testing/ids.ts'
 import {
@@ -199,11 +200,8 @@ describe('turn journal replay', () => {
 
 const databaseUrl = process.env.DATABASE_URL
 describe.skipIf(!databaseUrl)('durable fenced turn evidence', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const workspaces: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const workspaceId of workspaces.splice(0)) {
       const chats = await db.task.findMany({ where: { workspaceId }, select: { id: true } })
@@ -211,9 +209,6 @@ describe.skipIf(!databaseUrl)('durable fenced turn evidence', () => {
       await db.task.deleteMany({ where: { workspaceId } })
       await db.workspace.delete({ where: { id: workspaceId } })
     }
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function fixture(requirements: { needsBrowser?: boolean } = {}) {

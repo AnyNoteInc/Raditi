@@ -1,11 +1,12 @@
+import { uuidv7 } from '@repo/db'
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { signRepoConfirmToken, type GitProvider, type RepoConfirmClaims } from '@repo/domain'
 import { createGitlabProvider, createGitTransport } from '@repo/git-providers'
 import { fakeSend } from '@repo/git-providers/testing'
 import { gitlabHookKeyId, gitlabHookSecrets } from '@repo/git-providers/webhooks'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { RepoActions } from './repo-actions.ts'
 import { RepoCi } from './repo-ci.ts'
@@ -32,12 +33,6 @@ const SECRET = 'synthetic-repo-confirm-secret-for-the-test-of-84-26'
 const mac = (material: string) => createHmac('sha256', SECRET).update(material).digest('base64url')
 const BRANCH = 'raditi/novoe-menyu-12345678'
 
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 const mrOf = (over: Record<string, unknown> = {}) => ({
   iid: 7,
   title: 'Новое меню',
@@ -53,12 +48,9 @@ const mrOf = (over: Record<string, unknown> = {}) => ({
 })
 
 describe.skipIf(!enabled)('the second queue with PostgreSQL (plan 84, 84.26)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const userId of users.splice(0)) {
       const workspaces = { workspace: { createdById: userId } }
@@ -77,9 +69,6 @@ describe.skipIf(!enabled)('the second queue with PostgreSQL (plan 84, 84.26)', (
       await db.workspace.deleteMany({ where: { createdById: userId } })
       await db.user.deleteMany({ where: { id: userId } })
     }
-  })
-  afterAll(async () => {
-    await db?.$disconnect()
   })
 
   async function fixture() {

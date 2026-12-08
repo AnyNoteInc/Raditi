@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
-import { createPrismaClient, reservePagePublication, servedPage, type PrismaClient } from '@repo/db'
+import { reservePagePublication, servedPage, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { readingPage } from '@repo/doc-render'
 import { packOutbox } from '@repo/snapshots'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
@@ -72,26 +73,23 @@ const quiet = { log: vi.fn(), warn: vi.fn() }
 const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '1')
 
 describe.skipIf(!enabled)('the pages of a turn with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let workspaceId: string
   let releaseTariff: (() => Promise<void>) | undefined
   const put = vi.fn(async () => undefined)
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     workspaceId = (
       await db.workspace.create({ data: { name: 'Synthetic pages', dataClass: 'synthetic' } })
     ).id
     releaseTariff = await onTariff(db, workspaceId)
   })
   afterAll(async () => {
-    if (!db) return
     await db.page.deleteMany({ where: { workspaceId } })
     await db.taskEvent.deleteMany({ where: { task: { workspaceId } } })
     await db.task.deleteMany({ where: { workspaceId } })
     await releaseTariff?.()
     await db.workspace.delete({ where: { id: workspaceId } })
-    await db.$disconnect()
   })
 
   const files = () =>

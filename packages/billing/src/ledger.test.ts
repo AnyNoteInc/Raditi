@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, ensurePersonalWorkspace, type PrismaClient } from '@repo/db'
+import { ensurePersonalWorkspace } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { Money, signupGiftCredits } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ensureAccounts, lockCreditAccount, type BillingTx } from './accounts.ts'
 import {
@@ -154,16 +155,9 @@ describe('ledger input', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL accounts and ledger', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   afterEach(() => fixtures.cleanup())
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   /**
    * A workspace with a paid order of each kind to grant from and an active subscription whose

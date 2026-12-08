@@ -1,6 +1,7 @@
+import { uuidv7 } from '@repo/db'
 import { createHash, createHmac, generateKeyPairSync, randomBytes, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   REPO_CONFIRM_TTL_SECONDS,
   signRepoConfirmToken,
@@ -9,7 +10,7 @@ import {
 } from '@repo/domain'
 import { createGithubProvider, createGitTransport } from '@repo/git-providers'
 import { fakeSend } from '@repo/git-providers/testing'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { GitAuthSource } from './git-auth-source.ts'
 import { GitJobs } from './git-jobs.ts'
@@ -37,12 +38,6 @@ const mac = (material: string) => createHmac('sha256', SECRET).update(material).
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
 const pem = privateKey.export({ type: 'pkcs1', format: 'pem' }).toString()
 
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 const noWorkspace = {
   pushChatBranch: () => Promise.reject(new Error('no push here')),
   moveChatRef: () => Promise.reject(new Error('no push here')),
@@ -61,12 +56,9 @@ const repository = (id: number, fullName: string) => ({
 })
 
 describe.skipIf(!enabled)('the GitHub App in core with PostgreSQL (plan 84, 84.25)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const userId of users.splice(0)) {
       const workspaces = { workspace: { createdById: userId } }
@@ -79,9 +71,6 @@ describe.skipIf(!enabled)('the GitHub App in core with PostgreSQL (plan 84, 84.2
       await db.workspace.deleteMany({ where: { createdById: userId } })
       await db.user.deleteMany({ where: { id: userId } })
     }
-  })
-  afterAll(async () => {
-    await db?.$disconnect()
   })
 
   async function fixture() {

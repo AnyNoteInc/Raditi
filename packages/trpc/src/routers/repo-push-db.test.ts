@@ -1,12 +1,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 
-import {
-  createPrismaClient,
-  ensureChatBranch,
-  insertFeedEvent,
-  type PrismaClient,
-  type User,
-} from '@repo/db'
+import { ensureChatBranch, insertFeedEvent, type User, uuidv7 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   legalDocuments,
   readRepoConfirmToken,
@@ -15,12 +10,13 @@ import {
   type SecretStore,
 } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import { dropGitJobsOf } from '../testing/git-jobs.ts'
 import type { ChatContext } from '../services/chat/context.ts'
 import type { GitServices } from '../services/git/connections.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Отправить в ветку» and «Открыть запрос на слияние» on PostgreSQL (docs/plan/84-projects.md,
 // ПР13–ПР15; slice 84.19): the token binds the head of the chat and the diff of its card, the press
@@ -37,12 +33,6 @@ const requiredConsents = legalDocuments.flatMap((document) =>
     : [],
 )
 
-function v7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 async function refusal(act: () => Promise<unknown>): Promise<string> {
   try {
     await act()
@@ -55,12 +45,9 @@ async function refusal(act: () => Promise<unknown>): Promise<string> {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the push of a chat branch (plan 84, 84.19)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -83,9 +70,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the push of a chat branch (plan 84, 8
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   // `raditi-artifacts` as core leaves it: the diffs of the build settings (ПР16).
@@ -123,16 +107,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the push of a chat branch (plan 84, 8
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `push-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat: chatContext,
       git: {
@@ -151,7 +126,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the push of a chat branch (plan 84, 8
   ) {
     const user = await person()
     const caller = callerOf(user)
-    const projectId = v7()
+    const projectId = uuidv7()
     await caller.project.create({ projectId, name: 'Колос' })
     const { workspaceId } = await db.project.findUniqueOrThrow({ where: { id: projectId } })
     const connectionId = randomUUID()
@@ -195,7 +170,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the push of a chat branch (plan 84, 8
     })
     const task = await db.task.create({
       data: {
-        id: v7(),
+        id: uuidv7(),
         workspaceId,
         projectId,
         createdById: user.id,
@@ -581,7 +556,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the push of a chat branch (plan 84, 8
     const { workspaceId } = await db.task.findUniqueOrThrow({ where: { id: f.task.id } })
     const plain = await db.task.create({
       data: {
-        id: v7(),
+        id: uuidv7(),
         workspaceId,
         projectId: f.task.projectId,
         createdById: f.user.id,
@@ -654,7 +629,8 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the push of a chat branch (plan 84, 8
     await db.projectRepository.update({
       where: { id: f.projectRepositoryId },
       data: {
-        projectId: (await f.caller.project.create({ projectId: v7(), name: 'Другой' })).projectId,
+        projectId: (await f.caller.project.create({ projectId: uuidv7(), name: 'Другой' }))
+          .projectId,
       },
     })
     expect((await repoOf(f.task.projectId!))[f.task.id]).toBeNull()

@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { Money } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { ensureAccounts } from './accounts.ts'
 import { grantPackCredits, grantSignupGift, grantTariffCredits, ledgerKeys } from './ledger.ts'
@@ -196,16 +197,9 @@ describe('read models without a database', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL read models', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   afterEach(() => fixtures.cleanup())
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   const business = () =>
     fixtures.plan({

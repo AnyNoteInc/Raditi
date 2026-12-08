@@ -1,13 +1,15 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient, type User } from '@repo/db'
+import type { User } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { legalDocuments, type ObjectStorage } from '@repo/domain'
 import { repoReaders, SkillSources, type Fetch } from '@repo/skill-sources'
 import { TRPCError } from '@trpc/server'
 import { strToU8, zipSync } from 'fflate'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../router.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Навыки» on PostgreSQL (docs/plan/97-skills.md): installing from an address, a marketplace and
 // an archive, switching within the limits, an update of a skill of a repository, and the objects
@@ -108,12 +110,9 @@ async function refusal(act: () => Promise<unknown>): Promise<string> {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the skills of an account (plan 97)', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     await db.skillMarketplace.deleteMany({
@@ -122,9 +121,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the skills of an account (plan 97)', 
     await db.accountSkill.deleteMany({ where: { userId: { in: users } } })
     await db.userConsent.deleteMany({ where: { userId: { in: users } } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function client() {
@@ -141,16 +137,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the skills of an account (plan 97)', 
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `skills-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       skills: { sources: repo.sources, storage: () => store.storage },
     })

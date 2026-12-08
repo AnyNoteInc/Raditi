@@ -4,16 +4,17 @@ import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
 import { billingFixtures } from '@repo/billing/testing'
 import {
   bindAttachments,
-  createAttachment,
   createArtifact,
-  createPrismaClient,
+  createAttachment,
   insertFeedEvent,
   markAttachmentReady,
   type PrismaClient,
+  uuidv7,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { turnSkillsOf } from '@repo/domain'
 import { llmBackends } from '@repo/llm-backends'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { sampleDriverId } from '../testing/ids.ts'
 import { readPassFacts } from './pass-facts.ts'
@@ -23,23 +24,12 @@ import { INIT_PROMPT } from './turn-instructions.ts'
 // workspace, never a value; its requests, turns and files. Reads only: any database.
 const databaseUrl = process.env.DATABASE_URL
 
-/** A UUID of version 7, as the browser makes the id of a project. */
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 describe.skipIf(!databaseUrl)('the facts of a pass with PostgreSQL', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   const projects: string[] = []
   const projectTasks: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     await db.attachment.deleteMany({ where: { fileName: 'смета.pdf' } })
     await db.task.updateMany({ where: { id: { in: projectTasks } }, data: { projectId: null } })
@@ -47,9 +37,6 @@ describe.skipIf(!databaseUrl)('the facts of a pass with PostgreSQL', () => {
     projects.length = 0
     projectTasks.length = 0
     await fixtures.cleanup()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function dialog({ browser = false }: { browser?: boolean } = {}) {

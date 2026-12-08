@@ -2,14 +2,13 @@ import { randomUUID } from 'node:crypto'
 
 import {
   createArtifact,
-  createPrismaClient,
   readArtifact,
   reserveArtifactFile,
   reserveArtifactImport,
   startArtifactFileUpload,
   sweepArtifacts,
-  type PrismaClient,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { packOutbox } from '@repo/snapshots'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -24,13 +23,12 @@ const databaseUrl = process.env.DATABASE_URL
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
 
 describe.skipIf(!databaseUrl)('the outbox of a turn into artifacts with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let userId: string
   let workspaceId: string
   const put = vi.fn(async () => undefined)
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     userId = (
       await db.user.create({ data: { name: 'Synthetic', email: `${randomUUID()}@example.test` } })
     ).id
@@ -42,13 +40,11 @@ describe.skipIf(!databaseUrl)('the outbox of a turn into artifacts with PostgreS
     await db.member.create({ data: { workspaceId, userId, role: 'owner' } })
   })
   afterAll(async () => {
-    if (!db) return
     await db.artifact.deleteMany({ where: { workspaceId } })
     await db.task.deleteMany({ where: { workspaceId } })
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.delete({ where: { id: workspaceId } })
     await db.user.delete({ where: { id: userId } })
-    await db.$disconnect()
   })
 
   it('writes a reserved picture, imports a Markdown file and leaves the rest to the chat', async () => {

@@ -1,8 +1,9 @@
 import { randomInt, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type Prisma, type PrismaClient, type TaskStatus } from '@repo/db'
+import type { Prisma, TaskStatus } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { creditAccountKinds, creditAccountUnits, Money, type CreditAccountKind } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import { ZodError } from 'zod'
 
 import { ensureAccounts, lockCreditAccount, type BillingTx } from './accounts.ts'
@@ -93,16 +94,9 @@ describe('charge and budget input', () => {
 })
 
 describe.skipIf(!databaseUrl)('PostgreSQL charge from token usage', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   afterEach(() => fixtures.cleanup())
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   const patient = { maxWait: 15_000, timeout: 30_000 }
 

@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import type { PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 
 import {
   admitAppearanceImageUpload,
@@ -69,16 +70,12 @@ describe('avatar upload limit', () => {
 
 // The statement itself needs PostgreSQL: run with DATABASE_URL of a disposable database.
 describe.skipIf(!databaseUrl)('avatar upload limit in PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users = [randomUUID(), randomUUID(), randomUUID(), randomUUID()] as const
   const keys = users.map((id) => `avatar-upload:${id}`)
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterAll(async () => {
     await db.rateLimit.deleteMany({ where: { key: { in: keys } } })
-    await db.$disconnect()
   })
 
   it('admits the limit within a window, refuses the rest and starts over after the window', async () => {

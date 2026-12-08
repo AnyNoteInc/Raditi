@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { creditAccountUnits, liveSubscriptionStatuses } from '@repo/domain'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { beforeAll, describe, expect, it } from 'vitest'
 
 import { getCreditConversion } from './credit-conversion.ts'
 import { creditRateAt, creditRateStatus, taskRawCredits } from './credit-rate.ts'
@@ -334,12 +335,11 @@ const databaseUrl = process.env.DATABASE_URL
 const disposable = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '1')
 
 describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   /** The tariffs the seed puts on sale. */
   const SEEDED_TARIFFS = ['start', 'business', 'agency']
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     // What the cases stand on: a catalogue nobody has switched on, no rate, and the tariffs of
     // the seed held by no subscription — off sale they are outside the exposure.
     expect(await db.llmModel.count({ where: { enabled: true } })).toBe(0)
@@ -352,9 +352,6 @@ describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
         },
       }),
     ).toBe(0)
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   // At 6.00 the credits of «Старт», «Бизнес» and «Агентство» of 13.11.2026 cost more than half of
@@ -1174,14 +1171,7 @@ describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
 // another package that cannot keep its work in one transaction. On a disposable database only,
 // like the cases above: a committed rate is the rate of the whole database while it stands.
 describe.skipIf(!disposable)('the committed fixtures of a model call', () => {
-  let db: PrismaClient
-
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
-  })
+  const db = suiteDb(databaseUrl)
 
   it('commit a pool, a price, a call and a rate, and cleanup takes them all away', async () => {
     const fixtures = billingFixtures(db)

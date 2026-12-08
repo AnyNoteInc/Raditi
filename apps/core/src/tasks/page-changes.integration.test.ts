@@ -2,13 +2,12 @@ import { randomUUID } from 'node:crypto'
 
 import {
   applyPageVersion,
-  createPrismaClient,
   deletePage,
   reservePageChange,
   reservePagePublication,
   servedPage,
-  type PrismaClient,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { editedText, PageChanges } from './page-changes.ts'
@@ -33,13 +32,12 @@ describe('editedText', () => {
 })
 
 describe.skipIf(!enabled)('the changes of a turn with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let workspaceId: string
   let userId: string
   let planId: string
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     workspaceId = (
       await db.workspace.create({ data: { name: 'Synthetic pages', dataClass: 'synthetic' } })
     ).id
@@ -73,7 +71,6 @@ describe.skipIf(!enabled)('the changes of a turn with PostgreSQL', () => {
     await db.member.create({ data: { workspaceId, userId, role: 'owner' } })
   })
   afterAll(async () => {
-    if (!db) return
     await db.auditLog.deleteMany({ where: { workspaceId } })
     await db.pageTree.deleteMany({ where: { workspaceId } })
     await db.taskEvent.deleteMany({ where: { task: { workspaceId } } })
@@ -83,7 +80,6 @@ describe.skipIf(!enabled)('the changes of a turn with PostgreSQL', () => {
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.delete({ where: { id: workspaceId } })
     await db.user.delete({ where: { id: userId } })
-    await db.$disconnect()
   })
 
   async function chat() {

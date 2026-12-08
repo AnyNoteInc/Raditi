@@ -1,9 +1,10 @@
 import { createHash, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma, PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import type { SecretStore, TurnCredentialRef } from '@repo/domain'
 import { LlmCallLedger, lockSubscriptionPool } from '@repo/turn-keys'
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CredentialSweeper } from './credential-sweeper.ts'
 
@@ -12,7 +13,7 @@ const databaseUrl = process.env.DATABASE_URL
 const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '1')
 
 describe.skipIf(!enabled)('core credential cleanup with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let sweeper: CredentialSweeper
   let workspaceId: string, taskId: string, providerId: string, backend: string
   let driverId: string, credentialId: string, accountId: string, modelId: string
@@ -20,9 +21,6 @@ describe.skipIf(!enabled)('core credential cleanup with PostgreSQL', () => {
   const revoke = vi.fn()
   const secrets = { kvList: vi.fn().mockResolvedValue([]) } as unknown as SecretStore
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   beforeEach(async () => {
     const suffix = randomUUID().replaceAll('-', '')
     turn = 0
@@ -110,9 +108,6 @@ describe.skipIf(!enabled)('core credential cleanup with PostgreSQL', () => {
     await db.credentialRef.delete({ where: { id: credentialId } })
     await db.agentDriver.delete({ where: { id: driverId } })
     await db.llmProvider.delete({ where: { id: providerId } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function key(

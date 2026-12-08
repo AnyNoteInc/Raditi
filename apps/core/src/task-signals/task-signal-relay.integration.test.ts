@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto'
 
 import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
-import { createPrismaClient, insertFeedEvent, type PrismaClient } from '@repo/db'
+import { insertFeedEvent } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import pg from 'pg'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -13,7 +14,7 @@ import { TaskSignalRelay } from './task-signal-relay.ts'
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the signals of a chat', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let relay: TaskSignalRelay
   let userId: string
   let workspaceId: string
@@ -21,7 +22,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the signals of a chat', () => {
   const published: [string, string][] = []
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     const user = await db.user.create({
       data: { name: 'Signals', email: `${randomUUID()}@signals.example.ru` },
     })
@@ -60,7 +60,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the signals of a chat', () => {
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.deleteMany({ where: { id: workspaceId } })
     await db.user.deleteMany({ where: { id: userId } })
-    await db.$disconnect()
   })
 
   async function until(done: () => boolean, ms = 5_000) {

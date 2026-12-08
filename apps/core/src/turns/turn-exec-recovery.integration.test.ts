@@ -1,11 +1,7 @@
 import { randomUUID } from 'node:crypto'
 
-import {
-  createPrismaClient,
-  PostgresSiteLeaseStore,
-  PostgresTaskTurnAssignmentStore,
-  type PrismaClient,
-} from '@repo/db'
+import { PostgresSiteLeaseStore, PostgresTaskTurnAssignmentStore } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   BROWSER_ONLY,
   notFound,
@@ -13,7 +9,7 @@ import {
   type TurnEvidence,
   type TurnPlan,
 } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { sampleDriverId } from '../testing/ids.ts'
 import { LiveTurns } from './live-turns.ts'
@@ -28,10 +24,9 @@ const image = `registry.invalid/raditi/${sampleDriverId}@sha256:${'a'.repeat(64)
 describe.skipIf(!enabled)(
   'turn exec recovery of a checkpoint without a repository, with PostgreSQL (plan 57, Б6)',
   () => {
-    let db: PrismaClient
+    const db = suiteDb(databaseUrl)
     const workspaces: string[] = []
     beforeAll(async () => {
-      db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
       await db.agentDriver.upsert({
         where: { id: sampleDriverId },
         update: {},
@@ -46,9 +41,6 @@ describe.skipIf(!enabled)(
         await db.task.deleteMany({ where: { workspaceId } })
         await db.workspace.delete({ where: { id: workspaceId } })
       }
-    })
-    afterAll(async () => {
-      await db.$disconnect()
     })
 
     /** A turn of a task in the browser whose core died after the journal reached `last`. */

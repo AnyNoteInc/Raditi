@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 
 import { creditRateAuditActions, creditRateStatus } from '@repo/billing'
 import { billingFixtures, type TestModelPool } from '@repo/billing/testing'
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 
 import { runBillingCommand } from './operator-cli.ts'
@@ -32,7 +32,7 @@ const SOL = {
 }
 
 describe.skipIf(!enabled)('billing:rates with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let fixtures: ReturnType<typeof billingFixtures>
   let directory: string
   /** What every rate of the suite is marked with: `credit_rates.basis` starts with it. */
@@ -40,7 +40,6 @@ describe.skipIf(!enabled)('billing:rates with PostgreSQL', () => {
   const env = { APP_ENV: 'test', DATABASE_URL: databaseUrl ?? '' }
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     fixtures = billingFixtures(db)
     directory = mkdtempSync(join(tmpdir(), 'raditi-billing-rates-it-'))
     // What the cases stand on: a catalogue nobody has switched on and no rate.
@@ -60,10 +59,7 @@ describe.skipIf(!enabled)('billing:rates with PostgreSQL', () => {
     })
     await fixtures.cleanup()
   })
-  afterAll(async () => {
-    rmSync(directory, { recursive: true, force: true })
-    await db.$disconnect()
-  })
+  afterAll(() => rmSync(directory, { recursive: true, force: true }))
 
   const priced = (pool: TestModelPool, patch: Record<string, unknown> = {}) => ({
     provider: pool.provider,

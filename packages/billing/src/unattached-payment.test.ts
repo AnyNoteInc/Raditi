@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma, PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { YookassaApiError, YookassaError } from '@repo/yookassa'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { orderFailureReasons } from './failure-text.ts'
 import { grantTariffCredits } from './ledger.ts'
@@ -34,13 +35,9 @@ import { billingFixtures, refundTestDeps, TEST_APP_URL, TEST_NOW } from './testi
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('PostgreSQL payment no order holds', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
   const emails: string[] = []
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(async () => {
     for (const email of emails.splice(0)) {
       await db.outboxEvent.deleteMany({
@@ -48,9 +45,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL payment no order holds', () => {
       })
     }
     await fixtures.cleanup()
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   const START = new Date('2026-09-04T09:00:00.000Z')

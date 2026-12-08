@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto'
 
 import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
 import { billingFixtures } from '@repo/billing/testing'
-import { createPrismaClient, type PrismaClient } from '@repo/db'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { suiteDb } from '@repo/db/testing'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { openRunnerTasks } from './warm-turn-sandboxes.ts'
 
@@ -12,17 +12,10 @@ import { openRunnerTasks } from './warm-turn-sandboxes.ts'
 const databaseUrl = process.env.DATABASE_URL
 
 describe.skipIf(!databaseUrl)('the open tasks of a runner with PostgreSQL', () => {
-  let db: PrismaClient
-  let fixtures: ReturnType<typeof billingFixtures>
+  const db = suiteDb(databaseUrl)
+  const fixtures = billingFixtures(db)
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-    fixtures = billingFixtures(db)
-  })
   afterEach(() => fixtures.cleanup())
-  afterAll(async () => {
-    await db.$disconnect()
-  })
 
   async function runnerTurn(runnerId: string) {
     const { userId } = await fixtures.user()

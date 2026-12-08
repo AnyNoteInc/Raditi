@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto'
 
-import { createPrismaClient, enabledBuiltinMcp, type PrismaClient, type User } from '@repo/db'
+import { enabledBuiltinMcp, type User, uuidv7 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   legalDocuments,
   readVkConfirmToken,
@@ -11,11 +12,12 @@ import {
   type VkCommunityInfo,
 } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import { createCaller } from '../router.ts'
 import type { BuiltinMcpServices } from '../services/builtin-mcp.ts'
 import type { ChatContext } from '../services/chat/context.ts'
+import { sessionOf } from '../testing/session.ts'
 
 // «Настройки → Встроенные MCP» on PostgreSQL (docs/plan/99-vk-community.md, ВК15): the router
 // `builtinMcp`. Vault is a fake that can only write, as `sites-writer`; VK is a fake that names the
@@ -32,13 +34,6 @@ const requiredConsents = legalDocuments.flatMap((document) =>
     ? [{ documentType: document.consentType, documentVersion: document.version, granted: true }]
     : [],
 )
-
-/** A chat id is a UUID v7 (CHECK `tasks_chat_id_check`). */
-function v7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 async function refusal(act: () => Promise<unknown>): Promise<string> {
   try {
@@ -99,12 +94,9 @@ const groups: Record<string, { community: VkCommunityInfo; rights: string[] }> =
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     const users = userIds.splice(0)
     const workspaces = await db.workspace.findMany({
@@ -125,9 +117,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   const chat: ChatContext = {
@@ -166,16 +155,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
       prisma: db,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `vk-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
       builtinMcp: {
@@ -360,7 +340,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: the built-in MCP servers', () => {
     const communityId = view.servers[0]!.communities[0]!.id
     const task = await db.task.create({
       data: {
-        id: v7(),
+        id: uuidv7(),
         workspaceId,
         createdById: user.id,
         status: 'awaiting_user',

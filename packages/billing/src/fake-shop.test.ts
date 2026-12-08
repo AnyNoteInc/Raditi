@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 
-import { createPrismaClient, findPersonalWorkspace, type PrismaClient } from '@repo/db'
+import { findPersonalWorkspace } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { createYookassaClient, parseWebhookEvent, type YookassaClient } from '@repo/yookassa'
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
@@ -40,7 +41,7 @@ const fakeModule = new URL('../../../infra/dev/billing-verify/fake-yookassa.mjs'
 const SHOP = { shopId: '123456', secretKey: 'test_synthetic-key' }
 
 describe.skipIf(!databaseUrl)('checkout against the fake ЮKassa', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let fixtures: ReturnType<typeof billingFixtures>
   let fake: FakeYookassa
   let receiver: Server
@@ -50,7 +51,6 @@ describe.skipIf(!databaseUrl)('checkout against the fake ЮKassa', () => {
   let answers: number[] = []
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     fixtures = billingFixtures(db)
     // The route of web in small: the body only names the payment, which is then read back.
     receiver = createServer((req, res) => {
@@ -92,7 +92,6 @@ describe.skipIf(!databaseUrl)('checkout against the fake ЮKassa', () => {
   afterAll(async () => {
     await fake.close()
     await new Promise((resolve) => receiver.close(resolve))
-    await db.$disconnect()
   })
 
   async function control<T = unknown>(command: string, body: object = {}): Promise<T> {

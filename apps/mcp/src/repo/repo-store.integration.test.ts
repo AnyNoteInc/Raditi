@@ -1,29 +1,22 @@
+import { uuidv7 } from '@repo/db'
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { suiteDb } from '@repo/db/testing'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { postgresRepoStore } from './repo.module.ts'
 
 // The builds of a repository as `mcp` reads them on PostgreSQL (docs/plan/84-projects.md, ПР17;
 // slice 84.21): runs from the rows core polled, a log asked of core by the outbox and answered
 // `loading`, and five logs a turn. Only on a disposable database.
-function uuidv7(): string {
-  const random = randomUUID().replaceAll('-', '')
-  const hex = `${Date.now().toString(16).padStart(12, '0')}7${random.slice(13, 16)}8${random.slice(17)}`
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
 
 const databaseUrl = process.env.DATABASE_URL
 const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '1')
 
 describe.skipIf(!enabled)('the builds of a repository for the agent with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const users: string[] = []
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     for (const userId of users.splice(0)) {
       const workspaces = { workspace: { createdById: userId } }
@@ -32,9 +25,6 @@ describe.skipIf(!enabled)('the builds of a repository for the agent with Postgre
       await db.workspace.deleteMany({ where: { createdById: userId } })
       await db.user.deleteMany({ where: { id: userId } })
     }
-  })
-  afterAll(async () => {
-    await db?.$disconnect()
   })
 
   async function repository() {

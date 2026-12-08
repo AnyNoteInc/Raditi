@@ -4,12 +4,12 @@ import { ensurePersonalWorkspaceWithGift } from '@repo/billing'
 import { placeReserve, settleTaskCharge, underPrivateCreditRate } from '@repo/billing/testing'
 import {
   artifactNamedByRun,
-  createPrismaClient,
   insertFeedEvent,
   type Prisma,
   type PrismaClient,
   type User,
 } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import {
   legalDocuments,
   signupGiftCredits,
@@ -19,9 +19,10 @@ import {
   type ObjectStorage,
   type SecretStore,
 } from '@repo/domain'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 
 import { createCaller } from '../../router.ts'
+import { sessionOf } from '../../testing/session.ts'
 import type { ChatContext } from '../chat/context.ts'
 import { readChatNotification } from '../notifications.ts'
 import { deterministicUuidV7 } from '../deterministic-uuid.ts'
@@ -136,7 +137,7 @@ function underRate(db: PrismaClient): PrismaClient {
 }
 
 describe.skipIf(!databaseUrl)('PostgreSQL: scheduled tasks of the cabinet and their runs', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   const userIds: string[] = []
   const vault = memoryVault()
   const storage = { get: async () => null } as unknown as ObjectStorage
@@ -148,9 +149,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: scheduled tasks of the cabinet and th
     secrets: () => vault.secrets,
   }
 
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
   afterEach(async () => {
     vault.transit.failing = false
     const users = userIds.splice(0)
@@ -178,9 +176,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL: scheduled tasks of the cabinet and th
     await db.auditLog.deleteMany({ where: owned })
     await db.workspace.deleteMany({ where: { id: owned.workspaceId } })
     await db.user.deleteMany({ where: { id: { in: users } } })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function person(options: { consents?: boolean } = {}): Promise<User> {
@@ -242,16 +237,7 @@ describe.skipIf(!databaseUrl)('PostgreSQL: scheduled tasks of the cabinet and th
       prisma: client,
       headers: new Headers(),
       user,
-      session: {
-        id: randomUUID(),
-        userId: user.id,
-        token: `schedule-test-${randomUUID()}`,
-        expiresAt: new Date('2030-01-01'),
-        createdAt: new Date(),
-        updatedAt: new Date(),
-        ipAddress: null,
-        userAgent: null,
-      },
+      session: sessionOf(user.id),
       billing: null,
       chat,
       git: {

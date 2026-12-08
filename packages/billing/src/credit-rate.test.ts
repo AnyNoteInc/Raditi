@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type Prisma, type PrismaClient } from '@repo/db'
+import type { Prisma } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { taskCharge } from '@repo/domain'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 
 import {
   creditRateAt,
@@ -36,14 +37,7 @@ const HOUR = 3_600_000
 const after = (moment: Date, ms = HOUR) => new Date(moment.getTime() + ms)
 
 describe.skipIf(!databaseUrl)('the credit rate with PostgreSQL', () => {
-  let db: PrismaClient
-
-  beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
-  })
-  afterAll(async () => {
-    await db.$disconnect()
-  })
+  const db = suiteDb(databaseUrl)
 
   const rolledBack = <T>(work: (tx: Tx) => Promise<T>) => inRolledBackTransaction(db, work)
 

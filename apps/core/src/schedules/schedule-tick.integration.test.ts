@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 
-import { createPrismaClient, type PrismaClient } from '@repo/db'
+import { suiteDb } from '@repo/db/testing'
 import { scheduleLimits } from '@repo/domain'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -19,12 +19,11 @@ const enabled = Boolean(databaseUrl && process.env.RADITI_GATEWAY_DB_TESTS === '
 const quiet = () => ({ log: vi.fn(), warn: vi.fn() })
 
 describe.skipIf(!enabled)('the tick of scheduled tasks with PostgreSQL', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let workspaceId: string
   let userId: string
 
   beforeAll(async () => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     workspaceId = (
       await db.workspace.create({ data: { name: 'Synthetic tick', dataClass: 'synthetic' } })
     ).id
@@ -36,7 +35,6 @@ describe.skipIf(!enabled)('the tick of scheduled tasks with PostgreSQL', () => {
     await db.member.create({ data: { workspaceId, userId, role: 'owner' } })
   })
   afterAll(async () => {
-    if (!db) return
     const runs = await db.scheduledRun.findMany({
       where: { scheduledTask: { workspaceId } },
       select: { id: true },
@@ -56,7 +54,6 @@ describe.skipIf(!enabled)('the tick of scheduled tasks with PostgreSQL', () => {
     await db.member.deleteMany({ where: { workspaceId } })
     await db.workspace.delete({ where: { id: workspaceId } })
     await db.user.delete({ where: { id: userId } })
-    await db.$disconnect()
   })
 
   function tick(now: Date) {

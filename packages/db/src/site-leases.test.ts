@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto'
 
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 
-import { createPrismaClient } from './client.ts'
-import type { PrismaClient } from './generated/prisma/client.ts'
 import { PostgresSiteLeaseStore } from './site-leases.ts'
+import { suiteDb } from './testing.ts'
 
 const databaseUrl = process.env.DATABASE_URL
 
@@ -26,11 +25,10 @@ describe('lease input validation', () => {
 
 // The lease of a chat (docs/plan/83-remove-projects.md, БП6): its own row under its own id.
 describe.skipIf(!databaseUrl)('PostgreSQL leases of chats', () => {
-  let db: PrismaClient
+  const db = suiteDb(databaseUrl)
   let store: PostgresSiteLeaseStore
   const workspaces: string[] = []
   beforeAll(() => {
-    db = createPrismaClient({ databaseUrl: databaseUrl ?? '', log: [] })
     store = new PostgresSiteLeaseStore(db)
   })
   afterEach(async () => {
@@ -40,9 +38,6 @@ describe.skipIf(!databaseUrl)('PostgreSQL leases of chats', () => {
       await db.task.deleteMany({ where: { workspaceId } })
       await db.workspace.delete({ where: { id: workspaceId } })
     }
-  })
-  afterAll(async () => {
-    await db.$disconnect()
   })
 
   async function chat() {
