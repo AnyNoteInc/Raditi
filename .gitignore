@@ -14,6 +14,9 @@ test-results/
 next-env.d.ts
 # Prisma client is generated (pnpm db:generate)
 **/src/generated/
+# The technical dashboards of Grafana are written by infra/server/grafana/tech-dashboards.mjs:
+# deploy.yml runs it before the copy to the server (plan 115, option A)
+infra/server/grafana/tech/
 # Байт-код Python (расчёты исследований, например docs/research/2026-11-pricing/calc.py)
 __pycache__/
 

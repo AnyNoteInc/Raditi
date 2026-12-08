@@ -664,16 +664,41 @@ test('Prometheus reads the tokens from files, scrapes every service, and alerts 
 })
 
 test('the technical dashboards are the output of their script, over Prometheus and ops_* alone', async () => {
+  // The files are not in the repository (plan 115, option A): the deploy writes them on the Node
+  // of the tag before it copies the release, and the server refuses a release without them.
+  const root = new URL('../../', import.meta.url)
+  assert.match(
+    await readFile(new URL('.gitignore', root), 'utf8'),
+    /^infra\/server\/grafana\/tech\/$/m,
+  )
+  const workflow = await readFile(new URL('.github/workflows/deploy.yml', root), 'utf8')
+  const node = workflow.indexOf('node-version-file: .nvmrc')
+  const written = workflow.indexOf('node infra/server/grafana/tech-dashboards.mjs')
+  assert.ok(node > 0 && node < written, 'on the Node of the tag')
+  assert.ok(written < workflow.indexOf('name: Set up SSH'), 'before the key is on the disk')
+  assert.ok(written < workflow.indexOf('rsync -a --delete infra/server/'))
+  assert.match(workflow, /ls infra\/server\/grafana\/tech\/raditi-tech-\*\.json >\/dev\/null/)
+  const deploy = await readFile(new URL('./deploy.sh', import.meta.url), 'utf8')
+  const refused = deploy.indexOf('ls "$src"/server/grafana/tech/raditi-tech-*.json')
+  assert.ok(refused > 0 && refused < deploy.indexOf('flock -n 9'), 'before anything changes')
+  const written15 = techFiles()
+  assert.deepEqual(
+    Object.keys(written15),
+    DASHBOARDS.map((board) => `${board.uid}.json`),
+  )
+  for (const [name, contents] of Object.entries(written15))
+    assert.equal(`${JSON.parse(contents).uid}.json`, name)
+  // The script as the deploy runs it: the folder holds its output and nothing else.
+  const { execFileSync } = await import('node:child_process')
   const { readdir } = await import('node:fs/promises')
+  const { fileURLToPath } = await import('node:url')
+  execFileSync(process.execPath, [
+    fileURLToPath(new URL('./grafana/tech-dashboards.mjs', import.meta.url)),
+  ])
   const dir = new URL('./grafana/tech/', import.meta.url)
-  const expected = techFiles()
-  assert.deepEqual((await readdir(dir)).sort(), Object.keys(expected).sort())
-  for (const [name, contents] of Object.entries(expected))
-    assert.equal(
-      await readFile(new URL(name, dir), 'utf8'),
-      contents,
-      `${name}: run tech-dashboards.mjs`,
-    )
+  assert.deepEqual((await readdir(dir)).sort(), Object.keys(written15).sort())
+  for (const [name, contents] of Object.entries(written15))
+    assert.equal(await readFile(new URL(name, dir), 'utf8'), contents, name)
   assert.equal(DASHBOARDS.length, 15)
   const uids = new Set()
   for (const board of DASHBOARDS) {

@@ -48,6 +48,20 @@ jobs:
         with:
           ref: refs/tags/${{ inputs.tag }}
           persist-credentials: false
+      # The JSON of grafana/tech is not in the repository (plan 115, option A): its script writes it
+      # here, on the Node of the tag, and deploy.sh refuses a release without it. A tag older than
+      # the script has no such dashboards; one that still carries the files gets the same files.
+      # Before the SSH key is on the disk: the script is code of the tag.
+      - name: Setup Node
+        if: hashFiles('infra/server/grafana/tech-dashboards.mjs') != ''
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+      - name: Write the technical dashboards
+        if: hashFiles('infra/server/grafana/tech-dashboards.mjs') != ''
+        run: |
+          node infra/server/grafana/tech-dashboards.mjs
+          ls infra/server/grafana/tech/raditi-tech-*.json >/dev/null
       - name: Download images.env of the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
