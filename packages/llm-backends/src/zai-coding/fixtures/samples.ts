@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs'
 
 /**
- * Recorded exchanges of the probe (docs/research/2026-10-opencode-glm/samples), copied here by
- * `infra/dev/llm-verify/sanitize-samples.mjs copy` and formatted. Never edited by hand.
+ * Recorded exchanges of the probe (docs/research/2026-10-opencode-glm/samples in the tag
+ * archive/research-2026-11), copied here by `infra/dev/llm-verify/sanitize-samples.mjs copy` and
+ * formatted. Never edited by hand: `infra/dev/llm-verify/fake-zai.test.mjs` keeps their hashes.
  */
 export interface RecordedExchange {
   request: { url?: string; body?: unknown }
