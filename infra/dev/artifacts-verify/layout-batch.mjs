@@ -13,31 +13,9 @@
 //   rest `unchecked` with the words to name them in client_message.
 
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-function memoryBucket() {
-  const objects = new Map()
-  return {
-    async put(_bucket, key, body) {
-      objects.set(key, Buffer.from(body))
-    },
-    async delete(_bucket, key) {
-      objects.delete(key)
-    },
-    async exists(_bucket, key) {
-      return objects.has(key)
-    },
-    async get(_bucket, key) {
-      const bytes = objects.get(key)
-      return bytes === undefined
-        ? null
-        : (async function* () {
-            yield bytes
-          })()
-    },
-  }
-}
+import { chromiumPool, memoryBucket, toolScope } from './kit.mjs'
 
 /** The MCP call of OpenCode waits this long (packages/agent-drivers, opencode.ts). */
 const MCP_CALL_MS = 60_000
@@ -47,10 +25,6 @@ export async function layoutBatchOnChromium({ root, databaseUrl, check }) {
   const dbModule = await import(resolve(root, 'packages/db/src/index.ts'))
   const { uuidv7 } = await import(resolve(root, 'packages/db/src/uuidv7.ts'))
   const domain = await import(resolve(root, 'packages/domain/src/artifacts/index.ts'))
-  const { createPlaywrightFrameRenderer } = await import(
-    resolve(root, 'packages/browser-providers/src/render/index.ts')
-  )
-  const { RenderPool } = await import(resolve(root, 'apps/browser/src/render/render-pool.ts'))
   const { RenderService } = await import(resolve(root, 'apps/browser/src/render/render-service.ts'))
   const { McpArtifactsService } = await import(
     resolve(root, 'apps/mcp/src/artifacts/artifacts-service.ts')
@@ -61,30 +35,10 @@ export async function layoutBatchOnChromium({ root, databaseUrl, check }) {
   const { createGalleryArtifact } = await import(
     resolve(root, 'packages/trpc/src/services/artifacts/gallery.ts')
   )
-  const { chromium } = (
-    await import(
-      resolve(
-        root,
-        'node_modules/.pnpm/playwright-core@1.63.0/node_modules/playwright-core/index.js',
-      )
-    )
-  ).default
   const limits = domain.artifactRenderLimits
-  const executablePath = [
-    chromium.executablePath(),
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ].find((path) => existsSync(path))
-  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   // Production: 2 render containers (apps/browser render.module.ts, RENDER_CONTAINERS).
-  const pool = new RenderPool({
-    runtime: null,
-    local: true,
-    containers: 2,
-    create: (target) =>
-      createPlaywrightFrameRenderer(
-        'launch' in target && executablePath ? { ...target, executablePath } : target,
-      ),
-  })
+  const { pool } = await chromiumPool(root, 2)
+  const db = dbModule.createPrismaClient({ databaseUrl, log: [] })
   try {
     const renderer = new RenderService({ db, files: memoryBucket(), pool })
     const user = await db.user.create({
@@ -125,16 +79,7 @@ export async function layoutBatchOnChromium({ root, databaseUrl, check }) {
         return renderer.render(request)
       },
     })
-    const scope = {
-      keyId: randomUUID(),
-      taskId,
-      workspaceId: workspace.id,
-      sessionId: 'synthetic',
-      turn: 1,
-      firstEpoch: 1,
-      epoch: 1,
-      requirements: { repository: false, browser: false },
-    }
+    const scope = toolScope(taskId, workspace.id)
 
     // The agent adds 15 slides after the template's 7: one op of the frame, one of its HTML.
     const person = { kind: 'user', userId: user.id }

@@ -7,10 +7,10 @@
 // the hostile probes leave no trace.
 
 import { randomUUID } from 'node:crypto'
-import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 import { corpus, hostile } from './diagram-corpus.mjs'
+import { chromiumPool } from './kit.mjs'
 
 /** In the page: what an SVG is as an image, and what in it could run or load. */
 const INSPECT = `async (svg) => {
@@ -40,36 +40,11 @@ const INSPECT = `async (svg) => {
 const squash = (text) => text.normalize('NFC').replace(/[\s ]+/g, '')
 
 export async function diagramsOnChromium({ root, check }) {
-  const { createPlaywrightFrameRenderer } = await import(
-    resolve(root, 'packages/browser-providers/src/render/index.ts')
-  )
-  const { RenderPool } = await import(resolve(root, 'apps/browser/src/render/render-pool.ts'))
   const { DiagramService } = await import(
     resolve(root, 'apps/browser/src/render/diagram-service.ts')
   )
-  const { chromium } = (
-    await import(
-      resolve(
-        root,
-        'node_modules/.pnpm/playwright-core@1.63.0/node_modules/playwright-core/index.js',
-      )
-    )
-  ).default
 
-  // Playwright's Chromium, or a system Chrome where it is not installed (a machine of a developer).
-  const executablePath = [
-    chromium.executablePath(),
-    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
-  ].find((path) => existsSync(path))
-  const pool = new RenderPool({
-    runtime: null,
-    local: true,
-    containers: 1,
-    create: (target) =>
-      createPlaywrightFrameRenderer(
-        'launch' in target && executablePath ? { ...target, executablePath } : target,
-      ),
-  })
+  const { chromium, executablePath, pool } = await chromiumPool(root)
   const browser = await chromium.launch({
     headless: true,
     ...(executablePath ? { executablePath } : {}),
