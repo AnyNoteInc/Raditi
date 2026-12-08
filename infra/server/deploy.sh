@@ -14,6 +14,11 @@ app=/opt/raditi/app
 log=/opt/raditi/releases.log
 images="$src/images.env"
 [ -s "$images" ] || { echo "deploy: $images is missing" >&2; exit 1; }
+# The technical dashboards are written by deploy.yml, not kept in the repository: without them
+# Docker would mount an empty folder, and Grafana would keep «Техника» as it was (the provider
+# does not delete) or show none on a new volume, without a word
+ls "$src"/server/grafana/tech/raditi-tech-*.json >/dev/null 2>&1 ||
+  { echo "deploy: $src/server/grafana/tech has no dashboards (node tech-dashboards.mjs)" >&2; exit 1; }
 
 exec 9>/run/raditi-deploy.lock
 flock -n 9 || { echo "deploy: another deploy is running" >&2; exit 1; }

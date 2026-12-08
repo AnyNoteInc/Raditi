@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // The technical dashboards of Grafana (docs/plan/112-tech-dashboards.md, §3): folder «Техника».
-// The JSON files of grafana/tech are written by this script, never by hand:
+// The JSON files of grafana/tech are written by this script, never by hand, and are not kept in
+// the repository: deploy.yml runs it before it copies the release to the server.
 //   node infra/server/grafana/tech-dashboards.mjs
-// server.test.mjs checks the files are its output. Two data sources: Prometheus (what changes every
+// server.test.mjs checks what it gives. Two data sources: Prometheus (what changes every
 // second) and the ops_* views of PostgreSQL through raditi_analytics (what lies in the database per
 // turn, session and call). No query groups by an id of a task, user, workspace or account.
 import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
