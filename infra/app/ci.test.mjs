@@ -984,6 +984,8 @@ test('a cached gate sees a source change in a package it depends on', () => {
   assert.deepEqual(tasks.transit, { dependsOn: ['^transit'] })
   for (const name of ['typecheck', 'lint', 'test'])
     assert.ok(tasks[name].dependsOn?.includes('transit'), `${name} does not depend on transit`)
+  // The root is no workspace: the config it gives to those without their own is named.
+  assert.ok(tasks.lint.inputs?.includes('$TURBO_ROOT$/eslint.config.js'))
   // A script of that name would run, and its outputs would be cached, in every package.
   for (const workspace of workspaces)
     assert.equal(scripts(workspace).transit, undefined, `${workspace} has a transit script`)
