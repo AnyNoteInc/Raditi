@@ -6,15 +6,12 @@ import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import CircularProgress from '@mui/material/CircularProgress'
-import Dialog from '@mui/material/Dialog'
 import IconButton from '@mui/material/IconButton'
 import Link from '@mui/material/Link'
 import MenuItem from '@mui/material/MenuItem'
 import Switch from '@mui/material/Switch'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
-import useMediaQuery from '@mui/material/useMediaQuery'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { inferRouterOutputs } from '@trpc/server'
 import NextLink from 'next/link'
@@ -26,6 +23,7 @@ import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
 import { headingType, radius } from '@/lib/look'
 
+import { ProjectWindow } from './project-window'
 import { memoryText } from './project-texts'
 import type { ProjectDetails } from './project-types'
 
@@ -114,28 +112,9 @@ export function MemoryDialog({
   open: boolean
   onClose: () => void
 }) {
-  const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'))
   const titleId = useId()
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullScreen={fullScreen}
-      aria-labelledby={titleId}
-      maxWidth={false}
-      slotProps={{
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: { sm: 640 },
-            m: { sm: 2 },
-            border: { sm: 1 },
-            borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: radius(14) },
-          },
-        },
-      }}
-    >
+    <ProjectWindow open={open} onClose={onClose} titleId={titleId}>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, p: { xs: 2.5, sm: 3 } }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
           <Typography
@@ -160,7 +139,7 @@ export function MemoryDialog({
           </Button>
         </Box>
       </Box>
-    </Dialog>
+    </ProjectWindow>
   )
 }
 

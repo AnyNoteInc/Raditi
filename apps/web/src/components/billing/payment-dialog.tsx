@@ -13,8 +13,9 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { hardNavigate } from '@/lib/hard-navigate'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { headingType, radius } from '@/lib/look'
+import { headingType } from '@/lib/look'
 
+import { confirmPaper } from './billing-surface'
 import { billingErrorText, domainCodeOf, type BillingCallError } from './error-text'
 
 // What the dialogs that end on the ЮKassa page share: how a payment is started and how the
@@ -183,20 +184,7 @@ export function PaymentDialog({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       maxWidth={false}
-      slotProps={{
-        ...lockedSlotProps,
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: 480,
-            m: 2,
-            p: 3,
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: radius(14),
-          },
-        },
-      }}
+      slotProps={{ ...lockedSlotProps, paper: confirmPaper }}
     >
       <Typography
         component="h2"

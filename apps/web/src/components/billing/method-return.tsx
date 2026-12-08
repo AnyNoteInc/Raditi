@@ -9,8 +9,9 @@ import { useEffect } from 'react'
 
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC, useTRPCClient } from '@/trpc/client'
+import { pageHeading } from '@/lib/look'
 
-import { pageHeading, sectionPadding, surface } from './billing-surface'
+import { sectionPadding, surface } from './billing-surface'
 import type { MethodBinding } from './billing-types'
 import { billingErrorText } from './error-text'
 import { boundText, notBoundText } from './payment-format'

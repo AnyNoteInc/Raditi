@@ -11,7 +11,7 @@ import Typography from '@mui/material/Typography'
 import { defaultAppThemeTokens } from '@repo/ui/theme'
 import { useMemo } from 'react'
 
-import { headingType, radius } from '@/lib/look'
+import { pageHeading, radius } from '@/lib/look'
 
 import { AgentSection } from './agent-section'
 import { appearanceText } from './appearance-texts'
@@ -51,15 +51,7 @@ export function AppearancePage({ userId, safe = false }: { userId: string; safe?
 
   return (
     <Box sx={{ minWidth: 0 }}>
-      <Typography
-        component="h1"
-        sx={{
-          fontSize: { xs: '1.75rem', md: '2rem' },
-          ...headingType,
-          lineHeight: 1.2,
-          letterSpacing: '-0.025em',
-        }}
-      >
+      <Typography component="h1" sx={pageHeading}>
         {appearanceText.title}
       </Typography>
       <Typography color="text.secondary" sx={{ mt: 1 }}>

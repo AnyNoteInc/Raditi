@@ -14,9 +14,9 @@ import { AppIcon } from '@/components/application/app-icon'
 import { formatCount } from '@/lib/count'
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { headingType, radius } from '@/lib/look'
+import { headingType, pageHeading, radius } from '@/lib/look'
 
-import { pageHeading, sectionHeading, sectionPadding, surface } from './billing-surface'
+import { sectionHeading, sectionPadding, surface } from './billing-surface'
 import type {
   BillingUsage,
   PackOffer,

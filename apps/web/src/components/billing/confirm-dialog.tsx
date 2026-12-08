@@ -8,7 +8,9 @@ import Typography from '@mui/material/Typography'
 import { lockedSlotProps } from '@repo/ui/components'
 import { useId, type ReactNode } from 'react'
 
-import { headingType, radius } from '@/lib/look'
+import { headingType } from '@/lib/look'
+
+import { confirmPaper } from './billing-surface'
 
 /**
  * The frame of a confirmation that changes the tariff without a payment page: a question, what
@@ -52,20 +54,7 @@ export function ConfirmDialog({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       maxWidth={false}
-      slotProps={{
-        ...lockedSlotProps,
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: 480,
-            m: 2,
-            p: 3,
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: radius(14),
-          },
-        },
-      }}
+      slotProps={{ ...lockedSlotProps, paper: confirmPaper }}
     >
       <Typography
         component="h2"

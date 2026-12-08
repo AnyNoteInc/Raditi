@@ -11,9 +11,9 @@ import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC, useTRPCClient } from '@/trpc/client'
-import { radius } from '@/lib/look'
+import { pageHeading, radius } from '@/lib/look'
 
-import { pageHeading, surface } from './billing-surface'
+import { surface } from './billing-surface'
 import { PaymentHistory } from './payment-history'
 import { PaymentMethodSection } from './payment-method-section'
 import { useBindingSync } from './use-binding-sync'

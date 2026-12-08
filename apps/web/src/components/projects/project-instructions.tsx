@@ -4,18 +4,16 @@ import { projectLimits } from '@repo/domain/projects'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
-import Dialog from '@mui/material/Dialog'
 import TextField from '@mui/material/TextField'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
-import useMediaQuery from '@mui/material/useMediaQuery'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useState, type FormEvent } from 'react'
 
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
-import { headingType, radius } from '@/lib/look'
+import { headingType } from '@/lib/look'
 
+import { ProjectWindow } from './project-window'
 import { projectPageText, projectsText } from './project-texts'
 
 /**
@@ -34,28 +32,9 @@ export function ProjectInstructionsDialog({
   open: boolean
   onClose: () => void
 }) {
-  const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'))
   const titleId = useId()
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullScreen={fullScreen}
-      aria-labelledby={titleId}
-      maxWidth={false}
-      slotProps={{
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: { sm: 640 },
-            m: { sm: 2 },
-            border: { sm: 1 },
-            borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: radius(14) },
-          },
-        },
-      }}
-    >
+    <ProjectWindow open={open} onClose={onClose} titleId={titleId}>
       {open ? (
         <InstructionsForm
           projectId={projectId}
@@ -64,7 +43,7 @@ export function ProjectInstructionsDialog({
           onClose={onClose}
         />
       ) : null}
-    </Dialog>
+    </ProjectWindow>
   )
 }
 

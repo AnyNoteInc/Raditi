@@ -6,22 +6,20 @@ import Box from '@mui/material/Box'
 import Button from '@mui/material/Button'
 import ButtonBase from '@mui/material/ButtonBase'
 import CircularProgress from '@mui/material/CircularProgress'
-import Dialog from '@mui/material/Dialog'
 import IconButton from '@mui/material/IconButton'
 import Typography from '@mui/material/Typography'
-import { useTheme } from '@mui/material/styles'
-import useMediaQuery from '@mui/material/useMediaQuery'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useId, useState } from 'react'
 
 import { AppIcon } from '@/components/application/app-icon'
+import { FileTile } from '@/components/chat/attachment-chips'
 import { callErrorText } from '@/components/chat/call-error'
 import { useTRPC } from '@/trpc/client'
 import { focusRing, headingType, radius } from '@/lib/look'
 
+import { ProjectWindow } from './project-window'
 import { ContextAddMenu } from './context-add-menu'
 import {
-  ContextTile,
   ContextUploadChips,
   ContextUsage,
   contextIcon,
@@ -223,7 +221,6 @@ export function ContextDialog({
   onGithub?: () => void
   onRemoved: () => void
 }) {
-  const fullScreen = useMediaQuery(useTheme().breakpoints.down('sm'))
   const titleId = useId()
   const listId = useId()
   const trpc = useTRPC()
@@ -246,25 +243,7 @@ export function ContextDialog({
   }
 
   return (
-    <Dialog
-      open={open}
-      onClose={onClose}
-      fullScreen={fullScreen}
-      aria-labelledby={titleId}
-      maxWidth={false}
-      slotProps={{
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: { sm: 640 },
-            m: { sm: 2 },
-            border: { sm: 1 },
-            borderColor: { sm: 'divider' },
-            borderRadius: { xs: 0, sm: radius(14) },
-          },
-        },
-      }}
-    >
+    <ProjectWindow open={open} onClose={onClose} titleId={titleId}>
       <Box sx={{ display: 'flex', flexDirection: 'column', gap: 2.5, p: { xs: 2.5, sm: 3 } }}>
         <Box sx={{ display: 'flex', alignItems: 'flex-start', gap: 1 }}>
           <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
@@ -345,7 +324,7 @@ export function ContextDialog({
                       '&:first-of-type': { borderTop: 0 },
                     }}
                   >
-                    <ContextTile icon={contextIcon(file.name, file.kind)} />
+                    <FileTile icon={contextIcon(file.name, file.kind)} />
                     <Box sx={{ flex: '1 1 auto', minWidth: 0 }}>
                       <Typography
                         title={file.name}
@@ -411,6 +390,6 @@ export function ContextDialog({
           </Button>
         </Box>
       </Box>
-    </Dialog>
+    </ProjectWindow>
   )
 }

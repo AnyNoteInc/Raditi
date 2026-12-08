@@ -11,9 +11,9 @@ import { useEffect, useId, useRef, useState } from 'react'
 
 import { nbsp } from '@/lib/nbsp'
 import { useTRPC } from '@/trpc/client'
-import { headingType, radius } from '@/lib/look'
+import { headingType } from '@/lib/look'
 
-import { PaymentTile, sectionHeading, sectionPadding } from './billing-surface'
+import { confirmPaper, PaymentTile, sectionHeading, sectionPadding } from './billing-surface'
 import type { BillingOverview, RenewalCharge, Subscription } from './billing-types'
 import { billingErrorText, domainCodeOf, type BillingCallError } from './error-text'
 import { usePaymentStart } from './payment-dialog'
@@ -76,20 +76,7 @@ function UnlinkDialog({
       aria-labelledby={titleId}
       aria-describedby={descriptionId}
       maxWidth={false}
-      slotProps={{
-        ...lockedSlotProps,
-        paper: {
-          sx: {
-            width: '100%',
-            maxWidth: 480,
-            m: 2,
-            p: 3,
-            border: 1,
-            borderColor: 'divider',
-            borderRadius: radius(14),
-          },
-        },
-      }}
+      slotProps={{ ...lockedSlotProps, paper: confirmPaper }}
     >
       <Typography
         component="h2"

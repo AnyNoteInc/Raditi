@@ -7,6 +7,7 @@ import Typography from '@mui/material/Typography'
 import { useState, type DragEvent, type ReactNode } from 'react'
 
 import { AppIcon, type AppIconName } from '@/components/application/app-icon'
+import { FileTile, retryLink, UploadBar } from '@/components/chat/attachment-chips'
 import { fileSizeText } from '@/components/chat/chat-format'
 import { radius } from '@/lib/look'
 
@@ -33,28 +34,6 @@ export function contextMeta(name: string, kind: 'file' | 'text', bytes: number):
   const what =
     kind === 'text' || extension === undefined ? contextText.kindText : extension.toUpperCase()
   return `${what} · ${fileSizeText(bytes)}`
-}
-
-/** The square with the sign of a file. */
-export function ContextTile({ icon, failed = false }: { icon: AppIconName; failed?: boolean }) {
-  return (
-    <Box
-      aria-hidden="true"
-      sx={{
-        width: 40,
-        height: 40,
-        flex: 'none',
-        borderRadius: radius(8),
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        bgcolor: failed ? 'action.hover' : 'action.selected',
-        color: failed ? 'error.main' : 'text.secondary',
-      }}
-    >
-      <AppIcon name={failed ? 'warning' : icon} size={20} />
-    </Box>
-  )
 }
 
 /** «Занято 9 % места · 9 из 100 МБ» and its bar. `compact` — the row of the page: the words only. */
@@ -141,7 +120,7 @@ export function ContextUploadChips({
               bgcolor: 'background.paper',
             }}
           >
-            <ContextTile icon={contextIcon(item.name, item.kind)} failed={failed} />
+            <FileTile icon={contextIcon(item.name, item.kind)} failed={failed} />
             <Box sx={{ display: 'flex', flexDirection: 'column', gap: '3px', minWidth: 0 }}>
               <Box
                 component="span"
@@ -168,19 +147,7 @@ export function ContextUploadChips({
                     type="button"
                     onClick={() => onRetry(item.key)}
                     aria-label={contextText.retryNamed(name)}
-                    sx={{
-                      minHeight: 44,
-                      my: '-12px',
-                      px: '2px',
-                      border: 0,
-                      bgcolor: 'transparent',
-                      color: 'inherit',
-                      font: 'inherit',
-                      fontWeight: 600,
-                      textDecoration: 'underline',
-                      textUnderlineOffset: '3px',
-                      cursor: 'pointer',
-                    }}
+                    sx={retryLink}
                   >
                     {contextText.retry}
                   </Box>
@@ -190,32 +157,11 @@ export function ContextUploadChips({
                   <Box component="span" sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
                     {contextText.uploading(percent)}
                   </Box>
-                  <Box
-                    component="span"
-                    role="progressbar"
-                    aria-label={contextText.progress(name)}
-                    aria-valuenow={percent}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    sx={{
-                      display: 'block',
-                      width: 120,
-                      height: 4,
-                      borderRadius: '999px',
-                      bgcolor: 'divider',
-                      overflow: 'hidden',
-                    }}
-                  >
-                    <Box
-                      component="span"
-                      sx={{
-                        display: 'block',
-                        width: `${percent}%`,
-                        height: '100%',
-                        bgcolor: 'primary.main',
-                      }}
-                    />
-                  </Box>
+                  <UploadBar
+                    label={contextText.progress(name)}
+                    percent={percent}
+                    color="primary.main"
+                  />
                 </>
               ) : (
                 <Box component="span" sx={{ fontSize: '0.78125rem', color: 'text.secondary' }}>
