@@ -266,14 +266,12 @@ describe('an answer in plain words, without a result object (plan 111, БМ10)',
 
 describe('the answers of the real GLM, read through the OpenCode driver', () => {
   // The last answer of a turn as the provider streamed it in the live runs of 10.10.2026: the
-  // sanitised exchanges of docs/research/2026-10-opencode-glm/samples (docs/plan/45-zai-live.md).
+  // sanitised exchanges of the research of OpenCode and GLM (docs/plan/45-zai-live.md), kept in
+  // ./fixtures since the research code went to the tag archive/research-2026-11 (plan 115, B).
   const answer = (sample: string): string => {
     const exchange = JSON.parse(
       readFileSync(
-        new URL(
-          `../../../../docs/research/2026-10-opencode-glm/samples/${sample}-llm-post_chat_completions.json`,
-          import.meta.url,
-        ),
+        new URL(`./fixtures/${sample}-llm-post_chat_completions.json`, import.meta.url),
         'utf8',
       ),
     ) as { response: { sse: string } }

@@ -818,7 +818,10 @@ test('a finding of a secret tells the rule, the line and the length, never a cha
 })
 
 // The probe material of the OpenCode and Z.ai pivot in the repository: it got there only through
-// this script, and this test keeps it that way. The check goes by shape and needs no key.
+// this script, and this test keeps it that way. The check goes by shape and needs no key. The
+// records themselves left with the research code (plan 115, option B; the tag
+// archive/research-2026-11 keeps them, checked by this test until then): what stays is the
+// exchanges a test of core reads and the reports.
 const files = (dir) =>
   readdirSync(dir)
     .sort()
@@ -828,51 +831,39 @@ const files = (dir) =>
     })
 
 test('the probe samples in the repository are sanitised', () => {
-  const samples = files(join(research, 'samples'))
-  const names = samples.map((file) => relative(join(research, 'samples'), file))
-  for (const expected of [
-    '10-err-invalid-key.json',
-    '14-err-unknown-path.json',
-    '21-paas-chat.json',
-    '23-coding-chat-stream.json',
-    '31-run-a-default/01-llm-post_chat_completions.json',
-    '36-run-d3-result/08-llm-post_chat_completions.json',
-    '39-err-json200-short/05-llm-post_chat_completions-fault.json',
-    '43-variant-max/01-llm-post_chat_completions.json',
-    '45-file-secrets-fifo/05-llm-post_chat_completions-fault.json',
-    '46-quota-limit-raw.json',
-    '54-coding-err-bad-param-stream.json',
-    '55-import/05-llm-post_chat_completions-fault.json',
-    '60-quota-idle-before.json',
-    '61-chat-first-after-idle.json',
-    '62-quota-idle-after.json',
-    // The live runs of G6 (docs/plan/45-zai-live.md): exchanges the stand's observer kept.
-    '80-g6-live-gateway/01-llm-post_chat_completions.json',
-    '80-g6-live-gateway/07-llm-post_chat_completions.json',
-    '80-g6-live-gateway/14-llm-post_chat_completions.json',
-    '81-g6-live-content/02-llm-post_chat_completions.json',
-    '81-g6-live-content/03-llm-post_chat_completions.json',
-  ])
-    assert.ok(names.includes(expected), `${expected} is missing`)
-
+  const kept = join(here, '..', '..', '..', 'apps', 'core', 'src', 'turns', 'fixtures')
+  const samples = files(kept)
+  // The live runs of G6 (docs/plan/45-zai-live.md): exchanges the stand's observer kept.
+  assert.deepEqual(
+    samples.map((file) => relative(kept, file)),
+    [
+      '80-g6-live-gateway/01-llm-post_chat_completions.json',
+      '80-g6-live-gateway/07-llm-post_chat_completions.json',
+      '80-g6-live-gateway/14-llm-post_chat_completions.json',
+      '81-g6-live-content/03-llm-post_chat_completions.json',
+    ],
+  )
   let headers = 0
   for (const file of samples) {
     const text = readFileSync(file, 'utf8')
-    assert.deepEqual(checkSanitized(text, { json: true }), [], relative(research, file))
+    assert.deepEqual(checkSanitized(text, { json: true }), [], relative(kept, file))
     walk(JSON.parse(text), (value, key) => {
       if (key !== 'headers') return
       headers += 1
       for (const name of Object.keys(value))
-        assert.ok(ALLOWED_HEADERS.includes(name), `${relative(research, file)}: ${name}`)
+        assert.ok(ALLOWED_HEADERS.includes(name), `${relative(kept, file)}: ${name}`)
     })
   }
-  assert.ok(headers > 100, 'the samples keep their header objects')
+  assert.equal(headers, 8, 'the samples keep their header objects')
 })
 
 test('nothing else in the research directory holds a key, a bearer value or a raw identifier', () => {
-  const rest = files(research).filter((file) => !file.startsWith(join(research, 'samples')))
-  assert.ok(rest.some((file) => file.endsWith(join('40-session-state', 'stdout.txt'))))
-  assert.ok(rest.some((file) => file.endsWith(join('strings', 'ctx-retry.txt'))))
+  const rest = files(research)
+  assert.ok(rest.some((file) => file.endsWith('pivot-plan.md')))
+  assert.ok(
+    rest.every((file) => file.endsWith('.md')),
+    'the reports alone are left',
+  )
   for (const file of rest)
     assert.deepEqual(checkSanitized(readFileSync(file, 'utf8')), [], relative(research, file))
 })

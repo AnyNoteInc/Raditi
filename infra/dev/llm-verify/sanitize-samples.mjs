@@ -13,8 +13,9 @@ import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 
 // The only way a recorded exchange of the OpenCode and Z.ai probe gets into the repository
-// (docs/research/2026-10-opencode-glm; the rule is section 3 of pivot-plan.md there). It works by
-// shape and never needs the plan key:
+// (the rule is section 3 of docs/research/2026-10-opencode-glm/pivot-plan.md). A record goes
+// beside the test that reads it; the records of the probe itself are in the tag
+// archive/research-2026-11. It works by shape and never needs the plan key:
 //   - header values survive only for ALLOWED_HEADERS, in an object, a list of pairs or Node's flat
 //     `rawHeaders`, under any property whose name ends in `headers`; the names of the others stay
 //     as a list, and which credential a request carried stays as a structure without the value;

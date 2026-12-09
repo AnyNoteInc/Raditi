@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { Buffer } from 'node:buffer'
 import { execFileSync, spawn } from 'node:child_process'
-import { X509Certificate } from 'node:crypto'
+import { createHash, X509Certificate } from 'node:crypto'
 import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { createServer, request as httpRequest } from 'node:http'
 import { request as httpsRequest } from 'node:https'
@@ -37,7 +37,6 @@ import { checkSanitized } from './sanitize-samples.mjs'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const fixtures = join(root, 'packages/llm-backends/src/zai-coding/fixtures')
-const research = join(root, 'docs/research/2026-10-opencode-glm')
 const fixture = (name) => JSON.parse(readFileSync(join(fixtures, name), 'utf8'))
 const temp = mkdtempSync(join(tmpdir(), 'raditi-fake-zai-'))
 after(() => rmSync(temp, { recursive: true, force: true }))
@@ -1506,22 +1505,70 @@ const walk = (directory) =>
       return statSync(path).isDirectory() ? walk(path) : [path]
     })
 
-test('every fixture of the adapter is a sanitised copy of a record of the research directory', () => {
+// The records the fixtures were copied from — docs/research/2026-10-opencode-glm/samples and
+// opencode-cli/strings — left the repository with the research code (plan 115, option B; the tag
+// archive/research-2026-11 keeps them). Each copy was equal to its record then; the hashes of that
+// day stand for the records: a fixture changed by hand no longer matches.
+const COPIED = {
+  '10-err-invalid-key.json': '56d7bbbf48fff921ece5cac258a4d24fab4b63506e58f1840fbf0aaac10e412a',
+  '10b-err-no-key.json': '91407218a840dba1445c4bbde245e6a5aae13d4b169fe41d3d49917a2c100a56',
+  '14-err-unknown-path.json': '0bf1068bfad6648a1d12ec6cef8367efb27d855512ea2e472d10b7fda1d9498a',
+  '21-paas-chat.json': '157f769d6dc9349f2c196d4c3078bbf3f123df77c8d31aae912033a714659aa5',
+  '31-run-a-default/01-llm-post_chat_completions.json':
+    '28213638272527c76fa5c0791cb825483eae37e805931f5f3ec524a9b1b3f93f',
+  '31-run-a-default/02-llm-post_chat_completions.json':
+    '2e6f545bbecaf74e12a11b880dd7722d983bddff2046ff2d0acbeaa52dba743b',
+  '34-run-c-mcp/12-llm-post_chat_completions.json':
+    '2cba3c8b0c8052f67aa5809858ef4a88e31c90df08406272812b5c40915bdd14',
+  '43-variant-low/01-llm-post_chat_completions.json':
+    '9b14d3815d291f5773a52de709516defc814603c0a4253a2590a77b89e58ea3e',
+  '46-quota-limit-after-27.json':
+    '99a667f3c40a1dfdc44bf924c915080ceb1017681b1806de2a45c58ea9afa350',
+  '46-quota-limit-after-29.json':
+    'a492e5b5fcbaf88e72256d597db6a194b5550106baa40a06262d9c2ff66d5bef',
+  '46-quota-limit-bearer.json': 'a6f1a7ea57d0faf7568fcb2c270414c41d9982520e37b522d3de76d1d1fe96bc',
+  '46-quota-limit-final.json': '3730c9a3b7afb0aefe11f54aa178672ff7f942c930cfd2dfedf26e048c6c14b1',
+  '46-quota-limit-raw.json': 'e6b34487f1a196f28941092924ef3e2e2c6ffcf455f7961c6b70df1d1b8cb98f',
+  '46-quota-limit-recheck.json': 'f0381ecadd816f89d84ba005df80206bc4f27974c0415cf66388fde537f38c94',
+  '54-coding-err-bad-param-stream.json':
+    '8a55ec92c6afbe19575f10cfcd72c7db910870c255bda566680297cc19543182',
+  '54-coding-err-invalid-key-plain.json':
+    '5f1c8d201ee6b4b7a7b3974132589e31e89e8b21cd96c9e0f32a23c9f6098c45',
+  '54-coding-err-invalid-key-stream.json':
+    '8dc433c811f08a1bead581d258f6a9eef145cb84d1ba82b4d9d87dfa0b21214b',
+  '54-coding-err-no-key-stream.json':
+    '3984409044ed59905ac7ca55643f26c44868bdd01c3e5ec2b07ca1eff4822920',
+  '54-coding-err-unknown-model-stream.json':
+    'a10af7fe185d520d40874c22eb7fa3dddb922063791763e68211734e266e53f2',
+  '60-quota-idle-before.json': '0d003bd37dcbc6bcb9c755d59c3cea30533bdb8e258bf13b1544ca5eeb779d98',
+  '61-chat-first-after-idle.json':
+    'f400aff60d9d6f2ed9a682a743310aadad7c825222e01bb74ec7cef0e2422b72',
+  '62-quota-idle-after.json': '3a9e8ac57c874b415ae3f986089b4afc31dbe45093de3c6db5b89904ffb0e756',
+  '75-g1-binary/overflow.text.json':
+    '999cc2343b0c377b9c2deeac4949ae8284470eb2ff035a7756d72af36cde87ba',
+  '81-g6-live-content/02-llm-post_chat_completions.json':
+    '2590fb9e24d545f0fba92948670ff02154e1fbaf6d91352c10e0789b2911191d',
+  'opencode-1.18.34/ctx-retry.txt':
+    'f83a450e830488091766878542d0c9c4d88ca43fa12b04870b46a11c42425f1b',
+}
+
+test('every fixture of the adapter is the copy of its record, sanitised, and only the support modules are written by hand', () => {
   const copied = walk(fixtures).filter((file) => /\.(json|txt)$/.test(file))
-  assert.equal(copied.length, 25)
+  assert.deepEqual(
+    Object.fromEntries(
+      copied.map((file) => [
+        relative(fixtures, file),
+        createHash('sha256').update(readFileSync(file)).digest('hex'),
+      ]),
+    ),
+    COPIED,
+  )
   let headers = 0
   for (const file of copied) {
     const name = relative(fixtures, file)
     const text = readFileSync(file, 'utf8')
     // The sanitiser would change nothing: no header outside its list, no key, no raw identifier.
     assert.deepEqual(checkSanitized(text, { json: file.endsWith('.json') }), [], name)
-    const source = name.startsWith('opencode-1.18.34/')
-      ? join(research, 'opencode-cli/strings', name.slice('opencode-1.18.34/'.length))
-      : join(research, 'samples', name)
-    const original = readFileSync(source, 'utf8')
-    // Formatted by prettier after the copy: the same JSON, the same text.
-    if (file.endsWith('.json')) assert.deepEqual(JSON.parse(text), JSON.parse(original), name)
-    else assert.equal(text, original, name)
     if (!file.endsWith('.json')) continue
     const visit = (value) => {
       if (Array.isArray(value)) return value.forEach(visit)
