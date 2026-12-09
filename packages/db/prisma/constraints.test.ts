@@ -108,8 +108,8 @@ describe.skipIf(!databaseUrl)('migration constraints', () => {
 
   describe('llm_keys', () => {
     // A turn key holds what the customer can pay since 10.11.2026 (spec §20, «Только кредиты»,
-    // КР6): the migration that set the limit of 750 is tested as it was, this is the database of
-    // now — a positive budget and no upper limit.
+    // КР6): a positive budget and no upper limit. The values are tried in
+    // constraints.gateway.test.ts.
     it('asks of the budget of a turn key only that it is positive', async () => {
       const [row] = await db.$queryRaw<{ definition: string }[]>`
         SELECT pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c

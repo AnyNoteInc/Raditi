@@ -10,15 +10,9 @@ import process from 'node:process'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { fileURLToPath } from 'node:url'
 
+import { catalogue, newDatabaseCatalogue, seedReport } from './catalogue.mjs'
 import { run, testTimeoutMs } from './command.mjs'
 import { leftovers } from './leftovers.mjs'
-import {
-  catalogue,
-  newDatabaseCatalogue,
-  seedReport,
-  switchMigration,
-  verifySwitchToOpencode,
-} from './switch-to-opencode.mjs'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const { Client } = createRequire(join(root, 'packages/db/package.json'))('pg')
@@ -578,44 +572,7 @@ async function main() {
   await verifyLegacyUpgrade(databaseUrl, bootstrap, 'app')
   await verifyLegacyUpgrade(databaseUrl, devBootstrap, 'dev')
   passed('bootstrap on the pre-B6 schema')
-  // The switch to OpenCode meets a database of the earlier shells: the same commands an
-  // operator runs, and after each stop the way out that needs none of the removed code.
-  stage = 'switch to OpenCode on a database of the earlier shells'
-  const beforeSwitch = join(directory, 'before-switch-migrations')
-  await mkdir(beforeSwitch)
-  for (const entry of await readdir(migrations)) {
-    if (entry === 'migration_lock.toml' || entry < switchMigration) {
-      await cp(join(migrations, entry), join(beforeSwitch, entry), { recursive: true })
-    }
-  }
-  await setMigrations(beforeSwitch)
-  await prisma(['migrate', 'deploy'])
   await setMigrations(migrations)
-  checks += await withDatabase(databaseUrl, (client) =>
-    verifySwitchToOpencode({
-      client,
-      // Maintenance of the database goes through the local socket as postgres.
-      psql: (script, variables) =>
-        docker(
-          [
-            'exec',
-            '-i',
-            name,
-            'psql',
-            '-U',
-            'postgres',
-            '-d',
-            'raditi',
-            ...Object.entries(variables).flatMap(([key, value]) => ['-v', `${key}=${value}`]),
-          ],
-          { input: script },
-        ),
-      deploy: () => prisma(['migrate', 'deploy'], { allowFailure: true }),
-      resolve: () => prisma(['migrate', 'resolve', '--rolled-back', switchMigration]),
-      seed,
-      passed,
-    }),
-  )
   await prisma(['migrate', 'deploy'])
   passed('all migrations applied on empty local PostgreSQL')
   stage = 'shared user after migration'

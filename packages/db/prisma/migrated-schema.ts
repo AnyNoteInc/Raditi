@@ -5,6 +5,7 @@ import { readdir, readFile } from 'node:fs/promises'
 
 import { PrismaPg } from '@prisma/adapter-pg'
 import { Client } from 'pg'
+import { afterAll, beforeAll, expect } from 'vitest'
 
 import { PrismaClient } from '../src/generated/prisma/client.ts'
 
@@ -68,6 +69,71 @@ export async function createMigratedSchema(
   }
 }
 
+type Values = Record<string, unknown>
+
+export interface SuiteSchema {
+  /** The schema with every migration applied; there from the first test on. */
+  readonly schema: MigratedSchema
+  /** Shorthand of `schema.db.query`. */
+  query: Client['query']
+  /**
+   * Writes one row, the keys being its columns, and returns the row as the database keeps it.
+   * The values go to `pg` as they are: an object becomes JSON, an array a PostgreSQL array — a
+   * JSON array is passed as its text.
+   */
+  insert(table: string, values: Values): Promise<Values>
+  /**
+   * A statement that must fail on `constraint` — a CHECK unless `code` names another SQLSTATE.
+   * Whatever it wrote before failing is rolled back and the connection stays usable.
+   */
+  refuses(query: () => Promise<unknown>, constraint: string, code?: string): Promise<void>
+}
+
+const CHECK_VIOLATION = '23514'
+export const FOREIGN_KEY_VIOLATION = '23503'
+export const UNIQUE_VIOLATION = '23505'
+export const NOT_NULL_VIOLATION = '23502'
+
+/**
+ * The schema of today for one suite of constraints: created and migrated before its tests,
+ * dropped after them. The rows of the tests stay in it, so a test names its own.
+ */
+export function suiteSchema(databaseUrl: string | undefined, prefix: string): SuiteSchema {
+  let schema: MigratedSchema
+  beforeAll(async () => {
+    schema = await createMigratedSchema(databaseUrl ?? '', prefix)
+    await schema.migrate()
+  }, 60_000)
+  afterAll(async () => {
+    await schema?.drop()
+  })
+  const query = ((...args: Parameters<Client['query']>) =>
+    schema.db.query(...args)) as Client['query']
+  return {
+    get schema() {
+      return schema
+    },
+    query,
+    async insert(table, values) {
+      const columns = Object.keys(values)
+      const { rows } = await schema.db.query(
+        `INSERT INTO "${table}" (${columns.map((column) => `"${column}"`).join(', ')})
+         VALUES (${columns.map((_, index) => `$${index + 1}`).join(', ')}) RETURNING *`,
+        Object.values(values),
+      )
+      return rows[0] as Values
+    },
+    async refuses(act, constraint, code = CHECK_VIOLATION) {
+      await schema.db.query('BEGIN')
+      try {
+        await expect(act()).rejects.toMatchObject({ code, constraint })
+      } finally {
+        await schema.db.query('ROLLBACK')
+      }
+    },
+  }
+}
+
 /** A Prisma client of the schema: model queries are qualified with it, raw ones resolve in it. */
 export function schemaClient(databaseUrl: string, schema: MigratedSchema): PrismaClient {
   return new PrismaClient({
@@ -77,22 +143,4 @@ export function schemaClient(databaseUrl: string, schema: MigratedSchema): Prism
     ),
     log: [],
   })
-}
-
-/**
- * The statements of a migration file one by one; the body of a DO block, which has semicolons
- * of its own, stays one statement.
- */
-export function statementsOf(sql: string): string[] {
-  const statements: string[] = []
-  let current = ''
-  let inBody = false
-  for (const line of sql.split('\n')) {
-    current += `${line}\n`
-    if ((line.match(/\$\$/g) ?? []).length % 2 === 1) inBody = !inBody
-    if (inBody || !/;[ \t]*$/.test(line)) continue
-    statements.push(current.trim())
-    current = ''
-  }
-  return statements
 }

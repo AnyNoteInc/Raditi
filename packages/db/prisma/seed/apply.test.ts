@@ -250,6 +250,32 @@ describe.skipIf(!databaseUrl)('seedReferenceData on PostgreSQL', () => {
       await db.llmProvider.deleteMany({ where: { id: { in: providerIds } } })
     }
   })
+
+  // A database that came through the switch to OpenCode keeps the driver of an earlier shell,
+  // switched off (docs/plan/48-removal.md); the switch of a driver is the operator's after the
+  // first run. The seeds meet both at every deploy.
+  it('leaves a driver it does not name and a switch the operator changed on repeated seeds', async () => {
+    await seedReferenceData(db)
+    const [shell] = agentDriverSeeds
+    if (!shell) throw new Error('The seed names no shell')
+    const earlier = `earlier-shell-${randomUUID().slice(0, 8)}`
+    try {
+      await db.agentDriver.create({
+        data: { id: earlier, capabilities: { resume: true }, enabled: false },
+      })
+      await db.agentDriver.update({ where: { id: shell.id }, data: { enabled: !shell.enabled } })
+      const drivers = () => db.agentDriver.findMany({ orderBy: { id: 'asc' } })
+      const before = await drivers()
+      const zero = Object.fromEntries(seededTables.map((table) => [table, 0]))
+      for (let run = 0; run < 2; run += 1) {
+        expect(await seedReferenceData(db)).toEqual({ created: zero, updated: zero })
+        expect(await drivers()).toEqual(before)
+      }
+    } finally {
+      await db.agentDriver.deleteMany({ where: { id: earlier } })
+      await db.agentDriver.update({ where: { id: shell.id }, data: { enabled: shell.enabled } })
+    }
+  })
 })
 
 describe.skipIf(!databaseUrl)('subscription catalogue seeds on PostgreSQL', () => {
