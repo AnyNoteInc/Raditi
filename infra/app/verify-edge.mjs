@@ -1267,6 +1267,20 @@ try {
     // And the migrations table: the restored schema is the one the migrations recorded
     const migrate = await compose(['--profile', 'ops', 'run', '--rm', 'migrate'])
     assert.match(migrate.stdout + migrate.stderr, /No pending migrations to apply/)
+    // The operator's form of another Prisma command, `migrate resolve` after a stopped migration
+    // (README.md, «Выход из остановленной миграции»): the command of the service replaced, its
+    // entrypoint and secrets kept.
+    // As the operator types it: Compose enables the profile of the service `run` names.
+    const status = await compose([
+      ...['run', '--rm', 'migrate'],
+      ...[
+        '--env-file=/run/raditi/app.env',
+        'node_modules/prisma/build/index.js',
+        'migrate',
+        'status',
+      ],
+    ])
+    assert.match(status.stdout + status.stderr, /Database schema is up to date/)
   })
   // After 17: Traefik logs every body it refuses as an error.
   const post = (path, body, init = {}) =>
