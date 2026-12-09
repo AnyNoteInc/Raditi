@@ -133,14 +133,6 @@ export const refusalOf = (answer) =>
     ? answer.code
     : null
 
-/** The objects `web_verify` reported, with the state and the status read on the site. */
-export function verified(answer, status) {
-  const objects = Array.isArray(answer?.objects) ? answer.objects : []
-  return objects.filter(
-    (item) => item.state === 'verified' && (status === undefined || item.object?.status === status),
-  )
-}
-
 /** The files of the task the platform named in the request: `- <id>: <name>, <type>, <size>`. */
 export function attachmentsOf(prompt) {
   const files = []

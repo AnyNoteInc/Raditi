@@ -55,13 +55,7 @@ import type { ArtifactPresence, CabinetArtifact } from './use-artifact'
 type Block = CabinetArtifact['blocks'][number]
 
 // The text of a document without its editor, for the history and «Скачать» (P33.1).
-export {
-  documentFileName,
-  documentMarkdown,
-  documentSx,
-  downloadDocumentMarkdown,
-  SectionText,
-} from './artifact-document-text'
+export { documentFileName, documentMarkdown } from './artifact-document-text'
 
 /** The tools of a section, seen on hover and on focus; always on a screen without hover. */
 const sectionToolsSx = {

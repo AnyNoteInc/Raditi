@@ -14,8 +14,6 @@ export interface PassMetrics {
   queueWaited(seconds: number): void
 }
 
-export const noPassMetrics: PassMetrics = { turnEnded() {}, queueWaited() {} }
-
 /** The histograms of the passes, without an id in a label: `outcome` is a closed list. */
 export function passMetrics(registry: Registry): PassMetrics {
   const duration = histogramOnce(registry, {

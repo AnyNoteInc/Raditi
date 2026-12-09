@@ -33,7 +33,6 @@ import type { DeliveryAnswer, NotificationDelivery } from './notification-delive
 
 /** The client looked at the chat this recently: no notification. */
 export const PRESENCE_FRESH_MS = 60_000
-export { LETTER_PAUSE_MS } from './notification-delivery.ts'
 
 export type NotifyAnswer = 'sent' | 'seen' | 'moved_on' | 'skipped' | 'repeated'
 

@@ -309,35 +309,6 @@ async function startDialog(stand, context, words) {
 }
 
 /**
- * What the canvas holds: the colours of its drawn (opaque) pixels and their share of the canvas —
- * the letterbox around the picture is cleared, so a painted canvas is a large opaque part of many
- * colours, an empty pane none.
- */
-export async function canvasPainted(tab) {
-  return tab.canvas.evaluate((canvas) => {
-    const context = canvas.getContext('2d')
-    if (!context || canvas.width === 0 || canvas.height === 0) return { colours: 0, drawn: 0 }
-    const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
-    const colours = new Set()
-    let sampled = 0
-    let opaque = 0
-    const step = Math.max(1, Math.floor(data.length / 4 / 20_000)) * 4
-    for (let index = 0; index < data.length; index += step) {
-      sampled += 1
-      if (data[index + 3] !== 255) continue
-      opaque += 1
-      colours.add(`${data[index]},${data[index + 1]},${data[index + 2]}`)
-    }
-    return {
-      colours: colours.size,
-      drawn: Math.round((opaque / sampled) * 100) / 100,
-      width: canvas.width,
-      height: canvas.height,
-    }
-  })
-}
-
-/**
  * The client as the cabinet acts: «Взять управление» in the toolbar, the address field of the
  * pane, the keyboard into the pane's own input (real key events of Chromium), «Продолжить работу
  * агента». The same verbs as the stream operator of stream.mjs.
@@ -378,6 +349,3 @@ export function cabinetOperator(stand, tab) {
     close: () => page.close(),
   }
 }
-
-/** The texts the stand looks for in the cabinet. */
-export const CABINET_TEXT = TEXT

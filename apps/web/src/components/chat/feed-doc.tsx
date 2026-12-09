@@ -11,9 +11,6 @@ import { agentDocTexts, documentDownloadHref, useAgentDocument } from './agent-d
 
 export { DocRevisions, docRevisionsOf } from './agent-document'
 
-/** The words of the card of a document in the feed (docs/plan/69-pages.md, Ст22; plan 74). */
-export const feedDocTexts = agentDocTexts
-
 /**
  * A document the agent wrote or changed (`feed.doc`, `feed.doc_touch`; docs/plan/74): one compact
  * line in the feed after the answer of its turn — its title and «Документ · vN»; while it is

@@ -22,7 +22,6 @@ export const requiredConsentCheckboxes = {
   /** The separate consent to personal data processing. */
   acceptPersonalData: ['pii_processing'],
 } as const satisfies Record<string, readonly ConsentDocumentType[]>
-export type RequiredConsentCheckbox = keyof typeof requiredConsentCheckboxes
 
 /** Consent fields the sign-up form sends next to email, password and name. */
 export const signUpConsentSchema = z.object({

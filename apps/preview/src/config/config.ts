@@ -13,10 +13,10 @@ import { ipLiteral, isLoopbackAddress, isPrivateAddress } from '@repo/ip-address
 import { ConfigError, configSections } from '@repo/app-bootstrap'
 import { z } from 'zod'
 
-import type { BrowserStreamConfig, PagesListenerConfig, PreviewConfig } from './config.tokens.ts'
+import type { PagesListenerConfig, PreviewConfig } from './config.tokens.ts'
 
 export { ConfigError }
-export type { BrowserStreamConfig, PagesListenerConfig, PreviewConfig }
+export type { PreviewConfig }
 
 /** The listener of the stream of a task's browser (docs/plan/57-browser-tasks.md, Б12). */
 export const DEFAULT_BROWSER_STREAM_PORT = 8091

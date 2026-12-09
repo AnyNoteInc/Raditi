@@ -3,9 +3,6 @@ import { genericOAuth, yandex } from 'better-auth/plugins/generic-oauth'
 import type { YandexOAuthKeys } from './config.ts'
 import { profileNameSchema } from './profile-schema.ts'
 
-/** The provider id: the callback is `<BETTER_AUTH_URL>/api/auth/callback/yandex`. */
-export const YANDEX_PROVIDER_ID = 'yandex'
-
 /**
  * Exactly the scopes of the registered app: the helper also asks for `login:avatar`, which
  * Yandex refuses for an app that has not been granted it.

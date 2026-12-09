@@ -2,7 +2,6 @@
 // LocalTurnExecutor over a fake Docker whose agent prints three events, the last one only once
 // the test lets it finish. Only for tests (package-testing-only-in-tests).
 import { Buffer } from 'node:buffer'
-import { createHash } from 'node:crypto'
 
 import {
   MAX_SANDBOX_LEASE_MS,
@@ -51,7 +50,6 @@ const line = (event: AgentEvent) => JSON.stringify(event) + '\n'
 /** What the agent prints before a test lets it finish, and after. */
 export const first = Buffer.from(line(events[0]!) + line(events[1]!))
 export const rest = Buffer.from(line(events[2]!))
-export const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex')
 
 /** A container whose agent prints `first`, then `rest` once it is let finish. */
 export function sandboxSide() {

@@ -65,15 +65,6 @@ export interface BrowserWorkerMetrics {
 export const streamTimeKinds = ['ack', 'rtt', 'draw', 'input'] as const
 export type StreamTimeKind = (typeof streamTimeKinds)[number]
 
-export const noMetrics: BrowserWorkerMetrics = {
-  frameSent: () => undefined,
-  framesDropped: () => undefined,
-  action: () => undefined,
-  sessionStarted: () => undefined,
-  sessionClosed: () => undefined,
-  streamTime: () => undefined,
-}
-
 /** Seconds, from a frame on a fast link to one a slow phone waits for. */
 const STREAM_BUCKETS = [0.01, 0.025, 0.05, 0.1, 0.15, 0.2, 0.3, 0.5, 0.75, 1, 1.5, 2.5, 5]
 /** Seconds, from a warm start to one that pulls an image or waits on a slow Chromium. */

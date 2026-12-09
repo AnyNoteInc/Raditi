@@ -2,8 +2,6 @@ import type { BackdropTokens } from './backdrop-tokens.ts'
 import { parseBackdropTokens } from './backdrop-schema.ts'
 import { clamp, pct, rgba, type BackdropLayerStyle } from './css-values.ts'
 
-export type MotionBackdropTokens = Extract<BackdropTokens, { kind: 'motion' }>
-
 /**
  * The blobs of the «Пятна» preset. The poster paints them in place, the CSS renderer moves each one
  * by `transform` only, so the first animated frame equals the poster and nothing flashes.

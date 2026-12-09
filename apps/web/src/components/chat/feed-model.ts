@@ -12,9 +12,7 @@ import type { FeedRow } from './chat-types'
 
 export type StepRow = Extract<FeedRow, { type: 'feed.step' }>
 export type QuestionRow = Extract<FeedRow, { type: 'feed.question' }>
-export type CandidateRow = Extract<FeedRow, { type: 'feed.candidate' }>
 export type ResultRow = Extract<FeedRow, { type: 'feed.result' }>
-export type FailureRow = Extract<FeedRow, { type: 'feed.failure' }>
 
 export type FeedEntry =
   | { kind: 'row'; key: string; row: FeedRow }
