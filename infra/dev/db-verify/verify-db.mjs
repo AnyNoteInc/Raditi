@@ -13,6 +13,7 @@ import { fileURLToPath } from 'node:url'
 import { catalogue, newDatabaseCatalogue, seedReport } from './catalogue.mjs'
 import { run, testTimeoutMs } from './command.mjs'
 import { leftovers } from './leftovers.mjs'
+import { STOPPING_MIGRATION, verifyStoppedMigration } from './stopped-migration.mjs'
 
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const { Client } = createRequire(join(root, 'packages/db/package.json'))('pg')
@@ -557,22 +558,43 @@ async function main() {
   stage = 'migrations'
   await prisma(['validate'])
   await prisma(['generate'])
+  /** A directory of the migrations before `migration`. */
+  const migrationsBefore = async (migration, path) => {
+    await mkdir(path)
+    for (const entry of await readdir(migrations)) {
+      if (entry === 'migration_lock.toml' || entry < migration) {
+        await cp(join(migrations, entry), join(path, entry), { recursive: true })
+      }
+    }
+    return path
+  }
   // Exercise the documented upgrade order too: bootstrap against the old B3 schema,
   // before the account state columns and gateway tables exist.
-  const earlier = join(directory, 'earlier-migrations')
-  await mkdir(earlier)
-  for (const entry of await readdir(migrations)) {
-    if (entry === 'migration_lock.toml' || entry < '20260929130000_subscription_gateway') {
-      await cp(join(migrations, entry), join(earlier, entry), { recursive: true })
-    }
-  }
-  await setMigrations(earlier)
+  await setMigrations(
+    await migrationsBefore(
+      '20260929130000_subscription_gateway',
+      join(directory, 'earlier-migrations'),
+    ),
+  )
   await prisma(['migrate', 'deploy'])
   stage = 'upgrade from legacy roles on the pre-B6 schema'
   await verifyLegacyUpgrade(databaseUrl, bootstrap, 'app')
   await verifyLegacyUpgrade(databaseUrl, devBootstrap, 'dev')
   passed('bootstrap on the pre-B6 schema')
+  stage = 'a stopped migration and the way out'
+  await setMigrations(
+    await migrationsBefore(STOPPING_MIGRATION, join(directory, 'before-stopping-migration')),
+  )
+  await prisma(['migrate', 'deploy'])
   await setMigrations(migrations)
+  await withDatabase(databaseUrl, (client) =>
+    verifyStoppedMigration({
+      client,
+      passed,
+      deploy: () => prisma(['migrate', 'deploy'], { allowFailure: true }),
+      resolve: () => prisma(['migrate', 'resolve', '--rolled-back', STOPPING_MIGRATION]),
+    }),
+  )
   await prisma(['migrate', 'deploy'])
   passed('all migrations applied on empty local PostgreSQL')
   stage = 'shared user after migration'
