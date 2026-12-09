@@ -31,6 +31,12 @@ exec </dev/null
 say() { echo "deploy $tag: $*"; }
 # From the app directory: COMPOSE_FILE in .env names its files relative to the working directory
 compose() { (cd "$app" && docker compose "$@"); }
+# read_migrations, stop_services and way_out of this release; its list of contract migrations
+. "$src/server/migrations.sh"
+contracts="$src/app/contract-migrations.txt"
+contract=""
+stopped=""
+unread=0
 
 # 0. The record for rollback: what runs now, before any file or digest changes
 [ -f "$log" ] || install -m 0640 -g docker /dev/null "$log"
@@ -52,7 +58,27 @@ if compose ps --status running --services 2>/dev/null | grep -qx postgres; then
   migrated=$(compose exec -T postgres psql -U postgres -d raditi -tAc \
     "SELECT to_regclass('public._prisma_migrations') IS NOT NULL" 2>&1 || true)
   case $migrated in
-    t) (cd "$app" && ./dump-db.sh) ;;
+    t)
+      # A migration that stopped earlier blocks every deploy (P3009) until the operator decides
+      # (infra/app/README.md, «Выход из остановленной миграции»): refused before anything changes.
+      # A contract migration this release brings moves the dump after the stop of the services
+      # (step 5a): what they write until then would be lost by a rollback from the dump.
+      if ! read_migrations "$contracts"; then
+        rm -f "$token"
+        echo "deploy: the migrations of the database or $contracts could not be read" >&2
+        exit 1
+      fi
+      if [ -n "$failed" ]; then
+        rm -f "$token"
+        echo "deploy: migration $failed stopped and waits for the operator: infra/app/README.md, «Выход из остановленной миграции»" >&2
+        exit 1
+      fi
+      if [ -n "$contract" ]; then
+        say "contract migration $contract: the services stop before the dump and the migrations"
+      else
+        (cd "$app" && ./dump-db.sh)
+      fi
+      ;;
     f) say "no dump before the migrations: the database has no migrations table yet" ;;
     *)
       # No trap yet: the registry token is removed here
@@ -63,6 +89,7 @@ if compose ps --status running --services 2>/dev/null | grep -qx postgres; then
   esac
 else
   say "no dump before the migrations: postgres is not running"
+  unread=1
 fi
 
 # Until the migrations the running release stays whole: a failure puts its files and .env back,
@@ -75,6 +102,10 @@ restore() {
   if [ "$status" -ne 0 ] && [ -d "$prev" ]; then
     rsync -a --delete "$prev/" "$app/"
     echo "deploy $tag: failed before the migrations, files and .env of the running release restored" >&2
+    # shellcheck disable=SC2086 # the names are words
+    if [ -n "$stopped" ] && ! compose up -d --wait --no-deps $stopped; then
+      echo "deploy $tag: $stopped of the running release did not start again" >&2
+    fi
   fi
   rm -rf "${config:-}" "$token"
 }
@@ -197,9 +228,55 @@ if [ "$redis_acl" = 1 ]; then
   say "Redis user of the exporter added"
 fi
 COMPOSE_PROFILES=$profiles compose run --rm s3-buckets >/dev/null
+# PostgreSQL was not running at step 0: its migrations are read now that it runs, so a contract
+# migration still stops the services (5a) and an unfinished one still refuses the deploy
+if [ "$unread" = 1 ] &&
+  [ "$(sql "SELECT to_regclass('public._prisma_migrations') IS NOT NULL" || true)" = t ]; then
+  read_migrations "$contracts" ||
+    { echo "deploy: the migrations of the database or $contracts could not be read" >&2; exit 1; }
+  [ -z "$failed" ] ||
+    { echo "deploy: migration $failed stopped and waits for the operator: infra/app/README.md, «Выход из остановленной миграции»" >&2; exit 1; }
+fi
+# 5a. A contract migration (server/migrations.sh): the services of the running release stop, then
+# the dump — by that release's dump-db.sh in its copy, so the dump is named by its revision (the
+# copy's compose files name the same project) — and nothing they write is lost to a rollback.
+# A failure up to here starts them again with their files (restore).
+if [ -n "$contract" ]; then
+  stop_services || { echo "deploy: the services could not be stopped for $contract" >&2; exit 1; }
+  say "stopped for $contract: $stopped"
+  (cd "$prev" && ./dump-db.sh)
+fi
 trap 'rm -rf "${config:-}" "$token"' EXIT
+if ! COMPOSE_PROFILES=$profiles compose run --rm migrate; then
+  if [ -n "$contract" ]; then
+    way=0
+    way_out "$contracts" || way=$?
+    readme='infra/app/README.md, «Выход из остановленной миграции»'
+    case $way in
+      0)
+        if [ -n "$failed" ]; then
+          echo "deploy $tag: $failed stopped with nothing changed and is marked rolled back; the previous release runs again: fix the cause and deploy again" >&2
+        else
+          echo "deploy $tag: migrate failed before any migration ran; the previous release runs again" >&2
+        fi
+        ;;
+      2) echo "deploy $tag: $failed marked rolled back, but the files of the previous release did not come back; $stopped stay stopped: $readme, step (2)" >&2 ;;
+      3) echo "deploy $tag: the files and .env of the previous release are back, but its preflight or $stopped failed: $readme, step (2)" >&2 ;;
+      *) echo "deploy $tag: the migrations failed; $stopped stay stopped with the files of this release: $readme, from step (1)" >&2 ;;
+    esac
+  fi
+  exit 1
+fi
 rm -rf "$prev"
-COMPOSE_PROFILES=$profiles compose run --rm migrate
+# From here the schema is this release's: a failure before step 6 starts what 5a stopped with the
+# files and images of this release, instead of leaving the platform down
+if [ -n "$stopped" ]; then
+  # shellcheck disable=SC2016 # expanded when the trap runs
+  trap 'status=$?; rm -rf "${config:-}" "$token"
+    if [ "$status" -ne 0 ] && ! compose up -d --wait --no-deps $stopped; then
+      echo "deploy $tag: $stopped did not start: docker compose up -d --wait --no-deps $stopped" >&2
+    fi' EXIT
+fi
 COMPOSE_PROFILES=$profiles compose run --rm seed || say "seed failed: web and core keep running (infra/app/README.md, step 7)"
 # The reader of the business dashboards (docs/plan/110-business-dashboards.md, 110.3): init-roles.sh
 # — repeatable, otherwise run at initdb only — makes the role and grants it the analytics_* views
