@@ -14,7 +14,7 @@
     "check-architecture": "depcruise apps packages --config .dependency-cruiser.cjs",
     "check-env": "node scripts/check-env.mjs",
     "check-unused": "knip",
-    "check-migrations": "node infra/app/released-migrations.mjs",
+    "check-migrations": "node infra/app/released-migrations.mjs && node infra/app/contract-migrations.mjs",
     "db:generate": "pnpm --filter @repo/db db:generate",
     "db:migrate": "pnpm --filter @repo/db db:migrate",
     "db:deploy": "pnpm --filter @repo/db db:deploy",

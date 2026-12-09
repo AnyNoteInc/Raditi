@@ -1,0 +1,13 @@
+# Contract migrations: they narrow the schema (drop or rename a column, a table or a type, change
+# a column's type, make it NOT NULL, add a NOT NULL column without a default, drop a default),
+# and the Prisma Client of the release before them selects or writes what they change, so web,
+# core and llm of that release cannot run on the database after them.
+# infra/server/deploy.sh stops the services before the dump of such a release and starts them
+# with the new images (infra/app/README.md, «Обычная выкладка», steps 4–5); by hand, the steps
+# say the same. `pnpm check-migrations` (contract-migrations.mjs) checks that a migration newer
+# than the latest release that narrows the schema is named here, or says in a comment line
+# `-- not a contract migration: <why>` why the release before it still runs on it, and that each
+# migration named here keeps the shape the deploy's way out relies on: its checks before BEGIN,
+# all the rest between BEGIN and COMMIT.
+20261031110000_task_mode_dropped
+20261206100000_drop_unused_columns
