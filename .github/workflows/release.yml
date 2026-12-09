@@ -69,6 +69,12 @@ jobs:
       - name: Setup toolchain
         uses: ./.github/actions/setup
 
+      # Again here, on the commit about to be released: a pull request's CI checked its migrations
+      # against the tags of its own run, and a tree verified there skips the gates above. A release
+      # tagged after that run may have applied a migration the pull request then changed.
+      - name: Released migrations are unchanged
+        run: pnpm check-migrations
+
       - name: Remember the tags of this commit
         run: git tag --points-at HEAD --list 'v*' | sort > "$RUNNER_TEMP/tags-before"
 
