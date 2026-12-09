@@ -32,7 +32,7 @@ pnpm db:generate && pnpm db:deploy && pnpm db:seed
 pnpm dev                      # web :3000, core :8081, mcp :8082, llm :8084, preview :8090, browser
 ```
 
-- Проверки: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm check-architecture` (dependency-cruiser), `pnpm check-unused` (knip: файлы без импортов, неиспользуемые экспорты и зависимости; исключения — в `knip.jsonc` с причиной), `pnpm check-env`, `pnpm test:infra`; всё сразу — `pnpm gates`.
+- Проверки: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm check-architecture` (dependency-cruiser), `pnpm check-unused` (knip: файлы без импортов, неиспользуемые экспорты и зависимости; исключения — в `knip.jsonc` с причиной), `pnpm check-migrations` (миграции последнего тега выпуска не изменены), `pnpm check-env`, `pnpm test:infra`; всё сразу — `pnpm gates`.
 - Один пакет: `pnpm --filter <name> test` (`core`, `web`, `@repo/db`…). Один файл или тест — Vitest напрямую: `pnpm --filter core exec vitest run src/path/file.test.ts -t "имя теста"`.
 - Тесты с базой — `pnpm verify:db` (одноразовая PostgreSQL, миграции, сверка со `schema.prisma`, интеграционные наборы пакетов).
 - Миграции: `pnpm db:migrate` — новая миграция в dev; `pnpm db:deploy` — применить.
@@ -86,7 +86,7 @@ pnpm dev                      # web :3000, core :8081, mcp :8082, llm :8084, pre
 - Метрики — `@prometheus-io/client`, без идентификаторов (`task_id`, `user_id`) в метках.
 - Тесты рядом с кодом (Vitest). Деньги, квоты, Vault, git-публикация — только с тестами. Фикстуры биллинга — `@repo/billing/testing` (только из тестов). Тесты приложений-ролей идут под сторожем сети `@repo/app-bootstrap/testing/network-guard`.
 - Тест, читающий файл вне своего пакета, называет его в `inputs` задачи `test` в `turbo.json` (`$TURBO_ROOT$/…`), иначе turbo вернёт устаревший результат из кэша.
-- Применённые миграции не редактируем — только следующая миграция с сохранением данных; связанные команды — в `BEGIN`/`COMMIT`.
+- Применённые миграции не редактируем — только следующая миграция с сохранением данных; связанные команды — в `BEGIN`/`COMMIT`. Миграции последнего тега выпуска сверяет по sha256 `pnpm check-migrations`; новая миграция должна сортироваться после них.
 - Коммиты — Conventional Commits на английском (semantic-release), по одной задаче roadmap.
 
 ## Как работать

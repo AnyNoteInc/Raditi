@@ -76,6 +76,12 @@ jobs:
       - name: Unused files, exports and dependencies
         run: pnpm check-unused
 
+      # The migrations of the latest release tag are applied to the production database: each file
+      # stays as the tag has it (sha256), and a new migration sorts after them. Needs the tags and
+      # the history (fetch-depth: 0 above).
+      - name: Released migrations are unchanged
+        run: pnpm check-migrations
+
       # Sandbox gateway allowlist, watchdog and network guard (the Docker test skips itself);
       # the app VM compose, edge routes and Dockerfiles (the Docker CLI, no daemon); the egress
       # proxy on a synthetic CA (openssl).
