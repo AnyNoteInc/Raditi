@@ -30,8 +30,6 @@ export type TaskCredits = Pick<
 export type UsageWindow = TaskCredits['windows'][number]
 /** The tariff credits of the Moscow day of a paid tariff: its limit, what it took, what is left. */
 export type TariffDay = NonNullable<TaskCredits['today']>
-/** Why a new task would not be taken. */
-export type TaskRefusalReason = NonNullable<TaskCredits['newTask']['reason']>
 /**
  * The renewal charge of the current period while it has no outcome: `at_bank` — its payment is
  * with the bank, `unanswered` — the request left and no answer is stored, `none` — no charge is

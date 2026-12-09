@@ -1,5 +1,5 @@
 import { serverCommandIds } from '@repo/domain/chat/chat-commands'
-import type { FeedAgentCommandId, FeedCommandId, TaskStatus } from '@repo/domain'
+import type { FeedCommandId, TaskStatus } from '@repo/domain'
 
 import type { CommandVerdict, DialogFeed, FeedHead, FeedRow } from './chat-types'
 
@@ -8,10 +8,8 @@ import type { CommandVerdict, DialogFeed, FeedHead, FeedRow } from './chat-types
 // them (`declared`): jsdom applies no media query.
 
 export const TASK_ID = '0199a3f2-5d1c-7b3e-9c41-2f6a8d0e4b17'
-export const SITE_ID = '0199a3f2-0000-7000-8000-000000000001'
 export const AUTHOR_ID = '0199a3f2-0000-7000-8000-0000000000a1'
 export const REQUEST_ID = '0199a3f2-0000-7000-8000-0000000000b1'
-export const CANDIDATE_ID = '0199a3f2-0000-7000-8000-0000000000c1'
 export const RELEASE_ID = '0199a3f2-0000-7000-8000-0000000000d1'
 
 /**
@@ -162,19 +160,6 @@ export function commandRow(id: string, command: FeedCommandId): FeedRow {
   }
 }
 
-/** A command the agent carries out (docs/plan/61-chats-first.md, §5.2). */
-export function agentCommandRow(id: string, command: FeedAgentCommandId = 'init'): FeedRow {
-  return {
-    id,
-    at: nextAt(),
-    type: 'feed.request',
-    kind: 'agent_command',
-    command,
-    authorId: AUTHOR_ID,
-    requestId: REQUEST_ID,
-  }
-}
-
 /** A scheduled task the agent created at the end of a turn (docs/plan/82-scheduled-tasks.md, Зп35). */
 export const SCHEDULE_ID = '0199a3f2-0000-7000-8000-0000000000a7'
 
@@ -239,35 +224,10 @@ export function mailLeftRow(
   return { id, at: nextAt(), type: 'feed.mail_left', reason: 'limit', ...patch }
 }
 
-/** A pass that failed and left the chat open: the client writes «продолжи» (28.10.2026). */
-export function failureRow(id: string, turn: number): FeedRow {
-  return {
-    id,
-    at: nextAt(),
-    type: 'feed.failure',
-    turn,
-    code: 'technical',
-    site: 'unchanged',
-    credits: 'returned',
-    next: 'awaiting_user',
-  }
-}
-
-/** The candidate head of a dialog that waits with revision 1. */
-export const candidateHead = {
-  id: CANDIDATE_ID,
-  revision: 1,
-  status: 'current' as const,
-  counts: { files: { added: 1, modified: 2, deleted: 0 }, media: 1, records: 3 },
-  proposedVersion: 'v1.4.0',
-  checks: { pending: 0, passed: 2, failed: 0, stale: 0 },
-}
-
 // A task in the browser (docs/plan/57-browser-tasks.md): the agent adds a news post on the site of
 // the kofeinya through its admin pages, and the client signs in there when asked.
 
 export const SESSION_ID = '0199a3f2-0000-7000-8000-0000000000e1'
-export const ATTACHMENT_ID = '0199a3f2-0000-7000-8000-0000000000f1'
 
 /** The head of a task in the browser with its open session, under the agent. */
 export function browserAnswer(
@@ -321,43 +281,6 @@ export function browserQuestionRow(
     turn,
     reason,
     ...(message === undefined ? {} : { message }),
-  }
-}
-
-export function resumeRow(id: string): FeedRow {
-  return {
-    id,
-    at: nextAt(),
-    type: 'feed.request',
-    kind: 'resume',
-    authorId: AUTHOR_ID,
-    requestId: REQUEST_ID,
-  }
-}
-
-/** The result of a task in the browser: one post the platform read on the site. */
-export function browserResultRow(id: string, turn: number): FeedRow {
-  return {
-    id,
-    at: nextAt(),
-    type: 'feed.result',
-    turn,
-    message: 'Опубликовал новость о летней веранде.',
-    site: 'changed',
-    next: 'done',
-    filesChanged: null,
-    changeType: 'content',
-    needsApproval: false,
-    risk: 'low',
-    objects: [
-      {
-        kind: 'post',
-        title: 'Открыли летнюю веранду',
-        status: 'published',
-        url: 'https://kroshka.example/novosti/veranda/',
-        editUrl: 'https://kroshka.example/wp-admin/post.php?post=128&action=edit',
-      },
-    ],
   }
 }
 

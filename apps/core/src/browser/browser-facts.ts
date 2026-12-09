@@ -16,7 +16,6 @@ import {
 // a pass is settled.
 
 type Reader = Pick<Prisma.TransactionClient, '$queryRaw' | 'browserSession'>
-type TurnReader = Pick<Prisma.TransactionClient, 'browserSession' | 'turnAssignment'>
 
 export interface BrowserTaskFacts {
   /** What the agent asked the client to do in the browser (`web_help`), not answered yet. */
@@ -54,32 +53,6 @@ export interface BrowserPassWork {
 
 const isHelpReason = (reason: string | null): reason is BrowserHelpReason =>
   reason !== null && (browserHelpReasons as readonly string[]).includes(reason)
-
-/**
- * The browser a turn asked for failed to start and none came up in it: no session open during the
- * turn was ever `ready`, and one is `failed`, which only a start ends in, whichever side gave up.
- * A browser still starting is no such case: the agent was told to call again (К11).
- */
-export async function browserFailedInTurn(
-  db: TurnReader,
-  taskId: string,
-  turn: number,
-): Promise<boolean> {
-  const assignment = await db.turnAssignment.findFirst({
-    where: { taskId, turnNo: turn },
-    orderBy: { createdAt: 'asc' },
-    select: { createdAt: true },
-  })
-  if (!assignment) return false
-  const sessions = await db.browserSession.findMany({
-    where: { taskId, OR: [{ closedAt: null }, { closedAt: { gte: assignment.createdAt } }] },
-    select: { status: true, readyAt: true },
-  })
-  return (
-    sessions.some((session) => session.status === 'failed') &&
-    sessions.every((session) => session.readyAt === null)
-  )
-}
 
 const feedObjectsOf = (checkpoints: readonly BrowserCheckpointRecord[]): FeedObject[] =>
   checkpoints

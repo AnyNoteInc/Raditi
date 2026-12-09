@@ -32,7 +32,7 @@ pnpm db:generate && pnpm db:deploy && pnpm db:seed
 pnpm dev                      # web :3000, core :8081, mcp :8082, llm :8084, preview :8090, browser
 ```
 
-- Проверки: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm check-architecture` (dependency-cruiser), `pnpm check-env`, `pnpm test:infra`; всё сразу — `pnpm gates`.
+- Проверки: `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm check-architecture` (dependency-cruiser), `pnpm check-unused` (knip: файлы без импортов, неиспользуемые экспорты и зависимости; исключения — в `knip.jsonc` с причиной), `pnpm check-env`, `pnpm test:infra`; всё сразу — `pnpm gates`.
 - Один пакет: `pnpm --filter <name> test` (`core`, `web`, `@repo/db`…). Один файл или тест — Vitest напрямую: `pnpm --filter core exec vitest run src/path/file.test.ts -t "имя теста"`.
 - Тесты с базой — `pnpm verify:db` (одноразовая PostgreSQL, миграции, сверка со `schema.prisma`, интеграционные наборы пакетов).
 - Миграции: `pnpm db:migrate` — новая миграция в dev; `pnpm db:deploy` — применить.

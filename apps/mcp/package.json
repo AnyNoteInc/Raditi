@@ -45,7 +45,6 @@
     "@swc/core": "catalog:",
     "@types/express": "catalog:",
     "@types/node": "catalog:",
-    "@types/pg": "catalog:",
     "@types/supertest": "catalog:",
     "@typescript/native": "catalog:",
     "eslint": "catalog:",

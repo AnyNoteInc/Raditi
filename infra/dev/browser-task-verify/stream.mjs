@@ -154,10 +154,3 @@ export function streamOperator(stand, viewer) {
     close: () => viewer.close(),
   }
 }
-
-/** Whether a JPEG is a picture with more than one colour: a painted page, not a blank one. */
-export function jpegLooksPainted(jpeg) {
-  // The entropy-coded data of a single-colour JPEG of 1280×800 is a few hundred bytes; a page
-  // with text and fields is tens of kilobytes. The header alone is ~600 bytes.
-  return jpeg.byteLength > 8 * 1024 && jpeg[0] === 0xff && jpeg[1] === 0xd8
-}

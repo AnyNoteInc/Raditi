@@ -1,4 +1,4 @@
-import { accountSkillLimits, skillNameSchema } from '@repo/domain'
+import { skillNameSchema } from '@repo/domain'
 import { TRPCError } from '@trpc/server'
 import { z } from 'zod'
 
@@ -270,10 +270,3 @@ export const accountSkillsRouter = router({
       return { ok: true as const }
     }),
 })
-
-/** The bounds the page shows, without a request. */
-export const accountSkillPageLimits = {
-  installed: accountSkillLimits.installed,
-  enabled: accountSkillLimits.enabled,
-  uploadBytes: accountSkillLimits.uploadBytes,
-} as const

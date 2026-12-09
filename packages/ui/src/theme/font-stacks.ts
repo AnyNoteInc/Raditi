@@ -66,7 +66,3 @@ export const MONO_FONT_IDS = [
   'fira-code',
   'roboto-mono',
 ] as const satisfies readonly FontStackId[]
-
-export type BodyFontStackId = (typeof BODY_FONT_IDS)[number]
-export type HeadingFontStackId = (typeof HEADING_FONT_IDS)[number]
-export type MonoFontStackId = (typeof MONO_FONT_IDS)[number]

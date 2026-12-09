@@ -15,7 +15,7 @@ import {
 } from '@repo/domain'
 
 import { parseEndpointOverride } from './api.ts'
-import { createGitTransport, type GitTransport, type GitTransportOptions } from './transport.ts'
+import { createGitTransport, type GitTransport } from './transport.ts'
 
 // Sign-in with a provider (docs/plan/84-projects.md, ПР11): `@repo/git-providers/connect`, the one
 // part of the package web may import. GitLab OAuth with PKCE (https://docs.gitlab.com/api/oauth2/);
@@ -25,14 +25,13 @@ import { createGitTransport, type GitTransport, type GitTransportOptions } from 
 // a return can be forged, the user's own list of installations cannot.
 
 export { createGitTransport }
-export type { GitTransport, GitTransportOptions }
+export type { GitTransport }
 // web's part of the variables of the git apps (§4.5)
 export {
   DEV_REPO_CONFIRM_SECRET,
   webGitAppsFromEnv,
   type GitAppsConfig,
   type GithubAppWebCredentials,
-  type GitlabOauthCredentials,
 } from './config.ts'
 
 export interface GitConnectConfig {

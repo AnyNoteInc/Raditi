@@ -47,9 +47,9 @@ import type { PassRepository, PassRepositoryRow } from './turn-planner.ts'
 /** At most this many files of the change are listed on the card (ПР26: «до 10 файлов»). */
 export const REPO_CARD_FILES = 10
 // The key and the limit of the diff of a turn are the domain's: web reads what core writes.
-export { REPO_DIFF_KEPT_BYTES, repoDiffKey } from '@repo/domain'
+export { repoDiffKey } from '@repo/domain'
 
-export { diffStat, type DiffFileStat } from './diff-stat.ts'
+export { diffStat } from './diff-stat.ts'
 
 export interface RepoTurnPreparerDependencies {
   db: Pick<PrismaClient, 'task' | 'taskTurn' | 'projectRepoBranch'>

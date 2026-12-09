@@ -240,7 +240,7 @@ flowchart TB
 
 ## 6. Монорепозиторий
 
-Платформа повторяет структуру [anynote](https://github.com/anynoteinc/anynote): pnpm и Turborepo, `apps/*` и `packages/*`, а слои пакетов проверяет dependency-cruiser (`pnpm check-architecture`). Отличий два: серверную часть (приложения NestJS) пишем на TypeScript, а не на Python — агент теперь внешний CLI, и граф LangGraph не нужен; пакеты устроены по схеме «порты и адаптеры».
+Платформа повторяет структуру [anynote](https://github.com/anynoteinc/anynote): pnpm и Turborepo, `apps/*` и `packages/*`, а слои пакетов проверяет dependency-cruiser (`pnpm check-architecture`). Мёртвый код — файлы, которые никто не импортирует, экспорты, которыми никто не пользуется, и лишние зависимости — ловит knip (`pnpm check-unused`, шаг CI после сборки; исключения с причинами — в `knip.jsonc`; план 115, опция D). Отличий два: серверную часть (приложения NestJS) пишем на TypeScript, а не на Python — агент теперь внешний CLI, и граф LangGraph не нужен; пакеты устроены по схеме «порты и адаптеры».
 
 **Версии** (на 26.09.2026)
 

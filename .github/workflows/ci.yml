@@ -71,6 +71,11 @@ jobs:
       - name: Architecture
         run: pnpm check-architecture
 
+      # Files nothing imports, exports nothing uses and dependencies nothing needs; the exceptions
+      # and their reasons are in knip.jsonc. After the build: it reads the generated Prisma client.
+      - name: Unused files, exports and dependencies
+        run: pnpm check-unused
+
       # Sandbox gateway allowlist, watchdog and network guard (the Docker test skips itself);
       # the app VM compose, edge routes and Dockerfiles (the Docker CLI, no daemon); the egress
       # proxy on a synthetic CA (openssl).

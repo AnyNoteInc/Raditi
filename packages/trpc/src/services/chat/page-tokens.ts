@@ -97,13 +97,6 @@ export interface ArtifactViewToken {
   userId: string
   expiresAt: number
 }
-export interface ArtifactFrameToken extends ArtifactViewToken {
-  /** The frame block the token opens: a screen of a canvas, a slide, a picture (slice 88.15). */
-  frame: string
-}
-export interface ArtifactFileToken extends ArtifactViewToken {
-  fileId: string
-}
 
 /** The frame of an artifact on `/v/`, its file on `/v/`, the edit frame of the cabinet. */
 export type ArtifactTokenLabel = 'artifact' | 'afile' | 'aedit'

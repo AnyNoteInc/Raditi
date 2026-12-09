@@ -334,15 +334,3 @@ export function startProcess(rt, name, args, { cwd, env, logFile }) {
     },
   }
 }
-
-/** The text of a page without its markup, whitespace collapsed: what the scenarios read. */
-export const pageText = (html) =>
-  html
-    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/&nbsp;|&#160;/g, ' ')
-    .replace(/&laquo;|&#171;/g, '«')
-    .replace(/&raquo;|&#187;/g, '»')
-    .replace(/\s+/g, ' ')
-    .trim()
