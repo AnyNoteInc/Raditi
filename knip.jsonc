@@ -1,0 +1,89 @@
+// `pnpm check-unused` (plan 115, option D): files nothing imports, exports nothing uses and
+// dependencies nothing needs. Every exception below says why knip cannot see the use itself.
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  // An export used in its own file is a name, not dead code.
+  "ignoreExportsUsedInFile": true,
+  // Tools of the host or of an image, not of a package: certificates of the stands, the
+  // password file of the server, the CLI inside the sandbox image.
+  "ignoreBinaries": ["openssl", "htpasswd", "opencode"],
+  // Two names of one value are an alias on purpose (the default export of a config, the scope of
+  // a lease that is the id of its chat): not dead code.
+  "exclude": ["duplicates"],
+  "ignoreDependencies": [
+    // The root eslint.config.js imports the shared config by path; a package lists it so that
+    // turbo reruns its `lint` when the config changes.
+    "@repo/eslint-config",
+  ],
+  "workspaces": {
+    ".": {
+      // The stands and the operator's scripts run by `node <file>` — from package.json (after
+      // `exec`, which knip does not read through), from a workflow, a compose file or by hand —
+      // and the tests of `pnpm test:infra` run by `node --test`.
+      "entry": [
+        "infra/**/*.test.mjs",
+        "infra/**/verify-*.mjs",
+        "infra/**/bootstrap.mjs",
+        "infra/dev/perf-verify/perf.mjs",
+        // Entrypoints of containers: compose files and Dockerfiles name them.
+        "infra/dev/llm-verify/egress.mjs",
+        "infra/sandbox/network-guard.mjs",
+        "scripts/*.mjs",
+        // ESLint finds it from every package: the one config of the repository.
+        "eslint.config.js",
+      ],
+      "project": ["infra/**/*.{mjs,js,ts}", "scripts/**/*.mjs", "*.{js,mjs,cjs,ts}"],
+      // Ignored in every workspace, not only here: knip falls back to the root's exceptions.
+      // The stands load these from the packages that list them (`createRequire` of a package),
+      // and the script of the browser image imports playwright-core itself
+      // (infra/preview/browser-server.mjs). .releaserc.json names the plugin; listed to pin the
+      // version semantic-release would bring.
+      "ignoreDependencies": [
+        "playwright-core",
+        "@aws-sdk/client-s3",
+        "ws",
+        "@semantic-release/github",
+      ],
+    },
+    "apps/*": {
+      // A Nest app starts from main.ts; core has a second process, the git worker.
+      "entry": ["src/main.ts", "src/*/main.ts", "scripts/**/*.{mjs,ts}"],
+      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{mjs,ts}"],
+    },
+    "apps/web": {
+      "entry": ["scripts/**/*.{mjs,ts}"],
+      "project": ["src/**/*.{ts,tsx,mdx}", "scripts/**/*.{mjs,ts}"],
+      // Fonts are imported from CSS, which knip does not read.
+      "ignoreDependencies": ["@fontsource-variable/.+"],
+    },
+    "apps/e2e": {
+      "entry": ["playwright.*.config.ts", "tests/**/*.ts"],
+      "project": ["**/*.ts"],
+    },
+    "packages/doc-bridge": {
+      "project": ["src/**/*.{ts,tsx}"],
+      // Pinned on purpose: remark brings them, and canonical Markdown must not move with a minor
+      // release of either (docs/plan/88-artifacts.md).
+      "ignoreDependencies": ["mdast-util-from-markdown", "mdast-util-to-markdown"],
+    },
+    // Its configs are imported by path from the root eslint.config.js, which knip does not read
+    // through: their default exports look unused.
+    "packages/eslint-config": {},
+    // As packages/* below, with its migrations, seeds and schema (the Prisma plugin reads .prisma
+    // files in this workspace only).
+    "packages/db": {
+      "project": ["src/**/*.ts", "prisma/**/*.{ts,prisma}"],
+      "includeEntryExports": true,
+    },
+    "packages/*": {
+      "entry": ["scripts/**/*.{mjs,ts}"],
+      "project": ["src/**/*.{ts,tsx}", "scripts/**/*.{mjs,ts}"],
+      // The packages are private and read only here: an export of the index (`exports` of
+      // package.json) nothing imports is dead code too.
+      "includeEntryExports": true,
+      // The Vitest presets of @repo/typescript-config name its network guard as a setup file,
+      // which resolves from the package under test.
+      "ignoreDependencies": ["@repo/app-bootstrap"],
+    },
+  },
+}

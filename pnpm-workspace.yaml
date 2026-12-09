@@ -33,6 +33,7 @@ catalog:
   semantic-release: ^25.0.9
   '@semantic-release/github': ^12.0.10
   dependency-cruiser: ^18.4.0
+  knip: ^6.53.0
 
   # Lint
   eslint: ^10.11.0
