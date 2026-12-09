@@ -5,8 +5,6 @@
 // (sha256), none removed, none added to a released migration's directory. A new migration sorts
 // after the newest released one, or Prisma would apply it out of order on the production database
 // and refuse it in development. Read-only: git and the working tree.
-//
-// Usage: node infra/app/released-migrations.mjs [repository root, by default this repository]
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { readdirSync, readFileSync } from 'node:fs'
@@ -18,8 +16,9 @@ export const MIGRATIONS = 'packages/db/prisma/migrations'
 const sha256 = (bytes) => createHash('sha256').update(bytes).digest('hex')
 // Dot files (.DS_Store the system leaves, a .gitkeep) are not read by Prisma: both sides skip them.
 const hidden = (path) => path.split('/').some((part) => part.startsWith('.'))
+// git from PATH: the guard runs in CI and by hand, where git is wherever the system put it.
 const git = (root, args, input) =>
-  execFileSync('git', args, { cwd: root, input, maxBuffer: 1 << 30, stdio: 'pipe' })
+  execFileSync('git', args, { cwd: root, input, maxBuffer: 1 << 30, stdio: 'pipe' }) // NOSONAR: a developer tool, never run by a service
 
 /** The highest release tag vX.Y.Z that HEAD contains. */
 export function latestReleaseTag(root) {
@@ -77,7 +76,8 @@ export function problems(released, current) {
   const releasedDirectories = new Set(
     [...released.keys()].filter((path) => path.includes('/')).map((path) => path.split('/')[0]),
   )
-  const newest = [...releasedDirectories].sort().at(-1) ?? ''
+  // Timestamped names: the greatest string is the newest migration.
+  const newest = [...releasedDirectories].reduce((max, name) => (name > max ? name : max), '')
   for (const [path, hash] of released) {
     if (!current.has(path)) found.push(`${path}: removed, but the release applied it`)
     else if (current.get(path) !== hash)
@@ -107,8 +107,9 @@ export function checkReleasedMigrations(root) {
   return { tag, released: released.size, problems: problems(released, currentFiles(root)) }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const root = process.argv[2] ?? fileURLToPath(new URL('../..', import.meta.url))
+if (import.meta.main) {
+  // The repository this script lies in: it takes no input.
+  const root = fileURLToPath(new URL('../..', import.meta.url))
   const { tag, released, problems: found } = checkReleasedMigrations(root)
   if (found.length > 0) {
     console.error(`The migrations of ${tag} are applied to the production database:`)

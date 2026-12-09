@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { after, test } from 'node:test'
@@ -121,13 +121,17 @@ test('a new file next to the migrations, outside any migration, is not refused',
 })
 
 test('the script exits non-zero and names the file, or says what it checked', () => {
+  // The script checks the repository it lies in: a copy of it lies in the test repository.
   const root = repository(released)
-  const clean = spawnSync(process.execPath, [script, root], { encoding: 'utf8' })
+  const copy = join(root, 'infra/app/released-migrations.mjs')
+  mkdirSync(dirname(copy), { recursive: true })
+  copyFileSync(script, copy)
+  const clean = spawnSync(process.execPath, [copy], { encoding: 'utf8' })
   assert.equal(clean.status, 0, clean.stderr)
   assert.equal(clean.stdout, '3 files of the migrations of v1.0.0 are unchanged\n')
 
   write(root, { '20260201000000_b/migration.sql': 'ALTER TABLE a ADD COLUMN b bigint;\n' })
-  const broken = spawnSync(process.execPath, [script, root], { encoding: 'utf8' })
+  const broken = spawnSync(process.execPath, [copy], { encoding: 'utf8' })
   assert.equal(broken.status, 1)
   assert.match(broken.stderr, /The migrations of v1\.0\.0 are applied to the production database/)
   assert.match(broken.stderr, /20260201000000_b\/migration\.sql: changed after the release/)
