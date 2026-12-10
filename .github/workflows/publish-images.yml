@@ -81,6 +81,7 @@ jobs:
         id: plan
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TMPDIR: ${{ runner.temp }}
           TAG: ${{ steps.version.outputs.tag }}
           VERSION: ${{ steps.version.outputs.version }}
           REGISTRY: ${{ steps.version.outputs.registry }}
@@ -153,6 +154,7 @@ jobs:
 
       - name: Bake and push ${{ matrix.group }} (${{ matrix.images }})
         env:
+          TMPDIR: ${{ runner.temp }}
           TAG: ${{ needs.plan.outputs.tag }}
           REVISION: ${{ needs.plan.outputs.revision }}
           REGISTRY: ${{ needs.plan.outputs.registry }}
@@ -185,6 +187,7 @@ jobs:
 
       - name: Write images.env
         env:
+          TMPDIR: ${{ runner.temp }}
           TAG: ${{ needs.plan.outputs.tag }}
           VERSION: ${{ needs.plan.outputs.version }}
           REVISION: ${{ needs.plan.outputs.revision }}
@@ -206,7 +209,9 @@ jobs:
             ) &
           done
           wait
-          cat "$RUNNER_TEMP/carried.env" "$RUNNER_TEMP/digests/"* 2>/dev/null | grep -E '^[A-Z_]+_IMAGE=' > "$RUNNER_TEMP/all.env"
+          shopt -s nullglob
+          digest_files=("$RUNNER_TEMP/carried.env" "$RUNNER_TEMP/digests/"*)
+          cat "${digest_files[@]}" | grep -E '^[A-Z_]+_IMAGE=' > "$RUNNER_TEMP/all.env"
           {
             echo "# Raditi $TAG ($REVISION)"
             for var in WEB_IMAGE CORE_IMAGE MIGRATE_IMAGE LLM_IMAGE MCP_IMAGE PREVIEW_GATEWAY_IMAGE \

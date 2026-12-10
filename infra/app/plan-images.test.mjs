@@ -98,7 +98,7 @@ test('rebuilds all 15 images when previous images.env is missing or rebuildAll i
   assert.equal(forced.toBuild.length, IMAGE_SPECS.length)
 })
 
-test('buildBakeDefinition emits valid linux/amd64 bake targets with registry cache', () => {
+test('buildBakeDefinition emits valid linux/amd64 bake targets with context-relative Dockerfiles', () => {
   const coreSpecs = IMAGE_SPECS.filter((s) => s.group === 'core')
   const bake = buildBakeDefinition({
     specs: coreSpecs,
@@ -108,7 +108,21 @@ test('buildBakeDefinition emits valid linux/amd64 bake targets with registry cac
     sourceUrl: 'https://github.com/o/raditi',
   })
   assert.deepEqual(bake.group.default.targets, ['core', 'migrate'])
+  assert.equal(bake.target.core.dockerfile, 'apps/core/Dockerfile')
   assert.equal(bake.target.core.target, 'runtime')
   assert.equal(bake.target.migrate.target, 'migrate')
   assert.deepEqual(bake.target.core.tags, ['ghcr.io/o/raditi/core:1.100.0'])
+
+  const previewSpecs = IMAGE_SPECS.filter((s) => s.group === 'preview-infra')
+  const previewBake = buildBakeDefinition({
+    specs: previewSpecs,
+    registry: 'ghcr.io/o/raditi',
+    version: '1.100.0',
+    revision: '0'.repeat(40),
+    sourceUrl: 'https://github.com/o/raditi',
+  })
+  assert.equal(previewBake.target['preview-tools'].context, 'infra/preview')
+  assert.equal(previewBake.target['preview-tools'].dockerfile, 'Dockerfile')
+  assert.equal(previewBake.target['preview-browser'].context, 'infra/preview')
+  assert.equal(previewBake.target['preview-browser'].dockerfile, 'Dockerfile')
 })

@@ -6,13 +6,17 @@
 //     --out-dir /tmp/plan [--prev-tag v1.99.0] [--prev-images /tmp/prev-images.env] [--rebuild-all]
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
-import { join, matchesGlob } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, matchesGlob, posix, resolve, sep } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 
 const DEFAULT_ROOT = fileURLToPath(new URL('../../', import.meta.url))
 const DIGEST_LINE = /^([A-Z_]+_IMAGE)=(\S+@sha256:[0-9a-f]{64})$/
+const TAG_RE = /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/
+const SHA_RE = /^[0-9a-f]{40}$/
+const GIT_BIN = '/usr/bin/git'
 
 const WORKSPACE_GLOBAL_INPUTS = [
   '.nvmrc',
@@ -24,26 +28,40 @@ const WORKSPACE_GLOBAL_INPUTS = [
   'packages/typescript-config/',
 ]
 
+const appSpec = (name, variable) => ({
+  group: name,
+  image: name,
+  file: `apps/${name}/Dockerfile`,
+  context: '.',
+  target: 'runtime',
+  variable,
+  workspace: `apps/${name}`,
+})
+
+const sandboxSpec = (image, target, variable, extraFiles) => ({
+  group: 'sandbox',
+  image,
+  file: 'infra/sandbox/Dockerfile',
+  context: '.',
+  target,
+  variable,
+  paths: ['infra/sandbox/Dockerfile', ...extraFiles],
+})
+
+const previewSpec = (image, target, variable, extraFiles) => ({
+  group: 'preview-infra',
+  image,
+  file: 'infra/preview/Dockerfile',
+  context: 'infra/preview',
+  target,
+  variable,
+  paths: ['infra/preview/Dockerfile', ...extraFiles],
+})
+
 /** All 15 release images in canonical images.env order, grouped by Dockerfile for buildx bake. */
 export const IMAGE_SPECS = [
-  {
-    group: 'web',
-    image: 'web',
-    file: 'apps/web/Dockerfile',
-    context: '.',
-    target: 'runtime',
-    variable: 'WEB_IMAGE',
-    workspace: 'apps/web',
-  },
-  {
-    group: 'core',
-    image: 'core',
-    file: 'apps/core/Dockerfile',
-    context: '.',
-    target: 'runtime',
-    variable: 'CORE_IMAGE',
-    workspace: 'apps/core',
-  },
+  appSpec('web', 'WEB_IMAGE'),
+  appSpec('core', 'CORE_IMAGE'),
   {
     group: 'core',
     image: 'migrate',
@@ -54,132 +72,34 @@ export const IMAGE_SPECS = [
     workspace: 'packages/db',
     extraPaths: ['apps/core/Dockerfile', 'infra/app/migrate-image.mjs'],
   },
-  {
-    group: 'llm',
-    image: 'llm',
-    file: 'apps/llm/Dockerfile',
-    context: '.',
-    target: 'runtime',
-    variable: 'LLM_IMAGE',
-    workspace: 'apps/llm',
-  },
-  {
-    group: 'mcp',
-    image: 'mcp',
-    file: 'apps/mcp/Dockerfile',
-    context: '.',
-    target: 'runtime',
-    variable: 'MCP_IMAGE',
-    workspace: 'apps/mcp',
-  },
-  {
-    group: 'preview',
-    image: 'preview',
-    file: 'apps/preview/Dockerfile',
-    context: '.',
-    target: 'runtime',
-    variable: 'PREVIEW_GATEWAY_IMAGE',
-    workspace: 'apps/preview',
-  },
-  {
-    group: 'runner',
-    image: 'runner',
-    file: 'apps/runner/Dockerfile',
-    context: '.',
-    target: 'runtime',
-    variable: 'RUNNER_IMAGE',
-    workspace: 'apps/runner',
-  },
-  {
-    group: 'browser',
-    image: 'browser',
-    file: 'apps/browser/Dockerfile',
-    context: '.',
-    target: 'runtime',
-    variable: 'BROWSER_WORKER_IMAGE',
-    workspace: 'apps/browser',
-  },
-  {
-    group: 'sandbox',
-    image: 'sandbox',
-    file: 'infra/sandbox/Dockerfile',
-    context: '.',
-    target: 'runtime',
-    variable: 'SANDBOX_IMAGE',
-    paths: [
-      '.dockerignore',
-      'infra/sandbox/Dockerfile',
-      'infra/sandbox/skills/',
-      'packages/agent-drivers/cli/',
-      'packages/sandbox-providers/runtime/',
-    ],
-  },
-  {
-    group: 'sandbox',
-    image: 'sandbox-gw',
-    file: 'infra/sandbox/Dockerfile',
-    context: '.',
-    target: 'gateway',
-    variable: 'SANDBOX_GATEWAY_IMAGE',
-    paths: [
-      'infra/sandbox/Dockerfile',
-      'infra/sandbox/gateway.mjs',
-      'infra/sandbox/client-egress.mjs',
-    ],
-  },
-  {
-    group: 'sandbox',
-    image: 'network-guard',
-    file: 'infra/sandbox/Dockerfile',
-    context: '.',
-    target: 'network-guard',
-    variable: 'SANDBOX_NETWORK_GUARD_IMAGE',
-    paths: [
-      'infra/sandbox/Dockerfile',
-      'infra/sandbox/network-guard.mjs',
-      'infra/sandbox/host-firewall.mjs',
-    ],
-  },
-  {
-    group: 'sandbox',
-    image: 'watchdog',
-    file: 'infra/sandbox/Dockerfile',
-    context: '.',
-    target: 'watchdog',
-    variable: 'SANDBOX_WATCHDOG_IMAGE',
-    paths: ['infra/sandbox/Dockerfile', 'infra/sandbox/watchdog.mjs'],
-  },
-  {
-    group: 'sandbox',
-    image: 'client-egress',
-    file: 'infra/sandbox/Dockerfile',
-    context: '.',
-    target: 'client-egress',
-    variable: 'BROWSER_EGRESS_IMAGE',
-    paths: ['infra/sandbox/Dockerfile', 'infra/sandbox/client-egress.mjs'],
-  },
-  {
-    group: 'preview-infra',
-    image: 'preview-tools',
-    file: 'infra/preview/Dockerfile',
-    context: 'infra/preview',
-    target: 'tools',
-    variable: 'BROWSER_FORWARDER_IMAGE',
-    paths: ['infra/preview/Dockerfile', 'infra/preview/forward.mjs'],
-  },
-  {
-    group: 'preview-infra',
-    image: 'preview-browser',
-    file: 'infra/preview/Dockerfile',
-    context: 'infra/preview',
-    target: 'browser',
-    variable: 'BROWSER_IMAGE',
-    paths: [
-      'infra/preview/Dockerfile',
-      'infra/preview/browser/',
-      'infra/preview/browser-server.mjs',
-    ],
-  },
+  appSpec('llm', 'LLM_IMAGE'),
+  appSpec('mcp', 'MCP_IMAGE'),
+  appSpec('preview', 'PREVIEW_GATEWAY_IMAGE'),
+  appSpec('runner', 'RUNNER_IMAGE'),
+  appSpec('browser', 'BROWSER_WORKER_IMAGE'),
+  sandboxSpec('sandbox', 'runtime', 'SANDBOX_IMAGE', [
+    '.dockerignore',
+    'infra/sandbox/skills/',
+    'packages/agent-drivers/cli/',
+    'packages/sandbox-providers/runtime/',
+  ]),
+  sandboxSpec('sandbox-gw', 'gateway', 'SANDBOX_GATEWAY_IMAGE', [
+    'infra/sandbox/gateway.mjs',
+    'infra/sandbox/client-egress.mjs',
+  ]),
+  sandboxSpec('network-guard', 'network-guard', 'SANDBOX_NETWORK_GUARD_IMAGE', [
+    'infra/sandbox/network-guard.mjs',
+    'infra/sandbox/host-firewall.mjs',
+  ]),
+  sandboxSpec('watchdog', 'watchdog', 'SANDBOX_WATCHDOG_IMAGE', ['infra/sandbox/watchdog.mjs']),
+  sandboxSpec('client-egress', 'client-egress', 'BROWSER_EGRESS_IMAGE', [
+    'infra/sandbox/client-egress.mjs',
+  ]),
+  previewSpec('preview-tools', 'tools', 'BROWSER_FORWARDER_IMAGE', ['infra/preview/forward.mjs']),
+  previewSpec('preview-browser', 'browser', 'BROWSER_IMAGE', [
+    'infra/preview/browser/',
+    'infra/preview/browser-server.mjs',
+  ]),
 ]
 
 export function parseImagesEnv(text) {
@@ -309,9 +229,11 @@ export function planReleaseImages({
 export function buildBakeDefinition({ specs, registry, version, revision, sourceUrl }) {
   const targets = {}
   for (const spec of specs) {
+    // docker buildx bake resolves relative dockerfile paths against each target's context.
+    const dockerfile = posix.relative(spec.context, spec.file)
     targets[spec.image] = {
       context: spec.context,
-      dockerfile: spec.file,
+      dockerfile,
       target: spec.target,
       platforms: ['linux/amd64'],
       tags: [`${registry}/${spec.image}:${version}`],
@@ -333,6 +255,20 @@ export function buildBakeDefinition({ specs, registry, version, revision, source
   }
 }
 
+function safePath(rawPath) {
+  const resolved = resolve(rawPath)
+  const roots = [resolve(tmpdir()), resolve(DEFAULT_ROOT)]
+  if (!roots.some((root) => resolved === root || resolved.startsWith(`${root}${sep}`))) {
+    throw new Error(`Refusing path outside tmpdir or workspace: ${rawPath}`)
+  }
+  return resolved
+}
+
+function assertPattern(value, pattern, label) {
+  if (!value || !pattern.test(value)) throw new Error(`Invalid ${label}: ${value ?? ''}`)
+  return value
+}
+
 function main() {
   const { values } = parseArgs({
     options: {
@@ -348,34 +284,34 @@ function main() {
       'out-dir': { type: 'string' },
     },
   })
-  const { tag, revision, registry } = values
-  const version = (tag ?? '').replace(/^v/, '')
+  const tag = assertPattern(values.tag, TAG_RE, 'tag')
+  const revision = assertPattern(values.revision, SHA_RE, 'revision')
+  const registry = values.registry
+  if (!registry) throw new Error('Required: --registry')
+  const version = tag.slice(1)
   const sourceUrl = values['source-url'] ?? ''
 
   if (values['bake-images']) {
-    if (!tag || !revision || !registry || !values['bake-out']) {
-      throw new Error('Required with --bake-images: --tag, --revision, --registry, --bake-out')
-    }
+    if (!values['bake-out']) throw new Error('Required with --bake-images: --bake-out')
+    const bakeOut = safePath(values['bake-out'])
     const wanted = new Set(values['bake-images'].split(',').filter(Boolean))
     const specs = IMAGE_SPECS.filter((s) => wanted.has(s.image))
     if (specs.length === 0) throw new Error(`Unknown images: ${values['bake-images']}`)
     const def = buildBakeDefinition({ specs, registry, version, revision, sourceUrl })
-    writeFileSync(values['bake-out'], `${JSON.stringify(def, null, 2)}\n`)
+    writeFileSync(bakeOut, `${JSON.stringify(def, null, 2)}\n`)
     return
   }
 
-  const outDir = values['out-dir']
-  if (!tag || !revision || !registry || !outDir) {
-    throw new Error('Required: --tag, --revision, --registry, --out-dir')
-  }
+  if (!values['out-dir']) throw new Error('Required: --out-dir')
+  const outDir = safePath(values['out-dir'])
+  const prevImagesPath = values['prev-images'] ? safePath(values['prev-images']) : null
   const prevImagesText =
-    values['prev-images'] && existsSync(values['prev-images'])
-      ? readFileSync(values['prev-images'], 'utf8')
-      : ''
+    prevImagesPath && existsSync(prevImagesPath) ? readFileSync(prevImagesPath, 'utf8') : ''
 
   let changedFiles = null
   if (!values['rebuild-all'] && values['prev-tag'] && prevImagesText) {
-    const out = execFileSync('git', ['diff', '--name-only', `${values['prev-tag']}..${revision}`], {
+    const prevTag = assertPattern(values['prev-tag'], TAG_RE, 'prev-tag')
+    const out = execFileSync(GIT_BIN, ['diff', '--name-only', `${prevTag}..${revision}`, '--'], {
       cwd: DEFAULT_ROOT,
       encoding: 'utf8',
     })

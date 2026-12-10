@@ -70,6 +70,7 @@ runs:
         if [ "$CONTAINERD" = 'true' ]; then
           docker info --format '{{.DriverStatus}}' | grep -q io.containerd.snapshotter
         fi
-        if [ "$NO_USERLAND_PROXY" = 'true' ]; then
-          if pgrep -x docker-proxy; then echo 'docker-proxy is still running' >&2; exit 1; fi
+        if [ "$NO_USERLAND_PROXY" = 'true' ] && pgrep -x docker-proxy; then
+          echo 'docker-proxy is still running' >&2
+          exit 1
         fi
