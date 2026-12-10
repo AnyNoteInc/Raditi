@@ -9,7 +9,7 @@ import { getLandingPlans } from '@/server/landing-plans'
 import { getLandingViewer } from '@/server/landing-viewer'
 
 const TITLE = 'Радити — ИИ-помощник на каждый день: напишите в чат, Радити сделает'
-const DESCRIPTION = `Радити — ИИ-помощник на каждый день: найдёт и сравнит, напишет письмо или пост, соберёт таблицу, сделает страницу. ${signupGiftCredits} кредитов в подарок.`
+const DESCRIPTION = `Радити — ИИ-помощник на каждый день: найдёт и сравнит в своём браузере, соберёт таблицу, опубликует страницу, поможет с ВКонтакте и задачами по расписанию. ${signupGiftCredits} кредитов в подарок.`
 
 export const metadata: Metadata = {
   title: { absolute: TITLE },
@@ -25,11 +25,9 @@ export const metadata: Metadata = {
   },
 }
 
-// The landing is light in every theme, so the browser chrome around it takes the colour of its
-// paper — the warm paper of F★ (`--f-bg` of landing.module.css, docs/plan/103); the other routes
-// set no theme colour and follow the theme of the visitor.
-const LANDING_PAPER = '#FAF7F2'
-export const viewport: Viewport = { themeColor: LANDING_PAPER }
+// The landing opens with the dark espresso monolith hero, so the browser chrome matches `--raditi-ink`.
+const LANDING_INK = '#241710'
+export const viewport: Viewport = { themeColor: LANDING_INK }
 
 export default async function HomePage() {
   // The plans come with the page, not after it: an anchor of the address stands where the

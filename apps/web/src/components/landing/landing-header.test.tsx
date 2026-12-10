@@ -81,7 +81,7 @@ describe('landing account navigation', () => {
       within(mobile)
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
-    ).toEqual(['#power', '#examples', '#how', '#pricing', '#faq', `tel:${SITE_PHONE.tel}`])
+    ).toEqual(['#reactor', '#autopilot', '#stack', '#pricing', '#faq', `tel:${SITE_PHONE.tel}`])
     // Neither in the open mobile menu nor in the header itself.
     expect(screen.queryByRole('link', { name: /Зарегистр|Подключить/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Закрыть меню' }))
@@ -135,9 +135,9 @@ describe('landing account navigation', () => {
         .getAllByRole('link')
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      ['Возможности', '#power'],
-      ['Примеры', '#examples'],
-      ['Контроль', '#how'],
+      ['Реактор', '#reactor'],
+      ['Автопилот', '#autopilot'],
+      ['Арсенал', '#stack'],
       ['Тарифы', '#pricing'],
       ['Вопросы', '#faq'],
     ])
@@ -148,9 +148,9 @@ describe('landing account navigation', () => {
         .slice(0, 5)
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      ['Возможности', '#power'],
-      ['Примеры', '#examples'],
-      ['Контроль', '#how'],
+      ['Реактор', '#reactor'],
+      ['Автопилот', '#autopilot'],
+      ['Арсенал', '#stack'],
       ['Тарифы', '#pricing'],
       ['Вопросы', '#faq'],
     ])
@@ -188,7 +188,7 @@ describe('landing account navigation', () => {
     }
 
     beforeEach(() => {
-      for (const id of ['power', 'examples', 'how', 'pricing', 'lead', 'faq']) {
+      for (const id of ['reactor', 'autopilot', 'stack', 'pricing', 'lead', 'faq']) {
         const section = document.createElement('section')
         section.id = id
         document.body.append(section)
@@ -236,7 +236,7 @@ describe('landing account navigation', () => {
     it('watches only the sections of the navigation', () => {
       render(<LandingHeader viewer={guest} />)
 
-      expect(() => report('power', false)).not.toThrow()
+      expect(() => report('reactor', false)).not.toThrow()
       for (const id of ['lead']) {
         expect(() => report(id, true)).toThrow(`${id} is not observed`)
       }

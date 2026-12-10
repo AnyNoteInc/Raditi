@@ -3,7 +3,6 @@ import {
   signupGiftCredits,
   typicalTaskCredits,
 } from '@repo/domain/billing/credit-numbers'
-import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { PublicFooter } from '@/components/public/public-footer'
@@ -12,35 +11,15 @@ import { nbsp } from '@/lib/nbsp'
 import type { LandingViewer } from '@/server/landing-viewer'
 
 import { LandingHeader } from './landing-header'
-import { LandingExamples } from './landing-examples'
-import { HeroStudio } from './landing-hero'
-import { LandingIcon } from './landing-icons'
 import { LandingLead } from './landing-lead'
 import { LandingMotion } from './landing-motion'
-import { PowerShowcase } from './landing-power'
+import { arsenalCards } from './landing-story'
 import { mainAction, PLAN_LATER } from './main-action'
+import { MonolithAutopilot } from './monolith-autopilot'
+import { MonolithStudio } from './monolith-studio'
 import { pluralCredits, typicalCreditsInWords } from './pricing-data'
 import styles from './landing.module.css'
-
-// The arrows of the buttons and links: the size and stroke they had before the icons were gathered.
-const arrow = { size: 20, strokeWidth: 1.7, linecap: 'round', linejoin: 'round' } as const
-
-// «Всё на виду и под вашим контролем»: what the chat lets the client see and stop, and what Радити
-// never does without being asked. Each fact is a thing the chat does today.
-const control = [
-  {
-    title: 'Каждый шаг — в чате',
-    text: 'Видно, что Радити ищет, читает и пишет. Его браузер можно открыть и посмотреть своими глазами.',
-  },
-  {
-    title: 'Остановить и вернуть',
-    text: 'Работу можно остановить в любой момент, а последнюю просьбу — отменить: разговор вернётся к тому, что было до неё.',
-  },
-  {
-    title: 'Без вашей просьбы — ничего лишнего',
-    text: 'Платить, удалять, вводить пароли и что-то менять на чужих сайтах Радити без вашей явной просьбы не станет.',
-  },
-]
+import monolith from './monolith.module.css'
 
 // The order follows the visitor: what can I ask, does it suit me, what does it cost, what if it
 // goes wrong, where the data lives. The page and the FAQPage markup of the search engines read this
@@ -49,24 +28,21 @@ export const questions = [
   {
     question: 'Что умеет Радити?',
     answer:
-      'Ищет в интернете и открывает сайты в своём браузере, читает ваши файлы, пишет письма, посты и документы, собирает таблицы и публикует страницы по ссылке. Пишите в чат обычными словами — если чего-то не хватит, Радити переспросит.',
+      'Ищет в интернете и открывает сайты в своём браузере, читает ваши файлы, пишет письма, посты для ВКонтакте и документы, собирает таблицы, запускает задачи по расписанию и публикует страницы по ссылке. Пишите в чат обычными словами — если чего-то не хватит, Радити переспросит.',
   },
   {
-    question: 'Нужно что-то устанавливать?',
+    question: 'Нужно что-то устанавливать или включать VPN?',
     answer:
-      'Нет. Радити работает в браузере и в Telegram: зарегистрируйтесь и напишите первую задачу.',
+      'Нет. Радити работает в обычном браузере и в Telegram без установки и без VPN: зарегистрируйтесь и напишите первую задачу.',
   },
   {
-    // What the two commonest kinds of request cost: estimates of the credits model, so the answer
-    // says «обычно»; the numbers are constants of the domain. The rule of the charge is the
-    // sentence of the tariffs, word for word (Ц14).
     question: 'Сколько стоит одна задача?',
-    answer: `Работу мы считаем в кредитах. Короткий ответ или небольшой текст — обычно ${typicalCreditsInWords(typicalTaskCredits.small)}, документ, таблица или страница — ${typicalCreditsInWords(typicalTaskCredits.block, false)}. Сколько это в рублях, написано в карточке каждого тарифа. ${CHARGED_FOR_DONE_WORK}`,
+    answer: `На бесплатной модели доступно до 20 запросов в день и одна страница по ссылке. На старших моделях работу мы считаем в кредитах: короткий ответ или небольшой текст — обычно ${typicalCreditsInWords(typicalTaskCredits.small)}, документ, таблица или страница — ${typicalCreditsInWords(typicalTaskCredits.block, false)}. Сколько это в рублях, написано в карточке каждого тарифа. ${CHARGED_FOR_DONE_WORK}`,
   },
   {
-    question: 'А если результат не понравится?',
+    question: 'Может ли Радити сам что-то оплатить или опубликовать?',
     answer:
-      'Скажите, что поправить — Радити доработает. Последнюю просьбу можно отменить в чате, и разговор вернётся к тому, что было до неё.',
+      'Нет. Пост в ВКонтакте, ответ на комментарий, оплата или удаление — только по вашему явному нажатию. Последнюю просьбу можно отменить в чате, и разговор вернётся к тому, что было до неё.',
   },
   {
     question: 'Где будут храниться данные?',
@@ -75,16 +51,12 @@ export const questions = [
   },
 ]
 
-// A hyphen or a slash lets the browser break the line inside a name, and so does a dash between
-// the figures of a range: «15–» would end a line and «25» start the next.
-const UNBREAKABLE = /(pages\.raditi\.ru|\d+–\d+)/
+const UNBREAKABLE = /(pages\.raditi\.ru|\d+–\d+|SKILL\.md)/
 
-/** Readable text with non-breaking spaces and with the names and ranges kept in one piece. */
 function readable(text: string): ReactNode {
   return nbsp(text)
     .split(UNBREAKABLE)
     .map((part, index) =>
-      // The split puts the names and the ranges at the odd places.
       index % 2 === 1 ? (
         <span key={index} className={styles.nowrap}>
           {part}
@@ -107,127 +79,105 @@ export function Landing({
 }) {
   const isGuest = viewer.status === 'guest'
   const action = mainAction(isGuest)
-  // What stands under the main action. The gift is the one of the sign-up, so only a guest reads
-  // of it; the tariff is chosen later by everyone.
   const terms = isGuest
     ? `${signupGiftCredits} ${pluralCredits(signupGiftCredits)} в подарок — хватит примерно на ${giftTaskCounts(signupGiftCredits).small} небольших задач. ${PLAN_LATER}`
-    : 'В браузере и в Telegram, без установки.'
+    : 'В браузере, Telegram и ВКонтакте — без установки.'
+  const telemetryRight = isGuest
+    ? `СТАРТ: 0 ₽ · 20 ЗАПРОСОВ/ДЕНЬ + ${signupGiftCredits} КРЕДИТОВ В ПОДАРОК`
+    : 'ВЕБ + TELEGRAM + ВКОНТАКТЕ + ПОЧТА'
+
   return (
     <div className={styles.page} id="top">
-      {/* Tells the elements marked with `data-reveal` when they come into the window. */}
       <LandingMotion />
       <a href="#main-content" className={styles.skip}>
         Перейти к содержанию
       </a>
       <LandingHeader viewer={viewer} />
+
       <main id="main-content">
-        {/* F★ «Тихая мощь» (docs/plan/103): the promise, a line of a request with its examples,
-            the work and its result in one card, one action. */}
-        <section className={styles.hero} aria-labelledby="hero-title">
-          <p className={styles.eyebrow}>
-            <i aria-hidden="true" />
-            {nbsp('ИИ-помощник на каждый день · в браузере и в Telegram · без установки')}
-          </p>
-          <h1 id="hero-title" className={styles.heroTitle}>
-            <span>{nbsp('Напишите обычными словами.')}</span>{' '}
-            <span>
-              <em>Радити сделает.</em>
-            </span>
-          </h1>
-          <p className={styles.heroLead}>
-            {nbsp(
-              'Сравнить цены в интернете, разобрать договор, написать письмо, собрать таблицу из счетов или опубликовать страницу по ссылке — в одном спокойном окне.',
-            )}
-          </p>
-          <HeroStudio />
-          <div className={styles.heroActions}>
-            <Link href={action.href} className={styles.primaryButton}>
-              {action.label} <LandingIcon name="arrow-right" {...arrow} />
-            </Link>
-            <p className={styles.heroTerms}>{nbsp(terms)}</p>
-          </div>
-        </section>
+        <MonolithStudio action={action} telemetryRight={telemetryRight} terms={terms} />
 
-        <section
-          id="power"
-          className={`${styles.band} ${styles.bandAlt}`}
-          aria-labelledby="power-title"
-        >
-          <div className={styles.section}>
-            <PowerShowcase
-              heading={
-                <div className={styles.powerHeading} data-reveal>
-                  <h2 id="power-title">Просто снаружи. Мощно внутри.</h2>
-                  <p>{nbsp('По одной возможности за раз — без перегруза и сложных панелей.')}</p>
-                </div>
-              }
-            />
-          </div>
-        </section>
+        <MonolithAutopilot />
 
-        <section id="examples" className={styles.band} aria-labelledby="examples-title">
-          <div className={styles.section}>
-            <div className={styles.sectionHeading} data-reveal>
-              <h2 id="examples-title">{nbsp('Один пример — одно понятное действие')}</h2>
-              <p>
-                {nbsp(
-                  'Написали обычную просьбу — и получили законченный результат, готовый к работе.',
-                )}
-              </p>
+        {/* SECTION 03: ARSENAL */}
+        <section id="stack" className={monolith.arsenalBand} aria-labelledby="stack-title">
+          <div className={monolith.sectionInner}>
+            <div className={monolith.sectionHead} data-reveal>
+              <p className={monolith.kicker}>{nbsp('03 / АРСЕНАЛ ПЛАТФОРМЫ')}</p>
+              <h2 id="stack-title" className={monolith.sectionTitle}>
+                {nbsp('Всё в одном окне — без VPN и установки.')}
+              </h2>
             </div>
-            <LandingExamples />
-          </div>
-        </section>
 
-        <section
-          id="how"
-          className={`${styles.band} ${styles.bandAlt}`}
-          aria-labelledby="how-title"
-        >
-          <div className={styles.section}>
-            <div className={styles.sectionHeading} data-reveal>
-              <h2 id="how-title">{nbsp('Всё на виду и под вашим контролем')}</h2>
-              <p>
-                {nbsp('Никаких скрытых действий: вы видите каждый шаг и решаете, что оставить.')}
-              </p>
-            </div>
-            <ol className={styles.trust} role="list">
-              {control.map(({ title, text }, index) => (
-                <li key={title} className={styles.trustCard}>
-                  <span aria-hidden="true">{String(index + 1).padStart(2, '0')}</span>
-                  <h3>{nbsp(title)}</h3>
-                  <p>{nbsp(text)}</p>
-                </li>
+            <div className={monolith.arsenalGrid}>
+              {arsenalCards.map((card) => (
+                <article key={card.kicker} className={monolith.arsenalCard}>
+                  <div>
+                    <p className={monolith.arsenalKicker}>{card.kicker}</p>
+                    <h3 className={monolith.arsenalTitle}>{nbsp(card.title)}</h3>
+                    <p className={monolith.arsenalText}>{readable(card.text)}</p>
+                  </div>
+                  <div className={monolith.tagList}>
+                    {card.tags.map((tag) => (
+                      <span key={tag} className={monolith.tag}>
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                </article>
               ))}
-            </ol>
+            </div>
           </div>
         </section>
 
-        <section id="pricing" className={styles.band} aria-labelledby="pricing-title">
+        {/* SECTION 04: HIGH-CONTRAST PRICING ON WARM PAPER */}
+        <section id="pricing" className={styles.pricingBand} aria-labelledby="pricing-title">
           <div className={styles.section}>
-            <div className={styles.sectionHeading} data-reveal>
-              <h2 id="pricing-title">Понятные тарифы</h2>
-              <p className={styles.sectionNote}>
+            <div className={styles.pricingHead} data-reveal>
+              <div>
+                <p className={styles.pricingKicker}>{nbsp('04 / ЧЕСТНАЯ ЭКОНОМИКА')}</p>
+                <h2 id="pricing-title">{nbsp('Понятные тарифы')}</h2>
+              </div>
+              <p className={styles.pricingNote}>
                 {nbsp('Оплату пока не принимаем: сервис готовится к запуску.')}
               </p>
             </div>
+
+            <div className={styles.freeStrip}>
+              <div>
+                <span className={styles.freeBadge}>БЕСПЛАТНЫЙ СТАРТ · 0 ₽</span>
+                <h3 className={styles.freeTitle}>{nbsp('Попробуйте без карты и обязательств')}</h3>
+                <p className={styles.freeText}>
+                  {nbsp(
+                    isGuest
+                      ? `До 20 запросов в день на бесплатной модели, одна опубликованная страница по ссылке и ${signupGiftCredits} кредитов в подарок на старшие модели.`
+                      : 'До 20 запросов в день на бесплатной модели и одна опубликованная страница по ссылке доступны всегда.',
+                  )}
+                </p>
+              </div>
+              <div className={styles.freeMetrics}>
+                <span>20 ЗАПРОСОВ / ДЕНЬ</span>
+                <span>1 САЙТ ПО ССЫЛКЕ</span>
+              </div>
+            </div>
+
             {pricing}
           </div>
         </section>
 
+        {/* SECTION 05: LEAD FORM */}
         <LandingLead captchaSiteKey={captchaSiteKey} isGuest={isGuest} />
 
-        <section id="faq" className={styles.band} aria-labelledby="faq-title">
+        {/* SECTION 06: HONEST FAQ ON DARK ESPRESSO */}
+        <section id="faq" className={styles.faqBand} aria-labelledby="faq-title">
           <div className={`${styles.section} ${styles.faqSection}`}>
-            <div className={styles.sectionHeading} data-reveal>
-              <h2 id="faq-title">Частые вопросы</h2>
+            <div className={styles.faqHead} data-reveal>
+              <p className={monolith.kicker}>{nbsp('05 / ЧЕСТНЫЕ ОТВЕТЫ')}</p>
+              <h2 id="faq-title">{nbsp('Частые вопросы')}</h2>
             </div>
+
             <div className={styles.questions}>
               {questions.map(({ question, answer }) => (
-                // Until React takes the page over, `open` belongs to the browser: a link to a text
-                // of an answer, a search on the page or an early press opens the question, and the
-                // server could not know. React leaves the attribute as it is; this keeps it from
-                // reporting the difference.
                 <details key={question} className={styles.question} suppressHydrationWarning>
                   <summary>
                     {nbsp(question)}

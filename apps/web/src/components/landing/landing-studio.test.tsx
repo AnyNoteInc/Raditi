@@ -2,9 +2,9 @@
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { HERO_PAUSE_MS, HeroStudio } from './landing-hero'
-import { PowerShowcase } from './landing-power'
-import { exampleIds, generalExample, heroExamples } from './landing-story'
+import { autopilotSlots, generalScenario, monolithScenarios, scenarioIds } from './landing-story'
+import { MonolithAutopilot } from './monolith-autopilot'
+import { HERO_PAUSE_MS, MonolithStudio } from './monolith-studio'
 import { pass, plain } from './testing'
 
 /** Answers the query of reduced motion as the test says. */
@@ -20,188 +20,138 @@ function preferReducedMotion(reduce: boolean) {
   )
 }
 
+const defaultStudioProps = {
+  action: { href: '#lead', label: 'Начать бесплатно' },
+  telemetryRight: 'СТАРТ: 0 ₽',
+  terms: '50 кредитов в подарок.',
+} as const
+
 afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
 })
 
-describe('HeroStudio', () => {
+describe('MonolithStudio', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     preferReducedMotion(false)
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
   })
 
   const line = () => screen.getByLabelText('Напишите просьбу')
-  const chip = (label: string) => screen.getByRole('button', { name: label })
-  const result = () => plain(document.querySelector('[aria-live="polite"]')?.textContent)
-  const steps = () => [...document.querySelectorAll('ol > li')]
+  const chip = (label: string) => screen.getByRole('button', { name: new RegExp(label) })
+  const artifact = () =>
+    plain([...document.querySelectorAll('#reactor [aria-live="polite"]')].at(-1)?.textContent)
+  const steps = () => [...document.querySelectorAll('#reactor ol > li')]
 
-  it('opens with the first request done', () => {
-    render(<HeroStudio />)
-    const first = heroExamples.compare
+  it('opens with the first scenario done', () => {
+    render(<MonolithStudio {...defaultStudioProps} />)
+    const first = monolithScenarios.compare
 
     expect(line()).toHaveValue(first.request)
-    expect(chip(first.label)).toHaveAttribute('aria-pressed', 'true')
+    expect(chip(first.chipLabel)).toHaveAttribute('aria-pressed', 'true')
     expect(steps().map((step) => step.getAttribute('data-state'))).toEqual(['done', 'done', 'done'])
-    expect(result()).toContain(first.title)
+    expect(artifact()).toContain(first.artifactTitle)
   })
 
-  it('offers five examples, each a single request, and presses only the one chosen', () => {
-    render(<HeroStudio />)
+  it('offers four scenarios and presses only the one chosen', () => {
+    render(<MonolithStudio {...defaultStudioProps} />)
     const group = screen.getByRole('group', { name: 'Примеры просьб' })
 
+    expect(within(group).getAllByRole('button')).toHaveLength(scenarioIds.length)
+    fireEvent.click(chip('Пост в ВКонтакте'))
     expect(
       within(group)
         .getAllByRole('button')
-        .map((button) => button.textContent),
-    ).toEqual(exampleIds.map((id) => heroExamples[id].label))
-    fireEvent.click(chip('Написать письмо'))
-    expect(
-      within(group)
-        .getAllByRole('button')
-        .filter((button) => button.getAttribute('aria-pressed') === 'true')
-        .map((button) => button.textContent),
-    ).toEqual(['Написать письмо'])
-    expect(line()).toHaveValue(heroExamples.letter.request)
+        .filter((button) => button.getAttribute('aria-pressed') === 'true'),
+    ).toHaveLength(1)
+    expect(line()).toHaveValue(monolithScenarios.vk.request)
   })
 
   it('shows the first step at work for a moment, then the result', () => {
-    render(<HeroStudio />)
+    render(<MonolithStudio {...defaultStudioProps} />)
 
-    fireEvent.click(chip('Собрать расходы'))
+    fireEvent.click(chip('Проверить договор PDF'))
     expect(steps().map((step) => step.getAttribute('data-state'))).toEqual(['now', 'wait', 'wait'])
     expect(screen.getByRole('button', { name: 'Отменить просьбу' })).toBeDisabled()
 
     pass(HERO_PAUSE_MS)
     expect(steps().map((step) => step.getAttribute('data-state'))).toEqual(['done', 'done', 'done'])
-    expect(result()).toContain(heroExamples.expenses.title)
-    expect(result()).toContain('148 900 ₽')
+    expect(artifact()).toContain(monolithScenarios.contract.artifactTitle)
   })
 
   it('shows the result at once under reduced motion', () => {
     preferReducedMotion(true)
-    render(<HeroStudio />)
+    render(<MonolithStudio {...defaultStudioProps} />)
 
-    fireEvent.click(chip('Проверить договор'))
+    fireEvent.click(chip('Сделать страницу меню'))
     expect(steps().every((step) => step.getAttribute('data-state') === 'done')).toBe(true)
-    expect(result()).toContain(heroExamples.contract.title)
+    expect(artifact()).toContain(monolithScenarios.page.artifactTitle)
   })
 
-  it('takes a request of the visitor for the closest example, and presses no chip', () => {
-    render(<HeroStudio />)
+  it('takes a custom request for the closest scenario, and falls back to general words', () => {
+    render(<MonolithStudio {...defaultStudioProps} />)
 
     fireEvent.change(line(), { target: { value: 'Сделай страницу с прайсом на торты' } })
     fireEvent.click(screen.getByRole('button', { name: /Показать/ }))
     pass(HERO_PAUSE_MS)
 
-    expect(result()).toContain(heroExamples.page.title)
-    expect(result()).toContain('«Сделай страницу с прайсом на торты»')
+    expect(artifact()).toContain(monolithScenarios.page.artifactTitle)
+    expect(artifact()).toContain('«Сделай страницу с прайсом на торты»')
     const group = screen.getByRole('group', { name: 'Примеры просьб' })
     expect(within(group).queryAllByRole('button', { pressed: true })).toEqual([])
-  })
-
-  it('answers a request that matches no example in general words, and ignores an empty one', () => {
-    render(<HeroStudio />)
 
     fireEvent.change(line(), { target: { value: 'Придумай название для кофейни' } })
     fireEvent.submit(line().closest('form')!)
     pass(HERO_PAUSE_MS)
-    expect(result()).toContain(generalExample.title)
-
-    fireEvent.change(line(), { target: { value: '   ' } })
-    fireEvent.submit(line().closest('form')!)
-    expect(result()).toContain(generalExample.title)
+    expect(artifact()).toContain(generalScenario.artifactTitle)
   })
 
-  it('undoes the request and brings the result back', () => {
-    render(<HeroStudio />)
+  it('undoes the request and lets the visitor take control of the browser', () => {
+    render(<MonolithStudio {...defaultStudioProps} />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Отменить просьбу' }))
-    expect(result()).toContain('Просьба отменена')
-    expect(plain(document.body.textContent)).toContain('Отменено. Всё как было.')
-
+    expect(artifact()).toContain('Просьба отменена')
     fireEvent.click(screen.getByRole('button', { name: 'Вернуть результат' }))
-    expect(result()).toContain(heroExamples.compare.title)
-    expect(plain(document.body.textContent)).toContain(
-      'Каждый шаг на виду. Просьбу можно отменить.',
-    )
+    expect(artifact()).toContain(monolithScenarios.compare.artifactTitle)
+
+    fireEvent.click(screen.getByRole('button', { name: /Зерно\s+и\s+Ко/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Взять управление' }))
+    expect(plain(document.body.textContent)).toContain('Вы выбрали Зерно и Ко')
+    fireEvent.click(screen.getByRole('button', { name: 'Вернуть Радити' }))
+    expect(plain(document.body.textContent)).toContain('Радити сверил Зерно и Ко')
   })
 })
 
-describe('PowerShowcase', () => {
+describe('MonolithAutopilot', () => {
   const tabs = () => screen.getAllByRole('tab')
   const panel = () => screen.getByRole('tabpanel')
 
-  it('shows one possibility at a time behind four tabs', () => {
-    render(<PowerShowcase heading={<h2>Просто снаружи. Мощно внутри.</h2>} />)
+  it('switches between the four schedule slots with click and keyboard arrows', () => {
+    render(<MonolithAutopilot />)
 
-    expect(tabs().map((tab) => tab.textContent)).toEqual([
-      'Свой браузер',
-      'Документы и страницы',
-      'Telegram и браузер',
-      'Проекты и память',
-    ])
-    expect(tabs().map((tab) => tab.getAttribute('aria-selected'))).toEqual([
-      'true',
-      'false',
-      'false',
-      'false',
-    ])
-    expect(panel()).toHaveAttribute('aria-labelledby', tabs()[0]?.id)
-
-    fireEvent.click(tabs()[1]!)
-    expect(within(panel()).getByRole('heading')).toHaveTextContent(
-      'Готовые документы и страницы по ссылке',
-    )
-    expect(panel()).toHaveAttribute('aria-labelledby', tabs()[1]?.id)
-    expect(screen.getAllByRole('tabpanel')).toHaveLength(1)
-  })
-
-  it('moves between the tabs with the arrows, Home and End', () => {
-    render(<PowerShowcase heading={null} />)
+    expect(tabs()).toHaveLength(autopilotSlots.length)
+    expect(tabs()[0]).toHaveAttribute('aria-selected', 'true')
+    expect(panel()).toHaveTextContent(autopilotSlots[0]!.title)
 
     fireEvent.keyDown(tabs()[0]!, { key: 'ArrowLeft' })
     expect(tabs()[3]).toHaveAttribute('aria-selected', 'true')
     expect(tabs()[3]).toHaveFocus()
+    expect(panel()).toHaveTextContent(autopilotSlots[3]!.title)
+
     fireEvent.keyDown(tabs()[3]!, { key: 'ArrowRight' })
     expect(tabs()[0]).toHaveAttribute('aria-selected', 'true')
     fireEvent.keyDown(tabs()[0]!, { key: 'End' })
     expect(tabs()[3]).toHaveAttribute('aria-selected', 'true')
     fireEvent.keyDown(tabs()[3]!, { key: 'Home' })
     expect(tabs()[0]).toHaveAttribute('aria-selected', 'true')
-    // Only the selected tab is in the order of Tab.
-    expect(tabs().map((tab) => tab.tabIndex)).toEqual([0, -1, -1, -1])
   })
 
-  it('lets the visitor pick a site and take the control of the browser over', () => {
-    render(<PowerShowcase heading={null} />)
-    const log = () => plain(panel().querySelector('[aria-live="polite"]')?.textContent)
-
-    expect(log()).toBe('Радити сверил Обжарня №7: 1 390 ₽ / кг, доставка завтра.')
-    fireEvent.click(screen.getByRole('button', { name: /Зерно\s+и\s+Ко/ }))
-    expect(screen.getByRole('button', { name: /Зерно\s+и\s+Ко/ })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    expect(log()).toContain('Радити сверил Зерно и Ко')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Взять управление' }))
-    expect(log()).toBe('Вы выбрали Зерно и Ко, 1 540 ₽ / кг — Радити учтёт это в таблице.')
-    expect(plain(panel().textContent)).toContain('управляете вы')
-    fireEvent.click(screen.getByRole('button', { name: 'Вернуть Радити' }))
-    expect(plain(panel().textContent)).toContain('смотрит Радити')
-  })
-
-  it('names only the kinds of results there are, and no agent', () => {
-    render(<PowerShowcase heading={null} />)
-    const texts: string[] = []
-    for (const index of [0, 1, 2, 3]) {
-      fireEvent.click(tabs()[index]!)
-      texts.push(plain(panel().textContent))
+  it('never uses the word agent in client-facing schedule copy', () => {
+    render(<MonolithAutopilot />)
+    for (const tab of tabs()) {
+      fireEvent.click(tab)
+      expect(plain(panel().textContent)).not.toMatch(/агент/i)
     }
-    const all = texts.join('\n')
-
-    expect(texts[1]).toMatch(/Документ ·.*Презентация ·.*Изображение ·/)
-    expect(all).not.toMatch(/агент|XLSX \/ PDF|холст/i)
   })
 })

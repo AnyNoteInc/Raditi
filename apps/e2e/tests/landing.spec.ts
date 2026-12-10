@@ -62,7 +62,10 @@ test.describe('landing functional flows', () => {
     await studio(page).getByRole('button', { name: 'Отменить просьбу' }).click()
     await expect(studio(page).getByText('Просьба отменена')).toBeVisible()
 
-    await page.locator('#power').getByRole('tab', { name: 'Документы и страницы' }).click()
+    await page
+      .locator('#autopilot')
+      .getByRole('tab', { name: /ВКонтакте/ })
+      .click()
     await page.locator('#faq summary').first().click()
     await expect(page.locator('#faq details').first().locator('p')).toBeVisible()
   })
