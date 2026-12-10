@@ -11,7 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { llmBackends } from '../index.ts'
 import { encodeJson } from '../shared.ts'
-import { createStreamMeter } from '../stream-meter.ts'
+import { createStreamMeter } from '../testing/stream-meter.ts'
 import {
   createZaiBackend,
   opencodeUserAgent,

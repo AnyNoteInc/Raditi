@@ -35,15 +35,17 @@ FROM base AS runtime
 # binary of pnpm stays in it. `pnpx` is a shell script that runs the pnpm next to it. No corepack,
 # no yarn.
 # Changing a version: packages/agent-drivers/cli/README.md.
-COPY packages/agent-drivers/cli/package.json packages/agent-drivers/cli/package-lock.json /usr/local/lib/raditi/agent-clis/
+# OS packages sit in their own layer before the CLI lockfile so bumping @opencode/cli or pnpm
+# does not re-install Debian packages.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       git zstd ca-certificates curl jq ripgrep fd-find php-cli composer \
       python3 python3-docx python3-openpyxl python3-yaml poppler-utils \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
-    && rm -rf /var/lib/apt/lists/* \
-    && cd /usr/local/lib/raditi/agent-clis \
-    && npm ci --ignore-scripts --no-audit --no-fund \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /usr/local/lib/raditi/agent-clis
+COPY packages/agent-drivers/cli/package.json packages/agent-drivers/cli/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund \
     && npm ls @opencode/cli@2.4.2 \
     && npm ls @playwright/mcp@0.0.83 \
     && npm ls pnpm@12.6.0 \
@@ -75,6 +77,7 @@ RUN apt-get update \
     && ln -s /usr/local/lib/raditi/agent-clis/node_modules/pnpm/pnpx /usr/local/bin/pnpx \
     && mkdir -p /workspace /agent-home /run/raditi/exec /run/raditi/secrets \
     && chown -R 10001:10001 /workspace /agent-home /run/raditi
+WORKDIR /
 COPY packages/sandbox-providers/runtime/runtime.mjs /usr/local/lib/raditi/runtime.mjs
 # The built-in skills of the platform (docs/plan/97-skills.md, Нв5): read and run by the agent,
 # never changed — the root filesystem of a turn is read-only besides. The last layer: they change

@@ -1,0 +1,76 @@
+name: Setup Docker Engine
+description: Ensure pinned Docker Engine version and daemon flags on Ubuntu runners
+
+inputs:
+  version:
+    description: Exact Docker Engine version (e.g. 29.5.2)
+    default: '29.5.2'
+  containerd_snapshotter:
+    description: Enable containerd image store (repository digests for local builds)
+    default: 'false'
+  disable_userland_proxy:
+    description: Set userland-proxy=false (preserves real client source IP on DNAT)
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned Docker Engine if needed
+      shell: bash
+      env:
+        TARGET_VERSION: ${{ inputs.version }}
+      run: |
+        current=$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)
+        if [ "$current" = "$TARGET_VERSION" ]; then
+          echo "Docker Engine $TARGET_VERSION already installed"
+          exit 0
+        fi
+        key=$(mktemp)
+        curl -fsSL --proto '=https' --tlsv1.2 --retry 3 https://download.docker.com/linux/ubuntu/gpg -o "$key"
+        fingerprint=$(gpg --show-keys --with-colons "$key" | awk -F: '$1 == "fpr" { print $10; exit }')
+        if [ "$fingerprint" != 9DC858229FC7DD38854AE2D88D81803C0EBFCD88 ]; then
+          echo "Unexpected fingerprint of Docker repository key: $fingerprint" >&2
+          exit 1
+        fi
+        sudo install -D -m 0644 "$key" /etc/apt/keyrings/docker.asc
+        codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+        echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $codename stable" \
+          | sudo tee /etc/apt/sources.list.d/docker.list >/dev/null
+        sudo apt-get -q -o Acquire::Retries=3 update
+        package=$(apt-cache madison docker-ce | awk '{ print $3 }' \
+          | grep -F ":$TARGET_VERSION-" | head -n 1)
+        if [ -z "$package" ]; then
+          echo "Docker repository has no docker-ce $TARGET_VERSION for $codename" >&2
+          exit 1
+        fi
+        sudo env DEBIAN_FRONTEND=noninteractive apt-get -q -y -o Acquire::Retries=3 install \
+          --no-install-recommends --allow-downgrades --allow-change-held-packages \
+          "docker-ce=$package" "docker-ce-cli=$package"
+
+    - name: Configure Docker daemon flags
+      if: inputs.containerd_snapshotter == 'true' || inputs.disable_userland_proxy == 'true'
+      shell: bash
+      env:
+        TARGET_VERSION: ${{ inputs.version }}
+        CONTAINERD: ${{ inputs.containerd_snapshotter }}
+        NO_USERLAND_PROXY: ${{ inputs.disable_userland_proxy }}
+      run: |
+        daemon=/etc/docker/daemon.json
+        current=$(sudo cat "$daemon" 2>/dev/null || echo '{}')
+        if [ "$CONTAINERD" = 'true' ]; then
+          current=$(printf '%s' "$current" | jq '.features = ((.features // {}) + {"containerd-snapshotter": true})')
+        fi
+        if [ "$NO_USERLAND_PROXY" = 'true' ]; then
+          current=$(printf '%s' "$current" | jq '. + {"userland-proxy": false}')
+        fi
+        printf '%s\n' "$current" | sudo tee "$daemon" >/dev/null
+        sudo systemctl restart docker
+        docker info >/dev/null
+        test "$(docker version --format '{{.Server.Version}}')" = "$TARGET_VERSION"
+        if [ "$CONTAINERD" = 'true' ]; then
+          docker info --format '{{.DriverStatus}}' | grep -q io.containerd.snapshotter
+        fi
+        if [ "$NO_USERLAND_PROXY" = 'true' ] && pgrep -x docker-proxy; then
+          echo 'docker-proxy is still running' >&2
+          exit 1
+        fi

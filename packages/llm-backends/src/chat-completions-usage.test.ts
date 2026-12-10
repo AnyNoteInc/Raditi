@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { meterResultSchema } from '@repo/domain'
 import { describe, expect, it } from 'vitest'
 import { createChatCompletionsUsageMeter } from './chat-completions-usage.ts'
-import { createStreamMeter } from './stream-meter.ts'
+import { createStreamMeter } from './testing/stream-meter.ts'
 import { zaiCodingBackend } from './zai-coding/backend.ts'
 
 const bytes = (value: string) => new TextEncoder().encode(value)

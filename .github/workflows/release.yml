@@ -11,9 +11,6 @@ concurrency:
 permissions: {}
 
 jobs:
-  # A pull request merged up to date with main brings main the very tree its CI has passed on:
-  # the gates of that tree are not run a second time (.github/scripts/verified-by-pull-request.sh).
-  # Any other push — a merge of a branch behind main, a commit straight to main — runs them here.
   verified:
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -46,7 +43,6 @@ jobs:
 
   release:
     needs: [verified, gates]
-    # gates is skipped when the tree was verified: then release runs on the verdict alone.
     if: >-
       !cancelled() && needs.verified.result == 'success' &&
       (needs.gates.result == 'success' ||
@@ -59,6 +55,7 @@ jobs:
       pull-requests: write
     outputs:
       tag: ${{ steps.tag.outputs.tag }}
+      revision: ${{ github.sha }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,25 +63,38 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - name: Setup toolchain
-        uses: ./.github/actions/setup
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
 
-      # Again here, on the commit about to be released: a pull request's CI checked its migrations
-      # against the tags of its own run, and a tree verified there skips the gates above. A release
-      # tagged after that run may have applied a migration the pull request then changed.
+      # Pure Node scripts: no 39-workspace pnpm install required just to guard migrations and tag.
       - name: Released migrations are unchanged
-        run: pnpm check-migrations
+        run: node infra/app/released-migrations.mjs && node infra/app/contract-migrations.mjs
+
+      - name: Restore semantic-release toolchain
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/semantic-release
+          key: semantic-release-25.0.9-github-12.0.10
+
+      - name: Install semantic-release if uncached
+        run: |
+          if [ ! -x "$RUNNER_TEMP/semantic-release/node_modules/.bin/semantic-release" ]; then
+            mkdir -p "$RUNNER_TEMP/semantic-release"
+            npm --prefix "$RUNNER_TEMP/semantic-release" install --no-save --no-audit --no-fund \
+              semantic-release@25.0.9 @semantic-release/github@12.0.10
+          fi
 
       - name: Remember the tags of this commit
         run: git tag --points-at HEAD --list 'v*' | sort > "$RUNNER_TEMP/tags-before"
 
       - name: Run semantic-release
-        run: pnpm exec semantic-release
+        run: '$RUNNER_TEMP/semantic-release/node_modules/.bin/semantic-release'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_PATH: ${{ runner.temp }}/semantic-release/node_modules
 
-      # semantic-release tags the commit locally before it pushes: a tag that was not here before
-      # is the new release. A rerun of the same commit publishes nothing and builds no images.
       - name: Read the tag of the new release
         id: tag
         run: |
@@ -93,10 +103,6 @@ jobs:
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "New release: ${tag:-none}"
 
-  # The tag semantic-release pushed with GITHUB_TOKEN starts no workflow, so the images are built
-  # from here, and the deploy to the single server follows them (infra/server/README.md).
-  # A job whose chain holds a skipped job (gates, when the tree was verified) is skipped too unless
-  # its condition says !cancelled(), so both jobs below state it with the result they need.
   images:
     needs: release
     if: >-
@@ -104,6 +110,7 @@ jobs:
     uses: ./.github/workflows/publish-images.yml
     with:
       tag: ${{ needs.release.outputs.tag }}
+      revision: ${{ needs.release.outputs.revision }}
     permissions:
       contents: write
       packages: write

@@ -43,7 +43,7 @@ import {
   TurnAssignmentOutcome,
   TurnExecutorKind,
   TurnStatus,
-} from './index.ts'
+} from './generated/prisma/enums.ts'
 
 describe('database enums match the domain', () => {
   it('TaskStatus has exactly the statuses of spec §7', () => {

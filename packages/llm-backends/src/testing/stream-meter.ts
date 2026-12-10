@@ -1,6 +1,6 @@
 import type { LlmBackend, MeterResult } from '@repo/domain'
 
-import { createSseDecoder } from './sse.ts'
+import { createSseDecoder } from '../sse.ts'
 
 /**
  * A backend's usage meter fed with the bytes of a whole stream: one decoder and one inspector,

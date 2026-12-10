@@ -51,13 +51,6 @@ export const member: LandingViewer = {
 /** The text as it reads: the page sets non-breaking spaces, the expectations are typed with plain ones. */
 export const plain = (text: string | null | undefined) => (text ?? '').replaceAll('\u00a0', ' ')
 
-/**
- * A short preposition or conjunction before a plain space: a line may end with it. Written here
- * apart from the list of nbsp.ts, so the tests check that list and do not repeat it.
- */
-export const HANGING =
-  /(?<![\p{L}\p{N}-])(в|во|с|со|к|ко|о|об|у|и|а|но|на|до|за|по|не|ни|от|из|для|без|при|про|над|под) /iu
-
 /** Lets the fake timers run for the given time, with what React renders in answer. */
 export function pass(ms: number): void {
   act(() => {

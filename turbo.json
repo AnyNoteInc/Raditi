@@ -32,10 +32,6 @@
       "inputs": [
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/.env.example",
-        "$TURBO_ROOT$/apps/web/content/legal/public-offer.md",
-        "$TURBO_ROOT$/packages/domain/src/tasks/client-feed-labels.ts",
-        "$TURBO_ROOT$/packages/domain/src/tasks/client-feed-failures.ts",
-        "$TURBO_ROOT$/packages/domain/src/chat/chat-commands.ts",
         "$TURBO_ROOT$/infra/sandbox/gateway.mjs",
         "$TURBO_ROOT$/infra/sandbox/client-egress.mjs",
         "$TURBO_ROOT$/infra/sandbox/Dockerfile",
@@ -44,8 +40,7 @@
         "$TURBO_ROOT$/apps/runner/scripts/runner-token.mjs",
         "$TURBO_ROOT$/apps/runner/src/core-api/core-client.ts",
         "$TURBO_ROOT$/apps/runner/src/sandbox-runner/sandbox-runner.ts",
-        "$TURBO_ROOT$/apps/runner/src/reconciler/runner-reconciler.ts",
-        "$TURBO_ROOT$/infra/app/docker-compose.yml"
+        "$TURBO_ROOT$/apps/runner/src/reconciler/runner-reconciler.ts"
       ],
       "env": [
         "APP_URL",

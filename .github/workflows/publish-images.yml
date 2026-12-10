@@ -1,27 +1,35 @@
 name: Publish images
 
-# The release images of every app (apps/*/Dockerfile, and the migrate target of core) and of the
-# sandbox and browser-session side (infra/sandbox, infra/preview), built from
-# the tag of a release and pushed to the GitHub Container Registry as
-# ghcr.io/<owner>/raditi/<image>:<version>, linux/amd64 (the VMs are x86_64).
-# release.yml calls it after semantic-release: a tag pushed with GITHUB_TOKEN starts no workflow,
-# so `push: tags` covers only a tag pushed by hand, and workflow_dispatch rebuilds a tag that exists.
-# The digests go to the release as images.env, under the names infra/app/env.example deploys:
-# the deploy (M10) pins the images by digest from there, not by the version tag.
+# Incrementally builds only changed release images grouped by Dockerfile (`docker buildx bake`)
+# and carries forward pinned @sha256 digests of unchanged images from the previous release's
+# images.env. Set rebuild_all=true in workflow_dispatch to force rebuilding all 15 images.
 on:
   workflow_call:
     inputs:
       tag:
         type: string
         required: true
+      revision:
+        type: string
+        required: false
+        default: ''
+      rebuild_all:
+        type: boolean
+        required: false
+        default: false
   push:
     tags: ['v*.*.*']
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag, e.g. v1.7.0
+        description: Release tag, e.g. v1.100.0
         type: string
         required: true
+      rebuild_all:
+        description: Rebuild all 15 images instead of reusing unchanged digests
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: publish-images-${{ inputs.tag || github.ref_name }}
@@ -30,19 +38,22 @@ concurrency:
 permissions: {}
 
 jobs:
-  version:
+  plan:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
       contents: read
     outputs:
-      tag: ${{ steps.version.outputs.tag }}
-      version: ${{ steps.version.outputs.version }}
-      revision: ${{ steps.revision.outputs.revision }}
-      registry: ${{ steps.version.outputs.registry }}
+      tag: ${{ steps.plan.outputs.tag }}
+      version: ${{ steps.plan.outputs.version }}
+      revision: ${{ steps.plan.outputs.revision }}
+      registry: ${{ steps.plan.outputs.registry }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      has_builds: ${{ steps.plan.outputs.has_builds }}
+      carried_b64: ${{ steps.plan.outputs.carried_b64 }}
+      rebuilt_list: ${{ steps.plan.outputs.rebuilt_list }}
     steps:
-      # The tag comes through env, never into the script text.
-      - name: Read the version from the tag
+      - name: Validate tag
         id: version
         env:
           TAG: ${{ inputs.tag || github.ref_name }}
@@ -51,22 +62,68 @@ jobs:
             echo "::error::$TAG is not a release tag vX.Y.Z" >&2
             exit 1
           fi
-          {
-            echo "tag=$TAG"
-            echo "version=${TAG#v}"
-            echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/raditi"
-          } >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+          echo "registry=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/raditi" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: refs/tags/${{ steps.version.outputs.tag }}
+          ref: ${{ inputs.revision || format('refs/tags/{0}', steps.version.outputs.tag) }}
+          fetch-depth: 0
           persist-credentials: false
-      # Every image of one run is built from this commit, even if the tag moves meanwhile.
-      - name: Resolve the commit of the tag
-        id: revision
-        run: echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
+      - name: Plan incremental image builds
+        id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TMPDIR: ${{ runner.temp }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+          REGISTRY: ${{ steps.version.outputs.registry }}
+          REBUILD_ALL: ${{ inputs.rebuild_all == true && 'true' || 'false' }}
+        run: |
+          revision=$(git rev-parse HEAD)
+          prev_tag=$(git tag --merged "$revision^" --list 'v*.*.*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)
+          prev_args=()
+          if [ "$REBUILD_ALL" != "true" ] && [ -n "$prev_tag" ]; then
+            if gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" --pattern images.env --dir "$RUNNER_TEMP/prev" 2>/dev/null; then
+              prev_args=(--prev-tag "$prev_tag")
+              echo "Comparing $prev_tag..$revision"
+            else
+              echo "No images.env on $prev_tag — rebuilding all images"
+            fi
+          fi
+          extra=()
+          [ "$REBUILD_ALL" = "true" ] && extra+=(--rebuild-all)
+          node infra/app/plan-images.mjs \
+            --tag "$TAG" \
+            --revision "$revision" \
+            --registry "$REGISTRY" \
+            --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            "${prev_args[@]}" "${extra[@]}"
+          matrix=$(jq -c . "$RUNNER_TEMP/plan/matrix.json")
+          has_builds=$(jq -r 'if length > 0 then "true" else "false" end' "$RUNNER_TEMP/plan/matrix.json")
+          carried_b64=$(base64 -w 0 "$RUNNER_TEMP/plan/carried.env")
+          rebuilt_list=$(jq -r '.[] | select(.rebuild) | "\(.image):\(.variable)"' "$RUNNER_TEMP/plan/manifest.json" | tr '\n' ' ')
+          {
+            echo "tag=$TAG"
+            echo "version=$VERSION"
+            echo "revision=$revision"
+            echo "registry=$REGISTRY"
+            echo "matrix=$matrix"
+            echo "has_builds=$has_builds"
+            echo "carried_b64=$carried_b64"
+            echo "rebuilt_list=$rebuilt_list"
+          } >> "$GITHUB_OUTPUT"
 
   build:
-    needs: version
+    needs: plan
+    if: needs.plan.outputs.has_builds == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -75,106 +132,45 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - image: web
-            file: apps/web/Dockerfile
-            target: runtime
-            variable: WEB_IMAGE
-          - image: core
-            file: apps/core/Dockerfile
-            target: runtime
-            variable: CORE_IMAGE
-          - image: migrate
-            file: apps/core/Dockerfile
-            target: migrate
-            variable: MIGRATE_IMAGE
-          - image: llm
-            file: apps/llm/Dockerfile
-            target: runtime
-            variable: LLM_IMAGE
-          - image: mcp
-            file: apps/mcp/Dockerfile
-            target: runtime
-            variable: MCP_IMAGE
-          - image: preview
-            file: apps/preview/Dockerfile
-            target: runtime
-            variable: PREVIEW_GATEWAY_IMAGE
-          - image: runner
-            file: apps/runner/Dockerfile
-            target: runtime
-            variable: RUNNER_IMAGE
-          - image: browser
-            file: apps/browser/Dockerfile
-            target: runtime
-            variable: BROWSER_WORKER_IMAGE
-          # The sandbox side (infra/sandbox) and the session of the cloud browser (infra/preview):
-          # the single server runs them on its own Docker (infra/server/README.md).
-          - image: sandbox
-            file: infra/sandbox/Dockerfile
-            target: runtime
-            variable: SANDBOX_IMAGE
-          - image: sandbox-gw
-            file: infra/sandbox/Dockerfile
-            target: gateway
-            variable: SANDBOX_GATEWAY_IMAGE
-          - image: network-guard
-            file: infra/sandbox/Dockerfile
-            target: network-guard
-            variable: SANDBOX_NETWORK_GUARD_IMAGE
-          - image: watchdog
-            file: infra/sandbox/Dockerfile
-            target: watchdog
-            variable: SANDBOX_WATCHDOG_IMAGE
-          - image: client-egress
-            file: infra/sandbox/Dockerfile
-            target: client-egress
-            variable: BROWSER_EGRESS_IMAGE
-          - image: preview-tools
-            file: infra/preview/Dockerfile
-            target: tools
-            variable: BROWSER_FORWARDER_IMAGE
-            context: infra/preview
-          - image: preview-browser
-            file: infra/preview/Dockerfile
-            target: browser
-            variable: BROWSER_IMAGE
-            context: infra/preview
+        include: ${{ fromJson(needs.plan.outputs.matrix) }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.version.outputs.revision }}
+          ref: ${{ needs.plan.outputs.revision }}
           persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
       - name: Log in to the GitHub Container Registry
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      - name: Build and push ${{ matrix.image }}
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: ${{ matrix.context || '.' }}
-          file: ${{ matrix.file }}
-          target: ${{ matrix.target }}
-          platforms: linux/amd64
-          push: true
-          tags: ${{ needs.version.outputs.registry }}/${{ matrix.image }}:${{ needs.version.outputs.version }}
-          # The source label links the package to this repository and its access.
-          labels: |
-            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.revision=${{ needs.version.outputs.revision }}
-            org.opencontainers.image.version=${{ needs.version.outputs.version }}
-            org.opencontainers.image.title=raditi-${{ matrix.image }}
-          # The build cache lives next to the image, as its `buildcache` tag: a layer the cache
-          # holds is reused as the same blob, so the dependencies of an app keep their digest
-          # until they change and the VMs download only the code (docs/plan/92-docker-layers.md).
-          # The 10 GB cache of Actions held too little for every image; a failed cache write
-          # never fails a release.
-          cache-from: type=registry,ref=${{ needs.version.outputs.registry }}/${{ matrix.image }}:buildcache
-          cache-to: type=registry,ref=${{ needs.version.outputs.registry }}/${{ matrix.image }}:buildcache,mode=max,image-manifest=true,oci-mediatypes=true,ignore-error=true
+
+      - name: Bake and push ${{ matrix.group }} (${{ matrix.images }})
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+          REGISTRY: ${{ needs.plan.outputs.registry }}
+          IMAGES: ${{ matrix.images }}
+        run: |
+          node infra/app/plan-images.mjs \
+            --tag "$TAG" \
+            --revision "$REVISION" \
+            --registry "$REGISTRY" \
+            --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
+            --bake-images "$IMAGES" > "$RUNNER_TEMP/bake.json"
+          docker buildx bake --file "$RUNNER_TEMP/bake.json" --push
 
   digests:
-    needs: [version, build]
+    needs: [plan, build]
+    if: >-
+      !cancelled() && needs.plan.result == 'success' &&
+      (needs.build.result == 'success' || needs.build.result == 'skipped')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -185,40 +181,60 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: printf '%s' "$GITHUB_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-      # The digest of what the version tag names now: the concurrency group keeps a rebuild of the
-      # same tag out until this run ends. The names are the build matrix, in its order.
+
       - name: Write images.env
         env:
-          TAG: ${{ needs.version.outputs.tag }}
-          VERSION: ${{ needs.version.outputs.version }}
-          REVISION: ${{ needs.version.outputs.revision }}
-          REGISTRY: ${{ needs.version.outputs.registry }}
+          TMPDIR: ${{ runner.temp }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          VERSION: ${{ needs.plan.outputs.version }}
+          REVISION: ${{ needs.plan.outputs.revision }}
+          REGISTRY: ${{ needs.plan.outputs.registry }}
+          CARRIED_B64: ${{ needs.plan.outputs.carried_b64 }}
+          REBUILT_LIST: ${{ needs.plan.outputs.rebuilt_list }}
         run: |
-          {
-            echo "# Raditi $TAG ($REVISION)"
-            for pair in web:WEB_IMAGE core:CORE_IMAGE migrate:MIGRATE_IMAGE llm:LLM_IMAGE \
-              mcp:MCP_IMAGE preview:PREVIEW_GATEWAY_IMAGE runner:RUNNER_IMAGE \
-              browser:BROWSER_WORKER_IMAGE sandbox:SANDBOX_IMAGE sandbox-gw:SANDBOX_GATEWAY_IMAGE \
-              network-guard:SANDBOX_NETWORK_GUARD_IMAGE watchdog:SANDBOX_WATCHDOG_IMAGE \
-              client-egress:BROWSER_EGRESS_IMAGE preview-tools:BROWSER_FORWARDER_IMAGE \
-              preview-browser:BROWSER_IMAGE; do
-              image=${pair%%:*}
+          mkdir -p "$RUNNER_TEMP/digests"
+          printf '%s' "$CARRIED_B64" | base64 -d > "$RUNNER_TEMP/carried.env"
+          # Fetch newly built image digests in parallel
+          for pair in $REBUILT_LIST; do
+            image=${pair%%:*}
+            var=${pair#*:}
+            (
               digest=$(docker buildx imagetools inspect "$REGISTRY/$image:$VERSION" \
                 --format '{{json .Manifest}}' | jq -er .digest)
-              echo "${pair#*:}=$REGISTRY/$image@$digest"
+              printf '%s=%s/%s@%s\n' "$var" "$REGISTRY" "$image" "$digest" \
+                > "$RUNNER_TEMP/digests/$var"
+            ) &
+          done
+          wait
+          shopt -s nullglob
+          digest_files=("$RUNNER_TEMP/carried.env" "$RUNNER_TEMP/digests/"*)
+          cat "${digest_files[@]}" | grep -E '^[A-Z_]+_IMAGE=' > "$RUNNER_TEMP/all.env"
+          {
+            echo "# Raditi $TAG ($REVISION)"
+            for var in WEB_IMAGE CORE_IMAGE MIGRATE_IMAGE LLM_IMAGE MCP_IMAGE PREVIEW_GATEWAY_IMAGE \
+              RUNNER_IMAGE BROWSER_WORKER_IMAGE SANDBOX_IMAGE SANDBOX_GATEWAY_IMAGE \
+              SANDBOX_NETWORK_GUARD_IMAGE SANDBOX_WATCHDOG_IMAGE BROWSER_EGRESS_IMAGE \
+              BROWSER_FORWARDER_IMAGE BROWSER_IMAGE; do
+              line=$(grep -E "^${var}=.+@sha256:[0-9a-f]{64}$" "$RUNNER_TEMP/all.env" | tail -n 1)
+              if [ -z "$line" ]; then
+                echo "::error::Missing digest for $var" >&2
+                exit 1
+              fi
+              echo "$line"
             done
           } > images.env
           { echo '```'; cat images.env; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: images-${{ needs.version.outputs.tag }}
+          name: images-${{ needs.plan.outputs.tag }}
           path: images.env
           if-no-files-found: error
-      # semantic-release creates the release before this runs; a tag pushed by hand may have none.
+
       - name: Attach images.env to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TAG: ${{ needs.version.outputs.tag }}
+          TAG: ${{ needs.plan.outputs.tag }}
         run: |
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" images.env --clobber --repo "$GITHUB_REPOSITORY"

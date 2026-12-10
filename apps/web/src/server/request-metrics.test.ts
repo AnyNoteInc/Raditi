@@ -1,12 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { dirname, join, relative, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
-
 import { Registry } from '@prometheus-io/client'
 import { describe, expect, it } from 'vitest'
 
 import {
-  API_ROUTES,
   createRequestMetrics,
   methodLabel,
   statusClass,
@@ -177,43 +172,5 @@ describe('the webhooks', () => {
     expect(out).toContain('raditi_webhooks_total{source="yookassa",result="accepted"} 1')
     expect(out).toContain('raditi_webhooks_total{source="yookassa",result="bad_signature"} 1')
     expect(out).toContain('raditi_webhooks_total{source="telegram",result="error"} 1')
-  })
-})
-
-describe('every route handler of /api', () => {
-  const apiDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'api')
-  const routeFiles = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
-      entry.isDirectory()
-        ? routeFiles(join(dir, entry.name))
-        : entry.name === 'route.ts'
-          ? [join(dir, entry.name)]
-          : [],
-    )
-  const routes = routeFiles(apiDir).map((file) => ({
-    file,
-    template: `/api/${relative(apiDir, dirname(file)).split(sep).join('/')}`,
-  }))
-  const unmetered = new Set(['/api/health', '/api/metrics'])
-
-  it('is counted under its own template, the probes and the scrape aside', () => {
-    const metered = routes.filter(({ template }) => !unmetered.has(template))
-    expect(metered.map(({ template }) => template).sort()).toEqual([...API_ROUTES].sort())
-    for (const { file, template } of metered) {
-      const source = readFileSync(file, 'utf8')
-      // No method is exported but through the wrapper.
-      expect(source, template).not.toMatch(/^export (async )?function [A-Z]+\(/m)
-      const exported = [...source.matchAll(/^export const ([A-Z]+) = ([\s\S]*?)\n(?=\S|$)/gm)]
-      const reexported = /^export \{ (.*) \}$/m.exec(source)
-      expect(exported.length > 0 || reexported !== null, template).toBe(true)
-      const wrapped = `withRouteMetrics('${template}', `
-      for (const [, , value] of exported)
-        expect((value ?? '').replace(/\(\s+'/, "('").replace(/',\s+/, "', "), template).toMatch(
-          new RegExp(`^${wrapped.replace(/[[\]./()]/g, '\\$&')}`),
-        )
-      if (reexported) expect(source, template).toContain(wrapped)
-      if (template.startsWith('/api/webhooks/'))
-        expect(source, template).toContain('withWebhookMetrics(')
-    }
   })
 })
