@@ -24,6 +24,7 @@
         "infra/**/*.test.mjs",
         "infra/**/verify-*.mjs",
         "infra/**/bootstrap.mjs",
+        "infra/dev/llm-verify/sanitize-samples.mjs",
         "infra/dev/perf-verify/perf.mjs",
         // Entrypoints of containers: compose files and Dockerfiles name them.
         "infra/dev/llm-verify/egress.mjs",
@@ -42,6 +43,7 @@
         "playwright-core",
         "@aws-sdk/client-s3",
         "ws",
+        "semantic-release",
         "@semantic-release/github",
       ],
     },

@@ -222,8 +222,11 @@ test('deploy.sh refuses a stopped migration first, and stops before the dump of 
   assert.ok(at('if ! read_migrations "$contracts"; then') < at('cp -a "$app" "$prev"'))
   assert.ok(at('if [ -n "$failed" ]; then') < at('cp -a "$app" "$prev"'))
   assert.match(deploy, /contracts="\$src\/app\/contract-migrations\.txt"/)
-  // Without a contract migration the dump stays where it was; with one, after the stop
-  assert.match(deploy, /else\n\s+\(cd "\$app" && \.\/dump-db\.sh\)\n\s+fi/)
+  // Without a contract migration the dump runs when MIGRATE_IMAGE changed; with one, after the stop
+  assert.match(
+    deploy,
+    /elif \[ "\$migrate_changed" = 1 \]; then\n\s+\(cd "\$app" && \.\/dump-db\.sh\)/,
+  )
   const stop = at('stop_services ||')
   assert.ok(at('compose run --rm s3-buckets') < stop)
   assert.ok(stop < at('(cd "$prev" && ./dump-db.sh)'))

@@ -53,8 +53,8 @@ test('CI runs the guard in the gates and again on the commit a release tags', ()
     readFileSync(new URL(`../../.github/workflows/${name}`, import.meta.url), 'utf8')
   assert.match(workflow('ci.yml'), /run: pnpm check-migrations\n/)
   const release = workflow('release.yml')
-  const guard = release.indexOf('run: pnpm check-migrations\n')
-  assert.ok(guard > 0 && guard < release.indexOf('run: pnpm exec semantic-release'))
+  const guard = release.indexOf('node infra/app/released-migrations.mjs')
+  assert.ok(guard > 0 && guard < release.indexOf('semantic-release"'))
 })
 
 const released = {

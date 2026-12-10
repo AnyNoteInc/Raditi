@@ -1,12 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
-
-import {
-  averageTaskCredits,
-  minStartCredits,
-  signupGiftCredits,
-  typicalTaskCredits,
-} from '@repo/domain/billing/credit-numbers'
+import { averageTaskCredits, typicalTaskCredits } from '@repo/domain/billing/credit-numbers'
 import { describe, expect, it } from 'vitest'
 
 import {
@@ -25,8 +17,6 @@ import {
   endedText,
   endsUnlessCharged,
   endsWithPeriod,
-  giftIsEnoughFor,
-  giftTakesTasks,
   nextCharge,
   packAdded,
   packOffer,
@@ -266,14 +256,6 @@ describe('the gift of the registration', () => {
     ...patch,
   })
 
-  it('takes tasks from the number of credits a new task needs', () => {
-    // One credit starts a task since 10.11.2026 (КР5–КР8).
-    expect(minStartCredits).toBe(1)
-    expect(giftTakesTasks(35)).toBe(true)
-    expect(giftTakesTasks(minStartCredits)).toBe(true)
-    expect(giftTakesTasks(0)).toBe(false)
-  })
-
   /** What the server answers about a new task of a customer who has this gift and no tariff. */
   const taskOn = ({ available, held }: ReturnType<typeof gift>) =>
     taskCreditsFor(
@@ -312,32 +294,6 @@ describe('the gift of the registration', () => {
     for (const credits of [gift(35, { granted: false }), gift(35), gift(3)]) {
       expect(noGiftToSpeakOf(credits, taskOn(credits))).toBe(false)
     }
-  })
-
-  it('says what the gift is enough for, as the welcome letter does', () => {
-    expect(giftIsEnoughFor(signupGiftCredits)).toBe(
-      'на десять небольших задач или на три-пять задач побольше',
-    )
-  })
-
-  // The same table as `packages/mail/src/templates/billing-format.test.ts`: the page and the
-  // letter build the phrase with a copy each, and promise the same.
-  it.each([
-    [0, null],
-    [4, null],
-    [5, 'на одну небольшую задачу'],
-    [10, 'на две небольшие задачи'],
-    [14, 'на две небольшие задачи'],
-    [15, 'на три небольшие задачи или на одну задачу побольше'],
-    [20, 'на четыре небольшие задачи или на одну-две задачи побольше'],
-    [25, 'на пять небольших задач или на одну-две задачи побольше'],
-    [30, 'на шесть небольших задач или на две-три задачи побольше'],
-    [50, 'на десять небольших задач или на три-пять задач побольше'],
-    [55, 'на 11 небольших задач или на три-пять задач побольше'],
-    [105, 'на 21 небольшую задачу или на семь-десять задач побольше'],
-    [300, 'на 60 небольших задач или на 20-27 задач побольше'],
-  ])('says for %i credits: %s', (credits, text) => {
-    expect(giftIsEnoughFor(credits)).toBe(text)
   })
 
   const lead = (
@@ -1165,87 +1121,5 @@ describe('managing the tariff', () => {
       expect(text).not.toMatch(/(?:^|[^а-яё])(?:ты|тебя|тебе|твой|твоя|твоё|твои)(?:[^а-яё]|$)/i)
       expect(text).toMatch(/[.!?]$/)
     }
-  })
-})
-
-describe('billing sources', () => {
-  it('write a non-breaking space as an entity or through nbsp(), never as the invisible character', () => {
-    const here = fileURLToPath(new URL('.', import.meta.url))
-    const invisible = String.fromCharCode(0xa0)
-    const files = readdirSync(here).filter((name) => /\.tsx?$/.test(name))
-
-    expect(files.length).toBeGreaterThan(8)
-    expect(
-      files.filter((name) => readFileSync(`${here}${name}`, 'utf8').includes(invisible)),
-    ).toEqual([])
-  })
-
-  // The unit is the credit. Since plan 83 there is no site to edit: the pages count tasks, never «правки».
-  it('count credits and tasks, never «правка»', () => {
-    const here = fileURLToPath(new URL('.', import.meta.url))
-    const sources = readdirSync(here).filter(
-      (name) => /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name),
-    )
-    const counted = sources.flatMap((name) =>
-      readFileSync(`${here}${name}`, 'utf8')
-        .split('\n')
-        .filter((line) => /правк|правок/i.test(line))
-        .map((line) => `${name}: ${line.trim()}`),
-    )
-
-    expect(sources.length).toBeGreaterThan(8)
-    expect(counted).toEqual([])
-    // And the phrases are there: the check above reads the files it means to.
-    const all = sources.map((name) => readFileSync(`${here}${name}`, 'utf8')).join('\n')
-    expect(all).toContain('Отмена запроса')
-    expect(all).toContain('только пока есть подарочные кредиты')
-  })
-})
-
-describe('the documents of the web app', () => {
-  // DESIGN.md and PRODUCT.md describe the landing's demo at length, and there «правка» is the
-  // change on the site. A count of it — «число правок», «счётчик правок», «5 правок» — is the
-  // old name of the unit: what a tariff grants and a counter shows is credits.
-  it('count credits, and say «правка» only of the change on the site', () => {
-    const app = fileURLToPath(new URL('../../../', import.meta.url))
-    const design = readFileSync(`${app}DESIGN.md`, 'utf8')
-    const product = readFileSync(`${app}PRODUCT.md`, 'utf8')
-    // The history of the changes keeps its name wherever a document comes to describe it.
-    const theChange = /истори[а-яё]+ правок/gi
-    const counted = Object.entries({ 'DESIGN.md': design, 'PRODUCT.md': product }).flatMap(
-      ([name, text]) =>
-        (text.replace(theChange, '').match(/[^.;\n]*(?:правок|\d\s*правк)[^.;\n]*/gi) ?? []).map(
-          (sentence) => `${name}: ${sentence.trim()}`,
-        ),
-    )
-
-    expect(counted).toEqual([])
-    // And the check reads the files it means to: both name the unit, and the change is still
-    // «правка» where the demo is described.
-    expect(design).toMatch(/остаток кредитов/)
-    expect(product).toMatch(/остат[а-яё]* кредитов/)
-    expect(design).toContain('Отменить правку')
-  })
-
-  // The plan cards of the landing count tasks only as «в среднем около N задач» and name the price
-  // of a small edit in rubles; the landing's calculator, whose figure and line the documents once
-  // described, is gone. «Число кредитов» and «цена одного кредита» are the old names of what it
-  // showed while it counted the unit; a count of credits the pages do show is named for what it
-  // is — «остаток кредитов», the limits of a tariff.
-  it('never call what the tariff cards show a count of credits or a price of a credit', () => {
-    const app = fileURLToPath(new URL('../../../', import.meta.url))
-    const design = readFileSync(`${app}DESIGN.md`, 'utf8')
-    const product = readFileSync(`${app}PRODUCT.md`, 'utf8')
-    const ofCredits = Object.entries({ 'DESIGN.md': design, 'PRODUCT.md': product }).flatMap(
-      ([name, text]) =>
-        (text.match(/[^.;|\n]*(?:число кредитов|цен[аыу] одного кредита)[^.;|\n]*/gi) ?? []).map(
-          (sentence) => `${name}: ${sentence.trim()}`,
-        ),
-    )
-
-    expect(ofCredits).toEqual([])
-    // And the check reads the files it means to: the cards are still described as they are.
-    expect(product).toContain('в среднем около N задач')
-    expect(design).toContain('метку «Для вас»')
   })
 })

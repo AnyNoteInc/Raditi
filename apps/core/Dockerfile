@@ -9,17 +9,14 @@ ARG NODE_IMAGE=node:26.10.0-trixie-slim@sha256:ec7758ee051e457b468b32bde57b08790
 ARG GITLEAKS_IMAGE=ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f
 
 FROM ${NODE_IMAGE} AS toolchain
-# Node 26 ships no corepack: pnpm is pinned like devEngines
-RUN npm install --global pnpm@12.6.0 && npm cache clean --force
+# Node 26 ships no corepack: pnpm and turbo are pinned to match devEngines / pnpm-lock.yaml
+RUN npm install --global pnpm@12.6.0 turbo@2.11.4 && npm cache clean --force
 WORKDIR /repo
 
 FROM toolchain AS pruned
 COPY . .
-# turbo comes from the lockfile (integrity-checked), not from `pnpm dlx`
-RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --ignore-scripts --store-dir /pnpm/store \
- && pnpm exec turbo prune core --docker \
- && pnpm exec turbo prune @repo/db --docker --out-dir out/db
+RUN turbo prune core --docker \
+ && turbo prune @repo/db --docker --out-dir out/db
 
 FROM toolchain AS build
 COPY --from=pruned /repo/out/json/ ./
@@ -38,7 +35,7 @@ RUN DATABASE_URL=postgresql://build@localhost/build pnpm --filter @repo/db db:ge
 FROM toolchain AS deps
 COPY --from=pruned /repo/out/json/ ./
 RUN --mount=type=cache,id=pnpm-store,target=/pnpm/store \
-    pnpm install --frozen-lockfile --prod --prefer-offline --store-dir /pnpm/store
+    pnpm install --frozen-lockfile --prod --prefer-offline --filter '!@repo/eslint-config' --store-dir /pnpm/store
 
 # The code alone: the sources of the packages and dist
 FROM build AS code

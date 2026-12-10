@@ -62,6 +62,3 @@ export async function runScenarios(stand, selected, { alive }) {
   }
   return { scenarios: selected.length, checks: counter.checks, ms: Date.now() - started }
 }
-
-/** The scenarios that are written: stand.test.mjs compares them with SCENARIOS. */
-export const scenarioIds = Object.keys(scenarios)

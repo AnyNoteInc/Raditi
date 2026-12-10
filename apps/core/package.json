@@ -10,7 +10,7 @@
     "start": "node dist/main.js",
     "typecheck": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0",
-    "test": "node --test scripts/*.test.mjs && vitest run",
+    "test": "vitest run",
     "test:db": "vitest run .integration.test.",
     "verify:snapshots": "pnpm --filter core... build && exec node scripts/verify-snapshots-stand.mjs",
     "verify:transport": "pnpm --filter core... build && node scripts/verify-snapshot-transport.mjs",

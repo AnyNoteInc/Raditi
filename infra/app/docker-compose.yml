@@ -61,6 +61,7 @@ x-node-health: &node-health
   timeout: 5s
   retries: 6
   start_period: 30s
+  start_interval: 1s
 
 # A service's own secret files. A missing directory fails the start instead of mounting an empty one.
 x-secrets: &secrets

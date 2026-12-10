@@ -35,14 +35,16 @@ FROM base AS runtime
 # binary of pnpm stays in it. `pnpx` is a shell script that runs the pnpm next to it. No corepack,
 # no yarn.
 # Changing a version: packages/agent-drivers/cli/README.md.
-COPY packages/agent-drivers/cli/package.json packages/agent-drivers/cli/package-lock.json /usr/local/lib/raditi/agent-clis/
+# OS packages sit in their own layer before the CLI lockfile so bumping @opencode/cli or pnpm
+# does not re-install Debian packages.
 RUN apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       git zstd ca-certificates curl jq ripgrep fd-find php-cli composer \
       python3 python3-docx python3-openpyxl python3-yaml poppler-utils \
     && ln -s /usr/bin/fdfind /usr/local/bin/fd \
-    && rm -rf /var/lib/apt/lists/* \
-    && cd /usr/local/lib/raditi/agent-clis \
+    && rm -rf /var/lib/apt/lists/*
+COPY packages/agent-drivers/cli/package.json packages/agent-drivers/cli/package-lock.json /usr/local/lib/raditi/agent-clis/
+RUN cd /usr/local/lib/raditi/agent-clis \
     && npm ci --ignore-scripts --no-audit --no-fund \
     && npm ls @opencode/cli@2.4.2 \
     && npm ls @playwright/mcp@0.0.83 \

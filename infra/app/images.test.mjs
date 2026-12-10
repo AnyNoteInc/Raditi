@@ -55,13 +55,13 @@ for (const [app, text] of Object.entries(dockerfiles)) {
     }
   })
 
-  test(`${app}: pnpm is pinned, turbo comes from the frozen lockfile`, () => {
+  test(`${app}: pnpm and turbo are pinned, and pruned installs no node_modules`, () => {
     const code = lines.join('\n')
     assert.doesNotMatch(code, /corepack|pnpm dlx|npx /)
-    assert.match(code, /npm install --global pnpm@\d+\.\d+\.\d+ /)
-    const install = code.indexOf('pnpm install --frozen-lockfile')
-    const prune = code.indexOf('pnpm exec turbo prune')
-    assert.ok(install !== -1 && prune > install)
+    assert.match(code, /npm install --global pnpm@\d+\.\d+\.\d+ turbo@\d+\.\d+\.\d+ /)
+    const pruned = stage(text, 'pruned').join('\n')
+    assert.doesNotMatch(pruned, /pnpm install/)
+    assert.match(pruned, /turbo prune /)
   })
 
   test(`${app}: the runtime runs as a non-root user`, () => {
@@ -90,7 +90,10 @@ for (const app of ['core', 'llm', 'mcp', 'preview', 'runner', 'browser']) {
       deps.filter((line) => line.startsWith('COPY ')),
       ['COPY --from=pruned /repo/out/json/ ./'],
     )
-    assert.match(deps.join('\n'), /pnpm install --frozen-lockfile --prod /)
+    assert.match(
+      deps.join('\n'),
+      /pnpm install --frozen-lockfile --prod .*--filter '!@repo\/eslint-config'/,
+    )
     const code = stage(dockerfiles[app], 'code')
     assert.equal(code[0], 'FROM build AS code')
     assert.match(
@@ -112,12 +115,14 @@ for (const app of ['llm', 'mcp', 'preview', 'runner', 'browser']) {
   })
 }
 
-test('web: the runtime serves public/ beside the standalone server', () => {
-  // The standalone output leaves public/ out: without it sw.js, the icons of the manifest and the
-  // grain tile of a background answer 404 (docs/plan/109-appearance.md, release v1.92.0).
+test('web: the runtime splits standalone deps from code and serves public/', () => {
   const copies = stage(dockerfiles.web, 'runtime').filter((line) => line.startsWith('COPY '))
-  assert.ok(copies.includes('COPY --from=build /repo/apps/web/public ./apps/web/public'))
-  assert.ok(copies.includes('COPY --from=build /repo/apps/web/.next/standalone ./'))
+  assert.deepEqual(copies, [
+    'COPY --from=web-deps /out ./',
+    'COPY --from=web-code /repo/apps/web/.next/standalone ./',
+    'COPY --from=web-code /repo/apps/web/.next/static ./apps/web/.next/static',
+    'COPY --from=web-code /repo/apps/web/public ./apps/web/public',
+  ])
 })
 
 test('core: git and gitleaks at pinned versions, for its git worker', () => {

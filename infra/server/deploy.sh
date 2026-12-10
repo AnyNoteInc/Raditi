@@ -37,6 +37,12 @@ contracts="$src/app/contract-migrations.txt"
 contract=""
 stopped=""
 unread=0
+prev_migrate=$(sed -n 's/^MIGRATE_IMAGE=//p' "$app/.env" 2>/dev/null | tail -n 1 || true)
+next_migrate=$(sed -n 's/^MIGRATE_IMAGE=//p' "$images" | tail -n 1 || true)
+migrate_changed=1
+if [ -n "$prev_migrate" ] && [ "$prev_migrate" = "$next_migrate" ]; then
+  migrate_changed=0
+fi
 
 # 0. The record for rollback: what runs now, before any file or digest changes
 [ -f "$log" ] || install -m 0640 -g docker /dev/null "$log"
@@ -74,9 +80,12 @@ if compose ps --status running --services 2>/dev/null | grep -qx postgres; then
         exit 1
       fi
       if [ -n "$contract" ]; then
+        migrate_changed=1
         say "contract migration $contract: the services stop before the dump and the migrations"
-      else
+      elif [ "$migrate_changed" = 1 ]; then
         (cd "$app" && ./dump-db.sh)
+      else
+        say "MIGRATE_IMAGE unchanged: skipping pre-migration db dump"
       fi
       ;;
     f) say "no dump before the migrations: the database has no migrations table yet" ;;
@@ -182,14 +191,21 @@ rm -f "$token"
 # --profile would replace COMPOSE_PROFILES of .env (llm): the ops jobs join it instead
 profiles="$(sed -n 's/^COMPOSE_PROFILES=//p' "$app/.env" | tail -n 1),ops"
 COMPOSE_PROFILES=$profiles DOCKER_CONFIG=$config compose pull --quiet
-# The images the processes start themselves, never compose: the sandbox and its gateway and guard
-# (runner) and the browser session (browser). Their Docker finds them only on this host: a missing
-# one fails the turn before it starts.
+# The images the processes start themselves, never compose: skip digests already present locally
+# and pull any missing ones in parallel.
+missing_images=$(mktemp -p /run)
 for name in SANDBOX_IMAGE SANDBOX_GATEWAY_IMAGE SANDBOX_NETWORK_GUARD_IMAGE BROWSER_IMAGE \
   BROWSER_FORWARDER_IMAGE BROWSER_EGRESS_IMAGE; do
   sed -n "s/^$name=//p" "$app/.env" | tail -n 1 | tr ',' '\n' | sed 's/^[0-9.]*=//' | grep . |
-    while read -r image; do DOCKER_CONFIG=$config docker pull --quiet "$image" >/dev/null; done
+    while read -r image; do
+      docker image inspect "$image" >/dev/null 2>&1 || printf '%s\n' "$image" >>"$missing_images"
+    done
 done
+if [ -s "$missing_images" ]; then
+  sort -u "$missing_images" |
+    DOCKER_CONFIG=$config xargs -r -P 4 -I {} docker pull --quiet {} >/dev/null
+fi
+rm -f "$missing_images"
 rm -rf "$config"
 
 # OpenBao must answer before the secrets are seeded: a sealed one is named here, not as a login error
@@ -217,9 +233,11 @@ if ! grep -q '^user exporter ' /run/raditi/redis/users.acl 2>/dev/null; then
   redis_acl=1
 fi
 compose up -d --wait postgres redis s3
+s3_updated=0
 if [ "$s3_before" != "$(sha256sum /run/raditi/s3/s3.json)" ]; then
   compose restart s3 >/dev/null
   compose up -d --wait s3
+  s3_updated=1
   say "S3 identities updated"
 fi
 if [ "$redis_acl" = 1 ]; then
@@ -227,11 +245,15 @@ if [ "$redis_acl" = 1 ]; then
   compose up -d --wait redis
   say "Redis user of the exporter added"
 fi
-COMPOSE_PROFILES=$profiles compose run --rm s3-buckets >/dev/null
+if [ "$s3_updated" = 1 ] || [ ! -f /var/lib/raditi/s3-buckets.done ]; then
+  COMPOSE_PROFILES=$profiles compose run --rm s3-buckets >/dev/null
+  touch /var/lib/raditi/s3-buckets.done
+fi
 # PostgreSQL was not running at step 0: its migrations are read now that it runs, so a contract
 # migration still stops the services (5a) and an unfinished one still refuses the deploy
 if [ "$unread" = 1 ] &&
   [ "$(sql "SELECT to_regclass('public._prisma_migrations') IS NOT NULL" || true)" = t ]; then
+  migrate_changed=1
   read_migrations "$contracts" ||
     { echo "deploy: the migrations of the database or $contracts could not be read" >&2; exit 1; }
   [ -z "$failed" ] ||
@@ -242,30 +264,33 @@ fi
 # copy's compose files name the same project) — and nothing they write is lost to a rollback.
 # A failure up to here starts them again with their files (restore).
 if [ -n "$contract" ]; then
+  migrate_changed=1
   stop_services || { echo "deploy: the services could not be stopped for $contract" >&2; exit 1; }
   say "stopped for $contract: $stopped"
   (cd "$prev" && ./dump-db.sh)
 fi
 trap 'rm -rf "${config:-}" "$token"' EXIT
-if ! COMPOSE_PROFILES=$profiles compose run --rm migrate; then
-  if [ -n "$contract" ]; then
-    way=0
-    way_out "$contracts" || way=$?
-    readme='infra/app/README.md, «Выход из остановленной миграции»'
-    case $way in
-      0)
-        if [ -n "$failed" ]; then
-          echo "deploy $tag: $failed stopped with nothing changed and is marked rolled back; the previous release runs again: fix the cause and deploy again" >&2
-        else
-          echo "deploy $tag: migrate failed before any migration ran; the previous release runs again" >&2
-        fi
-        ;;
-      2) echo "deploy $tag: $failed marked rolled back, but the files of the previous release did not come back; $stopped stay stopped: $readme, step (2)" >&2 ;;
-      3) echo "deploy $tag: the files and .env of the previous release are back, but its preflight or $stopped failed: $readme, step (2)" >&2 ;;
-      *) echo "deploy $tag: the migrations failed; $stopped stay stopped with the files of this release: $readme, from step (1)" >&2 ;;
-    esac
+if [ "$migrate_changed" = 1 ]; then
+  if ! COMPOSE_PROFILES=$profiles compose run --rm migrate; then
+    if [ -n "$contract" ]; then
+      way=0
+      way_out "$contracts" || way=$?
+      readme='infra/app/README.md, «Выход из остановленной миграции»'
+      case $way in
+        0)
+          if [ -n "$failed" ]; then
+            echo "deploy $tag: $failed stopped with nothing changed and is marked rolled back; the previous release runs again: fix the cause and deploy again" >&2
+          else
+            echo "deploy $tag: migrate failed before any migration ran; the previous release runs again" >&2
+          fi
+          ;;
+        2) echo "deploy $tag: $failed marked rolled back, but the files of the previous release did not come back; $stopped stay stopped: $readme, step (2)" >&2 ;;
+        3) echo "deploy $tag: the files and .env of the previous release are back, but its preflight or $stopped failed: $readme, step (2)" >&2 ;;
+        *) echo "deploy $tag: the migrations failed; $stopped stay stopped with the files of this release: $readme, from step (1)" >&2 ;;
+      esac
+    fi
+    exit 1
   fi
-  exit 1
 fi
 rm -rf "$prev"
 # From here the schema is this release's: a failure before step 6 starts what 5a stopped with the
@@ -277,38 +302,57 @@ if [ -n "$stopped" ]; then
       echo "deploy $tag: $stopped did not start: docker compose up -d --wait --no-deps $stopped" >&2
     fi' EXIT
 fi
-COMPOSE_PROFILES=$profiles compose run --rm seed || say "seed failed: web and core keep running (infra/app/README.md, step 7)"
-# The reader of the business dashboards (docs/plan/110-business-dashboards.md, 110.3): init-roles.sh
-# — repeatable, otherwise run at initdb only — makes the role and grants it the analytics_* views
-# the migrations above made. The password reaches it through the container's tmpfs, by stdin: a
-# render of postgres would swap the directory the running database has mounted (it is rendered at
-# boot only). Grafana's own files are rendered here and it is recreated in step 6.
-/usr/local/lib/raditi/platform-secrets.mjs render grafana >/dev/null
-# The reader of the PostgreSQL exporter (raditi_monitor, plan 112) comes the same way: both
-# passwords on stdin, one a line (hex, no line break inside), into two files of the tmpfs.
-/usr/local/lib/raditi/platform-secrets.mjs render prometheus alertmanager postgres-exporter \
-  redis-exporter >/dev/null
-# One exec: the files are removed whatever the script answers
-{
-  cat /run/raditi/grafana/db-password
-  echo
-  cat /run/raditi/postgres-exporter/password
-  echo
-} | compose exec -T postgres sh -c 'umask 077; a=/tmp/analytics-password; m=/tmp/monitor-password;
-  { IFS= read -r line; printf %s "$line" >"$a"; IFS= read -r line; printf %s "$line" >"$m"; };
-  ANALYTICS_PASSWORD_FILE=$a MONITOR_PASSWORD_FILE=$m sh /docker-entrypoint-initdb.d/10-roles.sh >/dev/null;
-  rc=$?; rm -f "$a" "$m"; exit $rc'
+if [ "$migrate_changed" = 1 ]; then
+  COMPOSE_PROFILES=$profiles compose run --rm seed || say "seed failed: web and core keep running (infra/app/README.md, step 7)"
+else
+  say "MIGRATE_IMAGE unchanged: skipping migrate and seed"
+fi
+# Monitoring configs/dashboards/secrets: only re-render and recreate the 8 monitoring containers
+# when their configs, dashboards, monitoring images, DB schema, or secret dirs changed.
+monitoring_hash=$(
+  {
+    find "$app/server/grafana" "$app/server/prometheus" "$app/server/alertmanager" \
+      "$app/server/loki" "$app/server/alloy" -type f 2>/dev/null | LC_ALL=C sort | xargs -r sha256sum
+    sha256sum "$app/server/docker-compose.server.yml" 2>/dev/null || true
+    grep -E '^(GRAFANA|PROMETHEUS|ALERTMANAGER|POSTGRES_EXPORTER|REDIS_EXPORTER|BLACKBOX|LOKI|ALLOY)_IMAGE=' "$app/.env" | LC_ALL=C sort
+  } | sha256sum | cut -d' ' -f1
+)
+monitoring_prev=$(cat /var/lib/raditi/monitoring.sha256 2>/dev/null || true)
+monitoring_changed=0
+if [ "$migrate_changed" = 1 ] || [ "$monitoring_hash" != "$monitoring_prev" ] ||
+  [ ! -d /run/raditi/grafana ] || [ ! -d /run/raditi/prometheus ] ||
+  [ ! -d /run/raditi/alertmanager ] || [ ! -d /run/raditi/postgres-exporter ] ||
+  [ ! -d /run/raditi/redis-exporter ]; then
+  monitoring_changed=1
+fi
+if [ "$monitoring_changed" = 1 ]; then
+  /usr/local/lib/raditi/platform-secrets.mjs render grafana >/dev/null
+  /usr/local/lib/raditi/platform-secrets.mjs render prometheus alertmanager postgres-exporter \
+    redis-exporter >/dev/null
+  # One exec: the files are removed whatever the script answers
+  {
+    cat /run/raditi/grafana/db-password
+    echo
+    cat /run/raditi/postgres-exporter/password
+    echo
+  } | compose exec -T postgres sh -c 'umask 077; a=/tmp/analytics-password; m=/tmp/monitor-password;
+    { IFS= read -r line; printf %s "$line" >"$a"; IFS= read -r line; printf %s "$line" >"$m"; };
+    ANALYTICS_PASSWORD_FILE=$a MONITOR_PASSWORD_FILE=$m sh /docker-entrypoint-initdb.d/10-roles.sh >/dev/null;
+    rc=$?; rm -f "$a" "$m"; exit $rc'
+fi
 
 # 6. Everything else; the runner reads its labels only at start. web, core and llm are rendered
-# again first, so a key the owner set (SpeechKit, Web Push: docs/plan/75-chat-input-output.md, ВВ8,
-# ВВ18) or a token a release added (LLM_CONTROL_TOKEN of core and llm, plan 112) reaches their
-# app.env; the render replaces their SecretIDs, so all three are recreated at once
+# again first, so a key the owner set (SpeechKit, Web Push) or a token a release added reaches
+# their app.env; the render replaces their SecretIDs, so all three are recreated at once.
 /usr/local/lib/raditi/platform-secrets.mjs render web core llm >/dev/null
 compose up -d --wait --no-deps --force-recreate web core llm
-# Grafana's files were rendered again in step 5: its mount of the old directory is gone; so were
-# those of the monitoring (plan 112), whose configs are files of the release besides
-compose up -d --wait --no-deps --force-recreate grafana prometheus alertmanager \
-  postgres-exporter redis-exporter blackbox loki alloy
+if [ "$monitoring_changed" = 1 ]; then
+  compose up -d --wait --no-deps --force-recreate grafana prometheus alertmanager \
+    postgres-exporter redis-exporter blackbox loki alloy
+  printf '%s\n' "$monitoring_hash" >/var/lib/raditi/monitoring.sha256
+else
+  say "monitoring unchanged: skipping recreate of grafana/prometheus/loki/alloy/exporters"
+fi
 # --remove-orphans: a service this release no longer has (gitea, gitea-runner since plan 83) is
 # stopped and removed with its container
 compose up -d --wait --remove-orphans

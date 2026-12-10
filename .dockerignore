@@ -8,12 +8,22 @@
 # dependencies (images install their own)
 **/node_modules
 
-# tooling; docs and deployment files never go into an image
+# tooling; docs, tests and deployment files never go into an image
 .claude
 .husky
 .github
+apps/e2e
+apps/web/.impeccable
 docs
 infra
+**/*.test.ts
+**/*.test.tsx
+**/*.spec.ts
+**/__snapshots__
+**/vitest.config.*
+**/README.md
+**/DESIGN.md
+**/PRODUCT.md
 # except the scripts and built-in skills the sandbox images copy (infra/sandbox/Dockerfile) and the manifests of the
 # migrate image (apps/core/Dockerfile; it stays out of /repo of the image)
 !infra/sandbox/*.mjs

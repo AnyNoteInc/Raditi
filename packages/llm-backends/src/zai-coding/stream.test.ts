@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 
 import { createChatCompletionsUsageMeter } from '../chat-completions-usage.ts'
 import { createSseDecoder, type SseEvent } from '../sse.ts'
-import { createStreamMeter } from '../stream-meter.ts'
+import { createStreamMeter } from '../testing/stream-meter.ts'
 import { cliReadsOverflow, cliRetriesStreamError } from './fixtures/opencode-cli.ts'
 import { chatSamples, liveSamples, sample } from './fixtures/samples.ts'
 import { zaiCodingPlan } from './backend.ts'

@@ -175,6 +175,7 @@ services:
       timeout: 5s
       retries: 12
       start_period: 20s
+      start_interval: 1s
     cpus: 1
     mem_limit: 1g
     pids_limit: 512
@@ -259,6 +260,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
+      start_interval: 1s
     stop_grace_period: 40s
     cpus: 1
     mem_limit: 1g
@@ -316,6 +318,7 @@ services:
       timeout: 5s
       retries: 6
       start_period: 30s
+      start_interval: 1s
     stop_grace_period: 40s
     cpus: 2
     mem_limit: 2g
@@ -496,6 +499,7 @@ services:
       timeout: 5s
       retries: 8
       start_period: 60s
+      start_interval: 1s
     # metrics-edge: traefik:9000; metrics-web, metrics-core: the apps' /metrics; metrics-host:
     # the private address 10.10.0.10 (llm, browser, node-exporter), no public one (raditi-host.nft)
     networks: [metrics, metrics-edge, metrics-web, metrics-core, metrics-host, logs]
@@ -523,6 +527,8 @@ services:
       interval: 15s
       timeout: 5s
       retries: 6
+      start_period: 30s
+      start_interval: 1s
     # metrics-host: the telegram-proxy on 10.10.0.10:3129
     networks: [metrics, metrics-host]
     cpus: 0.25

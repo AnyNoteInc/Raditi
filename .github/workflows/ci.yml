@@ -3,14 +3,10 @@ name: CI
 on:
   pull_request:
     branches: [main]
-  # main runs the gates too: its turbo caches are the only ones every pull request can restore
-  # (GitHub shares a branch's caches with no other branch but the default one).
-  push:
-    branches: [main]
   workflow_call:
 
-# github.workflow is the caller's name in a reusable run: the gates of Release and the run of a
-# push to main are two groups, so neither cancels the other.
+# github.workflow is the caller's name in a reusable run: the gates of Release and a PR run stay
+# in separate concurrency groups.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
@@ -19,20 +15,17 @@ permissions:
   contents: read
 
 jobs:
-  # Everything but the tests: they run in the job test below, split over four runners.
   gates:
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
-    # Synthetic CI values only: no real client data on GitHub runners (152-FZ). No database here:
-    # prisma.config.ts reads DATABASE_URL, and generate never connects (as in the Dockerfiles).
+    # Synthetic CI values only: no real client data on GitHub runners (152-FZ).
     env:
       APP_ENV: test
       DATABASE_URL: postgresql://build@localhost/build
       BETTER_AUTH_SECRET: ci-secret-not-real-0123456789abcdef
       BETTER_AUTH_URL: http://localhost:3000
       APP_URL: http://localhost:3000
-      # Every turbo run writes .turbo/runs/*.json: the cache keeps only the hashes they name.
       TURBO_RUN_SUMMARY: 'true'
 
     steps:
@@ -49,7 +42,6 @@ jobs:
         with:
           scope: gates
 
-      # Squash merges put the PR title into main, and semantic-release reads main.
       - name: Conventional Commits
         if: github.event_name == 'pull_request'
         env:
@@ -63,28 +55,18 @@ jobs:
       - name: Env vars are declared for turbo
         run: pnpm check-env
 
-      # One turbo run: the three tasks share one graph and run in parallel, each package's tasks
-      # as soon as their dependencies are ready, instead of three runs one after another.
       - name: Type check, lint and build
         run: pnpm exec turbo run typecheck lint build
 
       - name: Architecture
         run: pnpm check-architecture
 
-      # Files nothing imports, exports nothing uses and dependencies nothing needs; the exceptions
-      # and their reasons are in knip.jsonc. After the build: it reads the generated Prisma client.
       - name: Unused files, exports and dependencies
         run: pnpm check-unused
 
-      # The migrations of the latest release tag are applied to the production database: each file
-      # stays as the tag has it (sha256), and a new migration sorts after them. Needs the tags and
-      # the history (fetch-depth: 0 above).
       - name: Released migrations are unchanged
         run: pnpm check-migrations
 
-      # Sandbox gateway allowlist, watchdog and network guard (the Docker test skips itself);
-      # the app VM compose, edge routes and Dockerfiles (the Docker CLI, no daemon); the egress
-      # proxy on a synthetic CA (openssl).
       - name: Infrastructure tests
         run: pnpm test:infra
 
@@ -98,10 +80,6 @@ jobs:
           scope: gates
           save: 'true'
 
-  # The unit tests of every workspace, in four shards of some five minutes each: the three slowest
-  # workspaces alone, the rest together (infra/app/ci.test.mjs holds that every workspace with a
-  # test script is in exactly one shard). Tests of @repo/db run against the migrated and seeded
-  # CI Postgres (DATABASE_URL below).
   test:
     name: test (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -141,7 +119,6 @@ jobs:
           --health-timeout 5s
           --health-retries 20
 
-    # Synthetic CI values only: no real client data on GitHub runners (152-FZ).
     env:
       APP_ENV: test
       DATABASE_URL: postgresql://raditi:raditi@localhost:5432/raditi
@@ -173,27 +150,39 @@ jobs:
       - name: Seed reference data
         run: pnpm db:seed
 
-      # The real gitleaks for the tests of trusted git (apps/core/src/git-workspace): the binary of
-      # the image apps/core/Dockerfile pins, so the tests and the git worker scan alike.
-      - name: Gitleaks of the core image
+      - name: Resolve pinned gitleaks digest
         if: matrix.shard == 'core'
+        id: gitleaks
         run: |
           image=$(sed -n 's/^ARG GITLEAKS_IMAGE=//p' apps/core/Dockerfile)
           test -n "$image"
-          docker pull --quiet "$image"
-          container=$(docker create "$image")
-          mkdir -p "$RUNNER_TEMP/gitleaks"
-          docker cp "$container:/usr/bin/gitleaks" "$RUNNER_TEMP/gitleaks/gitleaks"
-          docker rm "$container" >/dev/null
+          echo "image=$image" >> "$GITHUB_OUTPUT"
+          echo "key=$(printf '%s' "$image" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore gitleaks binary
+        if: matrix.shard == 'core'
+        id: gitleaks-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/gitleaks
+          key: gitleaks-${{ steps.gitleaks.outputs.key }}
+
+      - name: Extract gitleaks of the core image
+        if: matrix.shard == 'core'
+        env:
+          GITLEAKS_IMAGE: ${{ steps.gitleaks.outputs.image }}
+        run: |
+          if [ ! -x "$RUNNER_TEMP/gitleaks/gitleaks" ]; then
+            docker pull --quiet "$GITLEAKS_IMAGE"
+            container=$(docker create "$GITLEAKS_IMAGE")
+            mkdir -p "$RUNNER_TEMP/gitleaks"
+            docker cp "$container:/usr/bin/gitleaks" "$RUNNER_TEMP/gitleaks/gitleaks"
+            docker rm "$container" >/dev/null
+          fi
           "$RUNNER_TEMP/gitleaks/gitleaks" version
           echo "P2_GITLEAKS_BINARY=$RUNNER_TEMP/gitleaks/gitleaks" >> "$GITHUB_ENV"
 
       - name: Test
-        # Shared runners are several times slower than a laptop: jsdom renders and real git
-        # processes need more than Vitest's default 5 s per test. On its own turbo runs ten
-        # workspaces at once and Vitest three workers in each — some thirty processes on the four
-        # cores of the runner, and tests that wait for a socket, a lock or a child process miss
-        # their bounds by turns. Two workspaces with two workers each keep to the cores.
         run: pnpm test ${{ matrix.filter }} --concurrency=2 -- --testTimeout=30000 --maxWorkers=2
 
       - name: Save the turbo cache
@@ -203,14 +192,11 @@ jobs:
           scope: test-${{ matrix.shard }}
           save: 'true'
 
-  # The opt-in suites of the subscription gateway, turn keys, pool health, operator login and
-  # retirement, MCP admission and the entry to previews: money, key revocation and access checks
-  # on real PostgreSQL.
-  # Their collectors scan shared tables, so they own this database and run one file at a time
-  # (vitest.config.ts); the gates job above keeps them skipped.
+  # Opt-in PostgreSQL suites (gateway, turn keys, pool, MCP, preview, credit rate approval)
+  # plus presigned-URL storage tests on a real SeaweedFS instance.
   gateway-db:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     services:
       postgres:
@@ -226,7 +212,6 @@ jobs:
           --health-timeout 5s
           --health-retries 20
 
-    # Synthetic CI values only: no real client data, subscription or Vault on GitHub runners.
     env:
       APP_ENV: test
       DATABASE_URL: postgresql://raditi:raditi@localhost:5432/raditi
@@ -246,16 +231,12 @@ jobs:
       - name: Migrate database
         run: pnpm db:deploy
 
-      # A model changed without a migration still generates and deploys: only this comparison of
-      # the migrated database with schema.prisma fails (the same check as in `pnpm verify:db`).
       - name: Schema matches migrations
         run: pnpm --filter @repo/db exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
 
-      # The suites look the seeded subscription providers and drivers up by slug.
       - name: Seed reference data
         run: pnpm db:seed
 
-      # No `--` here: pnpm would hand it to Vitest, which then reads the flag as a file filter.
       - name: Turn key, sweeper and release tests with PostgreSQL
         run: pnpm --filter core test:db --testTimeout=30000
 
@@ -268,58 +249,35 @@ jobs:
       - name: Preview gateway access and entry tests with PostgreSQL
         run: pnpm --filter preview test:db --testTimeout=30000
 
-      # The approval of the credit rate reads the whole catalogue — every enabled model, every
-      # tariff on sale — and locks `credit_rates`, so its PostgreSQL cases are opt-in as well and
-      # the gates job keeps them skipped. They stand on a database without a rate and without an
-      # enabled model, which the suites above leave it as, and leave no row behind themselves.
       - name: Credit rate approval with PostgreSQL
         run: pnpm --filter @repo/billing exec vitest run src/credit-rate-approval.test.ts --testTimeout=30000
 
-  # Presigned URLs of the storage adapter on a real S3 API: the pull runner's only way to the
-  # session snapshots. A link writes once, only the signed size, and expires. The suite runs
-  # only against a loopback S3; the gates job has none and keeps it skipped.
-  storage-s3:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-
-    # Synthetic CI values only: the development identity of infra/dev/seaweedfs-s3.json.
-    env:
-      APP_ENV: test
-      S3_ENDPOINT: http://127.0.0.1:8333
-      S3_REGION: ru-central1
-      S3_ACCESS_KEY_ID: raditi
-      S3_SECRET_ACCESS_KEY: raditi-dev-secret
-      S3_FORCE_PATH_STYLE: 'true'
-
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Setup toolchain
-        uses: ./.github/actions/setup
-
-      # The image the stands pin (serviceImages in verify-agent-supervisor.mjs), on loopback.
-      # A service container cannot be given a command, so the job starts it itself.
-      - name: Start SeaweedFS with the sessions bucket
+      - name: Start SeaweedFS and test storage adapter presigned URLs
+        env:
+          S3_ENDPOINT: http://127.0.0.1:8333
+          S3_REGION: ru-central1
+          S3_ACCESS_KEY_ID: raditi
+          S3_SECRET_ACCESS_KEY: raditi-dev-secret
+          S3_FORCE_PATH_STYLE: 'true'
         run: |
           docker run -d --name raditi-ci-s3 -p 127.0.0.1:8333:8333 \
             -v "$PWD/infra/dev/seaweedfs-s3.json:/etc/seaweedfs/s3.json:ro" \
             chrislusf/seaweedfs:4.47@sha256:ce9e796f1fe6f06968f4c04bdaf8f678dad9c8acdfef3d244133d71bfa6bf882 \
             server -dir=/data -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json
+          trap 'docker rm -f raditi-ci-s3 >/dev/null 2>&1 || true' EXIT
           shell() { docker exec raditi-ci-s3 sh -c "echo '$1' | weed shell" 2>/dev/null || true; }
-          for attempt in $(seq 1 30); do
-            # Ready: the bucket is listed and the S3 port answers (any status: 403 unsigned).
+          ready=0
+          for _ in $(seq 1 30); do
             case "$(shell 's3.bucket.list')" in
               *raditi-sessions*)
-                if curl -s -o /dev/null --max-time 5 "$S3_ENDPOINT/"; then exit 0; fi ;;
+                if curl -s -o /dev/null --max-time 5 "$S3_ENDPOINT/"; then ready=1; break; fi ;;
               *) shell 's3.bucket.create -name raditi-sessions' >/dev/null ;;
             esac
             sleep 2
           done
-          echo "SeaweedFS did not serve the sessions bucket" >&2
-          docker logs --tail 50 raditi-ci-s3 >&2
-          exit 1
-
-      - name: Storage adapter against the real S3
-        run: pnpm --filter @repo/storage test
+          if [ "$ready" != 1 ]; then
+            echo "SeaweedFS did not serve the sessions bucket" >&2
+            docker logs --tail 50 raditi-ci-s3 >&2
+            exit 1
+          fi
+          pnpm --filter @repo/storage test

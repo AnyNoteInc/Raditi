@@ -88,7 +88,7 @@ jobs:
           user=${SSH_USERNAME//[[:space:]]/}
           [ -n "$port" ] && [ -n "$host" ] && [ -n "$user" ] ||
             { echo "::error::SSH_HOST, SSH_PORT and SSH_USERNAME must be set" >&2; exit 1; }
-          printf 'Host server\n  HostName %s\n  Port %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n' \
+          printf 'Host server\n  HostName %s\n  Port %s\n  User %s\n  IdentityFile ~/.ssh/id_deploy\n  IdentitiesOnly yes\n  StrictHostKeyChecking yes\n  ControlMaster auto\n  ControlPath ~/.ssh/cm-%%r@%%h:%%p\n  ControlPersist 120\n' \
             "$host" "$port" "$user" > ~/.ssh/config
       - name: Copy the release to the server
         env:
@@ -111,9 +111,9 @@ jobs:
         env:
           APP_URL: ${{ vars.APP_URL || 'https://raditi.ru' }}
         run: |
-          for _ in $(seq 1 30); do
+          for _ in $(seq 1 45); do
             curl -fsS -o /dev/null "$APP_URL/api/health" && { echo "$APP_URL is up"; exit 0; }
-            sleep 5
+            sleep 2
           done
           echo "::error::$APP_URL/api/health does not answer" >&2
           exit 1
