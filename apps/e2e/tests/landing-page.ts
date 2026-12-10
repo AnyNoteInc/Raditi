@@ -20,8 +20,6 @@ export function hydrated(element: Locator): Promise<void> {
   )
 }
 
-/** The studio of the first screen: the line of a request, its examples and the card of the work. */
+/** The studio of the landing: hero command slot and execution reactor below it. */
 export const studio = (page: Page) =>
-  page.locator(
-    'section[aria-labelledby="hero-title"] div:has(> form[aria-label="Просьба для примера"])',
-  )
+  page.locator('main > div:has(form[aria-label="Просьба для примера"])')

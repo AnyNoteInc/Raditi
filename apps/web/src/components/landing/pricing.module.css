@@ -1,53 +1,47 @@
 .pricing {
-  /* How far the text of a plan stands from the edge of its column. The rows under the plans
-     repeat it, so what they say starts on the same verticals. */
-  --plan-inset: 24px;
+  --plan-inset: clamp(20px, 2.6vw, 32px);
   color: var(--raditi-ink);
 }
 
-/* A price is the answer of the section, so it is set as the expressive numbers of the page are.
-   Digits of one width keep the figure from shifting. */
 .price strong {
   font-family: var(--font-unbounded), sans-serif;
-  font-size: clamp(28px, 2.8vw, 38px);
-  font-weight: 500;
-  line-height: 1.2;
+  font-size: clamp(30px, 3.6vw, 50px);
+  font-weight: 700;
+  line-height: 1.05;
   letter-spacing: -0.04em;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-/* The ruble sign is small and in the text face, as on the card of the saved version. */
 .price strong small {
-  font-family: var(--font-golos), sans-serif;
-  font-size: 0.46em;
-  font-weight: 400;
+  font-size: 0.55em;
+  font-weight: 600;
   letter-spacing: 0;
 }
 
 .plans {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
+  gap: 20px;
 }
 
-/* A plan is a white card of F★; the plan in the middle has the border of the action. */
 .plan {
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  padding: 26px var(--plan-inset);
-  border: 1px solid var(--f-border);
-  border-radius: var(--f-radius);
-  background: var(--f-surface);
-  transition:
-    color var(--raditi-motion-fast) var(--raditi-ease-out),
-    background-color var(--raditi-motion-fast) var(--raditi-ease-out);
+  padding: clamp(24px, 3vw, 34px) var(--plan-inset);
+  border: 1px solid var(--raditi-rule);
+  border-radius: 18px;
+  background: var(--raditi-card);
+  color: var(--raditi-ink);
 }
 
+/* Concept 1 Monolith highlight: middle plan is dark espresso with amber marker accent */
 .featured {
-  border: 2px solid var(--raditi-accent);
-  background: #fffbf1;
-  box-shadow: var(--f-shadow);
+  border: 2px solid var(--raditi-marker);
+  background: var(--raditi-ink);
+  color: var(--raditi-paper);
+  box-shadow: 0 24px 48px var(--raditi-shadow-soft);
 }
 
 .planHeading {
@@ -62,18 +56,20 @@
 .planHeading h3 {
   margin: 0;
   font-family: var(--font-unbounded), sans-serif;
-  font-size: 21px;
-  font-weight: 500;
-  letter-spacing: -0.02em;
+  font-size: clamp(20px, 2vw, 26px);
+  font-weight: 650;
+  letter-spacing: -0.03em;
 }
 
 .featuredLabel {
-  padding: 4px 10px;
+  padding: 5px 12px;
   border-radius: var(--raditi-radius-pill);
   color: var(--raditi-ink);
   background: var(--raditi-marker);
+  font-family: var(--font-jetbrains), monospace;
   font-size: 12px;
   font-weight: 700;
+  text-transform: uppercase;
 }
 
 .description {
@@ -95,19 +91,31 @@
   font-size: 13px;
 }
 
+.featured .price strong {
+  color: var(--raditi-marker);
+}
+
+.featured :is(.description, .price > span) {
+  color: var(--raditi-on-ink);
+}
+
 .features {
   display: grid;
-  gap: 14px;
-  margin: 18px 0 0;
-  padding: 18px 0 0;
-  border-top: 1px solid var(--f-border);
+  gap: 12px;
+  margin: 20px 0 0;
+  padding: 20px 0 0;
+  border-top: 1px solid var(--raditi-rule);
   list-style: none;
   font-size: 14px;
   line-height: 1.5;
 }
 
+.featured .features {
+  border-color: var(--raditi-rule-ink);
+}
+
 .features strong {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .pricing .action {
@@ -115,13 +123,13 @@
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  min-height: 48px;
-  padding: 12px 18px;
-  border: 1px solid currentColor;
+  min-height: 52px;
+  padding: 12px 22px;
+  border: 1.5px solid currentColor;
   border-radius: var(--raditi-radius-pill);
   color: inherit;
-  font-size: 14px;
-  font-weight: 600;
+  font-size: 15px;
+  font-weight: 700;
   text-decoration: none;
   transition:
     color var(--raditi-motion-fast) var(--raditi-ease-out),
@@ -140,9 +148,6 @@
   background: var(--raditi-accent);
 }
 
-/* Pressed. The tap highlight of the system is off, and on a touch screen nothing hovers: these
-   rules are the whole answer to a finger. A press looks as the hover does: an outlined action
-   that leads away from the page turns over, a filled one takes the fill of its hover. */
 .pricing .action:active {
   color: var(--raditi-paper);
   background: var(--raditi-ink);
@@ -165,8 +170,6 @@
   }
 }
 
-/* What moves is declared only here: the block of reduced motion of the page takes away
-   transitions, not a transform, and a shift without its transition would be a jump. */
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .action:hover svg {
     transform: translateX(4px);
@@ -178,10 +181,6 @@
     transform: scale(0.98);
     transition-duration: var(--raditi-motion-press);
   }
-}
-
-.featured .features {
-  border-color: var(--raditi-accent-border);
 }
 
 .signup {
@@ -201,15 +200,13 @@
 
 .signupAction {
   flex: 0 0 auto;
-  /* As wide as the text of a plan, so the action stands under the third one edge to edge;
-     in a narrow column not narrower than its label needs. The pixel is the rule between plans. */
-  width: max(240px, calc((100% - 36px) / 3));
+  width: max(260px, calc((100% - 40px) / 3));
 }
 
 .signupAction p {
   margin: 8px 0 0;
   color: var(--raditi-graphite);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   text-wrap: balance;
 }
@@ -233,10 +230,10 @@
   display: grid;
   justify-items: start;
   gap: 16px;
-  padding: 32px;
-  border: 1px solid var(--f-border);
-  border-radius: var(--f-radius);
-  background: var(--f-surface);
+  padding: clamp(22px, 4vw, 42px);
+  border: 1px solid var(--raditi-rule);
+  border-radius: 18px;
+  background: var(--raditi-card);
 }
 
 .unavailable p {
@@ -245,53 +242,11 @@
 
 @media (max-width: 900px) {
   .pricing {
-    --plan-inset: 18px;
-  }
-
-  /* Room for two lines whatever the line height: in a narrow column the longest description
-     wraps, and the prices of the three plans must stay on one line. 40px is for a browser
-     without the lh unit. */
-  .description {
-    min-height: 40px;
-    min-height: 2lh;
-    margin-top: 8px;
-  }
-}
-
-/* Three narrow columns, before the plans go one under another. */
-@media (min-width: 681px) and (max-width: 900px) {
-  .planHeading {
-    align-items: flex-start;
-    flex-direction: column;
-    min-height: 70px;
-  }
-
-  /* In a narrow column «/ месяц» fits beside one price and not beside another: it stands under
-     every price, and the three plans keep one height. */
-  .price {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 2px;
-  }
-}
-
-@media (max-width: 680px) {
-  /* One column of cards. */
-  .pricing {
-    --plan-inset: 22px;
+    --plan-inset: 20px;
   }
 
   .plans {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .description {
-    min-height: 0;
-    margin-bottom: 26px;
-  }
-
-  .price strong {
-    font-size: 32px;
   }
 
   .signup {

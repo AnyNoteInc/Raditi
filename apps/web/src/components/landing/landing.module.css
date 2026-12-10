@@ -1,927 +1,632 @@
+/* Concept 1 «Кинетический монолит» (docs/plan/116-landing-monolith.md).
+   Strictly uses `--raditi-*` variables from packages/ui/src/theme/tokens.ts. */
+
+:global(html:has(.page)),
+:global(body:has(.page)) {
+  color-scheme: dark;
+  background: var(--raditi-ink);
+}
+
+:global(html[data-fonts='ready']:has(.page)) {
+  scroll-behavior: smooth;
+}
+
 .page {
-  /* Motion. The curves and the short durations of controls are tokens of the theme; what this
-     page stages alone is named here. The entrance of the first screen: the lines of the heading
-     one after another, the marker under its word, the scene of the demo. */
-  --hero-type: 900ms;
-  --hero-line-2: 100ms;
-  --hero-line-3: 170ms;
-  --hero-marker: 850ms;
-  --hero-marker-delay: 250ms;
-  /* Beyond the first screen every time comes from one scale. The theme has its short steps:
-     press, fast, base. The two long ones are of this page: a content changes in place (a value,
-     the name of a plan, the height of an answer), an object moves (the heading of a section
-     rises into the window). */
-  --motion-swap: 360ms;
-  --motion-move: 560ms;
-  /* How far: a content that appears, a value that changes. */
-  --motion-rise: 24px;
-  --motion-shift: 6px;
-  /* A leaving, never longer than the fast step: the mobile menu closes. */
-  --ease-in: cubic-bezier(0.5, 0, 0.75, 0);
-  /* The page grid: the breakpoints below change only the gutter and the section rhythm. */
   --container: 1360px;
   --gutter: 48px;
-  --section-y: 112px;
-  /* The height of the sticky header, and what an anchor and a focused element keep above them:
-     the header and a step of 16px. */
-  --header-h: 88px;
-  --anchor-room: calc(var(--header-h) + 16px);
-  /* Full-bleed: the gutter plus half of the room beyond the container. */
   --bleed: max(var(--gutter), calc((100% - var(--container)) / 2 + var(--gutter)));
-  /* The upper limit of the slogan of the first screen: a low window lowers it, so that the main
-     action stays above the fold. */
-  --hero-title-cap: min(58px, 8vh);
-  /* The radius and the shadows of the objects of the page; the colours of the shadows are roles
-     of the theme, a pill takes its radius from the theme too. */
-  --radius-card: 12px;
-  --shadow-card: 0 28px 60px -25px var(--raditi-shadow-strong);
-  --shadow-menu: 0 20px 30px -24px var(--raditi-shadow-soft);
-  /* The palette of F★ «Тихая мощь» (docs/plan/103): warm paper, white cards, a soft shadow. The
-     ink, the amber of the brand and the orange of the action are tokens of the theme. */
-  --f-bg: #faf7f2;
-  --f-bg-alt: #f4ede2;
-  --f-surface: #ffffff;
-  --f-border: #e8ded0;
-  --f-radius: 22px;
-  --f-shadow: 0 22px 54px -30px rgba(36, 23, 16, 0.16);
-  /* A step that is done, a step at work, a row that answers the request, the live dot. */
-  --f-done: #f1faf4;
-  --f-now: #fff5d6;
-  --f-marked: #fff2c9;
-  --f-marked-border: #e7b83c;
-  --f-live: #2e9f62;
-  color-scheme: light;
-  background: var(--f-bg);
-  color: var(--raditi-ink);
+  --header-h: 72px;
+  --anchor-room: calc(var(--header-h) + 16px);
+  --section-y: 96px;
+  --motion-move: 480ms;
+  --motion-rise: 24px;
+  --ease-in: cubic-bezier(0.7, 0, 0.84, 0);
+
+  position: relative;
+  min-height: 100dvh;
+  background: var(--raditi-ink);
+  color: var(--raditi-paper);
   font-family: var(--font-golos), sans-serif;
-  font-size: 17px;
+  font-size: 16px;
   line-height: 1.55;
-  overflow: clip;
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
-.page *,
-.page *::before,
-.page *::after {
-  box-sizing: border-box;
+
+/* Subtle analog film grain over the monolith canvas */
+.page::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
-:where(.page) :where(h1, h2, h3, p) {
+
+.page :where(h1, h2, h3, p, ul, ol, figure, blockquote) {
   margin: 0;
 }
-/* Where the browser can, a paragraph does not end with a line of one short word. */
-:where(.page) p {
-  text-wrap: pretty;
-}
-/* The base of the page weighs as one element, so a single class of a component overrides it. */
-:where(.page) h1,
-:where(.page) h2 {
-  font-family: var(--font-unbounded), sans-serif;
-  font-weight: 500;
-  letter-spacing: -0.04em;
-}
-:where(.page) h2 {
-  font-size: clamp(29px, 3.6vw, 49px);
-  line-height: 1.22;
-  text-wrap: balance;
-}
-:where(.page) h3 {
-  font-size: 22px;
-  line-height: 1.3;
-  font-weight: 550;
-  letter-spacing: -0.02em;
-}
-:where(.page) a {
+
+.page a {
   color: inherit;
   text-decoration: none;
-  text-underline-offset: 5px;
 }
-:where(.page) button,
-:where(.page) input {
-  font-family: inherit;
-}
-:where(.page) button {
+
+.page button {
+  font: inherit;
   cursor: pointer;
 }
-.page a,
-.page button,
-.page summary,
-.page input {
-  -webkit-tap-highlight-color: transparent;
+
+.page ::selection {
+  color: var(--raditi-ink);
+  background: var(--raditi-marker);
 }
+
 .page :focus-visible {
-  outline: 3px solid var(--raditi-accent-text);
-  outline-offset: 5px;
+  outline: 3px solid var(--raditi-marker);
+  outline-offset: 4px;
 }
-/* A name with a hyphen or a slash, which a line break would cut in two. */
+
+.page main,
+.page main *,
+.page footer * {
+  scroll-margin-top: var(--anchor-room);
+}
+
 .nowrap {
   white-space: nowrap;
 }
-/* Heard, not seen: words for a screen reader, in the modules of the landing: what the eye is told
-   by a quotation, a number or a colour. */
-.page [data-sr-only] {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  margin: -1px;
-  padding: 0;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-/* A selection is ink with amber letters: seen on the paper, on the amber and on the accent
-   fields alike; the footer of the public pages turns it over by itself (public-footer.module.css). */
-.page ::selection {
-  color: var(--raditi-marker);
-  background: var(--raditi-ink);
-}
-/* The landing is light whatever the system or the theme cookie asks for, and so is the document
-   around it: the canvas beyond the page, the scrollbar of the window, the overscroll. These
-   rules outweigh the root rules of the application theme and hold only while the landing is on
-   the page, so the forms and the legal pages keep their theme. */
-:global(html):has(.page) {
-  color-scheme: light;
-  /* The paper of F★ by its value: the tokens of the page are declared on .page, below the root,
-     and a variable of theirs is undefined here. */
-  background: #faf7f2;
-}
-/* The room for the sticky header: an anchor and an element that takes the focus stop 16px below
-   the header, not under it. The room is a margin of the targets and not a padding of the root:
-   with a padding the browser took a link of the header itself for one hidden under it, and every
-   Tab onto the header pulled a scrolled page up. The header needs no room, so its links have
-   none. The content itself is a target too, of the skip link: with the room its start stays
-   under the header where it stands, instead of sliding behind it. Everything in the content and
-   in the footer has the room, so a new target needs no rule. Without specificity: the demo adds
-   4px of its own to the same room. */
-:where(.page) :where(main, main *, footer *) {
-  scroll-margin-top: var(--anchor-room);
-}
-:global(body):has(.page) {
-  background: #faf7f2;
-}
+
 .skip {
   position: fixed;
+  top: -100px;
+  left: 16px;
   z-index: 100;
-  top: 8px;
-  left: 12px;
   padding: 12px 18px;
-  background: var(--raditi-accent);
-  border: 1px solid var(--raditi-accent-text);
-  color: var(--raditi-on-accent);
-  transform: translateY(-150%);
+  border-radius: var(--raditi-radius-pill);
+  background: var(--raditi-marker);
+  color: var(--raditi-ink);
+  font-weight: 700;
 }
+
 .skip:focus {
-  transform: none;
+  top: 16px;
 }
+
+/* ─── STICKY DARK MONOLITH HEADER ─────────────────────────────────────────── */
+
 .header {
   position: sticky;
   top: 0;
-  z-index: 40;
-  background: var(--f-bg);
-  border-bottom: 1px solid var(--f-border);
+  z-index: 50;
+  border-bottom: 1px solid var(--raditi-rule-ink);
+  background: color-mix(in srgb, var(--raditi-ink) 92%, transparent);
+  backdrop-filter: blur(14px);
 }
+
 .headerInner {
-  max-width: var(--container);
-  margin: auto;
-  height: var(--header-h);
-  padding: 0 var(--gutter);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 36px;
+  gap: 24px;
+  max-width: var(--container);
+  height: var(--header-h);
+  margin: 0 auto;
+  padding: 0 var(--gutter);
 }
+
 .wordmark {
   display: inline-flex;
+  align-items: center;
   gap: 11px;
-  align-items: center;
-  font-family: var(--font-unbounded), sans-serif;
-  font-size: 21px;
-  font-weight: 650;
-  letter-spacing: -0.03em;
-}
-.headerInner > .wordmark {
-  display: inline-flex;
-  align-items: center;
   min-height: 44px;
+  color: var(--raditi-paper);
+  font-family: var(--font-unbounded), sans-serif;
+  font-size: 20px;
+  font-weight: 680;
+  letter-spacing: -0.03em;
+  flex-shrink: 0;
 }
+
 .logoSymbol {
   width: 35px;
   height: 35px;
   flex-shrink: 0;
 }
+
 .desktopNav {
   display: flex;
   align-items: center;
-  gap: 32px;
-  font-size: 14px;
+  gap: 26px;
+  font-family: var(--font-jetbrains), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--raditi-on-ink);
 }
+
 .desktopNav a {
-  padding: 13px 0;
   position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   white-space: nowrap;
+  transition: color var(--raditi-motion-fast) var(--raditi-ease-out);
 }
-.desktopNav a::after {
+
+.desktopNav a:hover,
+.desktopNav a[aria-current='true'] {
+  color: var(--raditi-marker);
+}
+
+.desktopNav a[aria-current='true']::after {
   content: '';
   position: absolute;
+  right: 0;
+  bottom: 10px;
   left: 0;
-  bottom: 7px;
-  width: 100%;
-  height: 1px;
-  background: var(--raditi-ink);
-  transform: scaleX(0);
-  transform-origin: left;
-  transition: transform var(--raditi-motion-base) var(--raditi-ease-out);
+  height: 2px;
+  background: var(--raditi-marker);
 }
+
 .headerActions {
   display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 16px;
-}
-.headerIdentity {
-  display: flex;
-  align-items: center;
-}
-.headerIdentity > button {
-  color: var(--raditi-ink);
-}
-/* The button of the avatar is a component of the application theme, and that theme follows the
-   scheme of the system, while the landing is light in any. In the dark scheme the avatar came
-   in the light orange of the dark theme, 1.6:1 against the paper, and its hover was a light
-   veil on a light page. So the avatar is drawn here as the light theme draws it, from the
-   tokens of the page; the states of the button are with the other states below. The menu opens
-   outside the page and stays in the theme of the visitor. */
-.headerIdentity > button > div {
-  background: var(--raditi-accent-text);
-  color: var(--raditi-white);
-}
-.signIn {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  gap: 28px;
-  padding: 0 20px;
-  border: 1px solid var(--raditi-ink);
-  border-radius: var(--raditi-radius-pill);
-  font-size: 14px;
-  transition:
-    background var(--raditi-motion-fast) var(--raditi-ease-out),
-    color var(--raditi-motion-fast) var(--raditi-ease-out),
-    transform var(--raditi-motion-fast) var(--raditi-ease-out);
-}
-/* The filled action, in the header and on the page: one look, each place sets its size. */
-.primaryButton,
-.signUp {
-  align-items: center;
-  border: 1px solid var(--raditi-accent-text);
-  border-radius: var(--raditi-radius-pill);
-  background: var(--raditi-accent);
-  color: var(--raditi-on-accent);
-  font-weight: 500;
-  transition:
-    background var(--raditi-motion-fast) var(--raditi-ease-out),
-    transform var(--raditi-motion-fast) var(--raditi-ease-out);
-}
-.signUp {
-  display: none;
-  min-height: 44px;
-  padding: 0 20px;
-  font-size: 14px;
-}
-.menuToggle,
-.mobileNav {
-  display: none;
-}
-.primaryButton {
-  display: inline-flex;
-  justify-content: center;
-  min-height: 56px;
-  gap: 25px;
-  padding: 0 23px;
-  font-size: 15px;
-}
-.primaryButton svg {
-  transition: transform var(--raditi-motion-base) var(--raditi-ease-out);
-}
-.section {
-  max-width: var(--container);
-  margin: auto;
-  padding-block: var(--section-y);
-  padding-inline: var(--gutter);
-}
-.question {
-  border-top: 1px solid var(--f-border);
-}
-.question:last-child {
-  border-bottom: 1px solid var(--f-border);
-}
-.question summary {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 22px;
-  padding: 23px 0;
-  cursor: pointer;
-  /* A step above the answer in size and weight: an open question must not read as its answer. */
-  font-size: 18px;
-  font-weight: 500;
-  line-height: 1.35;
-  /* On a phone a question takes two lines: even ones, not a line and a word. */
-  text-wrap: balance;
-  list-style: none;
-}
-.question summary::-webkit-details-marker {
-  display: none;
-}
-.question summary > span {
-  position: relative;
-  width: 17px;
-  height: 17px;
-  flex-shrink: 0;
-}
-/* The lines of the sign are borders, not backgrounds: a forced palette paints no author
-   background and would leave the question without its sign. */
-.question summary > span::before,
-.question summary > span::after {
-  content: '';
-  position: absolute;
-  top: 8px;
-  width: 16px;
-  border-top: 1px solid currentColor;
-  transition: transform var(--raditi-motion-base) var(--raditi-ease-out);
-}
-.question summary > span::after {
-  transform: rotate(90deg);
-}
-.question[open] summary > span::after {
-  transform: rotate(0);
-}
-.question[open] summary {
-  color: var(--raditi-accent-text);
-}
-.question > p {
-  color: var(--raditi-graphite);
-  font-size: 15px;
-  line-height: 1.7;
-  padding: 0 28px 24px 0;
-  max-width: 65ch;
-}
-/* The answer comes up into its place when its question opens. It is not dimmed: the text is
-   read from the first frame. */
-.question[open] > p {
-  animation: contentEntrance var(--raditi-motion-base) var(--raditi-ease-out);
-}
-/* States.
-   A link shows its line under the keyboard focus and under a finger, not only under a pointer. */
-/* The section being read keeps the line: where the visitor is on a long page. */
-.desktopNav a:is(:focus-visible, :active)::after,
-.desktopNav a[aria-current='true']::after {
-  transform: scaleX(1);
-}
-.mobileNav a:is(:focus-visible, :active) {
-  text-decoration: underline;
-}
-.question summary:active {
-  color: var(--raditi-accent-text);
-}
-/* Pressed. The tap highlight of the system is off, and on a touch screen nothing hovers: these
-   rules are the whole answer to a finger. A press looks as the hover does. */
-/* Not the final button: on the amber field the fill of the hover is 1.49:1 against the field
-   and would dissolve the button. There it keeps the accent and answers with its lift, its arrow
-   and the press. */
-.primaryButton:active,
-.signUp:active {
-  background: var(--raditi-accent-hover);
-}
-/* An outlined action that leads away from the page turns over. */
-.signIn:active {
-  background: var(--raditi-ink);
-  color: var(--raditi-paper);
-}
-/* An outlined action that stays on the page: the surface a step darker and an ink outline. The
-   shadow thickens the outline of the undo without moving its label. */
-.menuToggle:active,
-.headerIdentity > button:active {
-  background: var(--raditi-paper-2);
-  border-color: var(--raditi-ink);
-}
-/* The button of the avatar has no border of its own: the shadow is its whole outline. */
-.headerIdentity > button:active {
-  box-shadow: inset 0 0 0 1px var(--raditi-ink);
-}
-@media (hover: hover) {
-  .desktopNav a:hover::after {
-    transform: scaleX(1);
-  }
-  .mobileNav a:hover {
-    text-decoration: underline;
-  }
-  .primaryButton:hover,
-  .signUp:hover {
-    background: var(--raditi-accent-hover);
-  }
-  .signIn:hover {
-    background: var(--raditi-ink);
-    color: var(--raditi-paper);
-  }
-  .menuToggle:hover,
-  .headerIdentity > button:hover {
-    background: var(--raditi-paper-2);
-    border-color: var(--raditi-ink);
-  }
-  .headerIdentity > button:hover {
-    box-shadow: inset 0 0 0 1px var(--raditi-ink);
-  }
-}
-/* What moves is declared only here: the block of reduced motion at the end of the file takes
-   away transitions, not a transform, and a shift without its transition would be a jump. */
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .primaryButton:hover {
-    transform: translateY(-2px);
-  }
-  .primaryButton:hover svg {
-    transform: translate(3px, -3px);
-  }
-}
-@media (prefers-reduced-motion: no-preference) {
-  .primaryButton:active,
-  .signUp:active,
-  .signIn:active,
-  .menuToggle:active {
-    transform: scale(0.98);
-    transition-duration: var(--raditi-motion-press);
-  }
-  /* The heading of a section rises into the window, once: the observer of the page marks it
-     as it does a scene. Below the window it waits put down; without the mark it stands in its
-     place, and that is the state without scripts, under reduced motion and after the rise.
-     Moved and never dimmed: the text keeps its contrast even if the observer never reports. */
-  .page [data-reveal]:not([data-reveal='scene'])[data-scene='waiting'] {
-    transform: translateY(var(--motion-rise));
-  }
-  .page [data-reveal]:not([data-reveal='scene'])[data-scene='playing'] {
-    animation: headingRise var(--motion-move) var(--raditi-ease-out) backwards;
-  }
-}
-@keyframes typeEntrance {
-  from {
-    opacity: 0.2;
-    clip-path: inset(0 0 100% 0);
-    transform: translateY(18px);
-  }
-  to {
-    opacity: 1;
-    clip-path: inset(-15% -15% -15% -15%);
-    transform: translateY(0);
-  }
-}
-@keyframes markerEntrance {
-  from {
-    clip-path: inset(0 100% 0 0);
-  }
-  to {
-    clip-path: inset(0 0 0 0);
-  }
-}
-@keyframes headingRise {
-  from {
-    transform: translateY(var(--motion-rise));
-  }
-}
-@keyframes contentEntrance {
-  from {
-    transform: translateY(7px);
-  }
-}
-/* The first screen of F★: one centred column — a mark of what the service is, the promise, the
-   studio of a request, one action and its terms (docs/plan/103). */
-.hero {
-  max-width: var(--container);
-  margin: auto;
-  padding: 64px var(--gutter) 72px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-}
-.eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 6px 14px;
-  border: 1px solid var(--f-border);
-  border-radius: var(--raditi-radius-pill);
-  background: var(--f-surface);
-  color: var(--raditi-graphite);
-  font-size: 14px;
-  font-weight: 500;
-  text-wrap: balance;
-}
-.eyebrow i {
-  flex: none;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--f-live);
-}
-.heroTitle {
-  margin-top: 22px;
-  /* The longest line, «Напишите обычными словами.», keeps one piece on a desktop. */
-  font-size: clamp(28px, 6.4vw, var(--hero-title-cap));
-  line-height: 1.12;
-}
-.heroTitle > span {
-  display: block;
-  animation: typeEntrance var(--hero-type) var(--raditi-ease-out) backwards;
-}
-.heroTitle > span:nth-child(2) {
-  animation-delay: var(--hero-line-2);
-}
-.heroTitle em {
-  position: relative;
-  z-index: 0;
-  font-style: normal;
-  /* One line wherever it fits; it may wrap rather than run past a phone under the text spacing
-     a visitor may set for reading (WCAG 1.4.12). */
-}
-.heroTitle em::before {
-  content: '';
-  position: absolute;
-  z-index: -1;
-  left: -0.12em;
-  right: -0.12em;
-  top: 4%;
-  bottom: -2%;
-  border-radius: 12px;
-  background: var(--raditi-marker);
-  animation: markerEntrance var(--hero-marker) var(--hero-marker-delay) var(--raditi-ease-out)
-    backwards;
-}
-.heroLead {
-  max-width: 56ch;
-  margin: 20px auto 0;
-  font-size: 18px;
-  line-height: 1.6;
-  color: var(--raditi-graphite);
-}
-.heroActions {
-  display: flex;
-  flex-direction: column;
   align-items: center;
   gap: 12px;
-  margin-top: 30px;
+  flex-shrink: 0;
 }
-.heroTerms {
-  max-width: 60ch;
-  color: var(--raditi-graphite);
-  font-size: 15px;
-  text-wrap: balance;
-}
-/* A section on the whole width of the page; every other one is a step darker. */
-.band {
-  background: var(--f-bg);
-}
-.bandAlt {
-  background: var(--f-bg-alt);
-  border-block: 1px solid var(--f-border);
-}
-.powerHeading {
-  max-width: 640px;
-}
-.powerHeading > p {
-  margin-top: 12px;
-  color: var(--raditi-graphite);
-  font-size: 18px;
-}
-/* «Всё на виду и под вашим контролем»: three cards in a row. */
-.trust {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 18px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.trustCard {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 24px;
-  border: 1px solid var(--f-border);
-  border-radius: var(--f-radius);
-  background: var(--f-surface);
-}
-.trustCard > span {
-  font-family: var(--font-jetbrains), monospace;
-  color: var(--raditi-accent-text);
-  font-size: 12px;
-  font-weight: 700;
-}
-.trustCard h3 {
-  font-size: 19px;
-  font-weight: 650;
-}
-.trustCard p {
-  color: var(--raditi-graphite);
-  font-size: 16px;
-}
-/* The heading of a section and, under it, what the section is about: a subheading stands below
-   its heading, never beside it. */
-.sectionHeading {
-  max-width: 760px;
-  margin-bottom: 40px;
-}
-.sectionHeading > p {
-  max-width: 56ch;
-  margin-top: 16px;
-  color: var(--raditi-graphite);
-  font-size: 18px;
-}
-/* What the visitor has to know before the content of the section. */
-.sectionHeading > .sectionNote {
-  margin-top: 12px;
-  color: var(--raditi-ink);
-  font-size: 14px;
-}
-.faqSection {
-  padding-top: 12px;
-}
-.questions {
-  max-width: 820px;
-  margin-inline: auto;
-}
-/* The number of the service in the header: where the row has room for it. */
+
 .headerPhone {
   display: none;
   align-items: center;
   min-height: 44px;
-  font-size: 14px;
+  color: var(--raditi-on-ink);
+  font-family: var(--font-jetbrains), monospace;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: color var(--raditi-motion-fast) var(--raditi-ease-out);
+}
+
+.headerPhone:hover {
+  color: var(--raditi-paper);
+}
+
+.headerIdentity {
+  display: inline-flex;
+  align-items: center;
+}
+
+.signIn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 1px solid var(--raditi-rule-ink);
+  border-radius: var(--raditi-radius-pill);
+  color: var(--raditi-paper);
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
+  transition:
+    border-color var(--raditi-motion-fast) var(--raditi-ease-out),
+    color var(--raditi-motion-fast) var(--raditi-ease-out),
+    background var(--raditi-motion-fast) var(--raditi-ease-out);
 }
-@media (hover: hover) {
-  .headerPhone:hover {
-    text-decoration: underline;
+
+.signIn:hover {
+  border-color: var(--raditi-marker);
+  color: var(--raditi-marker);
+  background: var(--raditi-ink-2);
+}
+
+.signUp {
+  display: none;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 20px;
+  border: 1px solid var(--raditi-accent-light);
+  border-radius: var(--raditi-radius-pill);
+  background: var(--raditi-accent);
+  color: var(--raditi-on-accent);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  transition:
+    background var(--raditi-motion-fast) var(--raditi-ease-out),
+    transform var(--raditi-motion-fast) var(--raditi-ease-out);
+}
+
+.signUp:hover {
+  background: var(--raditi-accent-hover);
+  transform: translateY(-1px);
+}
+
+.menuToggle {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--raditi-on-ink);
+  border-radius: var(--raditi-radius-pill);
+  background: transparent;
+  color: var(--raditi-paper);
+}
+
+.menuToggle span {
+  display: block;
+  width: 18px;
+  height: 1.8px;
+  background: currentColor;
+  transition: transform var(--raditi-motion-base) var(--raditi-ease-out);
+}
+
+.menuToggle[aria-expanded='true'] span:first-child {
+  transform: translateY(3.9px) rotate(45deg);
+}
+
+.menuToggle[aria-expanded='true'] span:last-child {
+  transform: translateY(-3.9px) rotate(-45deg);
+}
+
+.mobileNav {
+  display: flex;
+  flex-direction: column;
+  padding: 12px var(--gutter) 24px;
+  border-top: 1px solid var(--raditi-rule-ink);
+  background: var(--raditi-ink);
+}
+
+.mobileNav[hidden] {
+  display: none;
+}
+
+.mobileNav a {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  border-bottom: 1px solid var(--raditi-rule-ink);
+  color: var(--raditi-paper);
+  font-size: 16px;
+  font-weight: 500;
+}
+
+.mobileNav a[aria-current='true'] {
+  color: var(--raditi-marker);
+}
+
+.mobileNav a:last-child {
+  border-bottom: 0;
+  color: var(--raditi-on-ink);
+  font-family: var(--font-jetbrains), monospace;
+  font-size: 14px;
+}
+
+/* ─── PRICING BAND (HIGH-CONTRAST WARM PAPER) ─────────────────────────────── */
+
+.section {
+  max-width: var(--container);
+  margin: 0 auto;
+  padding: var(--section-y) var(--gutter);
+}
+
+.pricingBand {
+  background: var(--raditi-paper);
+  color: var(--raditi-ink);
+  border-bottom: 1px solid var(--raditi-rule);
+}
+
+.pricingBand :focus-visible {
+  outline: 3px solid var(--raditi-ink);
+  outline-offset: 4px;
+}
+
+.pricingHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 32px;
+  margin-bottom: 36px;
+}
+
+.pricingKicker {
+  margin-bottom: 10px;
+  color: var(--raditi-accent-text);
+  font-family: var(--font-jetbrains), monospace;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.pricingHead h2 {
+  font-family: var(--font-unbounded), sans-serif;
+  font-size: clamp(29px, 3.8vw, 52px);
+  font-weight: 700;
+  line-height: 1.08;
+  letter-spacing: -0.04em;
+  color: var(--raditi-ink);
+}
+
+.pricingNote {
+  max-width: 42ch;
+  color: var(--raditi-graphite);
+  font-size: 15px;
+  line-height: 1.55;
+}
+
+.freeStrip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px 32px;
+  margin-bottom: 24px;
+  padding: 24px 28px;
+  border: 2px solid var(--raditi-ink);
+  border-radius: 16px;
+  background: var(--raditi-paper-2);
+}
+
+.freeBadge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--raditi-marker);
+  color: var(--raditi-ink);
+  font-family: var(--font-jetbrains), monospace;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+.freeTitle {
+  margin-top: 10px;
+  font-family: var(--font-unbounded), sans-serif;
+  font-size: clamp(19px, 2vw, 24px);
+  font-weight: 650;
+  letter-spacing: -0.03em;
+  color: var(--raditi-ink);
+}
+
+.freeText {
+  max-width: 62ch;
+  margin-top: 6px;
+  color: var(--raditi-graphite);
+  font-size: 14px;
+  line-height: 1.55;
+}
+
+.freeMetrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-family: var(--font-jetbrains), monospace;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.freeMetrics span {
+  padding: 8px 14px;
+  border: 1px solid var(--raditi-ink);
+  border-radius: var(--raditi-radius-pill);
+  background: var(--raditi-card);
+  color: var(--raditi-ink);
+  white-space: nowrap;
+}
+
+/* ─── FAQ BAND (DARK ESPRESSO FLOWING INTO PUBLIC FOOTER) ─────────────────── */
+
+.faqBand {
+  background: var(--raditi-ink);
+  color: var(--raditi-paper);
+  border-bottom: 1px solid var(--raditi-rule-ink);
+}
+
+.faqSection {
+  display: grid;
+  grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.35fr);
+  gap: 40px 64px;
+  align-items: start;
+}
+
+.faqHead h2 {
+  margin-top: 10px;
+  font-family: var(--font-unbounded), sans-serif;
+  font-size: clamp(28px, 3.4vw, 46px);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.04em;
+  color: var(--raditi-paper);
+}
+
+.questions {
+  border-top: 1px solid var(--raditi-rule-ink);
+}
+
+.question {
+  border-bottom: 1px solid var(--raditi-rule-ink);
+}
+
+.question summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  min-height: 60px;
+  padding: 18px 0;
+  color: var(--raditi-paper);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.35;
+  list-style: none;
+  cursor: pointer;
+}
+
+.question summary::-webkit-details-marker {
+  display: none;
+}
+
+.question summary span {
+  position: relative;
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+.question summary span::before,
+.question summary span::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 2px;
+  background: var(--raditi-marker);
+  transform: translate(-50%, -50%);
+  transition: transform var(--raditi-motion-base) var(--raditi-ease-out);
+}
+
+.question summary span::after {
+  transform: translate(-50%, -50%) rotate(90deg);
+}
+
+.question[open] summary {
+  color: var(--raditi-marker);
+}
+
+.question[open] summary span::after {
+  transform: translate(-50%, -50%) rotate(0deg);
+}
+
+.question p {
+  max-width: 65ch;
+  padding: 0 0 22px;
+  color: var(--raditi-on-ink);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
+/* ─── REVEAL MOTION ───────────────────────────────────────────────────────── */
+
+.page [data-reveal][data-scene='waiting'] {
+  transform: translateY(var(--motion-rise));
+}
+
+.page [data-reveal][data-scene='playing'] {
+  animation: monolithRise var(--motion-move) var(--raditi-ease-out) both;
+}
+
+@keyframes monolithRise {
+  from {
+    transform: translateY(var(--motion-rise));
+  }
+  to {
+    transform: translateY(0);
   }
 }
-@media (min-width: 1240px) {
-  .headerPhone {
-    display: inline-flex;
-  }
-}
-@media (max-width: 800px) {
-  .hero {
-    padding: 40px var(--gutter) 52px;
-  }
-  .eyebrow {
-    font-size: 13px;
-  }
-  .heroLead {
-    font-size: 17px;
-  }
-  .sectionHeading {
-    margin-bottom: 36px;
-  }
-  .sectionHeading > p {
-    font-size: 17px;
-  }
-  .trust {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-/* Below this width the header has no room for a second button without wrapping its links. */
+
+/* ─── RESPONSIVE BREAKPOINTS ──────────────────────────────────────────────── */
+
 @media (min-width: 1100px) {
   .signUp {
     display: inline-flex;
   }
 }
+
+@media (min-width: 1240px) {
+  .headerPhone {
+    display: inline-flex;
+  }
+}
+
 @media (max-width: 1100px) {
   .page {
     --gutter: 32px;
-    --section-y: 85px;
+    --section-y: 80px;
   }
-  /* Five links, the logo and the sign-in fit one row down to 801px only with tighter gaps. */
-  .headerInner {
-    gap: 24px;
-  }
+
   .desktopNav {
     gap: 18px;
   }
 }
+
+@media (max-width: 900px) {
+  .faqSection {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+}
+
 @media (max-width: 800px) {
   .page {
-    --header-h: 72px;
     --gutter: 24px;
-    --section-y: 80px;
+    --header-h: 68px;
+    --section-y: 72px;
   }
-  /* One step for the section headings in a single column. */
-  :where(.page) h2 {
-    font-size: clamp(32px, 5vw, 40px);
-  }
-  .headerInner {
-    gap: 16px;
-  }
+
   .desktopNav {
     display: none;
   }
+
   .menuToggle {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 5px;
-    width: 44px;
-    height: 44px;
-    padding: 11px;
-    background: transparent;
-    border: 1px solid var(--raditi-rule-strong);
-    border-radius: 50%;
-    transition:
-      background var(--raditi-motion-fast) var(--raditi-ease-out),
-      border-color var(--raditi-motion-fast) var(--raditi-ease-out),
-      transform var(--raditi-motion-fast) var(--raditi-ease-out);
+    display: inline-flex;
   }
-  /* Borders for the same reason as the sign of a question: they survive a forced palette. */
-  .menuToggle span {
-    width: 20px;
-    border-top: 1px solid var(--raditi-ink);
-    transition: transform var(--raditi-motion-base) var(--raditi-ease-out);
-  }
-  /* The cross is drawn from the state that the button tells a screen reader. */
-  .menuToggle[aria-expanded='true'] span:first-child {
-    transform: translateY(3px) rotate(45deg);
-  }
-  .menuToggle[aria-expanded='true'] span:last-child {
-    transform: translateY(-3px) rotate(-45deg);
-  }
-  /* The place and the look of the panel are its own, open or closed: on its way out it is still
-     shown, and it must stay where it was instead of falling into the row of the header. */
-  .mobileNav {
-    flex-direction: column;
-    position: absolute;
-    top: 100%;
-    left: 0;
-    right: 0;
-    padding: 10px 24px 22px;
-    border-bottom: 1px solid var(--f-border);
-    background: var(--f-bg);
-    box-shadow: var(--shadow-menu);
-  }
-  .mobileNav:not([hidden]) {
-    display: flex;
-  }
-  .mobileNav a {
-    position: relative;
-    padding: 14px 0;
-    font-size: 16px;
-  }
-  /* The section being read: the colour of an accent text and a line at the left, so that the
-     colour is not the only sign. A border, as the other lines that a forced palette must keep. */
-  .mobileNav a[aria-current='true'] {
-    color: var(--raditi-accent-text);
-  }
-  .mobileNav a[aria-current='true']::before {
-    content: '';
-    position: absolute;
-    top: 50%;
-    left: -12px;
-    height: 20px;
-    border-left: 2px solid currentColor;
-    translate: 0 -50%;
+}
+
+@media (max-width: 540px) {
+  .page {
+    --gutter: 20px;
+    --section-y: 56px;
   }
 
   .wordmark {
     font-size: 18px;
-  }
-  .signIn {
-    gap: 14px;
-    padding: 0 15px;
-  }
-}
-@media (max-width: 540px) {
-  .page {
-    --header-h: 68px;
-    --gutter: 20px;
-    --section-y: 64px;
-  }
-  .wordmark {
-    font-size: 17px;
     gap: 8px;
   }
+
   .logoSymbol {
     width: 31px;
     height: 31px;
   }
-  .headerActions {
-    gap: 12px;
+
+  .freeStrip {
+    padding: 20px;
   }
-  .signIn {
-    border: none;
-    padding: 0 5px;
-    gap: 8px;
-    font-size: 13px;
-  }
-  /* Tighter on a phone; the final button keeps its own measure. */
-  .primaryButton {
-    min-height: 52px;
-    font-size: 14px;
-    gap: 18px;
-    padding: 0 20px;
-  }
-  :where(.page) h2 {
-    font-size: 28px;
-  }
+
   .question summary {
-    font-size: 17px;
-    padding: 21px 0;
-  }
-  .question > p {
-    padding-right: 8px;
+    font-size: 16px;
   }
 }
-/* A window lower than the open menu: a phone on its side, a page zoomed to 400%. The header
-   goes with the page, so the menu under it can be scrolled as a whole; nothing is stuck to
-   the top, and the anchors need no room for it. */
+
 @media (max-height: 420px) {
   .page {
     --anchor-room: 0px;
   }
+
   .header {
-    position: relative;
-  }
-}
-/* The mobile menu comes down and fades in at the pace of its button, and leaves faster than it
-   came. The first frame of an opening is given by @starting-style, and `display` waits for the
-   end of a closing. A browser that can do neither drops the declaration of the transition and
-   shows and hides the panel at once, as before. */
-@media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
-  .mobileNav {
-    opacity: 0;
-    transform: translateY(-8px);
-    transition:
-      opacity var(--raditi-motion-fast) var(--ease-in),
-      transform var(--raditi-motion-fast) var(--ease-in),
-      display var(--raditi-motion-fast) allow-discrete;
-  }
-  .mobileNav:not([hidden]) {
-    opacity: 1;
-    transform: none;
-    transition-duration: var(--raditi-motion-base);
-    transition-timing-function: var(--raditi-ease-out);
-  }
-  @starting-style {
-    .mobileNav:not([hidden]) {
-      opacity: 0;
-      transform: translateY(-8px);
-    }
-  }
-}
-/* Where the browser can animate to the height of a content, an answer opens and closes smoothly
-   and the questions below it do not jump; it closes faster than it opens. Elsewhere the answer
-   opens at once and comes up into its place, as above. The height of an answer is the only
-   layout property that the page animates. */
-@media (prefers-reduced-motion: no-preference) {
-  @supports (interpolate-size: allow-keywords) and selector(::details-content) {
-    .question {
-      interpolate-size: allow-keywords;
-    }
-    .question::details-content {
-      block-size: 0;
-      overflow: clip;
-      transition:
-        block-size var(--raditi-motion-base) var(--raditi-ease-out),
-        content-visibility var(--raditi-motion-base) allow-discrete;
-    }
-    .question[open]::details-content {
-      block-size: auto;
-      transition-duration: var(--motion-swap);
-    }
-    /* The height brings the answer in: the answer does not move on top of that. */
-    .question[open] > p {
-      animation: none;
-    }
-  }
-}
-/* The one block of reduced motion for the three modules of the landing: the demo and the
-   pricing stand inside the page. It takes away animations and transitions; what moves without
-   them (a lift, a shift, a press) is declared only where motion is welcome. */
-@media (prefers-reduced-motion: reduce) {
-  .page *,
-  .page *::before,
-  .page *::after {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
-  }
-  /* The universal selector does not reach this part. It has a rule of its own: a browser that
-     does not know the pseudo-element would drop a whole list of selectors. */
-  .page details::details-content {
-    transition: none !important;
+    position: static;
   }
 }
 
-/* The way to an anchor is smooth once the fonts are in (the mark is set by landing-motion.tsx).
-   Before that the browser jumps: it goes to the anchor of the address at once and keeps the
-   target in its place while the fonts rewrap the lines above it. */
-@media (prefers-reduced-motion: no-preference) {
-  :global(html[data-fonts='ready']):has(.page) {
-    scroll-behavior: smooth;
+@media (prefers-reduced-motion: reduce) {
+  :global(html[data-fonts='ready']:has(.page)) {
+    scroll-behavior: auto;
+  }
+
+  .page *,
+  .page *::before,
+  .page *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
   }
 }
