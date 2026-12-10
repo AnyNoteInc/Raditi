@@ -92,7 +92,7 @@ jobs:
           prev_args=()
           if [ "$REBUILD_ALL" != "true" ] && [ -n "$prev_tag" ]; then
             if gh release download "$prev_tag" --repo "$GITHUB_REPOSITORY" --pattern images.env --dir "$RUNNER_TEMP/prev" 2>/dev/null; then
-              prev_args=(--prev-tag "$prev_tag" --prev-images "$RUNNER_TEMP/prev/images.env")
+              prev_args=(--prev-tag "$prev_tag")
               echo "Comparing $prev_tag..$revision"
             else
               echo "No images.env on $prev_tag — rebuilding all images"
@@ -105,7 +105,6 @@ jobs:
             --revision "$revision" \
             --registry "$REGISTRY" \
             --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            --out-dir "$RUNNER_TEMP/plan" \
             "${prev_args[@]}" "${extra[@]}"
           matrix=$(jq -c . "$RUNNER_TEMP/plan/matrix.json")
           has_builds=$(jq -r 'if length > 0 then "true" else "false" end' "$RUNNER_TEMP/plan/matrix.json")
@@ -154,7 +153,6 @@ jobs:
 
       - name: Bake and push ${{ matrix.group }} (${{ matrix.images }})
         env:
-          TMPDIR: ${{ runner.temp }}
           TAG: ${{ needs.plan.outputs.tag }}
           REVISION: ${{ needs.plan.outputs.revision }}
           REGISTRY: ${{ needs.plan.outputs.registry }}
@@ -165,8 +163,7 @@ jobs:
             --revision "$REVISION" \
             --registry "$REGISTRY" \
             --source-url "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}" \
-            --bake-images "$IMAGES" \
-            --bake-out "$RUNNER_TEMP/bake.json"
+            --bake-images "$IMAGES" > "$RUNNER_TEMP/bake.json"
           docker buildx bake --file "$RUNNER_TEMP/bake.json" --push
 
   digests:

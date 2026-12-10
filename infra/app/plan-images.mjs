@@ -2,12 +2,12 @@
 // by Dockerfile for `docker buildx bake`, and carries forward digests of unchanged images from
 // the previous release's images.env.
 //
-//   node infra/app/plan-images.mjs --tag v1.100.0 --revision <sha> --registry ghcr.io/o/raditi \
-//     --out-dir /tmp/plan [--prev-tag v1.99.0] [--prev-images /tmp/prev-images.env] [--rebuild-all]
+//   TMPDIR=/tmp/run node infra/app/plan-images.mjs --tag v1.100.0 --revision <sha> \
+//     --registry ghcr.io/o/raditi [--prev-tag v1.99.0] [--rebuild-all]
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, matchesGlob, posix, resolve, sep } from 'node:path'
+import { join, matchesGlob, posix } from 'node:path'
 import process from 'node:process'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
@@ -255,15 +255,6 @@ export function buildBakeDefinition({ specs, registry, version, revision, source
   }
 }
 
-function safePath(rawPath) {
-  const resolved = resolve(rawPath)
-  const roots = [resolve(tmpdir()), resolve(DEFAULT_ROOT)]
-  if (!roots.some((root) => resolved === root || resolved.startsWith(`${root}${sep}`))) {
-    throw new Error(`Refusing path outside tmpdir or workspace: ${rawPath}`)
-  }
-  return resolved
-}
-
 function assertPattern(value, pattern, label) {
   if (!value || !pattern.test(value)) throw new Error(`Invalid ${label}: ${value ?? ''}`)
   return value
@@ -277,11 +268,8 @@ function main() {
       registry: { type: 'string' },
       'source-url': { type: 'string' },
       'prev-tag': { type: 'string' },
-      'prev-images': { type: 'string' },
       'rebuild-all': { type: 'boolean', default: false },
       'bake-images': { type: 'string' },
-      'bake-out': { type: 'string' },
-      'out-dir': { type: 'string' },
     },
   })
   const tag = assertPattern(values.tag, TAG_RE, 'tag')
@@ -292,21 +280,21 @@ function main() {
   const sourceUrl = values['source-url'] ?? ''
 
   if (values['bake-images']) {
-    if (!values['bake-out']) throw new Error('Required with --bake-images: --bake-out')
-    const bakeOut = safePath(values['bake-out'])
     const wanted = new Set(values['bake-images'].split(',').filter(Boolean))
     const specs = IMAGE_SPECS.filter((s) => wanted.has(s.image))
     if (specs.length === 0) throw new Error(`Unknown images: ${values['bake-images']}`)
     const def = buildBakeDefinition({ specs, registry, version, revision, sourceUrl })
-    writeFileSync(bakeOut, `${JSON.stringify(def, null, 2)}\n`)
+    process.stdout.write(`${JSON.stringify(def, null, 2)}\n`)
     return
   }
 
-  if (!values['out-dir']) throw new Error('Required: --out-dir')
-  const outDir = safePath(values['out-dir'])
-  const prevImagesPath = values['prev-images'] ? safePath(values['prev-images']) : null
+  // Fixed subdirectories under os.tmpdir() (TMPDIR=$RUNNER_TEMP in CI): no filesystem paths come
+  // from CLI arguments.
+  const baseDir = tmpdir()
+  const outDir = join(baseDir, 'plan')
+  const prevImagesPath = join(baseDir, 'prev', 'images.env')
   const prevImagesText =
-    prevImagesPath && existsSync(prevImagesPath) ? readFileSync(prevImagesPath, 'utf8') : ''
+    values['prev-tag'] && existsSync(prevImagesPath) ? readFileSync(prevImagesPath, 'utf8') : ''
 
   let changedFiles = null
   if (!values['rebuild-all'] && values['prev-tag'] && prevImagesText) {
