@@ -20,6 +20,4 @@ export function hydrated(element: Locator): Promise<void> {
   )
 }
 
-/** The studio of the landing: hero command slot and execution reactor below it. */
-export const studio = (page: Page) =>
-  page.locator('main > div:has(form[aria-label="Просьба для примера"])')
+export const studio = (page: Page) => page.locator('#reactor')

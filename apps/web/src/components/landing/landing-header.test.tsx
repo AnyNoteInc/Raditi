@@ -41,16 +41,13 @@ describe('landing account navigation', () => {
     expect(screen.queryByRole('link', { name: /Зарегистр/ })).not.toBeInTheDocument()
   })
 
-  it('shows the phone as a link to call, in the header and in the mobile menu', () => {
+  it('shows a direct call link in the mobile menu', () => {
     for (const viewer of [guest, member]) {
       const { unmount } = render(<LandingHeader viewer={viewer} />)
 
-      const inHeader = screen.getByRole('link', { name: SITE_PHONE.text })
-      expect(inHeader).toHaveAttribute('href', `tel:${SITE_PHONE.tel}`)
       const mobile = openMenu()
       const inMenu = within(mobile).getByRole('link', { name: SITE_PHONE.text })
       expect(inMenu).toHaveAttribute('href', `tel:${SITE_PHONE.tel}`)
-      expect(inMenu).not.toBe(inHeader)
       // The last link of the menu, after the sections and the action.
       expect(within(mobile).getAllByRole('link').at(-1)).toBe(inMenu)
       unmount()
@@ -135,9 +132,9 @@ describe('landing account navigation', () => {
         .getAllByRole('link')
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      ['Реактор', '#reactor'],
-      ['Автопилот', '#autopilot'],
-      ['Арсенал', '#stack'],
+      ['Как работает', '#reactor'],
+      ['Расписание', '#autopilot'],
+      ['Возможности', '#stack'],
       ['Тарифы', '#pricing'],
       ['Вопросы', '#faq'],
     ])
@@ -148,9 +145,9 @@ describe('landing account navigation', () => {
         .slice(0, 5)
         .map((link) => [link.textContent, link.getAttribute('href')]),
     ).toEqual([
-      ['Реактор', '#reactor'],
-      ['Автопилот', '#autopilot'],
-      ['Арсенал', '#stack'],
+      ['Как работает', '#reactor'],
+      ['Расписание', '#autopilot'],
+      ['Возможности', '#stack'],
       ['Тарифы', '#pricing'],
       ['Вопросы', '#faq'],
     ])

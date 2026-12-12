@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { legalDocuments } from '@repo/domain'
-import { render } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 import type { LandingViewer } from '@/server/landing-viewer'
@@ -9,7 +9,7 @@ import type { LandingViewer } from '@/server/landing-viewer'
 import { Landing } from './landing'
 import { mainAction } from './main-action'
 import { Pricing } from './pricing'
-import { guest, member, plain, pricing } from './testing'
+import { guest, member, pass, plain, pricing } from './testing'
 
 vi.mock('@/app/(protected)/app/actions', () => ({ signOut: vi.fn() }))
 vi.mock('@/lib/hard-navigate', () => ({ hardNavigate: vi.fn() }))
@@ -43,6 +43,32 @@ describe('Landing viewer routing and structure', () => {
       expect(hero?.querySelector('a[href="#lead"]')).toBeNull()
       expect(container.querySelectorAll('a[href="/sign-up"]')).toHaveLength(0)
       expect(plain(container.textContent)).not.toMatch(/при регистрации|в подарок/i)
+    }
+  })
+
+  it('keeps the current notification on pause and opens the matching example', () => {
+    vi.useFakeTimers()
+    try {
+      const container = renderLanding(guest)
+      const card = container.querySelector('figcaption')!
+      expect(card).toHaveTextContent('Посмотреть расчёт')
+      fireEvent.click(screen.getByRole('button', { name: 'Остановить анимацию' }))
+      pass(6500)
+      expect(card).toHaveTextContent('Посмотреть расчёт')
+      fireEvent.click(screen.getByRole('button', { name: 'Включить анимацию' }))
+      pass(6500)
+      expect(card).toHaveTextContent('Прочитать пост')
+      const link = screen.getByRole('link', { name: 'Прочитать пост' })
+      link.focus()
+      pass(6500)
+      expect(document.activeElement).toBe(link)
+      fireEvent.click(link)
+      expect(screen.getByRole('button', { name: 'Написать пост' })).toHaveAttribute(
+        'aria-pressed',
+        'true',
+      )
+    } finally {
+      vi.useRealTimers()
     }
   })
 
