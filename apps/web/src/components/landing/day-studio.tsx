@@ -1,7 +1,7 @@
 'use client'
 
 import { BrandSymbol } from '@repo/ui/brand-symbol'
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useEffectEvent, useId, useRef, useState, type FormEvent } from 'react'
 
 import { nbsp } from '@/lib/nbsp'
 
@@ -149,7 +149,7 @@ export function DayStudio() {
   const timers = useRef<number[]>([])
   const busy = step < run.example.steps.length
 
-  const start = useCallback((next: ScenarioRun, animate: boolean) => {
+  function start(next: ScenarioRun, animate: boolean) {
     timers.current.forEach((timer) => window.clearTimeout(timer))
     setRun(next)
     setRequest(next.request)
@@ -164,23 +164,24 @@ export function DayStudio() {
     timers.current = steps.map((_, index) =>
       window.setTimeout(() => setStep(index + 1), STEP_MS * (index + 1)),
     )
-  }, [])
+  }
+
+  // The rotating card in the hero links to an already finished example.
+  const onPreset = useEffectEvent((event: MouseEvent) => {
+    if (!(event.target instanceof Element)) return
+    const target = event.target.closest<HTMLAnchorElement>('a[href="#reactor"][data-preset]')
+    if (!target || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    const id = scenarioIds.find((item) => target.dataset.preset === item)
+    if (id) start(presetRun(id), false)
+  })
 
   useEffect(() => {
-    // The rotating card in the hero links to an already finished example.
-    const onPreset = (event: MouseEvent) => {
-      if (!(event.target instanceof Element)) return
-      const target = event.target.closest<HTMLAnchorElement>('a[href="#reactor"][data-preset]')
-      if (!target || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
-      const id = scenarioIds.find((item) => target.dataset.preset === item)
-      if (id) start(presetRun(id), false)
-    }
     document.addEventListener('click', onPreset)
     return () => {
       document.removeEventListener('click', onPreset)
       timers.current.forEach((timer) => window.clearTimeout(timer))
     }
-  }, [start])
+  }, [])
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
