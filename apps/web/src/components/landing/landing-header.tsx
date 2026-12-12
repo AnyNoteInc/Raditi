@@ -1,6 +1,6 @@
 'use client'
 
-import { AnimatedBrandSymbol } from '@repo/ui/animated-brand-symbol'
+import { BrandSymbol } from '@repo/ui/brand-symbol'
 import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useEffect, useRef, useState } from 'react'
@@ -21,6 +21,8 @@ const LandingUserMenu = dynamic(() =>
 
 export function LandingHeader({ viewer }: { viewer: LandingViewer }) {
   const [open, setOpen] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const motionLabel = paused ? 'Включить анимацию' : 'Остановить анимацию'
   // The section of the navigation that the visitor is reading, if it is one of them.
   const [current, setCurrent] = useState<string | null>(null)
   const header = useRef<HTMLElement>(null)
@@ -83,7 +85,7 @@ export function LandingHeader({ viewer }: { viewer: LandingViewer }) {
     <header ref={header} className={styles.header}>
       <div className={styles.headerInner}>
         <Link href="/" aria-label="Радити — на главную" className={styles.wordmark}>
-          <AnimatedBrandSymbol size={35} className={styles.logoSymbol} />
+          <BrandSymbol size={39} className={styles.logoSymbol} />
           Радити
         </Link>
         <nav className={styles.desktopNav} aria-label="Основная навигация">
@@ -94,30 +96,45 @@ export function LandingHeader({ viewer }: { viewer: LandingViewer }) {
           ))}
         </nav>
         <div className={styles.headerActions}>
-          {/* The number is a text where the row has room and in the mobile menu: a search engine
-              reads it on the page, a visitor presses it to call. */}
-          <a href={`tel:${SITE_PHONE.tel}`} className={styles.headerPhone}>
-            {SITE_PHONE.text}
-          </a>
+          <button
+            type="button"
+            className={styles.motion}
+            aria-label={motionLabel}
+            title={motionLabel}
+            aria-pressed={paused}
+            onClick={() => {
+              const page = header.current?.closest('#top')
+              page?.setAttribute('data-paused', String(!paused))
+              setPaused(!paused)
+            }}
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinejoin="round"
+              fill="none"
+              aria-hidden="true"
+            >
+              <path d={paused ? 'M6 4v16l14-8z' : 'M5 4h4v16H5zM15 4h4v16h-4z'} />
+            </svg>
+          </button>
           {viewer.status === 'authenticated' ? (
-            <div className={styles.headerIdentity}>
-              <LandingUserMenu user={viewer.user} />
-            </div>
+            <LandingUserMenu user={viewer.user} />
           ) : (
             <Link
               href={viewer.status === 'guest' ? '/sign-in' : '/chats'}
               className={styles.signIn}
             >
-              {viewer.status === 'guest' ? 'Войти' : 'Чаты'}{' '}
-              <LandingIcon name="arrow-up-right" size={17} strokeWidth={1.6} />
+              {viewer.status === 'guest' ? 'Войти' : 'Чаты'}
             </Link>
           )}
-          {/* CSS shows it from 1100px, where the row still keeps one line. Up to 800px the
-              action is in the mobile menu; between the two the header has neither, and it is the
-              main action of the first screen. */}
           {viewer.status === 'guest' && (
             <Link href={action.href} className={styles.signUp}>
               {MAIN_ACTION_SHORT}
+              <LandingIcon name="arrow-up-right" size={19} strokeWidth={1.8} linecap="round" />
             </Link>
           )}
           <button
@@ -139,7 +156,6 @@ export function LandingHeader({ viewer }: { viewer: LandingViewer }) {
         className={styles.mobileNav}
         aria-label="Мобильная навигация"
         hidden={!open}
-        // A closed menu is still shown while it fades out: its links must not take the focus.
         inert={!open}
       >
         {navigation.map(({ href, label }) => (
@@ -152,6 +168,11 @@ export function LandingHeader({ viewer }: { viewer: LandingViewer }) {
             {label}
           </a>
         ))}
+        {viewer.status === 'guest' && (
+          <Link href="/sign-in" className={styles.mobileLogin} onClick={() => setOpen(false)}>
+            Войти
+          </Link>
+        )}
         {viewer.status !== 'authenticated' && (
           <Link href={action.href} onClick={() => setOpen(false)}>
             {viewer.status === 'guest' ? MAIN_ACTION_SHORT : action.label}

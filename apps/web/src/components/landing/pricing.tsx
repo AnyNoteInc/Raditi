@@ -1,3 +1,4 @@
+import { freeModelRequestsPerDay } from '@repo/domain/llm/chat-model'
 import Link from 'next/link'
 
 import { formatCount } from '@/lib/count'
@@ -15,8 +16,10 @@ import {
   planInWords,
   pluralCredits,
   type LandingPack,
+  type LandingPlan,
   type LandingPricingData,
 } from './pricing-data'
+import shared from './landing.module.css'
 import styles from './pricing.module.css'
 
 /**
@@ -33,99 +36,150 @@ function packNote(pack: LandingPack, plans: LandingPricingData['plans']): string
   return `Кредитов не хватит? Можно будет докупить пакет — ${formatCount(pack.credits)} ${pluralCredits(pack.credits)} за ${formatRubles(pack.price)} ₽.${edit} Кредиты из пакета не сгорают${day}.`
 }
 
+function FreePlan({ isGuest }: { isGuest: boolean }) {
+  const action = mainAction(isGuest)
+  return (
+    <div className={styles.free}>
+      <svg
+        aria-hidden="true"
+        width="32"
+        height="32"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <rect x="3" y="8" width="18" height="4" rx="1" />
+        <path d="M5 12v8a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-8M12 8v13M12 8H8a2.5 2.5 0 1 1 2.3-3.5L12 8l1.7-3.5A2.5 2.5 0 1 1 16 8h-4" />
+      </svg>
+      <strong>0&nbsp;₽</strong>
+      <p>
+        {nbsp(
+          `До ${freeModelRequestsPerDay} запросов в день на бесплатной модели и одна страница по ссылке.`,
+        )}
+      </p>
+      <Link className={`${shared.action} ${styles.start}`} href={action.href}>
+        {action.label}
+        <LandingIcon
+          name="arrow-right"
+          size={22}
+          strokeWidth={1.8}
+          linecap="round"
+          linejoin="round"
+        />
+      </Link>
+      <p className={styles.note}>{nbsp(mainActionNote(isGuest))}</p>
+    </div>
+  )
+}
+
+function PlanRow({ plan, featured }: { plan: LandingPlan; featured: boolean }) {
+  const features = [
+    `${formatCount(plan.creditsPerMonth)} ${planInWords(plan.creditsPerMonth, plan.creditsPerDay)}`,
+    smallEditPrice(plan.price, plan.creditsPerMonth),
+    planWindowLimits(plan.creditsPer5h, plan.creditsPerWeek),
+  ]
+  if (plan.pageSites != null && plan.pageSites > 0) {
+    features.push(
+      plan.pageSites === 1
+        ? 'Один сайт из страниц'
+        : `До ${plan.pageSites} ${plural(plan.pageSites, 'сайта', 'сайтов', 'сайтов')} из страниц`,
+    )
+  }
+  if (plan.pageCustomNames) features.push('Своё имя сайта страниц')
+
+  return (
+    <article className={`${styles.plan} ${featured ? styles.featured : ''}`}>
+      <div>
+        <div className={styles.planHeading}>
+          <h3>{plan.name}</h3>
+          {featured && <span>{nbsp(FEATURED_PLAN_LABEL)}</span>}
+        </div>
+        <p className={styles.description}>{nbsp(planDescription(plan.slug))}</p>
+      </div>
+      <div className={styles.price}>
+        {formatRubles(plan.price)}&nbsp;₽ <small>/ мес.</small>
+      </div>
+      <ul className={styles.features}>
+        {features.map(
+          (feature) =>
+            feature && (
+              <li key={feature}>
+                <LandingIcon
+                  name="check"
+                  size={17}
+                  strokeWidth={2}
+                  linecap="round"
+                  linejoin="round"
+                />
+                {nbsp(feature)}
+              </li>
+            ),
+        )}
+      </ul>
+    </article>
+  )
+}
+
 export function Pricing({
   plans,
   pack,
   isGuest = true,
 }: LandingPricingData & { isGuest?: boolean }) {
-  const action = mainAction(isGuest)
-  // No calculator: the three plans are shown as they are, and the one in the middle is marked.
   const featured = featuredPlan(plans)
-
   if (plans.length === 0) {
     return (
-      <div className={`${styles.pricing} ${styles.unavailable}`}>
-        <p>Сейчас не удалось загрузить тарифы.</p>
-        <p>
-          Обновите страницу чуть позже.{' '}
-          {nbsp(
-            isGuest ? 'Оставить заявку можно уже сейчас.' : 'Перейти к чатам можно по ссылке ниже.',
-          )}
-        </p>
-        <Link className={styles.action} href={action.href}>
-          {action.label} <LandingIcon name="arrow-right-pricing" size={20} strokeWidth={1.6} />
-        </Link>
-      </div>
+      <>
+        <div className={styles.unavailable}>
+          <p>Сейчас не удалось загрузить тарифы.</p>
+          <p>
+            Обновите страницу чуть позже.{' '}
+            {nbsp(
+              isGuest
+                ? 'Оставить заявку можно уже сейчас.'
+                : 'Перейти к чатам можно по ссылке ниже.',
+            )}
+          </p>
+        </div>
+        <FreePlan isGuest={isGuest} />
+      </>
     )
   }
 
   return (
-    <div className={styles.pricing}>
-      <div className={styles.plans}>
-        {plans.map((plan) => {
-          const marked = plan === featured
-          const smallEdit = smallEditPrice(plan.price, plan.creditsPerMonth)
-          return (
-            <article className={`${styles.plan} ${marked ? styles.featured : ''}`} key={plan.slug}>
-              <div className={styles.planHeading}>
-                <h3>{plan.name}</h3>
-                {marked && (
-                  <span className={styles.featuredLabel}>{nbsp(FEATURED_PLAN_LABEL)}</span>
-                )}
-              </div>
-              <p className={styles.description}>{nbsp(planDescription(plan.slug))}</p>
-              <p className={styles.price}>
-                <strong>
-                  {formatRubles(plan.price)}
-                  <small>&nbsp;₽</small>
-                </strong>
-                <span>/ месяц</span>
-              </p>
-              <ul className={styles.features}>
-                <li>
-                  <strong>{nbsp(formatCount(plan.creditsPerMonth))}</strong>
-                  {nbsp(`\u00a0${planInWords(plan.creditsPerMonth, plan.creditsPerDay)}`)}
-                </li>
-                {smallEdit && <li>{nbsp(smallEdit)}</li>}
-                {planWindowLimits(plan.creditsPer5h, plan.creditsPerWeek) && (
-                  <li>{nbsp(planWindowLimits(plan.creditsPer5h, plan.creditsPerWeek)!)}</li>
-                )}
-                {/* Sites of pages beside the credits (docs/plan/73-pages-sites.md, Дер37). */}
-                {plan.pageSites != null && plan.pageSites > 0 && (
-                  <li>
-                    {nbsp(
-                      plan.pageSites === 1
-                        ? 'Один сайт из страниц'
-                        : `До ${plan.pageSites} ${plural(plan.pageSites, 'сайта', 'сайтов', 'сайтов')} из страниц`,
-                    )}
-                  </li>
-                )}
-                {plan.pageCustomNames && <li>{nbsp('Своё имя сайта страниц')}</li>}
-              </ul>
-            </article>
-          )
-        })}
-      </div>
-      {/* One action for all plans: the plan is chosen when the payment opens, not here. */}
-      <div className={styles.signup}>
-        <p className={styles.included}>
+    <div data-reveal>
+      <FreePlan isGuest={isGuest} />
+      {plans.map((plan) => (
+        <PlanRow key={plan.slug} plan={plan} featured={plan === featured} />
+      ))}
+      <details className={styles.notes} suppressHydrationWarning>
+        <summary>
+          Как считаются кредиты?
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </summary>
+        <p>
           {nbsp(
             'В каждый тариф входят поиск в интернете, браузер помощника, письма, документы, таблицы и страницы по ссылке.',
           )}
         </p>
-        <div className={styles.signupAction}>
-          <Link className={`${styles.action} ${styles.primary}`} href={action.href}>
-            {action.label} <LandingIcon name="arrow-right-pricing" size={20} strokeWidth={1.6} />
-          </Link>
-          <p>{nbsp(mainActionNote(isGuest))}</p>
-        </div>
-      </div>
-      {/* One row under the three plans: the rule of the charge, the pack, the currency. */}
-      <div className={styles.notes}>
         <p>{nbsp(CHARGED_FOR_DONE_WORK)}</p>
         {pack && <p>{nbsp(packNote(pack, plans))}</p>}
         <p>Цены в&nbsp;рублях.</p>
-      </div>
+      </details>
     </div>
   )
 }

@@ -1,260 +1,255 @@
-.pricing {
-  --plan-inset: clamp(20px, 2.6vw, 32px);
-  color: var(--raditi-ink);
+.section {
+  background: #edf2eb;
 }
 
-.price strong {
-  font-family: var(--font-unbounded), sans-serif;
-  font-size: clamp(30px, 3.6vw, 50px);
-  font-weight: 700;
-  line-height: 1.05;
-  letter-spacing: -0.04em;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.price strong small {
-  font-size: 0.55em;
-  font-weight: 600;
-  letter-spacing: 0;
-}
-
-.plans {
+.heading {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 20px;
+  grid-template-columns: 1.3fr 1fr;
+  align-items: end;
+  gap: 12px 8%;
+}
+
+.heading h2 {
+  grid-column: 1;
+}
+
+.free {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+  gap: 4px 24px;
+  align-items: center;
+  margin-bottom: 20px;
+  padding: clamp(25px, 2.7vw, 42px);
+  border-radius: 5px;
+  background: var(--ink);
+  color: var(--bg);
+}
+
+.free > svg,
+.free strong,
+.free .start {
+  grid-row: 1 / 3;
+}
+
+.free strong {
+  font: 580 38px/1.15 var(--font);
+  letter-spacing: -0.05em;
+}
+
+.free .start {
+  grid-column: 4;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+.free p {
+  max-width: 680px;
+  text-wrap: pretty;
+}
+
+.free .note {
+  color: #c2e1cf;
+  font-size: 14px;
 }
 
 .plan {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  padding: clamp(24px, 3vw, 34px) var(--plan-inset);
-  border: 1px solid var(--raditi-rule);
-  border-radius: 18px;
-  background: var(--raditi-card);
-  color: var(--raditi-ink);
+  display: grid;
+  grid-template-columns: 1fr 1fr 1.2fr;
+  gap: 20px 4%;
+  align-items: center;
+  padding: 32px 3%;
+  border-bottom: 1px solid var(--rule);
 }
 
-/* Concept 1 Monolith highlight: middle plan is dark espresso with amber marker accent */
 .featured {
-  border: 2px solid var(--raditi-marker);
-  background: var(--raditi-ink);
-  color: var(--raditi-paper);
-  box-shadow: 0 24px 48px var(--raditi-shadow-soft);
+  background: #d9eae1;
 }
 
 .planHeading {
   display: flex;
+  gap: 10px;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: 32px;
 }
 
 .planHeading h3 {
-  margin: 0;
-  font-family: var(--font-unbounded), sans-serif;
-  font-size: clamp(20px, 2vw, 26px);
-  font-weight: 650;
-  letter-spacing: -0.03em;
+  font-size: 34px;
 }
 
-.featuredLabel {
-  padding: 5px 12px;
-  border-radius: var(--raditi-radius-pill);
-  color: var(--raditi-ink);
-  background: var(--raditi-marker);
-  font-family: var(--font-jetbrains), monospace;
+.planHeading span {
+  padding: 7px 11px;
+  border-radius: 30px;
+  background: var(--mark);
+  color: #241710;
   font-size: 12px;
-  font-weight: 700;
-  text-transform: uppercase;
+  font-weight: 600;
+  line-height: 1.1;
 }
 
-.description {
-  margin: 8px 0 18px;
-  color: var(--raditi-graphite);
-  font-size: 14px;
+.plan .description {
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: 15px;
 }
 
 .price {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 8px;
-  margin: 0;
+  font: 500 clamp(24px, 2.85vw, 36px) / 1.1 var(--font);
+  letter-spacing: -0.05em;
 }
 
-.price > span {
-  color: var(--raditi-graphite);
-  font-size: 13px;
-}
-
-.featured .price strong {
-  color: var(--raditi-marker);
-}
-
-.featured :is(.description, .price > span) {
-  color: var(--raditi-on-ink);
+.price small {
+  font: 400 15px var(--sans);
+  letter-spacing: normal;
 }
 
 .features {
   display: grid;
-  gap: 12px;
-  margin: 20px 0 0;
-  padding: 20px 0 0;
-  border-top: 1px solid var(--raditi-rule);
-  list-style: none;
-  font-size: 14px;
-  line-height: 1.5;
-}
-
-.featured .features {
-  border-color: var(--raditi-rule-ink);
-}
-
-.features strong {
-  font-weight: 700;
-}
-
-.pricing .action {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 52px;
-  padding: 12px 22px;
-  border: 1.5px solid currentColor;
-  border-radius: var(--raditi-radius-pill);
-  color: inherit;
+  gap: 6px;
   font-size: 15px;
-  font-weight: 700;
-  text-decoration: none;
-  transition:
-    color var(--raditi-motion-fast) var(--raditi-ease-out),
-    background-color var(--raditi-motion-fast) var(--raditi-ease-out),
-    transform var(--raditi-motion-fast) var(--raditi-ease-out);
+  overflow-wrap: anywhere;
 }
 
-.action svg {
-  flex-shrink: 0;
-  transition: transform var(--raditi-motion-base) var(--raditi-ease-out);
-}
-
-.pricing .action.primary {
-  border-color: var(--raditi-accent-text);
-  color: var(--raditi-on-accent);
-  background: var(--raditi-accent);
-}
-
-.pricing .action:active {
-  color: var(--raditi-paper);
-  background: var(--raditi-ink);
-}
-
-.pricing .action.primary:active {
-  color: var(--raditi-on-accent);
-  background: var(--raditi-accent-hover);
-}
-
-@media (hover: hover) {
-  .pricing .action:hover {
-    color: var(--raditi-paper);
-    background: var(--raditi-ink);
-  }
-
-  .pricing .action.primary:hover {
-    color: var(--raditi-on-accent);
-    background: var(--raditi-accent-hover);
-  }
-}
-
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .action:hover svg {
-    transform: translateX(4px);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .pricing .action:active {
-    transform: scale(0.98);
-    transition-duration: var(--raditi-motion-press);
-  }
-}
-
-.signup {
+.features li {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 24px 40px;
-  padding: 28px 0 0;
+  gap: 10px;
+  align-items: start;
 }
 
-.included {
-  max-width: 58ch;
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.6;
-}
-
-.signupAction {
-  flex: 0 0 auto;
-  width: max(260px, calc((100% - 40px) / 3));
-}
-
-.signupAction p {
-  margin: 8px 0 0;
-  color: var(--raditi-graphite);
-  font-size: 13px;
-  line-height: 1.5;
-  text-wrap: balance;
+.features svg {
+  flex: none;
+  margin-top: 0.2em;
 }
 
 .notes {
+  margin-top: 24px;
+  font-size: 15px;
+}
+
+.notes summary {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-width: 76ch;
-  margin-top: 22px;
-  color: var(--raditi-graphite);
-  font-size: 14px;
-  line-height: 1.6;
+  align-items: center;
+  gap: 12px;
+  width: fit-content;
+  min-height: 44px;
+  cursor: pointer;
+  list-style: none;
+}
+
+.notes summary::-webkit-details-marker {
+  display: none;
+}
+
+.notes summary svg {
+  transition: transform 0.35s var(--flow);
+}
+
+.notes[open] summary svg {
+  transform: rotate(180deg);
 }
 
 .notes p {
-  margin: 0;
+  max-width: 790px;
+  padding-top: 10px;
+  color: var(--muted);
 }
 
 .unavailable {
-  display: grid;
-  justify-items: start;
-  gap: 16px;
+  margin-bottom: 20px;
   padding: clamp(22px, 4vw, 42px);
-  border: 1px solid var(--raditi-rule);
-  border-radius: 18px;
-  background: var(--raditi-card);
+  border: 1px solid var(--rule);
+  border-radius: var(--curve);
+  background: var(--panel);
 }
 
-.unavailable p {
-  margin: 0;
+@media (max-width: 1060px) {
+  .free {
+    column-gap: 18px;
+  }
+
+  .plan {
+    column-gap: 2%;
+  }
+
+  .planHeading h3 {
+    font-size: 28px;
+  }
+
+  .features {
+    font-size: 14px;
+  }
 }
 
-@media (max-width: 900px) {
-  .pricing {
-    --plan-inset: 20px;
+@media (max-width: 960px) {
+  .heading {
+    display: block;
   }
 
-  .plans {
-    grid-template-columns: minmax(0, 1fr);
+  .free {
+    padding: 20px 22px;
+    font-size: 15px;
   }
 
-  .signup {
-    flex-direction: column;
-    align-items: stretch;
+  .free .start {
+    font-size: 14px;
+    padding: 16px;
   }
 
-  .signupAction {
-    width: 100%;
+  .features li {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 745px) {
+  .free {
+    grid-template-columns: 34px 1fr;
+    grid-template-areas:
+      'icon price'
+      'text text'
+      'note note'
+      'action action';
+    gap: 12px 16px;
+    padding: 24px;
+    margin-bottom: 16px;
+    font-size: 16px;
+  }
+
+  .free > svg {
+    grid-area: icon;
+  }
+
+  .free strong {
+    grid-area: price;
+  }
+
+  .free p {
+    grid-area: text;
+  }
+
+  .free .note {
+    grid-area: note;
+  }
+
+  .free .start {
+    grid-area: action;
+    margin-top: 6px;
+    font-size: 16px;
+    white-space: normal;
+  }
+
+  .plan {
+    grid-template-columns: 1fr;
+    padding: 25px;
+  }
+
+  .price {
+    font-size: 28px;
+  }
+
+  .features {
+    font-size: 15px;
+  }
+
+  .features li {
+    gap: 10px;
   }
 }

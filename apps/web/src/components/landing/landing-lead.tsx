@@ -10,6 +10,7 @@ import { legalDocumentHref } from '@/lib/legal'
 import { nbsp } from '@/lib/nbsp'
 
 import { LandingIcon } from './landing-icons'
+import shared from './landing.module.css'
 import styles from './lead.module.css'
 
 /** The header the server reads the SmartCaptcha token from (CAPTCHA_HEADER of @repo/auth). */
@@ -36,7 +37,7 @@ const fields = [
     type: 'text',
     autoComplete: 'tel',
     inputMode: 'text',
-    placeholder: '+7 900 000-00-00',
+    placeholder: '+7 или @username',
   },
 ] as const
 
@@ -148,73 +149,35 @@ export function LandingLead({
   const described = (key: LeadField) => (errors[key] ? errorId(key) : undefined)
 
   return (
-    <section id="lead" className={styles.lead} aria-labelledby="lead-title">
-      <div className={styles.inner}>
+    <section id="lead" className={`${shared.pad} ${styles.lead}`} aria-labelledby="lead-title">
+      <div className={`${shared.wrap} ${styles.inner}`}>
         <div className={styles.offer} data-reveal>
-          <span className={styles.free}>
-            <i aria-hidden="true" />
-            {nbsp('Помощь с первыми задачами — бесплатно')}
-          </span>
-          <div className={styles.gift} aria-hidden="true">
-            <span>{isGuest ? signupGiftCredits : '0\u00a0₽'}</span>
-            <svg viewBox="0 0 60 60" focusable="false">
-              <circle cx="30" cy="30" r="30" />
-              <path d="M30 17.5v25M19.175 23.75l21.65 12.5M19.175 36.25l21.65-12.5" />
-            </svg>
+          <div className={`${shared.intro} ${styles.heading}`}>
+            <div className={shared.eyebrow} id={`${id}-title`}>
+              Заявка
+            </div>
+            <h2 id="lead-title">
+              С&nbsp;чего <em>начнём?</em>
+            </h2>
+            <p>
+              {nbsp(
+                'Оставьте ваш контакт. Мы свяжемся с вами, обсудим задачу и бесплатно поможем начать.',
+              )}
+            </p>
           </div>
-          {/* The gift is the one of the sign-up (Л4): a signed-in visitor has had it, so the
-              section offers them the free help only. */}
-          {isGuest ? (
-            <h2 id="lead-title">
-              <span className={styles.giftWords}>{signupGiftCredits} </span>
-              кредитов в&nbsp;подарок
-              <br />
-              за&nbsp;заявку.
-            </h2>
-          ) : (
-            <h2 id="lead-title">
-              <span className={styles.giftWords}>0&nbsp;₽ </span>
-              за&nbsp;помощь
-              <br />
-              с&nbsp;началом.
-            </h2>
-          )}
-          <p className={styles.lede}>
-            {nbsp(
-              isGuest
-                ? `Оставьте имя и телефон или Telegram — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами, а ${signupGiftCredits} кредитов на них придут вместе с регистрацией.`
-                : 'Оставьте имя и телефон или Telegram — расскажем, какие ежедневные дела можно поручить Радити, и поможем с первыми задачами.',
-            )}
-          </p>
-          <ol className={styles.steps} role="list">
-            <li>
-              <span>01</span>
-              <strong>Заявка</strong>
-              <p>{nbsp('Два поля, одна минута')}</p>
-            </li>
-            <li>
-              <span>02</span>
-              <strong>Созвонимся</strong>
-              <p>{nbsp('Подскажем, что поручить')}</p>
-            </li>
-            <li>
-              <span>03</span>
-              <strong>Пишите в&nbsp;чат</strong>
-              <p>
-                {nbsp(
-                  isGuest
-                    ? `${signupGiftCredits} кредитов — на первые задачи`
-                    : 'Обычными словами, как коллеге',
-                )}
-              </p>
-            </li>
-          </ol>
-          <p className={styles.direct}>
-            Или позвоните: <a href={`tel:${SITE_PHONE.tel}`}>{SITE_PHONE.text}</a>
-          </p>
+          <a className={styles.direct} href={`tel:${SITE_PHONE.tel}`}>
+            <LandingIcon
+              name="phone"
+              size={18}
+              strokeWidth={1.8}
+              linecap="round"
+              linejoin="round"
+            />
+            {SITE_PHONE.text}
+          </a>
         </div>
 
-        <div className={styles.card}>
+        <div className={styles.card} data-reveal>
           {sent ? (
             <div className={styles.done} role="status">
               <svg
@@ -236,7 +199,11 @@ export function LandingLead({
                     : 'Свяжемся с вами и поможем начать. Это бесплатно.',
                 )}
               </p>
-              <button type="button" className={styles.again} onClick={() => setSent(false)}>
+              <button
+                type="button"
+                className={`${shared.action} ${styles.again}`}
+                onClick={() => setSent(false)}
+              >
                 Отправить ещё одну
               </button>
             </div>
@@ -248,35 +215,29 @@ export function LandingLead({
               noValidate
               aria-labelledby={`${id}-title`}
             >
-              <div className={styles.formHead}>
-                <h3 id={`${id}-title`}>Заявка</h3>
-                <span>Оба поля обязательны</span>
-              </div>
-              <div className={styles.pair}>
-                {fields.map((field) => (
-                  <div key={field.key} className={styles.field}>
-                    <label htmlFor={fieldId(field.key)}>{field.label}</label>
-                    <input
-                      id={fieldId(field.key)}
-                      name={field.key}
-                      type={field.type}
-                      autoComplete={field.autoComplete}
-                      inputMode={'inputMode' in field ? field.inputMode : undefined}
-                      placeholder={field.placeholder}
-                      value={values[field.key]}
-                      onChange={(event) => set(field.key, event.target.value)}
-                      aria-invalid={errors[field.key] ? true : undefined}
-                      aria-describedby={described(field.key)}
-                      required
-                    />
-                    {errors[field.key] && (
-                      <span id={errorId(field.key)} className={styles.error}>
-                        {errors[field.key]}
-                      </span>
-                    )}
-                  </div>
-                ))}
-              </div>
+              {fields.map((field) => (
+                <div key={field.key} className={styles.field}>
+                  <label htmlFor={fieldId(field.key)}>{field.label}</label>
+                  <input
+                    id={fieldId(field.key)}
+                    name={field.key}
+                    type={field.type}
+                    autoComplete={field.autoComplete}
+                    inputMode={'inputMode' in field ? field.inputMode : undefined}
+                    placeholder={field.placeholder}
+                    value={values[field.key]}
+                    onChange={(event) => set(field.key, event.target.value)}
+                    aria-invalid={errors[field.key] ? true : undefined}
+                    aria-describedby={described(field.key)}
+                    required
+                  />
+                  {errors[field.key] && (
+                    <span id={errorId(field.key)} className={styles.error}>
+                      {errors[field.key]}
+                    </span>
+                  )}
+                </div>
+              ))}
               {/* The trap: hidden from people and from the keyboard, filled only by robots. Its name
                   and label are like no field a browser fills in by itself. */}
               <div className={styles.trap} aria-hidden="true">
@@ -304,7 +265,7 @@ export function LandingLead({
                   required
                 />
                 <label htmlFor={fieldId('consent')}>
-                  Согласен(на) на{' '}
+                  Даю согласие на{' '}
                   <a href={legalDocumentHref('consent')} target="_blank" rel="noreferrer">
                     обработку персональных данных
                   </a>
@@ -320,10 +281,15 @@ export function LandingLead({
                   {failure}
                 </p>
               )}
-              <button type="submit" className={styles.send} disabled={busy} aria-busy={busy}>
+              <button
+                type="submit"
+                className={`${shared.action} ${styles.send}`}
+                disabled={busy}
+                aria-busy={busy}
+              >
                 {busy ? 'Отправляем…' : 'Отправить заявку'}
                 <LandingIcon
-                  name="arrow-up-right"
+                  name="arrow-right"
                   size={22}
                   strokeWidth={1.8}
                   linecap="round"

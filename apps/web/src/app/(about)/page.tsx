@@ -1,3 +1,6 @@
+import '@fontsource-variable/lora'
+import '@fontsource-variable/lora/wght-italic.css'
+
 import { signupGiftCredits } from '@repo/domain/billing/credit-numbers'
 import type { Metadata, Viewport } from 'next'
 
@@ -8,7 +11,7 @@ import { env } from '@/env'
 import { getLandingPlans } from '@/server/landing-plans'
 import { getLandingViewer } from '@/server/landing-viewer'
 
-const TITLE = 'Радити — ИИ-помощник на каждый день: напишите в чат, Радити сделает'
+const TITLE = 'Радити — ИИ-помощник для малого бизнеса'
 const DESCRIPTION = `Радити — ИИ-помощник на каждый день: найдёт и сравнит в своём браузере, соберёт таблицу, опубликует страницу, поможет с ВКонтакте и задачами по расписанию. ${signupGiftCredits} кредитов в подарок.`
 
 export const metadata: Metadata = {
@@ -25,9 +28,7 @@ export const metadata: Metadata = {
   },
 }
 
-// The landing opens with the dark espresso monolith hero, so the browser chrome matches `--raditi-ink`.
-const LANDING_INK = '#241710'
-export const viewport: Viewport = { themeColor: LANDING_INK }
+export const viewport: Viewport = { themeColor: '#f8f9f3' }
 
 export default async function HomePage() {
   // The plans come with the page, not after it: an anchor of the address stands where the

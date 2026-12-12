@@ -173,6 +173,7 @@ footer.footer :focus-visible {
    collapsed through the footer of the landing and changed nothing there, while in the column of
    a document, whose footer is a flex item, it cut the tail of the «р». */
 .word {
+  color: var(--footer-word, inherit);
   display: flex;
   justify-content: space-between;
   align-items: center;

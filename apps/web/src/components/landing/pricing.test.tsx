@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
 import { signupGiftCredits } from '@repo/domain/billing/credit-numbers'
-import { render, screen, within } from '@testing-library/react'
+import { freeModelRequestsPerDay } from '@repo/domain/llm/chat-model'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 
 import { mainAction } from './main-action'
 import { Pricing } from './pricing'
+import { PricingSection } from './pricing-section'
 import { plain, pricing } from './testing'
 
 const { plans, pack } = pricing
@@ -20,6 +22,28 @@ function planCard(name: string): HTMLElement {
 }
 
 describe('landing pricing', () => {
+  it('shows the free limit and makes the terms available before payments open', () => {
+    render(<PricingSection pricing={<Pricing {...pricing} />} />)
+    const section = screen.getByRole('region', { name: /Выберите свой\sритм/ })
+    expect(section).toHaveTextContent('Оплату пока не принимаем.')
+    expect(section).toHaveTextContent(`До ${freeModelRequestsPerDay} запросов в день`)
+    const summary = within(section).getByText('Как считаются кредиты?')
+    const details = summary.closest('details')
+    expect(details).not.toHaveAttribute('open')
+    fireEvent.click(summary)
+    expect(details).toHaveAttribute('open')
+    expect(details).toHaveTextContent('Списываем за проделанную работу')
+  })
+
+  it('keeps the server limits and website options in each tariff row', () => {
+    const plan = { ...plans[0]!, creditsPerWeek: 73, pageSites: 20, pageCustomNames: true }
+    render(<Pricing plans={[plan]} pack={null} />)
+    const row = planCard(plan.name)
+    expect(row).toHaveTextContent('До 73 кредитов в неделю')
+    expect(row).toHaveTextContent('До 20 сайтов из страниц')
+    expect(row).toHaveTextContent('Своё имя сайта страниц')
+  })
+
   it('shows the three plans without a calculator', () => {
     render(<Pricing plans={plans} pack={pack} />)
 
@@ -134,7 +158,7 @@ describe('landing pricing', () => {
     }
   })
 
-  it('offers one action under the plans and none inside a plan', () => {
+  it('offers one action beside the free plan and none inside a paid plan', () => {
     render(<Pricing plans={plans} pack={pack} />)
 
     // The main action of a guest, by its whole name: the way to the form of a lead.
@@ -152,7 +176,7 @@ describe('landing pricing', () => {
     render(<Pricing plans={plans} pack={pack} />)
 
     const note = screen.getByText(GIFT_NOTE)
-    // Beside the action, under the plans: one paragraph after the link.
+    // Beside the action in the free row.
     expect(screen.getByRole('link', { name: 'Начать бесплатно' }).nextElementSibling).toBe(note)
     for (const name of ['Старт', 'Бизнес', 'Агентство']) {
       expect(planCard(name).contains(note)).toBe(false)

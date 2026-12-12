@@ -1,251 +1,195 @@
-// Single source of truth for the Monolith landing scenarios (docs/plan/116-landing-monolith.md).
-// Every scenario uses the fictional cafe «Крошка» and reflects capabilities that exist today:
-// cloud browser with takeover, published pages on pages.raditi.ru, document analysis,
-// VK community draft with explicit approval, scheduled autopilot, Telegram, mail and SKILL.md.
-// Plain spaces only: components pass display copy through nbsp().
+import type { LandingIconName } from './landing-icons'
 
-export type ResultRow = {
-  readonly label: string
-  readonly value: string
-  readonly marked?: boolean
-}
-
-export type BrowserSiteItem = {
-  readonly name: string
-  readonly price: string
-  readonly note: string
-  readonly best?: boolean
-}
-
-export type MonolithScenario = {
-  readonly index: string
-  readonly chipLabel: string
-  readonly request: string
+// All interactions on the landing page use fictional examples. No customer input leaves the page.
+type Example = {
   readonly steps: readonly [string, string, string]
+  readonly artifactTitle: string
   readonly badge: string
   readonly host: string
-  readonly sites: readonly [BrowserSiteItem, BrowserSiteItem, BrowserSiteItem]
-  readonly artifactTitle: string
-  readonly link?: string
-  readonly rows?: readonly ResultRow[]
-  readonly letter?: string
-  readonly approvalNote?: string
-  readonly creditsHint: string
+  readonly rows: readonly (readonly [string, string, string])[]
+  readonly detail: string
+  readonly meta?: string
+  readonly summary?: string
 }
 
-export const PAGE_ADDRESS = 'kroshka.pages.raditi.ru'
+type Preset = Example & {
+  readonly chipLabel: string
+  readonly icon: LandingIconName
+  readonly request: string
+}
 
-const scenarios = {
-  compare: {
-    index: '01',
-    chipLabel: 'Сравнить поставщиков',
-    request: 'Найди трёх поставщиков зерна для кофейни «Крошка» и сравни цены за кг',
-    steps: [
-      'Открыл облачный браузер на трёх сайтах поставщиков',
-      'Сверил цену за килограмм, фасовку и срок доставки',
-      'Собрал итоговую таблицу и отправил в Telegram',
-    ],
-    badge: 'ТАБЛИЦА',
-    host: 'obzharnya7.example',
-    sites: [
-      { name: 'Обжарня №7', price: '1 390 ₽ / кг', note: 'Доставка завтра', best: true },
-      { name: 'Зерно и Ко', price: '1 540 ₽ / кг', note: 'От 10 кг' },
-      { name: 'Бобовый двор', price: '1 620 ₽ / кг', note: 'Самовывоз' },
-    ],
-    artifactTitle: 'Сравнение поставщиков зерна',
+const money = (value: number) =>
+  new Intl.NumberFormat('ru-RU', { useGrouping: 'always' }).format(value) + ' ₽'
+
+function comparison(weight: number): Preset {
+  const best = 1390
+  const second = 1540
+  return {
+    chipLabel: 'Сравнить цены',
+    icon: 'scale',
+    request: `Сравни цены на ${weight} кг зерна у трёх поставщиков`,
+    steps: ['Нашёл три прайса', 'Сверил фасовку и условия', `Рассчитал сумму за ${weight} кг`],
+    badge: 'Таблица',
+    host: 'Прайсы поставщиков',
     rows: [
-      { label: 'Обжарня №7 · доставка завтра', value: '1 390 ₽ / кг', marked: true },
-      { label: 'Зерно и Ко · от 10 кг', value: '1 540 ₽ / кг' },
-      { label: 'Бобовый двор · самовывоз', value: '1 620 ₽ / кг' },
+      ['Обжарня №7', `${money(best)} / кг`, 'Доставка завтра'],
+      ['Зерно и Ко', `${money(second)} / кг`, 'От 10 кг'],
+      ['Бобовый двор', '1 620 ₽ / кг', 'Самовывоз'],
     ],
-    creditsHint: '~5 кр.',
-  },
+    artifactTitle: 'Где заказать зерно',
+    summary: money(weight * best),
+    detail: `У «Обжарни №7» на ${money(weight * (second - best))} дешевле, чем у «Зерно и Ко». Доставка в расчёт не входит.`,
+  }
+}
+
+const presets = {
+  compare: comparison(10),
   page: {
-    index: '02',
-    chipLabel: 'Сделать страницу меню',
-    request: 'Сделай страницу с нашим меню кофейни «Крошка» и дай ссылку клиентам',
+    chipLabel: 'Собрать меню',
+    icon: 'coffee',
+    request: 'Собери новое меню кофейни и подготовь страницу для гостей',
     steps: [
-      'Собрал аккуратную адаптивную страницу меню',
-      'Проверил, как страница открывается на телефоне',
-      'Опубликовал по адресу kroshka.pages.raditi.ru',
+      'Прочитал прайс кофейни',
+      'Разложил позиции по разделам',
+      'Подготовил мобильную страницу',
     ],
-    badge: 'СТРАНИЦА',
-    host: PAGE_ADDRESS,
-    sites: [
-      { name: 'Капучино · 300 мл', price: '240 ₽', note: 'В меню', best: true },
-      { name: 'Лавандовый раф', price: '290 ₽', note: 'В меню' },
-      { name: 'Круассан миндальный', price: '210 ₽', note: 'В меню' },
-    ],
-    artifactTitle: 'Меню кофейни «Крошка»',
-    link: PAGE_ADDRESS,
+    badge: 'Страница',
+    host: 'Прайс кофейни',
     rows: [
-      { label: 'Капучино · 300 мл', value: '240 ₽' },
-      { label: 'Лавандовый раф', value: '290 ₽' },
-      { label: 'Круассан миндальный', value: '210 ₽' },
+      ['Капучино', '240 ₽', '300 мл'],
+      ['Лавандовый раф', '290 ₽', '300 мл'],
+      ['Миндальный круассан', '210 ₽', '1 шт.'],
     ],
-    creditsHint: '15–25 кр.',
+    artifactTitle: 'Кофейня «Крошка»',
+    summary: 'Меню на сегодня',
+    detail: 'Проверьте цены перед публикацией. Позже меню можно обновить по той же ссылке.',
+    meta: 'kroshka.pages.raditi.ru',
   },
   contract: {
-    index: '03',
-    chipLabel: 'Проверить договор PDF',
-    request: 'Прочитай договор аренды и выпиши главные сроки и штрафы',
-    steps: [
-      'Прочитал загруженный договор на 14 страниц',
-      'Выделил пункты про пеню, индексацию и выезд',
-      'Сложил короткую выжимку на один экран',
-    ],
-    badge: 'ДОКУМЕНТ',
-    host: 'dogovor_arendy.pdf',
-    sites: [
-      { name: 'Пункт 4.2 · Пеня', price: '0,5% в день', note: 'Высокий риск', best: true },
-      { name: 'Пункт 7.1 · Выезд', price: 'за 60 дней', note: 'Уведомление' },
-      { name: 'Пункт 5.4 · Ставка', price: 'до 7% в год', note: 'Индексация' },
-    ],
-    artifactTitle: 'Главные пункты договора аренды',
+    chipLabel: 'Проверить PDF',
+    icon: 'document',
+    request: 'Прочитай договор аренды и выдели сроки и штрафы',
+    steps: ['Изучил 14 страниц договора', 'Нашёл условия и сроки', 'Вынес важные пункты в сводку'],
+    badge: 'Документ',
+    host: 'Аренда.pdf · 14 страниц',
     rows: [
-      { label: 'Пеня за просрочку (п. 4.2)', value: '0,5% в день', marked: true },
-      { label: 'Уведомление о выезде', value: 'за 60 дней' },
-      { label: 'Индексация ставки', value: 'до 7% в год' },
+      ['Пеня за просрочку', '0,5% в день', 'Пункт 4.2'],
+      ['Уведомление о выезде', 'за 60 дней', 'Пункт 7.1'],
+      ['Индексация ставки', 'до 7% в год', 'Пункт 5.4'],
     ],
-    creditsHint: '~5 кр.',
+    artifactTitle: 'Договор аренды',
+    detail: 'До подписания проверьте штраф за просрочку, срок уведомления о выезде и индексацию.',
   },
   vk: {
-    index: '04',
-    chipLabel: 'Пост в ВКонтакте',
-    request: 'Посмотри статистику группы ВК и подготовь пост про сезонный раф на пятницу',
-    steps: [
-      'Проверил охваты последних постов сообщества ВКонтакте',
-      'Подготовил текст и отложенную дату на пятницу 11:00',
-      'Сохранил черновик — публикация только по вашей кнопке',
+    chipLabel: 'Написать пост',
+    icon: 'post',
+    request: 'Подготовь пост ВКонтакте про мандариновый раф на пятницу',
+    steps: ['Изучил охваты сообщества', 'Выбрал время публикации', 'Подготовил черновик'],
+    badge: 'Черновик ВКонтакте',
+    host: 'Сообщество кофейни',
+    rows: [
+      ['Охват постов', '4 820', 'За 14 дней'],
+      ['Лучшее время', 'Пт, 11:00', 'По статистике'],
+      ['Публикация', 'Черновик', 'Ждёт проверки'],
     ],
-    badge: 'ВКОНТАКТЕ',
-    host: 'vk.com/kroshka.example',
-    sites: [
-      { name: 'Охват постов за 14 дней', price: '4 820', note: '+18% к прошлому', best: true },
-      { name: 'Лучшее время поста', price: 'Пт · 11:00', note: 'По статистике' },
-      { name: 'Статус публикации', price: 'Черновик', note: 'Ждёт подтверждения' },
-    ],
-    artifactTitle: 'Черновик поста для ВКонтакте',
-    letter:
-      '«В эту пятницу в „Крошке“ возвращается мандариновый раф на свежем зерне. Первым 15 гостям — тёплый миндальный круассан за наш счёт. Ждём с 8:00!»',
-    approvalNote: 'Пт 11:00 · не опубликуется без вашего нажатия',
-    creditsHint: '~5 кр.',
+    artifactTitle: 'Пятница в «Крошке»',
+    detail:
+      'В пятницу возвращаем мандариновый раф! Первым 15 гостям подарим миндальный круассан. Мы открываемся в восемь.',
+    summary: 'Пт, 11:00',
+    meta: 'Публикация только после вашего подтверждения',
   },
-} as const satisfies Record<string, MonolithScenario>
+} satisfies Record<string, Preset>
 
-export type ScenarioId = keyof typeof scenarios
+export type ScenarioId = keyof typeof presets
 
-export const scenarioIds = Object.keys(scenarios) as ScenarioId[]
+export const scenarioIds = Object.keys(presets) as ScenarioId[]
+export const scenarios: Record<ScenarioId, Preset> = presets
 
-export const monolithScenarios: Record<ScenarioId, MonolithScenario> = scenarios
+export const generalScenario: Example = {
+  steps: ['Уточняю поручение', 'Подбираю источники', 'Предлагаю формат ответа'],
+  badge: 'Пример',
+  host: 'Варианты результата',
+  artifactTitle: 'Попробуйте один из четырёх примеров',
+  rows: [
+    ['Сравнение цен', 'Таблица', 'Прайсы поставщиков'],
+    ['Меню кофейни', 'Страница', 'Прайс кофейни'],
+    ['Условия аренды', 'Сводка', 'Договор в PDF'],
+    ['Пост ВКонтакте', 'Черновик', 'Статистика сообщества'],
+  ],
+  detail:
+    'На этой странице можно посмотреть, как Радити решает задачи кофейни. Своё поручение вы сможете отправить в чате после входа.',
+}
 
-const keywords: readonly [ScenarioId, readonly string[]][] = [
-  ['vk', ['вк', 'вконтакт', 'пост', 'сообществ', 'групп']],
-  ['page', ['страниц', 'меню', 'сайт', 'прайс', 'ссылк']],
-  ['contract', ['договор', 'штраф', 'файл', 'pdf', 'аренд']],
-  ['compare', ['цен', 'сравн', 'поставщик', 'зерн', 'расход', 'счет', 'счёт', 'таблиц']],
+export type ScenarioRun = {
+  id: ScenarioId | null
+  example: Example
+  request: string
+  custom: boolean
+}
+
+export function presetRun(id: ScenarioId): ScenarioRun {
+  return { id, example: scenarios[id], request: scenarios[id].request, custom: false }
+}
+
+const keywords: readonly [ScenarioId, RegExp][] = [
+  [
+    'vk',
+    /(^|\s)пост(а|ы|ов)?(\s|$|[!.,?])|публикац|вконтакт|(^|\s)вк(\s|$)|соцсет|сообществ|групп/i,
+  ],
+  ['contract', /договор|аренд|штраф|файл|pdf|пдф/i],
+  ['page', /меню|страниц|сайт|ссылк/i],
+  ['compare', /цен|сравн|зерн|поставщик|закупк|прайс|расход|сч[её]т|таблиц|\d\s*(кг|килограмм)/i],
 ]
 
-export function scenarioFor(request: string): ScenarioId | null {
-  const lower = request.toLowerCase()
-  return keywords.find(([, words]) => words.some((word) => lower.includes(word)))?.[0] ?? null
+export function scenarioFor(request: string): ScenarioRun | null {
+  const exact = scenarioIds.find((id) => scenarios[id].request === request)
+  if (exact) return presetRun(exact)
+
+  const id = keywords.find(([, pattern]) => pattern.test(request))?.[0] ?? null
+  if (id === 'compare') {
+    const amount = request.match(/(-?\d+(?:[.,]\d+)?)\s*(?:кг|килограмм)/i)?.[1]
+    const weight = Number(amount ?? 10)
+    if (!Number.isInteger(weight) || weight < 10 || weight > 999) return null
+    return { id, example: comparison(weight), request, custom: true }
+  }
+  return { id, example: id ? scenarios[id] : generalScenario, request, custom: true }
 }
 
-export const generalScenario: Omit<MonolithScenario, 'index' | 'chipLabel' | 'request'> = {
-  steps: [
-    'Понял задачу из обычных слов',
-    'Проверил нужные данные в своём браузере',
-    'Собрал аккуратный готовый итог',
-  ],
-  badge: 'РЕЗУЛЬТАТ',
-  host: 'raditi.ru/preview.example',
-  sites: [
-    { name: 'Проверка источников', price: 'Готово', note: 'Открытые сайты', best: true },
-    { name: 'Оформление итога', price: 'Документ', note: 'Или страница' },
-    { name: 'Контроль шага', price: '1 клик', note: 'Можно отменить' },
-  ],
-  artifactTitle: 'Результат по вашей просьбе',
-  rows: [
-    { label: 'Что получите', value: 'Документ, таблицу или страницу', marked: true },
-    { label: 'Если нужно поправить', value: 'Скажите словами' },
-    { label: 'Если передумали', value: 'Отмените просьбу' },
-  ],
-  creditsHint: '~5 кр.',
-}
-
-export const REQUEST_SHOWN_CHARS = 140
-
-export type AutopilotSlot = {
-  readonly id: string
-  readonly time: string
-  readonly shortLabel: string
-  readonly angle: number
-  readonly channel: string
-  readonly title: string
-  readonly desc: string
-  readonly preview: string
-}
-
-export const autopilotSlots: readonly AutopilotSlot[] = [
+export const autopilotSlots = [
   {
-    id: 'morning-mail',
     time: '08:00',
-    shortLabel: 'Утро / Почта',
-    angle: 120,
-    channel: 'ПОЧТА · КАЖДЫЙ БУДНИЙ ДЕНЬ',
-    title: 'Утренняя сводка цен поставщиков',
-    desc: 'В 08:00 Радити обходит сайты поставщиков в режиме чтения, фиксирует изменения цен и присылает короткое письмо только на вашу подтверждённую почту.',
-    preview: 'Письмо ушло на anna@kroshka.example · Зерно подешевело на 4%',
+    icon: 'mail',
+    channel: 'Почта',
+    frequency: 'По будням',
+    title: 'Цены у поставщиков',
+    desc: 'К открытию кофейни Радити проверит прайсы и пришлёт сводку на вашу подтверждённую почту.',
+    preview: 'Зерно подешевело на 4%',
   },
   {
-    id: 'vk-friday',
     time: '11:30',
-    shortLabel: 'ВКонтакте',
-    angle: 172,
-    channel: 'ВКОНТАКТЕ · ПО ПЯТНИЦАМ',
-    title: 'Комментарии и черновик поста',
-    desc: 'В 11:30 проверяет новые вопросы под постами в сообществе, собирает статистику охватов и готовит черновики ответов — публикация всегда только по вашему клику.',
-    preview: '3 ответа и черновик поста ждут вашего подтверждения в чате',
+    icon: 'messages',
+    channel: 'ВКонтакте',
+    frequency: 'По пятницам',
+    title: 'Ответы на комментарии',
+    desc: 'Радити соберёт вопросы под постами и предложит ответы. Вы решите, какие из них опубликовать.',
+    preview: 'Три ответа и пост ждут проверки',
   },
   {
-    id: 'page-check',
     time: '15:00',
-    shortLabel: 'Мониторинг',
-    angle: 225,
-    channel: 'СВОЙ БРАУЗЕР · РАЗ В НЕДЕЛЮ',
-    title: 'Проверка вашей страницы по ссылке',
-    desc: 'В 15:00 открывает kroshka.pages.raditi.ru, сверяет актуальность цен с прайсом в папке проекта и присылает отчёт в кабинет.',
-    preview: 'Страница открывается быстро · Все позиции меню актуальны',
+    icon: 'globe',
+    channel: 'Браузер',
+    frequency: 'Раз в неделю',
+    title: 'Сверка меню с прайсом',
+    desc: 'Радити откроет страницу кофейни, сравнит цены с файлом проекта и сообщит о расхождениях.',
+    preview: 'Цены в меню совпадают с прайсом',
   },
   {
-    id: 'telegram-evening',
     time: '19:00',
-    shortLabel: 'Telegram',
-    angle: 285,
-    channel: 'TELEGRAM · КАЖДЫЙ ВЕЧЕР',
-    title: 'Итоги счетов и расходов за неделю',
-    desc: 'В 19:00 сводит счета и файлы, которые вы прислали в Telegram за день, в единую таблицу расходов по категориям и присылает уведомление.',
-    preview: 'Сведено 4 счёта · Итого за неделю: 82 650 ₽',
-  },
-] as const
-
-export const arsenalCards = [
-  {
-    kicker: '01 · КАНАЛЫ',
-    title: 'Веб, Telegram, ВКонтакте и Почта',
-    text: 'Надиктуйте просьбу голосом в Telegram по дороге — готовая таблица, письмо на вашу почту и черновик поста в ВКонтакте со статистикой охватов ждут в одном кабинете.',
-    tags: ['Telegram-бот', 'ВКонтакте', 'Почта'],
-  },
-  {
-    kicker: '02 · АРТЕФАКТЫ',
-    title: 'Не текст — готовый результат по ссылке',
-    text: 'Документ, презентация, изображение и живая страница на pages.raditi.ru. Отправляйте прайс, меню или коммерческое предложение клиенту одной чистой ссылкой.',
-    tags: ['Документ', 'Презентация', 'Изображение', 'Страница'],
-  },
-  {
-    kicker: '03 · ПАМЯТЬ И НАВЫКИ',
-    title: 'Проекты, Git и навыки SKILL.md',
-    text: 'Собирайте чаты по одному делу в проекты с инструкциями, файлами, памятью и репозиторием GitHub или GitLab. Подключайте навыки SKILL.md или создавайте свои в диалоге.',
-    tags: ['Память проекта', 'SKILL.md', 'GitLab / GitHub'],
+    icon: 'send',
+    channel: 'Telegram',
+    frequency: 'Ежедневно',
+    title: 'Расходы за день',
+    desc: 'Радити соберёт присланные за день счета в одну таблицу и покажет, сколько вы потратили за неделю.',
+    preview: 'Учтено 4 счёта. За неделю — 82 650 ₽',
   },
 ] as const

@@ -25,7 +25,7 @@ test.describe('landing functional flows', () => {
   test('renders key sections without horizontal overflow on mobile and desktop', async ({
     page,
   }) => {
-    for (const width of [390, 1440]) {
+    for (const width of [320, 390, 768, 1024, 1440]) {
       await openAt(page, width)
       await plansIn(page)
       await expect(page.locator('#hero-title')).toBeVisible()
@@ -36,6 +36,21 @@ test.describe('landing functional flows', () => {
       )
       expect(overflow, `horizontal overflow at ${width}px`).toBeLessThanOrEqual(1)
     }
+  })
+
+  test('opens the supplier comparison from the hero while motion is paused', async ({ page }) => {
+    await openAt(page, 390)
+    const motion = page.getByRole('button', { name: 'Остановить анимацию' })
+    await hydrated(motion)
+    await motion.click()
+    await expect(page.locator('#top')).toHaveAttribute('data-paused', 'true')
+    await page.getByRole('link', { name: 'Посмотреть расчёт' }).click()
+    await expect(studio(page).getByRole('button', { name: 'Сравнить цены' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+    await expect(studio(page)).toContainText('13 900 ₽')
+    await expect(studio(page).locator('h2')).toBeInViewport()
   })
 
   test('loads live plans from database with featured middle card and single CTA', async ({
@@ -66,8 +81,10 @@ test.describe('landing functional flows', () => {
       .locator('#autopilot')
       .getByRole('tab', { name: /ВКонтакте/ })
       .click()
-    await page.locator('#faq summary').first().click()
-    await expect(page.locator('#faq details').first().locator('p')).toBeVisible()
+    const answer = page.locator('#faq details').first()
+    await expect(answer.locator('p')).toBeVisible()
+    await answer.locator('summary').click()
+    await expect(answer.locator('p')).toBeHidden()
   })
 
   test('validates and submits the lead form with honeypot hidden', async ({ page }) => {

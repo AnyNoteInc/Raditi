@@ -1,0 +1,248 @@
+.stack.stack {
+  padding-top: 20px;
+}
+.features {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px;
+}
+.features article {
+  display: flex;
+  flex-direction: column;
+  gap: 25px;
+}
+.features p {
+  font-size: 16px;
+  line-height: 1.6;
+  margin-top: 12px;
+  color: var(--muted);
+  max-width: 38ch;
+}
+.vignette {
+  height: 222px;
+  background: #e2ebe0;
+  position: relative;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: var(--curve);
+  isolation: isolate;
+}
+.vignette > div {
+  transition: transform 0.6s var(--flow);
+}
+.vignette:hover > div {
+  transform: scale(1.1) rotate(-4deg);
+}
+.connect {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  gap: 12px;
+}
+.connect:before {
+  content: '';
+  inset: 50% -140% auto;
+  position: absolute;
+  border-top: 2px dashed currentColor;
+  z-index: -1;
+  opacity: 0.38;
+}
+.connect span {
+  width: 66px;
+  aspect-ratio: 1;
+  border: 1.5px solid var(--ink);
+  display: grid;
+  place-items: center;
+  background: var(--panel);
+  border-radius: 22px;
+  box-shadow: 0 7px 14px #0001;
+}
+.connect span:nth-child(2) {
+  width: 80px;
+  box-shadow: 0 8px 24px #0001;
+  animation: drop 5s infinite ease-in-out;
+}
+.connect span:first-child {
+  rotate: -13deg;
+  translate: 0 13px;
+}
+.connect span:last-child {
+  rotate: 13deg;
+  translate: 0 -13px;
+}
+.sheets,
+.folder {
+  width: 148px;
+  height: 125px;
+  position: relative;
+}
+.sheets > div,
+.folder > div {
+  border-radius: 10px;
+  position: absolute;
+  border: 1.5px solid var(--ink);
+  background: var(--panel);
+  inset: 0;
+  box-shadow: 0 5px 12px #0001;
+  transition: transform 0.5s var(--flow);
+}
+.sheets > div {
+  width: 108px;
+  left: 20px;
+  padding: 16px 14px;
+}
+.sheets > div:first-child {
+  background: var(--accent);
+  transform: translate(-28px, 7px) rotate(-18deg);
+}
+.sheets > div:nth-child(2) {
+  background: var(--mark);
+  transform: translate(29px, 6px) rotate(15deg);
+}
+.sheets > div:last-child {
+  rotate: -4deg;
+}
+.sheets b {
+  font: 600 14px var(--font);
+}
+.sheets i {
+  display: block;
+  height: 2px;
+  margin: 11px 0;
+  background: var(--ink);
+  opacity: 0.6;
+}
+.sheets i:nth-of-type(3) {
+  width: 70%;
+}
+.sheets span {
+  position: absolute;
+  right: -16px;
+  bottom: -9px;
+  display: grid;
+  place-items: center;
+  background: var(--accent);
+  color: var(--on);
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1.5px solid var(--ink);
+}
+.folder {
+  rotate: -7deg;
+}
+.folder > div {
+  inset: 23px 0 0;
+  background: var(--accent);
+}
+.folder > div:first-child:before {
+  content: '';
+  position: absolute;
+  top: -16px;
+  left: -1.5px;
+  width: 45%;
+  height: 18px;
+  border: 1.5px solid var(--ink);
+  border-radius: 8px 10px 0 0;
+  border-bottom: none;
+  background: var(--accent);
+}
+.folder > div:nth-child(2) {
+  inset: 10px 10px;
+  background: var(--chip);
+  rotate: -8deg;
+}
+.folder > div:nth-child(3) {
+  inset: 14px 10px;
+  background: var(--panel);
+  rotate: 13deg;
+}
+.folder > div:last-child {
+  inset: 43px -6px -1px 6px;
+  transform: skewX(-9deg);
+  display: grid;
+  place-items: center;
+  background: var(--mark);
+  color: #241710;
+}
+.vignette:hover .folder > div:nth-child(3) {
+  transform: translateY(-20px);
+}
+.vignette:hover .sheets > div:nth-child(2) {
+  transform: translate(45px, 3px) rotate(25deg);
+}
+.features article {
+  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+}
+.features h3 {
+  font-size: 32px;
+}
+.features article:nth-child(2) .vignette {
+  background: #f8e7d2;
+}
+.features article:nth-child(3) .vignette {
+  background: #dcebef;
+}
+@keyframes drop {
+  50% {
+    translate: 0 -8px;
+  }
+}
+.features article:nth-child(2) {
+  animation-delay: 0.09s;
+}
+.features article:nth-child(3) {
+  animation-delay: 0.18s;
+}
+@media (max-width: 1230px) {
+  .vignette {
+    height: 190px;
+  }
+  .features p {
+    font-size: 15px;
+  }
+}
+@media (max-width: 1060px) {
+  .features {
+    gap: 14px;
+  }
+}
+@media (max-width: 960px) {
+  .features h3 {
+    font-size: 25px;
+  }
+  .vignette {
+    height: 168px;
+  }
+  .vignette > div {
+    scale: 0.83;
+  }
+}
+@media (max-width: 745px) {
+  .features {
+    grid-template-columns: 1fr;
+    gap: 32px;
+  }
+  .features article {
+    gap: 18px;
+    padding: 0;
+    border: 0;
+  }
+  .features h3 {
+    font-size: 28px;
+  }
+  .features p {
+    max-width: none;
+    margin-top: 8px;
+    font-size: 16px;
+  }
+  .vignette {
+    height: 185px;
+  }
+  .vignette > div {
+    scale: 0.92;
+  }
+}

@@ -1,8 +1,7 @@
-import {
-  giftTaskCounts,
-  signupGiftCredits,
-  typicalTaskCredits,
-} from '@repo/domain/billing/credit-numbers'
+import { typicalTaskCredits } from '@repo/domain/billing/credit-numbers'
+import { freeModelRequestsPerDay } from '@repo/domain/llm/chat-model'
+import Image from 'next/image'
+import Link from 'next/link'
 import type { ReactNode } from 'react'
 
 import { PublicFooter } from '@/components/public/public-footer'
@@ -10,61 +9,117 @@ import { CHARGED_FOR_DONE_WORK } from '@/lib/credit-price'
 import { nbsp } from '@/lib/nbsp'
 import type { LandingViewer } from '@/server/landing-viewer'
 
+import { DayAutopilot } from './day-autopilot'
+import { DayFeatures } from './day-features'
+import { DayNotification } from './day-notification'
+import { DayStudio } from './day-studio'
 import { LandingHeader } from './landing-header'
+import { LandingIcon } from './landing-icons'
 import { LandingLead } from './landing-lead'
 import { LandingMotion } from './landing-motion'
-import { arsenalCards } from './landing-story'
-import { mainAction, PLAN_LATER } from './main-action'
-import { MonolithAutopilot } from './monolith-autopilot'
-import { MonolithStudio } from './monolith-studio'
-import { pluralCredits, typicalCreditsInWords } from './pricing-data'
 import styles from './landing.module.css'
-import monolith from './monolith.module.css'
+import { mainAction } from './main-action'
+import { typicalCreditsInWords } from './pricing-data'
+import { PricingSection } from './pricing-section'
 
-// The order follows the visitor: what can I ask, does it suit me, what does it cost, what if it
-// goes wrong, where the data lives. The page and the FAQPage markup of the search engines read this
-// one list.
+// Both the visible answers and the FAQPage metadata use this list.
 export const questions = [
   {
-    question: 'Что умеет Радити?',
+    question: 'Что можно поручить Радити?',
     answer:
-      'Ищет в интернете и открывает сайты в своём браузере, читает ваши файлы, пишет письма, посты для ВКонтакте и документы, собирает таблицы, запускает задачи по расписанию и публикует страницы по ссылке. Пишите в чат обычными словами — если чего-то не хватит, Радити переспросит.',
+      'Попросите сравнить цены, найти сроки в договоре, собрать коммерческое предложение, написать письмо или создать страницу. Если данных не хватит, Радити задаст вопрос в чате.',
   },
   {
-    question: 'Нужно что-то устанавливать или включать VPN?',
-    answer:
-      'Нет. Радити работает в обычном браузере и в Telegram без установки и без VPN: зарегистрируйтесь и напишите первую задачу.',
+    question: 'Нужно ли что-то устанавливать?',
+    answer: 'Достаточно браузера или Telegram. Радити работает без установки приложения и без VPN.',
   },
   {
     question: 'Сколько стоит одна задача?',
-    answer: `На бесплатной модели доступно до 20 запросов в день и одна страница по ссылке. На старших моделях работу мы считаем в кредитах: короткий ответ или небольшой текст — обычно ${typicalCreditsInWords(typicalTaskCredits.small)}, документ, таблица или страница — ${typicalCreditsInWords(typicalTaskCredits.block, false)}. Сколько это в рублях, написано в карточке каждого тарифа. ${CHARGED_FOR_DONE_WORK}`,
+    answer: `На бесплатной модели доступно до ${freeModelRequestsPerDay} запросов в день и одна опубликованная страница. На старших моделях небольшая задача обычно стоит ${typicalCreditsInWords(typicalTaskCredits.small)}, а документ, таблица или страница — ${typicalCreditsInWords(typicalTaskCredits.block)}. ${CHARGED_FOR_DONE_WORK}`,
   },
   {
-    question: 'Может ли Радити сам что-то оплатить или опубликовать?',
+    question: 'Может ли помощник опубликовать пост без меня?',
     answer:
-      'Нет. Пост в ВКонтакте, ответ на комментарий, оплата или удаление — только по вашему явному нажатию. Последнюю просьбу можно отменить в чате, и разговор вернётся к тому, что было до неё.',
+      'Для публикации постов и ответов во ВКонтакте нужно ваше подтверждение. Отмена просьбы в чате не отменяет действия, которые уже выполнены на стороннем сайте.',
   },
   {
-    question: 'Где будут храниться данные?',
+    question: 'Где хранятся мои данные?',
     answer:
-      'Для хранилищ платформы предусмотрено размещение в России. Задания обрабатывает модель GLM провайдера Z.ai за рубежом; переданные ему копии могут храниться по условиям этого провайдера. Условия обработки данных описаны в документах сервиса.',
+      'Для хранилищ платформы предусмотрено размещение в России. Модель GLM провайдера Z.ai обрабатывает задания за рубежом. Переданные копии могут храниться по условиям провайдера. Подробнее — в документах сервиса.',
   },
 ]
 
-const UNBREAKABLE = /(pages\.raditi\.ru|\d+–\d+|SKILL\.md)/
+function DayHero({ isGuest }: { isGuest: boolean }) {
+  const action = mainAction(isGuest)
+  return (
+    <section className={`${styles.wrap} ${styles.hero}`} aria-labelledby="hero-title">
+      <div className={styles.heroText}>
+        <p className={styles.eyebrow}>ИИ-помощник для малого бизнеса</p>
+        <h1 id="hero-title">
+          <span>Больше</span> <span>времени</span>{' '}
+          <span>
+            <em>на своё дело</em>
+          </span>
+        </h1>
+        <p className={styles.standfirst}>
+          {nbsp(
+            'Пока вы встречаете гостей, Радити сверит прайсы, обновит меню и подготовит ответы на отзывы. Просто напишите в чат.',
+          )}
+        </p>
+        <div className={styles.heroActions}>
+          <Link href={action.href} className={styles.action}>
+            {isGuest ? 'Попробовать бесплатно' : action.label}
+            <LandingIcon name="arrow-right" size={22} strokeWidth={1.8} linecap="round" />
+          </Link>
+          <a className={styles.tour} href="#autopilot">
+            Как работает расписание
+            <LandingIcon name="arrow-up" size={18} strokeWidth={1.8} linecap="round" />
+          </a>
+        </div>
+        <p className={styles.fine}>
+          {nbsp(`До ${freeModelRequestsPerDay} запросов в день бесплатно. Без карты.`)}
+        </p>
+      </div>
+      <figure className={styles.figure}>
+        <Image
+          src="/cafe-owner.webp"
+          alt="Владелица кофейни читает сообщение на телефоне"
+          fill
+          sizes="(max-width: 745px) min(89vw, 475px), (max-width: 1420px) 44vw, 605px"
+          loading="eager"
+          fetchPriority="high"
+        />
+        <DayNotification />
+        <small>Пример · Кофейня «Крошка»</small>
+      </figure>
+    </section>
+  )
+}
 
-function readable(text: string): ReactNode {
-  return nbsp(text)
-    .split(UNBREAKABLE)
-    .map((part, index) =>
-      index % 2 === 1 ? (
-        <span key={index} className={styles.nowrap}>
-          {part}
-        </span>
-      ) : (
-        part
-      ),
-    )
+function DayQuestions() {
+  return (
+    <section id="faq" className={styles.pad} aria-labelledby="faq-title">
+      <div className={`${styles.wrap} ${styles.faq}`}>
+        <div className={styles.intro} data-reveal>
+          <div className={styles.eyebrow}>О сервисе</div>
+          <h2 id="faq-title">
+            Частые <em>вопросы</em>
+          </h2>
+        </div>
+        <div className={styles.answers} data-reveal>
+          {questions.map(({ question, answer }, index) => (
+            <details key={question} open={index === 0} suppressHydrationWarning>
+              <summary>
+                {nbsp(question)}
+                <span aria-hidden="true" />
+              </summary>
+              <p>{nbsp(answer)}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  )
 }
 
 export function Landing({
@@ -74,18 +129,9 @@ export function Landing({
 }: {
   pricing: ReactNode
   viewer: LandingViewer
-  /** SMARTCAPTCHA_CLIENT_KEY for the form of a lead; none in local development and tests. */
   captchaSiteKey?: string
 }) {
   const isGuest = viewer.status === 'guest'
-  const action = mainAction(isGuest)
-  const terms = isGuest
-    ? `${signupGiftCredits} ${pluralCredits(signupGiftCredits)} в подарок — хватит примерно на ${giftTaskCounts(signupGiftCredits).small} небольших задач. ${PLAN_LATER}`
-    : 'В браузере, Telegram и ВКонтакте — без установки.'
-  const telemetryRight = isGuest
-    ? `СТАРТ: 0 ₽ · 20 ЗАПРОСОВ/ДЕНЬ + ${signupGiftCredits} КРЕДИТОВ В ПОДАРОК`
-    : 'ВЕБ + TELEGRAM + ВКОНТАКТЕ + ПОЧТА'
-
   return (
     <div className={styles.page} id="top">
       <LandingMotion />
@@ -93,104 +139,15 @@ export function Landing({
         Перейти к содержанию
       </a>
       <LandingHeader viewer={viewer} />
-
       <main id="main-content">
-        <MonolithStudio action={action} telemetryRight={telemetryRight} terms={terms} />
-
-        <MonolithAutopilot />
-
-        {/* SECTION 03: ARSENAL */}
-        <section id="stack" className={monolith.arsenalBand} aria-labelledby="stack-title">
-          <div className={monolith.sectionInner}>
-            <div className={monolith.sectionHead} data-reveal>
-              <p className={monolith.kicker}>{nbsp('03 / АРСЕНАЛ ПЛАТФОРМЫ')}</p>
-              <h2 id="stack-title" className={monolith.sectionTitle}>
-                {nbsp('Всё в одном окне — без VPN и установки.')}
-              </h2>
-            </div>
-
-            <div className={monolith.arsenalGrid}>
-              {arsenalCards.map((card) => (
-                <article key={card.kicker} className={monolith.arsenalCard}>
-                  <div>
-                    <p className={monolith.arsenalKicker}>{card.kicker}</p>
-                    <h3 className={monolith.arsenalTitle}>{nbsp(card.title)}</h3>
-                    <p className={monolith.arsenalText}>{readable(card.text)}</p>
-                  </div>
-                  <div className={monolith.tagList}>
-                    {card.tags.map((tag) => (
-                      <span key={tag} className={monolith.tag}>
-                        {tag}
-                      </span>
-                    ))}
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        {/* SECTION 04: HIGH-CONTRAST PRICING ON WARM PAPER */}
-        <section id="pricing" className={styles.pricingBand} aria-labelledby="pricing-title">
-          <div className={styles.section}>
-            <div className={styles.pricingHead} data-reveal>
-              <div>
-                <p className={styles.pricingKicker}>{nbsp('04 / ЧЕСТНАЯ ЭКОНОМИКА')}</p>
-                <h2 id="pricing-title">{nbsp('Понятные тарифы')}</h2>
-              </div>
-              <p className={styles.pricingNote}>
-                {nbsp('Оплату пока не принимаем: сервис готовится к запуску.')}
-              </p>
-            </div>
-
-            <div className={styles.freeStrip}>
-              <div>
-                <span className={styles.freeBadge}>БЕСПЛАТНЫЙ СТАРТ · 0 ₽</span>
-                <h3 className={styles.freeTitle}>{nbsp('Попробуйте без карты и обязательств')}</h3>
-                <p className={styles.freeText}>
-                  {nbsp(
-                    isGuest
-                      ? `До 20 запросов в день на бесплатной модели, одна опубликованная страница по ссылке и ${signupGiftCredits} кредитов в подарок на старшие модели.`
-                      : 'До 20 запросов в день на бесплатной модели и одна опубликованная страница по ссылке доступны всегда.',
-                  )}
-                </p>
-              </div>
-              <div className={styles.freeMetrics}>
-                <span>20 ЗАПРОСОВ / ДЕНЬ</span>
-                <span>1 САЙТ ПО ССЫЛКЕ</span>
-              </div>
-            </div>
-
-            {pricing}
-          </div>
-        </section>
-
-        {/* SECTION 05: LEAD FORM */}
+        <DayHero isGuest={isGuest} />
+        <DayAutopilot />
+        <DayStudio />
+        <DayFeatures />
+        <PricingSection pricing={pricing} />
+        <DayQuestions />
         <LandingLead captchaSiteKey={captchaSiteKey} isGuest={isGuest} />
-
-        {/* SECTION 06: HONEST FAQ ON DARK ESPRESSO */}
-        <section id="faq" className={styles.faqBand} aria-labelledby="faq-title">
-          <div className={`${styles.section} ${styles.faqSection}`}>
-            <div className={styles.faqHead} data-reveal>
-              <p className={monolith.kicker}>{nbsp('05 / ЧЕСТНЫЕ ОТВЕТЫ')}</p>
-              <h2 id="faq-title">{nbsp('Частые вопросы')}</h2>
-            </div>
-
-            <div className={styles.questions}>
-              {questions.map(({ question, answer }) => (
-                <details key={question} className={styles.question} suppressHydrationWarning>
-                  <summary>
-                    {nbsp(question)}
-                    <span aria-hidden="true" />
-                  </summary>
-                  <p>{readable(answer)}</p>
-                </details>
-              ))}
-            </div>
-          </div>
-        </section>
       </main>
-
       <PublicFooter isGuest={isGuest} />
     </div>
   )
