@@ -49,9 +49,11 @@ export function DayNotification() {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
     const timer = window.setInterval(() => {
       const node = card.current
-      if (!node || reduced.matches || document.hidden || window.scrollY >= 200) return
+      if (!node || reduced.matches || document.hidden) return
+      const { top, bottom } = node.getBoundingClientRect()
+      if (bottom < 0 || top >= window.innerHeight) return
       // Keep the link in place while a visitor is about to follow it.
-      if (node.matches(':hover, :focus-within') || node.closest('[data-paused="true"]')) return
+      if (node.matches(':hover, :focus-within')) return
       setIndex((previous) => (previous + 1) % notices.length)
     }, 6500)
     return () => window.clearInterval(timer)

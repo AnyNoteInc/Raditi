@@ -46,16 +46,13 @@ describe('Landing viewer routing and structure', () => {
     }
   })
 
-  it('keeps the current notification on pause and opens the matching example', () => {
+  it('rotates notifications automatically and keeps a focused link in place', () => {
     vi.useFakeTimers()
     try {
       const container = renderLanding(guest)
       const card = container.querySelector('figcaption')!
       expect(card).toHaveTextContent('Посмотреть расчёт')
-      fireEvent.click(screen.getByRole('button', { name: 'Остановить анимацию' }))
-      pass(6500)
-      expect(card).toHaveTextContent('Посмотреть расчёт')
-      fireEvent.click(screen.getByRole('button', { name: 'Включить анимацию' }))
+      expect(screen.queryByRole('button', { name: /анимацию/ })).not.toBeInTheDocument()
       pass(6500)
       expect(card).toHaveTextContent('Прочитать пост')
       const link = screen.getByRole('link', { name: 'Прочитать пост' })
@@ -68,6 +65,20 @@ describe('Landing viewer routing and structure', () => {
         'true',
       )
     } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the first notification when reduced motion is enabled', () => {
+    vi.useFakeTimers()
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const preference = vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: true })
+    try {
+      const container = renderLanding(guest)
+      pass(6500)
+      expect(container.querySelector('figcaption')).toHaveTextContent('Посмотреть расчёт')
+    } finally {
+      preference.mockRestore()
       vi.useRealTimers()
     }
   })

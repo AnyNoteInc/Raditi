@@ -156,11 +156,7 @@ export function DayStudio() {
     setInvalid(false)
     setUndone(false)
     const steps = next.example.steps
-    if (
-      !animate ||
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
-      board.current?.closest('[data-paused="true"]')
-    ) {
+    if (!animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setStep(steps.length)
       return
     }

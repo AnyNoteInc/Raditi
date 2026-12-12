@@ -21,8 +21,6 @@ const LandingUserMenu = dynamic(() =>
 
 export function LandingHeader({ viewer }: { viewer: LandingViewer }) {
   const [open, setOpen] = useState(false)
-  const [paused, setPaused] = useState(false)
-  const motionLabel = paused ? 'Включить анимацию' : 'Остановить анимацию'
   // The section of the navigation that the visitor is reading, if it is one of them.
   const [current, setCurrent] = useState<string | null>(null)
   const header = useRef<HTMLElement>(null)
@@ -96,31 +94,6 @@ export function LandingHeader({ viewer }: { viewer: LandingViewer }) {
           ))}
         </nav>
         <div className={styles.headerActions}>
-          <button
-            type="button"
-            className={styles.motion}
-            aria-label={motionLabel}
-            title={motionLabel}
-            aria-pressed={paused}
-            onClick={() => {
-              const page = header.current?.closest('#top')
-              page?.setAttribute('data-paused', String(!paused))
-              setPaused(!paused)
-            }}
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-              strokeWidth="2"
-              strokeLinejoin="round"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path d={paused ? 'M6 4v16l14-8z' : 'M5 4h4v16H5zM15 4h4v16h-4z'} />
-            </svg>
-          </button>
           {viewer.status === 'authenticated' ? (
             <LandingUserMenu user={viewer.user} />
           ) : (
