@@ -5,7 +5,7 @@ body:has(.page) {
   background: #f8f9f3;
 }
 @media (prefers-reduced-motion: no-preference) {
-  html[data-fonts='ready']:has(.page:not([data-paused='true'])) {
+  html[data-fonts='ready']:has(.page) {
     scroll-behavior: smooth;
   }
 }
@@ -238,7 +238,6 @@ body:has(.page) {
 .signIn:hover::after {
   transform: scaleX(1);
 }
-.motion,
 .menuToggle {
   width: 38px;
   height: 38px;
@@ -246,7 +245,6 @@ body:has(.page) {
   border: 1px solid var(--rule);
   border-radius: 50%;
 }
-.motion:hover,
 .menuToggle:hover {
   border-color: currentColor;
 }
@@ -518,24 +516,15 @@ body:has(.page) {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :where(.page:not([data-paused='true'])) [data-scene='waiting']:not(:focus-within) {
+  :where(.page) [data-scene='waiting']:not(:focus-within) {
     opacity: 0;
     translate: 0 25px;
   }
-  :where(.page:not([data-paused='true'])) [data-scene='playing'] {
+  :where(.page) [data-scene='playing'] {
     animation: rise 0.72s var(--flow) backwards;
   }
 }
-.page[data-paused='true'] *,
-.page[data-paused='true'] *::before,
-.page[data-paused='true'] *::after {
-  animation: none !important;
-  transition: none !important;
-}
 @media (prefers-reduced-motion: reduce) {
-  .motion {
-    display: none;
-  }
   .page *,
   .page *::before,
   .page *::after {
@@ -701,8 +690,7 @@ body:has(.page) {
   .mobileLogin {
     display: flex;
   }
-  .menuToggle,
-  .motion {
+  .menuToggle {
     width: 36px;
     height: 36px;
   }
@@ -818,7 +806,6 @@ body:has(.page) {
   .headerActions {
     gap: 7px;
   }
-  .motion,
   .menuToggle {
     width: 32px;
     height: 32px;

@@ -38,12 +38,10 @@ test.describe('landing functional flows', () => {
     }
   })
 
-  test('opens the supplier comparison from the hero while motion is paused', async ({ page }) => {
+  test('opens the supplier comparison from the first notification', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await openAt(page, 390)
-    const motion = page.getByRole('button', { name: 'Остановить анимацию' })
-    await hydrated(motion)
-    await motion.click()
-    await expect(page.locator('#top')).toHaveAttribute('data-paused', 'true')
+    await hydrated(studio(page).getByRole('textbox'))
     await page.getByRole('link', { name: 'Посмотреть расчёт' }).click()
     await expect(studio(page).getByRole('button', { name: 'Сравнить цены' })).toHaveAttribute(
       'aria-pressed',
@@ -51,6 +49,14 @@ test.describe('landing functional flows', () => {
     )
     await expect(studio(page)).toContainText('13 900 ₽')
     await expect(studio(page).locator('h2')).toBeInViewport()
+  })
+
+  test('rotates the hero notification without a play button or a click', async ({ page }) => {
+    await openAt(page, 1440)
+    const card = page.locator('figcaption')
+    await expect(page.getByRole('button', { name: /анимацию/ })).toHaveCount(0)
+    await expect(card).toContainText('Посмотреть расчёт')
+    await expect(card).toContainText('Прочитать пост', { timeout: 10000 })
   })
 
   test('loads live plans from database with featured middle card and single CTA', async ({

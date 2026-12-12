@@ -139,16 +139,6 @@ describe('DayStudio', () => {
     expect(artifact()).toContain('13 900 ₽')
   })
 
-  it('skips the progress sequence when the landing has been paused', () => {
-    render(
-      <div data-paused="true">
-        <DayStudio />
-      </div>,
-    )
-    fireEvent.click(chip('Написать пост'))
-    expect(artifact()).toContain(scenarios.vk.artifactTitle)
-  })
-
   it('undoes the request and lets the visitor take control of the browser', () => {
     render(<DayStudio />)
 
