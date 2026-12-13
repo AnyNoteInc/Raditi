@@ -1608,6 +1608,7 @@ const readMailSent = z.object({
   reservedId: z.uuid(),
   subject: shownText(agentMailLimits.subjectChars),
   preview: shownText(agentMailLimits.previewChars),
+  attachmentNames: feedMailSentPayloadSchema.shape.attachmentNames.catch(undefined),
 })
 // An email the end of a pass did not send: an unknown reason becomes `failed`.
 const readMailLeft = z.object({

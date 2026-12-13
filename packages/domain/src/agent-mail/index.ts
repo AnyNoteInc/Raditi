@@ -1,4 +1,5 @@
 export * from './arguments.ts'
+export * from './attachments.ts'
 export * from './errors.ts'
 export * from './feed.ts'
 export * from './limits.ts'

@@ -497,12 +497,21 @@ const samples: Record<FeedEventType, Record<string, unknown>[]> = {
       subject: 'Отчёт о продажах за неделю',
       preview: 'Выручка выросла на 12 %…',
     },
+    {
+      v: 1,
+      reservedId: '018f3b2e-7c4a-7b1c-9d2e-3f4a5b6c7d09',
+      subject: 'Итоги',
+      preview: 'Прикрепляю отчёт и таблицу.',
+      attachmentNames: ['Отчёт.pdf', 'Продажи.xlsx'],
+    },
   ],
   'feed.mail_left': [
     { v: 1, reason: 'secret' },
     { v: 1, reason: 'unverified' },
     { v: 1, reason: 'limit' },
     { v: 1, reason: 'off' },
+    { v: 1, reason: 'attachment' },
+    { v: 1, reason: 'attachment_size' },
     { v: 1, reason: 'failed' },
   ],
 }
@@ -656,8 +665,8 @@ describe('free text is allowed in four fields, the agent words of a browser ques
       'feed.failure.objects[].title',
       // The name of a file the agent made, as it had it: shown, never read as markup.
       'feed.file.name',
-      // The subject and a short excerpt of an email the agent sent to the chat author
-      // (docs/plan/107-agent-mail.md, Пч5): shown as text, never the address.
+      // The attachment names, subject and excerpt of a letter (plan 107, Пч5): text only.
+      'feed.mail_sent.attachmentNames[]',
       'feed.mail_sent.preview',
       'feed.mail_sent.subject',
       // A note of memory (docs/plan/84-projects.md, ПР18): the client reads it, as text.
@@ -725,6 +734,15 @@ describe('free text is allowed in four fields, the agent words of a browser ques
 })
 
 describe('nothing raw reaches the customer', () => {
+  it('rejects invalid attachment names on write and keeps the letter readable without them', () => {
+    const letter = samples['feed.mail_sent'][0]!
+    for (const attachmentNames of [[], ['../Отчёт.pdf'], ['ноль\u200b.pdf'], ['Отчёт.pdf', {}]]) {
+      const payload = { ...letter, attachmentNames }
+      expect(accepts('feed.mail_sent', payload)).toBe(false)
+      expect(readFeedRow('feed.mail_sent', payload)).toEqual(shown('feed.mail_sent', letter))
+    }
+  })
+
   const raw: Record<string, unknown> = {
     reason: 'Error: ENOENT /workspace/repo/wp-config.php',
     path: 'wp-content/themes/shop/front-page.php',

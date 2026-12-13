@@ -39,7 +39,13 @@ export function createMailer(config: MailerConfig = {}): Mailer {
     async sendMail(message) {
       const to = recipientSchema.parse(message.to)
       const rendered = renderTemplate(message.kind, message.data)
-      await transport.send({ from: SENDER, to, ...rendered })
+      const attachments = message.kind === 'agent-letter' ? message.attachments : undefined
+      await transport.send({
+        from: SENDER,
+        to,
+        ...rendered,
+        ...(attachments?.length ? { attachments } : {}),
+      })
     },
   }
 }

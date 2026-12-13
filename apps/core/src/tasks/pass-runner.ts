@@ -541,7 +541,12 @@ export class PassRunner {
       await this.deps.vkChanges?.apply(job.taskId, ending.turn)
       // And the letters it reserved (docs/plan/107-agent-mail.md, Пч3, Пч4): checked with what only
       // the turn knew; without the values of the client none is sent.
-      await this.deps.agentMailChanges?.apply(job.taskId, ending.turn, refusesText)
+      await this.deps.agentMailChanges?.apply(
+        job.taskId,
+        ending.turn,
+        refusesText,
+        plan.request.input.attachments,
+      )
     }
     // A completed pass another end came before (a cancel) sends none of its letters, and says so:
     // the agent told the client one would come.

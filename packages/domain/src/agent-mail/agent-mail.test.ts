@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { z } from 'zod'
 
 import {
   builtinMcpEnabledOf,
@@ -6,13 +7,62 @@ import {
   defaultEnabledBuiltinMcpServers,
 } from '../builtin-mcp/index.ts'
 import { feedPayloadSchemas, readFeedRow } from '../tasks/client-feed.ts'
-import { agentMailPreviewOf, mailSendArgumentsSchema } from './arguments.ts'
+import {
+  agentMailPreviewOf,
+  mailReservationPayloadSchema,
+  mailSendArgumentsSchema,
+} from './arguments.ts'
 import { agentMailRefusalCodes, agentMailRefusalText, agentMailRefusalTexts } from './errors.ts'
 import { agentMailLimits } from './limits.ts'
 
 const reservedId = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
 
 describe('the arguments of mail_send', () => {
+  it('advertises optional attachments and preserves the selection through reservation', () => {
+    const schema = z.toJSONSchema(mailSendArgumentsSchema, { io: 'input' })
+    expect(schema.required).toEqual(['subject', 'body'])
+    expect(schema.properties?.attachments).toMatchObject({
+      type: 'array',
+      minItems: 1,
+      maxItems: 10,
+    })
+    const letter = {
+      subject: 'Документы',
+      body: 'Во вложении.',
+      attachments: [
+        { file: 'Смета.xlsx' },
+        { previousFile: 'Сводка.md' },
+        { attachmentId: reservedId },
+        { documentId: reservedId },
+      ],
+    }
+    expect(mailReservationPayloadSchema.parse(mailSendArgumentsSchema.parse(letter))).toEqual(
+      letter,
+    )
+  })
+
+  it.each(
+    [
+      [],
+      [{ file: '../отчёт.pdf' }],
+      [{ file: 'a\\b.pdf' }],
+      [{ file: 'bad\r\nBcc: x.pdf' }],
+      [{ file: 'a\u202eb.pdf' }],
+      [{ file: 'отчёт.exe' }],
+      [{ file: 'index.html' }],
+      [{ file: 'url.pdf', url: 'https://example.org' }],
+      [{ attachmentId: 'inbox/path' }],
+      [{ documentId: reservedId, version: 13 }],
+      [{ file: 'a.txt', attachmentId: reservedId }],
+      [{ file: 'a.txt' }, { file: 'A.TXT' }],
+      Array.from({ length: agentMailLimits.attachments + 1 }, (_, i) => ({ file: `${i}.txt` })),
+    ].map((attachments) => ({ attachments })),
+  )('rejects invalid references $attachments', ({ attachments }) => {
+    expect(
+      mailSendArgumentsSchema.safeParse({ subject: 'Тема', body: 'Текст', attachments }).success,
+    ).toBe(false)
+  })
+
   it('takes a subject and a body, trimmed', () => {
     expect(
       mailSendArgumentsSchema.parse({ subject: '  Сводка за неделю ', body: '# Итоги\n\n- раз' }),

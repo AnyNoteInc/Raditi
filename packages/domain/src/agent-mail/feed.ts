@@ -2,6 +2,7 @@ import { z } from 'zod'
 
 import { feedText, hasVisibleText, isFeedText } from '../tasks/client-feed-text.ts'
 import { agentMailSubjectSchema } from './arguments.ts'
+import { mailAttachmentNameSchema } from './attachments.ts'
 import { agentMailLimits } from './limits.ts'
 
 // Feed rows of the built-in MCP «Почта» (docs/plan/107-agent-mail.md, Пч4, Пч5):
@@ -10,7 +11,15 @@ import { agentMailLimits } from './limits.ts'
 // - `feed.mail_left`: tells why a reserved email was not sent (never carries subject or body, since
 //   the refusal reason may be a secret).
 
-export const mailLeftReasons = ['secret', 'unverified', 'limit', 'off', 'failed'] as const
+export const mailLeftReasons = [
+  'secret',
+  'unverified',
+  'limit',
+  'off',
+  'attachment',
+  'attachment_size',
+  'failed',
+] as const
 export type MailLeftReason = (typeof mailLeftReasons)[number]
 
 const previewSchema = z
@@ -29,6 +38,11 @@ export const feedMailSentPayloadSchema = z.strictObject({
     'expected subject passed through feedText()',
   ),
   preview: previewSchema,
+  attachmentNames: z
+    .array(mailAttachmentNameSchema)
+    .min(1)
+    .max(agentMailLimits.attachments)
+    .optional(),
 })
 export type FeedMailSentPayload = z.infer<typeof feedMailSentPayloadSchema>
 

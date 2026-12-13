@@ -52,6 +52,23 @@ function service(store: Partial<McpMailStore> = {}) {
 }
 
 describe('McpMailService.send (plan 107, Пч2, Пч3)', () => {
+  it('keeps the requested files in order without accepting data, URLs or paths', async () => {
+    const { mail, reserved } = service()
+    const attachments = [{ file: 'Отчёт.docx' }, { attachmentId: scope.taskId }]
+    expect(await mail.send(scope, { ...letter, attachments })).toMatchObject({ ok: true })
+    expect(reserved[0]?.letter).toEqual({ ...letter, attachments })
+    for (const extra of [
+      { content: 'data' },
+      { url: 'https://example.org/1.pdf' },
+      { file: '/a.csv' },
+    ]) {
+      expect(await mail.send(scope, { ...letter, attachments: [extra] })).toEqual(
+        MAIL_ARGUMENTS_INVALID,
+      )
+    }
+    expect(reserved).toHaveLength(1)
+  })
+
   it('reserves the letter of the turn and says it leaves after the answer', async () => {
     const { mail, reserved } = service()
     const answer = await mail.send(scope, { subject: '  Сводка за неделю ', body: letter.body })

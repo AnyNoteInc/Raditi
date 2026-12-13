@@ -18,9 +18,19 @@ describe('the rows of «Почта» in the chat', () => {
     expect(screen.getByText('Письмо уходит на вашу почту')).toBeTruthy()
     expect(clean(container.textContent)).toContain('«Отчёт о продажах за неделю»')
     expect(screen.getByText('Здравствуйте! Выручка выросла.')).toBeTruthy()
+    expect(screen.queryByRole('list')).toBeNull()
     expect(container.textContent).not.toContain('@')
     // The envelope is a picture only: it does not speak to a screen reader.
     expect(container.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('lists the names of the attachments in the order supplied', () => {
+    const attachmentNames = ['Итоги за неделю.pdf', 'Продажи.xlsx']
+    render(
+      <FeedMailSent row={{ subject: 'Итоги', preview: 'Отчёт и таблица.', attachmentNames }} />,
+    )
+    expect(screen.getByRole('list', { name: 'Вложения' })).toBeTruthy()
+    expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(attachmentNames)
   })
 
   it('shows a subject as text, never as markup', () => {
@@ -40,6 +50,14 @@ describe('the rows of «Почта» in the chat', () => {
     ],
     ['limit', 'Письмо не отправлено: исчерпан суточный лимит писем.'],
     ['off', 'Письмо не отправлено: отправка писем выключена в разделе настроек «Встроенные MCP».'],
+    [
+      'attachment',
+      'Письмо не отправлено: не удалось прикрепить файл. Проверьте его формат и доступность в чате.',
+    ],
+    [
+      'attachment_size',
+      'Письмо не отправлено: общий размер вложений превышает 3 МБ. Уменьшите файлы или отправьте их по отдельности.',
+    ],
     ['failed', 'Письмо не отправлено: ответ агента оборвался или произошла ошибка.'],
   ] as const)('tells why an email was not sent: %s', (reason, text) => {
     const { container } = render(<FeedMailLeft row={{ reason }} />)

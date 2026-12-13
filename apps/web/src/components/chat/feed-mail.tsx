@@ -16,7 +16,11 @@ import { nbsp } from '@/lib/nbsp'
 // the agent sent to the client's own verified address, or why one was not sent. The address is
 // never shown: the letter always goes to the author of the chat, and nowhere else.
 
-export function FeedMailSent({ row }: { row: { subject: string; preview: string } }) {
+export function FeedMailSent({
+  row,
+}: {
+  row: { subject: string; preview: string; attachmentNames?: readonly string[] }
+}) {
   return (
     <Box
       data-feed-mail="sent"
@@ -43,6 +47,21 @@ export function FeedMailSent({ row }: { row: { subject: string; preview: string 
         <Typography variant="body2" color="text.secondary" sx={{ overflowWrap: 'anywhere' }}>
           {row.preview}
         </Typography>
+        {row.attachmentNames?.length ? (
+          <Box component="ul" aria-label="Вложения" sx={{ m: 0, p: 0, mt: 0.5 }}>
+            {row.attachmentNames.map((name, index) => (
+              <Typography
+                component="li"
+                key={`${index}-${name}`}
+                variant="body2"
+                sx={{ display: 'flex', alignItems: 'center', gap: 0.75, overflowWrap: 'anywhere' }}
+              >
+                <AppIcon name="attach" size={15} />
+                {name}
+              </Typography>
+            ))}
+          </Box>
+        ) : null}
       </Box>
     </Box>
   )

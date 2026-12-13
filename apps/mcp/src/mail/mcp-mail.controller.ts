@@ -25,6 +25,8 @@ export class McpMailController {
       'The letter leaves after the end of this answer, and only if the turn completes — after the call tell the client «Отправлю письмо на вашу почту после ответа», never that it is sent.',
       'Never put secrets, passwords, keys or tokens in it.',
       'subject — one line; body — plain text or simple Markdown (headings, lists, bold, https links), no HTML. Write in Russian, addressing the client as «вы».',
+      'Optional attachments, only as requested: {attachmentId} for client uploads in this inbox, {file} for a new outbox file, {previousFile} for a unique earlier chat file name, or {documentId} for a linked document as .md.',
+      'Up to 10 files and 3 MiB total. If any file cannot be attached, the whole letter is refused. Do not include secrets in files or names.',
       'At most 3 letters a turn.',
       'A refusal comes back as ok: false with a code: explain it to the client in your own words (MAIL_EMAIL_UNVERIFIED — ask them to confirm their email in the account settings; MAIL_OFF — sending letters is turned off in «Настройки → Встроенные MCP»).',
     ].join(' '),

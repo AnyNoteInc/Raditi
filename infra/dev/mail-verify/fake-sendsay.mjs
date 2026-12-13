@@ -9,7 +9,8 @@ export function fakeSendsayState({ apiKey }) {
   return { apiKey, letters: [], requests: 0, refuseNext: 0 }
 }
 
-const MAX_BODY = 2 * 1024 * 1024
+// Allow for base64 and form escaping of a full 3 MiB of attachments.
+const MAX_BODY = 16 * 1024 * 1024
 
 function readBody(request) {
   return new Promise((resolve, reject) => {
@@ -64,6 +65,7 @@ export function answerSendsay(state, request) {
     fromName: letter['from.name'],
     html: letter.message?.html,
     text: letter.message?.text,
+    attaches: letter.attaches,
   })
   return { status: 200, body: { 'track.id': String(state.letters.length) } }
 }

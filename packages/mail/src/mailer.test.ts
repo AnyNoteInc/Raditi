@@ -20,6 +20,20 @@ const verifyEmail = {
   data: { url: 'https://raditi.ru/api/auth/verify-email?token=abc' },
 } as const
 
+const agentLetter = {
+  kind: 'agent-letter',
+  to: 'owner@example.ru',
+  data: {
+    subject: 'Сводка',
+    body: 'В приложении вы найдёте сводку.',
+    chatUrl: 'https://raditi.ru/chats/1',
+    settingsUrl: 'https://raditi.ru/settings/builtin-mcp',
+  },
+  attachments: [
+    { filename: 'отчёт.txt', contentType: 'text/plain', content: Buffer.from('Данные') },
+  ],
+} as const
+
 describe('createMailer', () => {
   it('renders the letter and sends it from noreply@raditi.ru', async () => {
     const { transport, sent } = fakeTransport()
@@ -48,6 +62,27 @@ describe('createMailer', () => {
     expect(sent[0]).toMatchObject({ to: 'owner@example.ru', subject: 'Оплата прошла' })
     expect(sent[0]?.text).toContain('пакет из 100 кредитов')
     expect(sent[0]?.html).toContain('href="https://raditi.ru/settings/plans"')
+  })
+
+  it('passes agent letter attachments to the transport outside the rendered body', async () => {
+    const { transport, sent } = fakeTransport()
+    await createMailer({ transport }).sendMail(agentLetter)
+
+    expect(sent[0]?.attachments).toEqual(agentLetter.attachments)
+    expect(sent[0]?.text).toContain(agentLetter.data.body)
+    expect(sent[0]?.text).not.toContain('Данные')
+    expect(sent[0]?.html).not.toContain('Данные')
+  })
+
+  it('keeps the names and contents of attachments out of local logs', async () => {
+    const logger = { info: vi.fn() }
+    await createMailer({ logger }).sendMail(agentLetter)
+
+    expect(logger.info).toHaveBeenCalledOnce()
+    const line = String(logger.info.mock.calls[0]?.[0])
+    expect(line).not.toContain('отчёт.txt')
+    expect(line).not.toContain('Данные')
+    expect(line).not.toContain(agentLetter.attachments[0].content.toString('base64'))
   })
 
   it('rejects invalid billing data before sending', async () => {

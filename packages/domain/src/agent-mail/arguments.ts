@@ -1,6 +1,7 @@
 import { z } from 'zod'
 
 import { feedText, hasVisibleText } from '../tasks/client-feed-text.ts'
+import { mailAttachmentRequestsSchema } from './attachments.ts'
 import { agentMailLimits } from './limits.ts'
 
 // Arguments of `mail_send` (docs/plan/107-agent-mail.md, Пч2): the agent never names a recipient —
@@ -37,14 +38,16 @@ export const mailSendArgumentsSchema = z.strictObject({
   body: agentMailBodySchema.describe(
     'Email body in plain text or simple Markdown (headings, lists, bold, https links; up to 20 000 characters). No raw HTML and no secrets.',
   ),
+  attachments: mailAttachmentRequestsSchema
+    .optional()
+    .describe(
+      'Only files the client requested by email. Up to 10 files, 3 MiB total. No paths, URLs, keys or inline data.',
+    ),
 })
 export type MailSendArguments = z.infer<typeof mailSendArgumentsSchema>
 
 /** Stored payload of `mail_reservations.payload`. */
-export const mailReservationPayloadSchema = z.strictObject({
-  subject: agentMailSubjectSchema,
-  body: agentMailBodySchema,
-})
+export const mailReservationPayloadSchema = mailSendArgumentsSchema
 export type MailReservationPayload = z.infer<typeof mailReservationPayloadSchema>
 
 /** Short safe preview of an email body for `feed.mail_sent`: one block, whole Unicode characters. */
