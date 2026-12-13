@@ -1,4 +1,5 @@
 import {
+  agentMailLimits,
   agentOutputLimits,
   outboxLimits,
   type RequestedFileFormats,
@@ -127,6 +128,16 @@ const AGENT_MAIL = `
   («пришлите на почту»), write the letter yourself: a clear one-line subject and the text in plain
   words or simple Markdown (headings, lists, bold, https links). It goes only to the client's own
   confirmed email: never ask for an address and never promise to write to anyone else.
+- Attach only the documents or images the client asked for. In \`attachments\`, give one object per
+  file, in order: \`{"attachmentId":"<id>"}\` for a client upload (the ID is its inbox folder name),
+  \`{"file":"Отчёт.pdf"}\` for a file you made in ${SANDBOX_OUT} this turn (leave it there for the
+  chat), \`{"previousFile":"Отчёт.pdf"}\` for a uniquely named file you delivered in an earlier
+  answer here, or \`{"documentId":"<id>"}\` for a document artifact of this chat as Markdown.
+  For a specific format, make the requested file first. Use exact names, never paths, URLs or
+  encoded data. No secrets in names or files. Omit \`attachments\` for a letter without files.
+- Up to ${agentMailLimits.attachments} files, ${agentMailLimits.attachmentBytes / MIB} MiB total: PDF, DOCX, XLSX, PPTX, ODT, ODS, TXT, CSV, MD, PNG, JPEG,
+  WebP or GIF. Check the sizes before calling. If any attachment fails, the whole letter stays
+  unsent. Never drop a requested attachment silently.
 - The letter leaves when your answer ends, at most three in one answer. Say «Отправлю письмо на вашу
   почту после ответа», never that it is sent or delivered. When the tool refuses, tell the
   client the reason in plain words.

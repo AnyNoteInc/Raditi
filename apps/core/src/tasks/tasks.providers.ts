@@ -65,9 +65,14 @@ import { CLAIMS_AUDIT } from '../claims-audit/claims-audit.tokens.ts'
 import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
 
 /** The letters of the built-in MCP «Почта» (plan 107): links under the cabinet's APP_URL. */
-function agentMailChangesOf(prisma: PrismaClient, config: CoreConfig): AgentMailChanges {
+function agentMailChangesOf(
+  prisma: PrismaClient,
+  config: CoreConfig,
+  storage: ObjectStorage,
+): AgentMailChanges {
   return new AgentMailChanges({
     db: prisma,
+    storage,
     appUrl: config.billing.appUrl,
     logger: new Logger('AgentMailChanges'),
   })
@@ -124,7 +129,7 @@ function turnChangesOf(
     // The posts and replies a turn proposed for VK (docs/plan/99-vk-community.md, §3.3).
     vk: new VkChanges({ db: prisma, logger: new Logger('VkChanges') }),
     // The letters a turn reserved by `mail_send` (docs/plan/107-agent-mail.md, Пч3, Пч8).
-    mail: agentMailChangesOf(prisma, config),
+    mail: agentMailChangesOf(prisma, config, storage),
     // What the platform found unchecked in a completed turn (docs/plan/101, С2, ОН13).
     turnFacts: turnFactsOf(prisma, config),
     // The card of a commit of the chat's project (docs/plan/84-projects.md, ПР12, ПР26); the diff

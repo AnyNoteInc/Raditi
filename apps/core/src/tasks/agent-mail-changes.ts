@@ -16,11 +16,17 @@ import {
   instructionsLookLikeSecret,
   isDomainError,
   looksLikeSecret,
+  mailAttachmentNames,
   mailReservationPayloadSchema,
   type MailLeftReason,
   type MailReservationPayload,
 } from '@repo/domain'
-import { enqueueNotification } from '@repo/notifications'
+import {
+  enqueueNotification,
+  prepareMailAttachments,
+  type MailFileDeps,
+  type QueuedMailAttachments,
+} from '@repo/notifications'
 
 // The letters of a turn of the built-in MCP «Почта» (docs/plan/107-agent-mail.md, Пч3–Пч8):
 // `mail_send` reserved each during the turn; at the end of a completed pass core checks each again
@@ -39,16 +45,18 @@ type Refuses = (text: string) => 'turn_key' | 'client_value' | null
 export const AGENT_MAIL_SETTINGS_PATH = '/settings/builtin-mcp'
 
 export interface AgentMailChangesDependencies {
-  db: Pick<
-    PrismaClient,
-    | '$transaction'
-    | 'mailReservation'
-    | 'outboxEvent'
-    | 'task'
-    | 'taskEvent'
-    | 'taskTurn'
-    | 'workspaceBuiltinMcp'
-  >
+  db: MailFileDeps['db'] &
+    Pick<
+      PrismaClient,
+      | '$transaction'
+      | 'mailReservation'
+      | 'outboxEvent'
+      | 'task'
+      | 'taskEvent'
+      | 'taskTurn'
+      | 'workspaceBuiltinMcp'
+    >
+  storage?: MailFileDeps['storage']
   /** The public origin of the cabinet (APP_URL): the letter links to the chat and settings under it. */
   appUrl: string
   logger?: { log(message: string): void; warn(message: string): void }
@@ -59,6 +67,7 @@ interface Where {
   taskId: string
   turn: number
   turnId: string | null
+  inboxPaths: readonly string[]
 }
 
 export class AgentMailChanges {
@@ -76,12 +85,17 @@ export class AgentMailChanges {
    * failed and told. Once per turn: a letter is closed in the transaction that sends it, so a second
    * call finds none. Never throws.
    */
-  async apply(taskId: string, turn: number, refusesText: Refuses | null): Promise<void> {
+  async apply(
+    taskId: string,
+    turn: number,
+    refusesText: Refuses | null,
+    inboxPaths: readonly string[] = [],
+  ): Promise<void> {
     const { db, logger } = this.#deps
     try {
       const pending = await pendingAgentMails(db, taskId, turn)
       if (pending.length === 0) return
-      const where: Where = { taskId, turn, turnId: await this.#turnId(taskId, turn) }
+      const where: Where = { taskId, turn, turnId: await this.#turnId(taskId, turn), inboxPaths }
       for (const letter of pending) await this.#one(letter, where, refusesText)
     } catch (error) {
       logger?.warn(
@@ -96,7 +110,12 @@ export class AgentMailChanges {
     try {
       const closed = await failAgentMailTurn(db, taskId, turn)
       if (closed.length === 0) return
-      const where: Where = { taskId, turn, turnId: await this.#turnId(taskId, turn) }
+      const where: Where = {
+        taskId,
+        turn,
+        turnId: await this.#turnId(taskId, turn),
+        inboxPaths: [],
+      }
       for (const _id of closed) await this.#tell(where, 'failed')
       logger?.log(`agent_mail_turn_failed task=${taskId} turn=${turn} count=${closed.length}`)
     } catch {
@@ -118,7 +137,21 @@ export class AgentMailChanges {
       // The author is the one the letter was reserved for, with the address verified now.
       if (recipient === null || !recipient.verified || recipient.userId !== letter.userId)
         return await this.#left(letter, where, 'refused', 'unverified')
-      const sent = await this.#send(letter, payload.data, recipient.email, where)
+      let attachments: QueuedMailAttachments | undefined
+      if (payload.data.attachments) {
+        const { storage } = this.#deps
+        if (!storage) return await this.#left(letter, where, 'failed', 'failed')
+        const result = await prepareMailAttachments(
+          { db, storage },
+          { ...where, workspaceId: letter.workspaceId },
+          payload.data.attachments,
+          refusesText,
+        )
+        if (typeof result === 'string')
+          return await this.#left(letter, where, result === 'failed' ? 'failed' : 'refused', result)
+        attachments = result
+      }
+      const sent = await this.#send(letter, payload.data, recipient.email, where, attachments)
       if (sent === 'limit') return await this.#left(letter, where, 'refused', 'limit')
       if (sent === null) return
       logger?.log(`agent_mail_sent task=${where.taskId} turn=${where.turn}`)
@@ -143,6 +176,7 @@ export class AgentMailChanges {
     payload: MailReservationPayload,
     to: string,
     where: Where,
+    attachments?: QueuedMailAttachments,
   ): Promise<bigint | 'limit' | null> {
     const { db, appUrl } = this.#deps
     const now = this.#now()
@@ -163,6 +197,7 @@ export class AgentMailChanges {
           body: payload.body,
           chatUrl: `${appUrl}/chats/${where.taskId}`,
           settingsUrl: `${appUrl}${AGENT_MAIL_SETTINGS_PATH}`,
+          ...(attachments ? { attachments } : {}),
         },
         { db: tx, dedupeKey: `agent.letter:${letter.id}` },
       )
@@ -176,6 +211,9 @@ export class AgentMailChanges {
             reservedId: letter.id,
             subject: feedText(payload.subject).trim(),
             preview: agentMailPreviewOf(payload.body),
+            ...(attachments
+              ? { attachmentNames: mailAttachmentNames(attachments.files.map((file) => file.name)) }
+              : {}),
           },
         },
       })

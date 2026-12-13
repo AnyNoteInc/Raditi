@@ -447,6 +447,26 @@ describe('one row for a channel of the chat', () => {
     ).toBe('✉️ Письмо «Отчёт за неделю» уходит на вашу почту.')
   })
 
+  it.each([
+    [1, '1 вложение'],
+    [2, '2 вложения'],
+    [5, '5 вложений'],
+  ] as const)(
+    'counts %i attachments without exposing file names in text channels',
+    (count, text) => {
+      const letter = row({
+        type: 'feed.mail_sent',
+        reservedId: REQUEST,
+        subject: 'Итоги',
+        preview: 'Отчёты во вложении.',
+        attachmentNames: Array.from({ length: count }, (_, i) => `Отчёт ${i}.pdf`),
+      })
+      expect(feedRowMarkdown(letter, false)).toBe(
+        `✉️ Письмо «Итоги» уходит на вашу почту. В нём ${text}.`,
+      )
+    },
+  )
+
   it('tells why an email was not sent, for every reason', () => {
     const reasons = {
       secret: 'Письмо не отправлено: в письме нашлись данные, похожие на пароль или ключ.',
@@ -454,6 +474,10 @@ describe('one row for a channel of the chat', () => {
         'Письмо не отправлено: почта не подтверждена — подтвердите её в настройках аккаунта.',
       limit: 'Письмо не отправлено: исчерпан суточный лимит писем.',
       off: 'Письмо не отправлено: отправка писем выключена в разделе настроек «Встроенные MCP».',
+      attachment:
+        'Письмо не отправлено: не удалось прикрепить файл. Проверьте его формат и доступность в чате.',
+      attachment_size:
+        'Письмо не отправлено: общий размер вложений превышает 3 МБ. Уменьшите файлы или отправьте их по отдельности.',
       failed: 'Письмо не отправлено: ответ агента оборвался или произошла ошибка.',
     } as const
     for (const [reason, text] of Object.entries(reasons))

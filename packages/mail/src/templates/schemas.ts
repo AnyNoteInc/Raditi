@@ -1,6 +1,8 @@
 import { agentMailBodySchema, agentMailSubjectSchema, amountRubSchema } from '@repo/domain'
 import { z } from 'zod'
 
+import type { MailAttachment } from '../transport.ts'
+
 // Links end up in href attributes: only http(s), never javascript: or data:.
 const httpUrl = z.url({ protocol: /^https?$/ })
 // The name typed at sign-up (users.name is varchar(255)). Only the welcome letter takes it,
@@ -161,7 +163,12 @@ export const mailKinds = Object.keys(mailDataSchemas) as MailKind[]
 export type MailData = { [K in MailKind]: z.infer<(typeof mailDataSchemas)[K]> }
 
 export type MailMessage<K extends MailKind = MailKind> = {
-  [P in K]: { kind: P; to: string; data: MailData[P] }
+  [P in K]: {
+    kind: P
+    to: string
+    data: MailData[P]
+    attachments?: P extends 'agent-letter' ? readonly MailAttachment[] : never
+  }
 }[K]
 
 export interface RenderedEmail {

@@ -39,7 +39,7 @@ export const MAIL_ARGUMENTS_INVALID = Object.freeze({
   ok: false,
   code: 'MAIL_ARGUMENTS_INVALID',
   message:
-    'subject must be one non-empty line up to 200 characters without control characters; body must be non-empty text up to 20 000 characters; no other keys.',
+    'subject must be a non-empty line up to 200 characters without controls, body must be non-empty text up to 20 000 characters. Optional attachments must list 1–10 distinct files by file, previousFile, attachmentId or documentId. No paths or other keys.',
 } as const)
 
 const LIVE =

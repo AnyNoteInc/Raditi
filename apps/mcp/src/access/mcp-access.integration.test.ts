@@ -295,7 +295,16 @@ describe.skipIf(!enabled)('MCP admission and HTTP with PostgreSQL', () => {
       ])
       // A recipient of the model's own is refused as a whole by the policy.
       expect((await send({ ...letter, to: 'someone@example.test' })).status).toBe(400)
-      await send(letter)
+      expect((await send({ ...letter, attachments: [{ file: '../private.pdf' }] })).status).toBe(
+        400,
+      )
+      const attached = {
+        ...letter,
+        attachments: [{ file: 'Сводка.pdf' }, { attachmentId: randomUUID() }],
+      }
+      expect(await send(attached)).toMatchObject({ answer: { ok: true, status: 'queued' } })
+      const queued = await db.mailReservation.findMany({ where: { taskId: turn.task.id } })
+      expect(queued.map((row) => row.payload)).toContainEqual(attached)
       await send(letter)
       expect(await send(letter)).toMatchObject({ answer: { ok: false, code: 'MAIL_TURN_LIMIT' } })
       // Off mid-turn: the next call of the same turn has the tool no more.

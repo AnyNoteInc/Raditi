@@ -43,6 +43,7 @@ import type {
 } from '../appearance/schema.ts'
 import type { VkActionKind, VkActionState } from '../vk/feed.ts'
 import type { MailLeftReason } from '../agent-mail/feed.ts'
+import { agentMailLimits } from '../agent-mail/limits.ts'
 
 export type { MailLeftReason, VkActionKind, VkActionState }
 // The line of the platform below an answer (`feed.facts`, plan 101, С2): its words live with it.
@@ -489,8 +490,15 @@ export const feedScheduleLeftText = (row: { reason: ScheduleLeftReason }): strin
 export const feedMailSentTitle = 'Письмо уходит на вашу почту'
 
 /** The row in one line, for a note and a channel: «Письмо «Отчёт» уходит на вашу почту.» */
-export const feedMailSentText = (row: { subject: string }): string =>
-  `Письмо «${row.subject}» уходит на вашу почту.`
+export function feedMailSentText(row: {
+  subject: string
+  attachmentNames?: readonly string[]
+}): string {
+  const letter = `Письмо «${row.subject}» уходит на вашу почту.`
+  const count = row.attachmentNames?.length
+  if (!count) return letter
+  return `${letter} В нём ${count} ${pluralRu(count, 'вложение', 'вложения', 'вложений')}.`
+}
 
 /** Why a reserved email was not sent (`feed.mail_left`, Пч4): never its words. */
 export const feedMailLeftReasonText: Readonly<Record<MailLeftReason, string>> = Object.freeze({
@@ -498,6 +506,8 @@ export const feedMailLeftReasonText: Readonly<Record<MailLeftReason, string>> = 
   unverified: 'почта не подтверждена — подтвердите её в настройках аккаунта',
   limit: 'исчерпан суточный лимит писем',
   off: 'отправка писем выключена в разделе настроек «Встроенные MCP»',
+  attachment: 'не удалось прикрепить файл. Проверьте его формат и доступность в чате',
+  attachment_size: `общий размер вложений превышает ${agentMailLimits.attachmentBytes / 1024 / 1024} МБ. Уменьшите файлы или отправьте их по отдельности`,
   failed: 'ответ агента оборвался или произошла ошибка',
 })
 

@@ -2,10 +2,16 @@ import type { QueueName } from '@repo/domain'
 import { mailDataSchemas, type Mailer } from '@repo/mail'
 import { z } from 'zod'
 
+import {
+  loadMailAttachments,
+  queuedMailAttachmentsSchema,
+  type MailFileDeps,
+} from './mail-attachments.ts'
+
 /** BullMQ queue (and outbox topic) that carries notifications; job name = notification type. */
 export const NOTIFICATIONS_QUEUE = 'notifications' satisfies QueueName
 
-export interface NotificationDeps {
+export interface NotificationDeps extends Partial<MailFileDeps> {
   mailer: Mailer
 }
 
@@ -79,8 +85,19 @@ export const notificationCatalog = {
   // enqueues it only to the verified address of the chat's author, after its checks for secrets.
   'agent.letter': defineNotification({
     channel: 'email',
-    payload: mailDataSchemas['agent-letter'].extend(recipient),
-    deliver: ({ to, ...data }, { mailer }) => mailer.sendMail({ kind: 'agent-letter', to, data }),
+    payload: mailDataSchemas['agent-letter'].extend({
+      ...recipient,
+      attachments: queuedMailAttachmentsSchema.optional(),
+    }),
+    deliver: async ({ to, attachments, ...data }, deps) => {
+      const files = attachments ? await loadMailAttachments(deps, to, attachments) : undefined
+      await deps.mailer.sendMail({
+        kind: 'agent-letter',
+        to,
+        data,
+        ...(files ? { attachments: files } : {}),
+      })
+    },
   }),
   'billing.subscription_ended': defineNotification({
     channel: 'email',

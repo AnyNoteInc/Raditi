@@ -32,7 +32,7 @@ export const builtinMcpServerInfo: Readonly<Record<BuiltinMcpServer, BuiltinMcpS
     mail: Object.freeze({
       title: 'Почта',
       summary:
-        'Агент формирует письмо и отправляет его на вашу подтверждённую почту по вашей просьбе в чате или в запланированной задаче.',
+        'По вашей просьбе в чате или в запланированной задаче агент отправляет письма с вложениями на вашу подтверждённую почту.',
       needsKey: false,
       defaultEnabled: true,
     }),

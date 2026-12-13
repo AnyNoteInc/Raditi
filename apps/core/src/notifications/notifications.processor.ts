@@ -1,11 +1,14 @@
 import { OnWorkerEvent, Processor } from '@nestjs/bullmq'
 import { Inject, Optional } from '@nestjs/common'
 import type { Registry } from '@prometheus-io/client'
-import { isDomainError } from '@repo/domain'
+import type { PrismaClient } from '@repo/db'
+import { isDomainError, type ObjectStorage } from '@repo/domain'
 import type { Mailer } from '@repo/mail'
 import { deliverNotification, NOTIFICATIONS_QUEUE } from '@repo/notifications'
+import { PRISMA } from '@repo/service-runtime'
 import { UnrecoverableError, type Job } from 'bullmq'
 
+import { OBJECT_STORAGE } from '../infra/infra.tokens.ts'
 import { METRICS_REGISTRY } from '../metrics/metrics.tokens.ts'
 import { CoreWorkerHost } from '../queue/worker-host.ts'
 import { notificationMetrics, type NotificationSent } from './notification-metrics.ts'
@@ -23,6 +26,8 @@ export class NotificationsProcessor extends CoreWorkerHost {
   constructor(
     @Inject(MAILER) private readonly mailer: Mailer,
     @Optional() @Inject(METRICS_REGISTRY) registry: Registry | null = null,
+    @Inject(PRISMA) private readonly db?: PrismaClient,
+    @Inject(OBJECT_STORAGE) private readonly storage?: ObjectStorage,
   ) {
     super(NOTIFICATIONS_QUEUE)
     this.#sent = notificationMetrics(registry)
@@ -30,7 +35,10 @@ export class NotificationsProcessor extends CoreWorkerHost {
 
   async process(job: Job): Promise<void> {
     try {
-      await deliverNotification({ type: job.name, payload: job.data }, { mailer: this.mailer })
+      await deliverNotification(
+        { type: job.name, payload: job.data },
+        { mailer: this.mailer, db: this.db, storage: this.storage },
+      )
       this.#sent('email', 'ok')
     } catch (err) {
       this.#sent('email', 'error')

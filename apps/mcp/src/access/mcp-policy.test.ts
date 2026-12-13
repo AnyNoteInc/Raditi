@@ -739,8 +739,14 @@ describe('the built-in server «Почта» (plan 107, Пч1, Пч2, Пч6)', (
     expect(mcpCallNeedsClient(call(letter))).toBe(false)
   })
 
-  it('calls mail_send only in the family, with a subject and a body alone', () => {
+  it('calls mail_send only in the family, with a subject, a body and optional file references', () => {
     expect(mcpBodyAllowed(call(letter), ['mail'])).toBe(true)
+    const attached = call({
+      ...letter,
+      attachments: [{ file: 'Отчёт.pdf' }, { attachmentId: access.taskId }],
+    })
+    expect(mcpBodyAllowed(attached, ['mail'])).toBe(true)
+    expect(mcpBodyAllowed(attached, [])).toBe(false)
     // Off: not even called.
     expect(mcpBodyAllowed(call(letter), [])).toBe(false)
     expect(mcpBodyAllowed(call(letter), ['vk'])).toBe(false)
@@ -748,6 +754,8 @@ describe('the built-in server «Почта» (plan 107, Пч1, Пч2, Пч6)', (
       call(),
       call({ ...letter, to: 'someone@example.com' }),
       call({ ...letter, bcc: 'someone@example.com' }),
+      call({ ...letter, attachments: [{ file: '../Отчёт.pdf' }] }),
+      call({ ...letter, attachments: [{ url: 'https://example.com/file.pdf' }] }),
       call({ ...letter, html: '<b>x</b>' }),
       call({ ...letter, subject: 'Тема\r\nBcc: someone@example.com' }),
       call({ ...letter, subject: 'Тема\u0000' }),

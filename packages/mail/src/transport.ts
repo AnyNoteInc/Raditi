@@ -3,12 +3,20 @@ export interface MailSender {
   name: string
 }
 
+/** The verified file bytes stay outside the template and are encoded only for delivery. */
+export interface MailAttachment {
+  filename: string
+  contentType: string
+  content: Uint8Array
+}
+
 export interface OutgoingEmail {
   from: MailSender
   to: string
   subject: string
   html: string
   text: string
+  attachments?: readonly MailAttachment[]
 }
 
 export interface MailTransport {

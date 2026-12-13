@@ -1,10 +1,12 @@
 // The stand of the built-in MCP server «Почта» (docs/plan/107-agent-mail.md, Пч10): `pnpm verify:mail`.
 // A disposable PostgreSQL with every migration and the seeds, and the fake of api.sendsay.ru
 // (fake-sendsay.mjs) spoken to by the real sendsay-api client. The classes of core and mcp come from
-// their `dist`, the packages from their sources. Nothing of the working `.env` is read. Six scenarios:
+// their `dist`, the packages from their sources. Nothing of the working `.env` is read.
 //   M1 the switch: on by default, off means absent and refused, on again;
 //   M2 the whole path: mail_send → the reservation → the end of the turn → the outbox → SendSay,
-//      to the verified address of the chat's author only, with the card «Письмо отправлено»;
+//      to the verified address of the chat's author only, with the card «Письмо уходит на вашу почту»;
+//   M2b documents from the turn and the inbox, or no letter at all if one is missing;
+//   M2c an earlier file and the checked version of a document, even after a newer edit;
 //   M3 secrets: a key of the turn or a value of the client in a letter — never sent, the card says why;
 //   M4 an unverified address: refused at the tool, and at the end of the turn if it changed since;
 //   M5 the template: the HTML of the agent is escaped, only http(s) links become links;
@@ -14,8 +16,10 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { pathToFileURL } from 'node:url'
 import process from 'node:process'
+import { Readable } from 'node:stream'
+import { pathToFileURL } from 'node:url'
+import { isDeepStrictEqual } from 'node:util'
 
 import { createRuntime } from '../browser-task-verify/runtime.mjs'
 import { startPostgres } from '../browser-task-verify/services.mjs'
@@ -54,12 +58,43 @@ function v7() {
 
 const owned = { directory: null, fake: null, db: null }
 
+/** The two buckets in memory. Each read starts a fresh stream as a retry would. */
+function memoryStorage() {
+  const objects = new Map()
+  return {
+    async put(bucket, key, bytes) {
+      objects.set(`${bucket}/${key}`, Buffer.from(bytes))
+    },
+    async get(bucket, key) {
+      const bytes = objects.get(`${bucket}/${key}`)
+      return bytes ? Readable.from([Buffer.from(bytes)]) : null
+    },
+  }
+}
+
+function deliveredFilesMatch(letter, documents) {
+  return (
+    letter.attaches?.length === documents.length &&
+    documents.every(({ name, type, bytes }, index) => {
+      const file = letter.attaches[index]
+      return (
+        file.name === name &&
+        file['mime-type'] === type &&
+        file.encoding === 'base64' &&
+        file.content === bytes.toString('base64')
+      )
+    })
+  )
+}
+
 async function preflight() {
   const inspected = await rt.docker(['image', 'inspect', POSTGRES_IMAGE], { allowFailure: true })
   if (inspected.code !== 0)
     throw new Error(`The pinned image is not pulled: docker pull ${POSTGRES_IMAGE}`)
   for (const dist of [
+    'apps/core/dist/artifacts/artifact-checks.js',
     'apps/core/dist/tasks/agent-mail-changes.js',
+    'apps/core/dist/tasks/chat-files.js',
     'apps/mcp/dist/mail/mail-service.js',
   ]) {
     const built = await rt.run('test', ['-f', join(root, dist)], { allowFailure: true })
@@ -93,8 +128,11 @@ async function main() {
   const { createMailer } = await import(source('packages/mail/src/index.ts'))
   const { createSendsayTransport } = await import(source('packages/mail/src/sendsay.ts'))
   const { deliverNotification } = await import(source('packages/notifications/src/index.ts'))
+  const { packOutbox } = await import(source('packages/snapshots/src/index.ts'))
   const domain = await import(source('packages/domain/src/index.ts'))
+  const { ArtifactChecks } = await import('../../../apps/core/dist/artifacts/artifact-checks.js')
   const { AgentMailChanges } = await import('../../../apps/core/dist/tasks/agent-mail-changes.js')
+  const { ChatFiles } = await import('../../../apps/core/dist/tasks/chat-files.js')
   const { McpMailService } = await import('../../../apps/mcp/dist/mail/mail-service.js')
   const Sendsay = createRequire(join(root, 'packages/mail/package.json'))('sendsay-api')
 
@@ -148,7 +186,8 @@ async function main() {
       reserve: (input) => db_.reserveAgentMail(db, input),
     },
   })
-  const changes = new AgentMailChanges({ db, appUrl: APP_URL })
+  const storage = memoryStorage()
+  const changes = new AgentMailChanges({ db, storage, appUrl: APP_URL })
   let workspaceId = null
   const chat = async (title) => {
     const task = await db.task.create({
@@ -172,6 +211,16 @@ async function main() {
   }
   const rows = (taskId, type) =>
     db.taskEvent.findMany({ where: { taskId, type }, orderBy: { id: 'asc' } })
+  const completedTurn = (taskId, turnNo) =>
+    db.taskTurn.create({
+      data: {
+        taskId,
+        turnNo,
+        status: 'completed',
+        driverId: 'opencode',
+        image: `registry.invalid/raditi/opencode@sha256:${'a'.repeat(64)}`,
+      },
+    })
   /** The letters core put into the outbox, delivered as NotificationsProcessor delivers them. */
   const deliverPending = async () => {
     const events = await db.outboxEvent.findMany({
@@ -179,7 +228,10 @@ async function main() {
       orderBy: { createdAt: 'asc' },
     })
     for (const event of events) {
-      await deliverNotification({ type: event.type, payload: event.payload }, { mailer })
+      await deliverNotification(
+        { type: event.type, payload: event.payload },
+        { mailer, db, storage },
+      )
       await db.outboxEvent.update({ where: { id: event.id }, data: { status: 'published' } })
     }
     return events.length
@@ -242,7 +294,7 @@ async function main() {
   rt.check(
     card?.payload?.subject === 'Отчёт по продажам за ноябрь' &&
       !JSON.stringify(card.payload).includes(email),
-    'the end of the turn writes the card «Письмо отправлено» without the address',
+    'the end of the turn writes the card «Письмо уходит на вашу почту» without the address',
     card?.payload,
   )
   rt.check((await deliverPending()) === 1, 'one letter agent.letter in the outbox')
@@ -256,13 +308,164 @@ async function main() {
     letter?.subject === 'Отчёт по продажам за ноябрь' &&
       letter.html.includes('<strong>12%</strong>') &&
       letter.html.includes(`${APP_URL}/chats/${report.id}`) &&
-      letter.text.includes('Выручка выросла'),
+      letter.text.includes('Выручка выросла') &&
+      letter.attaches === undefined,
     'the letter has the words of the agent, its Markdown and the link to the chat',
   )
   await changes.apply(report.id, report.turn(), refusesText)
   rt.check(
     (await deliverPending()) === 0 && (await rows(report.id, 'feed.mail_sent')).length === 1,
     'a second end of the same turn sends nothing again',
+  )
+  rt.end()
+
+  // --- M2b ------------------------------------------------------------------------------------
+  rt.begin('M2b', 'the documents of the turn and its inbox travel together')
+  const docs = await chat('Документы')
+  const taskId = docs.id
+  const turn = docs.turn()
+  const pdf = {
+    name: 'Отчёт.pdf',
+    type: 'application/pdf',
+    bytes: Buffer.from('%PDF-1.7\n%\xff\xfb\xfa\xf9\n%%EOF\n', 'latin1'),
+  }
+  const csv = {
+    name: 'Продажи.csv',
+    type: 'text/csv',
+    bytes: Buffer.from('Город,Выручка\nКазань,45600\n'),
+  }
+  const attachmentId = v7()
+  const s3Key = domain.attachmentKey(workspaceId, attachmentId)
+  await storage.put('inbox', s3Key, csv.bytes)
+  await db.attachment.create({
+    data: {
+      id: attachmentId,
+      workspaceId,
+      taskId,
+      uploadedById: user.id,
+      source: 'web',
+      status: 'bound',
+      boundAt: new Date(),
+      expiresAt: new Date(Date.now() + 3_600_000),
+      s3Key,
+      fileName: csv.name,
+      sizeBytes: csv.bytes.length,
+      contentType: csv.type,
+    },
+  })
+  const withFiles = await mcp.send(docs.scope(), {
+    subject: 'Отчёт и таблица',
+    body: 'Оба документа во вложении.',
+    attachments: [{ file: pdf.name }, { attachmentId }],
+  })
+  const missing = await mcp.send(docs.scope(), {
+    subject: 'Неполный комплект',
+    body: 'Этого письма не должно быть.',
+    attachments: [{ attachmentId }, { file: 'Нет.pdf' }],
+  })
+  rt.check(withFiles.ok && missing.ok, 'mail_send reserves before the turn publishes its files')
+  await completedTurn(taskId, turn)
+  const files = new ChatFiles({ db, storage })
+  const written = await files.deliver({ taskId, turn, outbox: await packOutbox([pdf]) })
+  rt.check(written === 1, 'the PDF is a file of this turn in the chat')
+  await changes.apply(taskId, turn, refusesText, [domain.turnInboxPath(attachmentId, csv.name)])
+  const mailed = await rows(taskId, 'feed.mail_sent')
+  const refusedDocs = await rows(taskId, 'feed.mail_left')
+  rt.check(
+    mailed.length === 1 &&
+      mailed[0].payload.reservedId === withFiles.reservationId &&
+      isDeepStrictEqual(mailed[0].payload.attachmentNames, [pdf.name, csv.name]),
+    'the card lists both names in the requested order',
+  )
+  rt.check(
+    refusedDocs.length === 1 && refusedDocs[0].payload.reason === 'attachment',
+    'a missing file refuses the entire second letter, even with one valid document',
+  )
+  const queued = await db.outboxEvent.findUniqueOrThrow({
+    where: { dedupeKey: `agent.letter:${withFiles.reservationId}` },
+    select: { payload: true },
+  })
+  const payload = JSON.stringify(queued.payload)
+  const documents = [pdf, csv]
+  rt.check(
+    documents.every(
+      ({ bytes }) =>
+        !payload.includes(bytes.toString('base64')) &&
+        !payload.includes(JSON.stringify([...bytes])) &&
+        !payload.includes(bytes.toString().split('\n')[0]),
+    ),
+    'the outbox carries references, never the file contents',
+  )
+  rt.check((await deliverPending()) === 1, 'only the complete letter leaves')
+  const delivered = state.letters.at(-1)
+  rt.check(
+    delivered.to === email &&
+      delivered.subject === 'Отчёт и таблица' &&
+      deliveredFilesMatch(delivered, documents),
+    'SendSay received the original names, MIME types and bytes of the PDF and CSV',
+  )
+  rt.end()
+
+  // --- M2c ------------------------------------------------------------------------------------
+  rt.begin('M2c', 'an earlier file and a document as checked at the end of the turn')
+  const next = turn + 1
+  const agent = { kind: 'agent', taskId, turnNo: next }
+  const { id: documentId } = await db_.createArtifact(db, {
+    workspaceId,
+    kind: 'document',
+    title: 'Итоги месяца',
+    actor: agent,
+  })
+  const edit = (actor, op) =>
+    db_.applyArtifactOps(db, {
+      actor,
+      batch: { artifactId: documentId, opId: randomUUID(), ops: [op] },
+    })
+  await edit(agent, {
+    op: 'insert',
+    block: 'sales',
+    after: null,
+    kind: 'section',
+    props: { heading: 'Продажи' },
+    content: 'Продано 50 билетов.',
+  })
+  const combined = await mcp.send(
+    { ...docs.scope(), turn: next },
+    {
+      subject: 'Итоги с приложением',
+      body: 'Прикладываю отчёт и итоги месяца.',
+      attachments: [{ previousFile: pdf.name }, { documentId }],
+    },
+  )
+  rt.check(combined.ok, 'mail_send takes the previous file and the document of this chat')
+  await completedTurn(taskId, next)
+  await new ArtifactChecks({ db }).settle(taskId, next, refusesText)
+  const original = await db_.currentDocMarkdown(db, { workspaceId, documentId })
+  rt.check(
+    original?.markdown === '# Итоги месяца\n\n## Продажи\n\nПродано 50 билетов.\n',
+    'core checked and saved the Markdown before the end of the turn',
+  )
+  await changes.apply(taskId, next, refusesText)
+  const markdown = {
+    name: 'Итоги месяца.md',
+    type: 'text/markdown',
+    bytes: Buffer.from(original.markdown),
+  }
+  const combinedCard = (await rows(taskId, 'feed.mail_sent')).at(-1)
+  rt.check(
+    combinedCard?.payload.reservedId === combined.reservationId &&
+      isDeepStrictEqual(combinedCard.payload.attachmentNames, [pdf.name, markdown.name]),
+    'the second turn queues both attachments under their visible names',
+  )
+  // A user edit between enqueue and delivery must not change the letter.
+  const person = { kind: 'user', userId: user.id }
+  await edit(person, { op: 'replace', block: 'sales', ifRev: 1, content: 'Продано 75 билетов.' })
+  const updated = await db_.saveArtifactVersion(db, { artifactId: documentId, actor: person })
+  rt.check(updated.no > original.version, 'a later edit has its own document version')
+  rt.check((await deliverPending()) === 1, 'one letter with the earlier PDF and the document')
+  rt.check(
+    deliveredFilesMatch(state.letters.at(-1), [pdf, markdown]),
+    'SendSay received the earlier PDF and the exact Markdown version that was queued',
   )
   rt.end()
 
