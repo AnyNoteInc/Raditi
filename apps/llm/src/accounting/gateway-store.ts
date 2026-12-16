@@ -80,12 +80,15 @@ interface KeyRow {
   accountId: string
   model: string | null
   modelSlug: string
+  modelClass: string
+  modelVision: boolean
   reasoningEffort: string | null
   budgetRub: Prisma.Decimal
   expiresAt: Date
   lastCallAt: Date | null
   backendId: string
-  /** The backend of the account the row was read with: the key's own, or its fallback's. */
+  /** The provider and backend of the account the row was read with: the key's own, or its fallback's. */
+  accountProviderId: string
   accountBackendId: string
   fallbackAccountId: string | null
   fallbackBackendId: string | null
@@ -112,6 +115,7 @@ interface KeyRow {
   visionModelId: string | null
   visionModel: string | null
   visionModelSlug: string | null
+  visionModelClass: string | null
   visionReasoningEffort: string | null
   visionModelEnabled: boolean | null
   visionReserveOutputTokens: number | null
@@ -120,12 +124,14 @@ interface KeyRow {
 const keyColumns = Prisma.sql`
   k.id AS "keyId", k.task_id AS "taskId", k.task_attempt AS "taskAttempt",
   k.driver_id AS "driverId", k.model_id AS "modelId", a.id AS "accountId",
-  ap.slug AS "accountBackendId", k.fallback_account_id AS "fallbackAccountId",
+  ap.id AS "accountProviderId", ap.slug AS "accountBackendId",
+  k.fallback_account_id AS "fallbackAccountId",
   (SELECT fp.slug FROM subscription_accounts fa JOIN llm_providers fp ON fp.id = fa.provider_id
     WHERE fa.id = k.fallback_account_id) AS "fallbackBackendId",
   k.reasoning_effort AS "reasoningEffort", k.budget_rub AS "budgetRub", k.expires_at AS "expiresAt",
   k.last_call_at AS "lastCallAt",
-  m.provider_model_id AS model, m.slug AS "modelSlug", m.enabled AS "modelEnabled",
+  m.provider_model_id AS model, m.slug AS "modelSlug", m.model_class::text AS "modelClass",
+  m.vision AS "modelVision", m.enabled AS "modelEnabled",
   m.reserve_output_tokens AS "reserveOutputTokens", p.slug AS "backendId",
   p.id AS "providerId", p.enabled AS "providerEnabled", p.kind::text AS "providerKind",
   a.enabled AS "accountEnabled", a.status::text AS status, a.health::text AS health,
@@ -138,7 +144,8 @@ const keyColumns = Prisma.sql`
   EXISTS (SELECT 1 FROM task_events e WHERE e.task_id = k.task_id
     AND e.type = ${policyFlaggedLiteral}) AS "policyFlagged",
   k.vision_model_id AS "visionModelId", vm.provider_model_id AS "visionModel",
-  vm.slug AS "visionModelSlug", k.vision_reasoning_effort AS "visionReasoningEffort",
+  vm.slug AS "visionModelSlug", vm.model_class::text AS "visionModelClass",
+  k.vision_reasoning_effort AS "visionReasoningEffort",
   vm.enabled AS "visionModelEnabled", vm.reserve_output_tokens AS "visionReserveOutputTokens",
   clock_timestamp() AS "serverNow"`
 
@@ -260,6 +267,8 @@ export class PostgresGatewayStore implements GatewayStore {
           modelId: vision.modelId,
           model: vision.model,
           modelSlug: vision.modelSlug,
+          modelClass: row.visionModelClass ?? row.modelClass,
+          modelVision: true,
           reasoningEffort: vision.reasoningEffort,
           modelEnabled: row.visionModelEnabled === true,
           reserveOutputTokens: row.visionReserveOutputTokens ?? row.reserveOutputTokens,
@@ -276,6 +285,50 @@ export class PostgresGatewayStore implements GatewayStore {
       if (!row.providerEnabled || row.providerKind !== 'subscription')
         return this.#refused(tx, row.keyId, 'provider_off')
       if (!row.modelEnabled || row.model === null) return this.#refused(tx, row.keyId, 'profile')
+      // On its fallback the call is priced and recorded under the fallback provider's own matching
+      // profile (plan 118): subscription calls run on subscription rates, while API overflow calls
+      // run on API rates and carry no plan_credits.
+      if (fallback) {
+        const [fallbackModel] = await tx.$queryRaw<
+          {
+            id: string
+            slug: string
+            providerModelId: string | null
+            reserveOutputTokens: number
+          }[]
+        >`SELECT m.id, m.slug, m.provider_model_id AS "providerModelId",
+            m.reserve_output_tokens AS "reserveOutputTokens"
+          FROM llm_models m
+          WHERE m.provider_id = ${row.accountProviderId}::uuid
+            AND m.enabled AND NOT m.quick
+            AND m.provider_model_id = ${row.model}
+            AND m.model_class::text = ${row.modelClass}
+            AND m.vision = ${row.modelVision}
+            AND m.reserve_output_tokens > 0
+            AND EXISTS (
+              SELECT 1 FROM llm_model_prices r
+              WHERE r.model_id = m.id AND r.effective_from <= ${row.serverNow}
+            )
+          ORDER BY (m.slug = ${row.modelSlug}) DESC, m.slug ASC
+          LIMIT 1
+          FOR SHARE OF m`
+        if (!fallbackModel || fallbackModel.providerModelId === null)
+          return this.#refused(tx, row.keyId, 'profile')
+        Object.assign(row, {
+          modelId: fallbackModel.id,
+          modelSlug: fallbackModel.slug,
+          providerId: row.accountProviderId,
+          backendId: row.accountBackendId,
+          reserveOutputTokens: fallbackModel.reserveOutputTokens,
+        })
+        Object.assign(current, {
+          modelId: fallbackModel.id,
+          modelSlug: fallbackModel.slug,
+          providerId: row.accountProviderId,
+          backendId: value.backendId,
+          reserveOutputTokens: fallbackModel.reserveOutputTokens,
+        })
+      }
       // The task already failed for content; its next request would repeat it to the account.
       if (row.policyFlagged) return this.#refused(tx, row.keyId, 'policy_flagged')
       // A turn asks once per step, and a model answers in seconds. A key that asks faster, or

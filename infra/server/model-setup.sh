@@ -12,6 +12,8 @@
 #   model-setup.sh glm-5.4                            the switch of the flagship from GLM-5.3 to GLM-5.4
 #                                                     (docs/plan/114-glm-5-4.md): rates, plan rates, profiles
 #   model-setup.sh glm-5.4-retire                     then the profiles of GLM-5.3 off, once their keys are spent
+#   model-setup.sh subscription-rates                 switch zai-coding to subscription-based rates (Lite 20 USD +20%,
+#                                                     docs/plan/118-zai-subscription-rates.md) and enable GLM-5.3-Flash on plan
 #   model-setup.sh clearance <backend> <countries> <notice22 ref> <notice22 date> <notice12 ref>
 #                            <notice12 date> <transfer allowed from> <documents>
 # The key reaches only `subscriptions:login` on stdin, with a writer token for 15 minutes in a
@@ -68,7 +70,7 @@ enable)
   backend=${2:?backend: zai-api or zai-coding}
   case $backend in
   zai-api) rates=2026-12-05-zai-api-glm-5-4.json ;;
-  zai-coding) rates=2026-12-05-zai-coding-glm-5-4.json ;;
+  zai-coding) rates=2026-12-16-zai-coding-subscription.json ;;
   *)
     echo "model-setup: $backend is not a backend" >&2
     exit 2
@@ -81,18 +83,24 @@ UPDATE llm_models SET enabled = true, updated_at = clock_timestamp()
  WHERE provider_id = (SELECT id FROM llm_providers WHERE slug = :'backend')
    AND slug IN ('glm-5.4-light', 'glm-5.4-standard', 'glm-5.4-heavy');
 EOF
-  # Rates and the credit rate: Бизнес and Агентство cost more than half their price at 6.00 (plan 63)
+  # Rates and the credit rate: tariffs cost more than half their price at 6.00 (plan 63), and
+  # zai-coding (subscription rates) differs from zai-api (API rates) by design (plan 118).
   # In the running core: a second one would take its fixed address on core-egress
   docker compose cp "/opt/raditi/app/server/rates/$rates" "core:/work/tmp/$rates"
   docker compose exec -T core node --env-file=/run/raditi/app.env scripts/billing-rates.mjs \
-    --file "/work/tmp/$rates" --reason "single server, owner 08.11.2026" \
-    --operator owner --confirm-exposure
-  # The plan's own rates of GLM-5.4, by which its windows are counted (plan 71; plan 114)
+    --file "/work/tmp/$rates" --reason "single server, owner 16.12.2026" \
+    --operator owner --confirm-exposure --confirm-mixed-models
+  # The plan's own rates of GLM-5.4 and GLM-5.3-Flash, by which its windows are counted (plan 71, 114, 118)
   if [ "$backend" = zai-coding ]; then
-    plan=2026-12-05-zai-coding-glm-5-4.json
+    plan=2026-12-16-zai-coding-subscription.json
     docker compose cp "/opt/raditi/app/server/plan-rates/$plan" "core:/work/tmp/$plan"
     docker compose exec -T core node --env-file=/run/raditi/app.env scripts/llm-plan-rates.mjs \
       --file "/work/tmp/$plan" --provider zai-coding
+    psql_c <<'EOF'
+UPDATE llm_models SET enabled = true, updated_at = clock_timestamp()
+ WHERE provider_id = (SELECT id FROM llm_providers WHERE slug = 'zai-coding')
+   AND slug IN ('glm-5.3-flash-light', 'glm-5.3-flash-standard', 'glm-5.3-flash-heavy');
+EOF
   fi
   psql_c -v backend="$backend" <<'EOF'
 UPDATE subscription_accounts SET enabled = true, updated_at = clock_timestamp()
@@ -113,7 +121,7 @@ quick)
   docker compose cp "/opt/raditi/app/server/rates/$rates" "core:/work/tmp/$rates"
   docker compose exec -T core node --env-file=/run/raditi/app.env scripts/billing-rates.mjs \
     --file "/work/tmp/$rates" --reason "quick edits, plan 114 (the numbers of 28.11.2026)" \
-    --operator owner --confirm-exposure
+    --operator owner --confirm-exposure --confirm-mixed-models
   psql_c <<'EOF'
 -- One key, two accounts: their requests together stay within the 16 of the key (БПр16), 12 for
 -- the agent's turns and 4 for the quick edits
@@ -218,6 +226,27 @@ UPDATE llm_models SET enabled = false, updated_at = clock_timestamp()
 RETURNING slug;
 EOF
   ;;
+subscription-rates)
+  # Switch zai-coding from API-based rates to subscription-based rates (Lite 20 USD/mo + 20% margin,
+  # docs/plan/118-zai-subscription-rates.md): approves new rates for GLM-5.4 and GLM-5.3-Flash,
+  # records plan-rates for GLM-5.3-Flash (and idempotently checks GLM-5.4), and enables the
+  # GLM-5.3-Flash chat profiles on zai-coding. zai-api keeps its API rates for overflow/fallback.
+  rates=2026-12-16-zai-coding-subscription.json
+  docker compose cp "/opt/raditi/app/server/rates/$rates" "core:/work/tmp/$rates"
+  docker compose exec -T core node --env-file=/run/raditi/app.env scripts/billing-rates.mjs \
+    --file "/work/tmp/$rates" --reason "subscription rates Lite 20 USD +20%, plan 118 (owner 16.12.2026)" \
+    --operator owner --confirm-exposure --confirm-mixed-models
+  plan=2026-12-16-zai-coding-subscription.json
+  docker compose cp "/opt/raditi/app/server/plan-rates/$plan" "core:/work/tmp/$plan"
+  docker compose exec -T core node --env-file=/run/raditi/app.env scripts/llm-plan-rates.mjs \
+    --file "/work/tmp/$plan" --provider zai-coding
+  psql_c <<'EOF'
+UPDATE llm_models SET enabled = true, updated_at = clock_timestamp()
+ WHERE provider_id = (SELECT id FROM llm_providers WHERE slug = 'zai-coding')
+   AND slug IN ('glm-5.3-flash-light', 'glm-5.3-flash-standard', 'glm-5.3-flash-heavy')
+RETURNING slug;
+EOF
+  ;;
 clearance)
   [ $# -eq 9 ] || { echo "usage: clearance <backend> <countries> <notice22 ref> <notice22 date> <notice12 ref> <notice12 date> <transfer allowed from> <documents>" >&2; exit 2; }
   psql_c -v backend="$2" -v countries="$3" -v n22="$4" -v d22="$5" -v n12="$6" -v d12="$7" -v from="$8" -v docs="$9" <<'EOF'
@@ -229,7 +258,7 @@ RETURNING id;
 EOF
   ;;
 *)
-  echo "usage: model-setup.sh key <backend> <plan> [paid until] | search-key <folder> | enable <backend> | quick-key | quick | glm-5.4 | glm-5.4-retire | clearance …" >&2
+  echo "usage: model-setup.sh key <backend> <plan> [paid until] | search-key <folder> | enable <backend> | quick-key | quick | glm-5.4 | glm-5.4-retire | subscription-rates | clearance …" >&2
   exit 2
   ;;
 esac

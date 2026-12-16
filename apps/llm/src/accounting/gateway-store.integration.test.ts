@@ -418,11 +418,48 @@ describe.skipIf(!enabled)('transactional subscription gateway accounting', () =>
     }
   }, 15_000)
 
-  it('carries a key whose own window is out to its fallback account, and only there', async () => {
-    // Owner's answer of 13.11.2026 (docs/plan/70-turn-without-time-limit.md, ВР25).
-    const f = await fixture()
+  it('carries a key whose own window is out to its fallback account at the fallback profile price, and only there', async () => {
+    // Owner's answer of 13.11.2026 (docs/plan/70-turn-without-time-limit.md, ВР25) and
+    // 16.12.2026 (docs/plan/118-zai-subscription-rates.md): fallback calls bill at zai-api's own
+    // model profile and rate, never at the subscription plan's rate, and record no plan_credits.
+    const f = await fixture({ budget: '10' })
     const api = await db.llmProvider.findUniqueOrThrow({ where: { slug: 'zai-api' } })
     await db.llmProvider.update({ where: { id: api.id }, data: { enabled: true } })
+    const planRate = await db.llmPlanRate.create({
+      data: {
+        providerId: provider.id,
+        model: f.model.providerModelId!,
+        effectiveFrom: new Date(Date.now() - 3_600_000),
+        inputUncachedPer10k: '4.6',
+        cacheReadPer10k: '1.1',
+        outputPer10k: '16',
+        offPeakShare: '0.5',
+        peak: { timeZone: 'Asia/Singapore', days: [1, 2, 3, 4, 5], fromHour: 14, toHour: 18 },
+        sourceUrl: 'https://rates.invalid/plan',
+      },
+    })
+    const fallbackModel = await db.llmModel.create({
+      data: {
+        providerId: api.id,
+        slug: f.model.slug,
+        name: 'Synthetic API',
+        providerModelId: f.model.providerModelId,
+        modelClass: f.model.modelClass,
+        reserveOutputTokens: f.model.reserveOutputTokens,
+        enabled: true,
+      },
+    })
+    const fallbackPrice = await db.llmModelPrice.create({
+      data: {
+        modelId: fallbackModel.id,
+        effectiveFrom: new Date(Date.now() - 3_600_000),
+        inputPer1m: '500',
+        cacheReadPer1m: '50',
+        outputPer1m: '500',
+        vatRate: '0.0000',
+        sourceUrl: 'https://rates.invalid/api',
+      },
+    })
     const credential = await db.credentialRef.create({
       data: { kind: 'subscription', vaultPath: `subs/zai-api/${randomUUID().replaceAll('-', '')}` },
     })
@@ -467,12 +504,49 @@ describe.skipIf(!enabled)('transactional subscription gateway accounting', () =>
         reason: 'backend',
       })
       const carried = await admitted({ ...onApi, fallback: true })
-      expect(carried).toMatchObject({ accountId: fallback.id, modelId: f.model.id })
+      expect(carried).toMatchObject({
+        accountId: fallback.id,
+        modelId: fallbackModel.id,
+        providerId: api.id,
+        backendId: 'zai-api',
+        priceId: fallbackPrice.id,
+        // 1 000 input + 1 024 output reserve × 500 RUB / 1M (API rate, not 100 RUB subscription rate).
+        reservedRub: '1.0120000000',
+      })
       expect(await db.llmCall.findUniqueOrThrow({ where: { id: carried.id } })).toMatchObject({
         subscriptionAccountId: fallback.id,
-        modelId: f.model.id,
+        modelId: fallbackModel.id,
+        reservedPlanCredits: null,
       })
       await store.finish(carried.id, actual())
+      const usage = await db.tokenUsage.findUniqueOrThrow({ where: { gatewayCallId: carried.id } })
+      expect(usage).toMatchObject({
+        subscriptionAccountId: fallback.id,
+        modelId: fallbackModel.id,
+        priceId: fallbackPrice.id,
+        planCredits: null,
+      })
+      // (700 uncached + 100 cacheWrite + 50 output) × 500 + 200 cacheRead × 50, ÷ 1M = 0.435 RUB.
+      expect(usage.costRub.toFixed(10)).toBe('0.4350000000')
+      // Budget is checked against the fallback provider's higher API reserve: 0.50 covers 0.2024
+      // on the plan, not 1.0120 on the API.
+      const tight = await f.key({ fallbackAccountId: fallback.id, budgetRub: '0.5' })
+      expect(
+        await store.admit({
+          ...tight.input,
+          backendId: 'zai-api',
+          capacity: 'none',
+          fallback: true,
+        }),
+      ).toMatchObject({ kind: 'refused', reason: 'budget', limit: 'money' })
+      // Without an enabled priced profile on the fallback provider, fallback is refused as profile
+      // rather than pricing an API call at the plan's cheap rate.
+      await db.llmModel.update({ where: { id: fallbackModel.id }, data: { enabled: false } })
+      expect(await store.admit({ ...onApi, fallback: true })).toMatchObject({
+        kind: 'refused',
+        reason: 'profile',
+      })
+      await db.llmModel.update({ where: { id: fallbackModel.id }, data: { enabled: true } })
       // A key without a fallback still ends on its window, as before.
       const plain = await f.key()
       expect(await store.admit(plain.input)).toMatchObject({
@@ -491,6 +565,9 @@ describe.skipIf(!enabled)('transactional subscription gateway accounting', () =>
       })
       await db.subscriptionAccount.delete({ where: { id: fallback.id } })
       await db.credentialRef.delete({ where: { id: credential.id } })
+      await db.llmModelPrice.delete({ where: { id: fallbackPrice.id } })
+      await db.llmModel.delete({ where: { id: fallbackModel.id } })
+      await db.llmPlanRate.delete({ where: { id: planRate.id } })
       await db.llmProvider.update({ where: { id: api.id }, data: { enabled: api.enabled } })
     }
   })

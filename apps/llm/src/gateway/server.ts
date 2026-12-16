@@ -847,10 +847,11 @@ export class LlmGateway {
       let probed = false
       // A backend without windows has no snapshot to refresh: only its account's pauses hold.
       let refreshed = !key.staleWindows || selected.backend.capacity === 'none'
-      // The owner, 13.11.2026 (docs/plan/70-turn-without-time-limit.md, ВР25): the API is the
-      // insurance of the plan. A key whose own account has its window out sends this call, the
-      // same body under the same budget and price, to its fallback account over that account's
-      // backend — once; what that account says then stands.
+      // The owner, 13.11.2026 (docs/plan/70-turn-without-time-limit.md, ВР25; updated 16.12.2026,
+      // docs/plan/118-zai-subscription-rates.md): the API is the insurance of the plan. A key whose
+      // own account has its window out sends this call, the same body under the same budget, to its
+      // fallback account over that account's backend — once, priced at the fallback provider's own
+      // profile; what that account says then stands.
       let fellBack = false
       const fallBack = (): boolean => {
         const target = key?.fallback
