@@ -158,15 +158,97 @@ describe('the result of a turn', () => {
     (_, driver, turn) => {
       const text = JSON.stringify({ ...result, 'agent-chosen-key': 'agent-chosen-text' })
       let message = ''
+      let details: unknown
       try {
         readTurnResult(driver, turn(text))
       } catch (error) {
         message = `${String(error)} ${JSON.stringify(error)}`
+        details = (error as { details?: unknown }).details
       }
       expect(message).toContain('TURN_OUTPUT_REJECTED')
       expect(message).not.toMatch(/agent-chosen/)
+      expect(details).toEqual({ reason: 'schema_extra_key' })
     },
   )
+
+  describe.each(drivers)('headroom and clipping for %s', (_, driver, turn) => {
+    it('accepts a client_message slightly over the 2000-char advice whole (task 01a27e0e)', () => {
+      const message = 'Готово. '.repeat(255).slice(0, 2039)
+      expect(message).toHaveLength(2039)
+      const text = JSON.stringify({ ...result, client_message: message })
+      expect(driver.extractResult(turn(text), null)).toEqual({ ...result, client_message: message })
+      expect(readTurnResult(driver, turn(text)).client_message).toBe(message)
+    })
+
+    it('clips an over-limit client_message, summary, chat_title and question instead of failing', () => {
+      const longMessage = `${'Абзац с подробным разбором. '.repeat(260)}`
+      const longSummary = 'Краткое описание проделанной работы. '.repeat(20)
+      const longTitle = 'Очень длинный заголовок чата '.repeat(10)
+      const longQuestion = 'Уточняющий вопрос клиенту. '.repeat(25)
+      expect(longMessage.length).toBeGreaterThan(agentOutputLimits.clientMessage)
+      expect(longSummary.length).toBeGreaterThan(agentOutputLimits.summary)
+      expect(longTitle.length).toBeGreaterThan(agentOutputLimits.chatTitle)
+      expect(longQuestion.length).toBeGreaterThan(agentOutputLimits.question)
+
+      const raw = JSON.stringify({
+        ...result,
+        summary: longSummary,
+        client_message: longMessage,
+        chat_title: longTitle,
+        questions: [longQuestion],
+      })
+      const taken = readTurnResult(driver, turn(raw))
+      expect(turnResultSchema.safeParse(taken).success).toBe(true)
+      expect(taken.client_message.length).toBeLessThanOrEqual(agentOutputLimits.clientMessage)
+      expect(taken.client_message.endsWith('…')).toBe(true)
+      expect(taken.summary.length).toBeLessThanOrEqual(agentOutputLimits.summary)
+      expect(taken.summary.endsWith('…')).toBe(true)
+      expect(taken.chat_title!.length).toBeLessThanOrEqual(agentOutputLimits.chatTitle)
+      expect(taken.questions[0]!.length).toBeLessThanOrEqual(agentOutputLimits.question)
+    })
+
+    it('drops a diagram split by clipping and closes an early code block cleanly', () => {
+      const prefix = `${'Описание этапов работы.\n\n'.repeat(235)}`
+      const diagram = '```mermaid\nflowchart TD\n' + '  A --> B\n'.repeat(120) + '```'
+      const withDiagram = JSON.stringify({ ...result, client_message: `${prefix}${diagram}` })
+      const clippedDiagram = readTurnResult(driver, turn(withDiagram))
+      expect(clippedDiagram.client_message.length).toBeLessThanOrEqual(
+        agentOutputLimits.clientMessage,
+      )
+      expect(clippedDiagram.client_message).not.toContain('```mermaid')
+      expect(clippedDiagram.client_message.endsWith('…')).toBe(true)
+
+      const codeOnly = '```ts\n' + 'const line = "пример";\n'.repeat(300) + '```'
+      const withCode = JSON.stringify({ ...result, client_message: codeOnly })
+      const clippedCode = readTurnResult(driver, turn(withCode))
+      expect(clippedCode.client_message.length).toBeLessThanOrEqual(agentOutputLimits.clientMessage)
+      expect(fencedBlocks(clippedCode.client_message).every((block) => block.closed)).toBe(true)
+    })
+
+    it('clips cleanly when raw newlines and surrogate pairs sit near the limit', () => {
+      const emojiTail = `${'Текст '.repeat(999)}🚀${' подробности'.repeat(100)}`
+      const raw = JSON.stringify({ ...result, client_message: '@' }).replace(
+        '"@"',
+        `"${emojiTail.slice(0, 100)}\n${emojiTail.slice(100)}"`,
+      )
+      const taken = readTurnResult(driver, turn(raw))
+      expect(taken.client_message.length).toBeLessThanOrEqual(agentOutputLimits.clientMessage)
+      // No lone UTF-16 surrogate left at the cut.
+      expect(taken.client_message.isWellFormed()).toBe(true)
+    })
+
+    it('still refuses an over-limit object with an unknown key or missing required field', () => {
+      const longMessage = 'Слово '.repeat(1200)
+      const withExtra = JSON.stringify({ ...result, client_message: longMessage, extra: true })
+      expect(() => readTurnResult(driver, turn(withExtra))).toThrow(
+        expect.objectContaining({ ...rejected, details: { reason: 'schema_extra_key' } }),
+      )
+      const { files_changed: _omit, ...missing } = { ...result, client_message: longMessage }
+      expect(() => readTurnResult(driver, turn(JSON.stringify(missing)))).toThrow(
+        expect.objectContaining({ ...rejected, details: { reason: 'schema_files_changed' } }),
+      )
+    })
+  })
 })
 
 describe('an answer in plain words, without a result object (plan 111, БМ10)', () => {

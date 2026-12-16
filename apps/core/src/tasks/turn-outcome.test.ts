@@ -134,6 +134,16 @@ describe('agentQuestionOf', () => {
     expect(feedQuestionPayloadSchema.safeParse(question).success).toBe(true)
   })
 
+  it('keeps an intro up to feedLimits.intro characters', () => {
+    const intro = 'а'.repeat(2500)
+    const question = agentQuestionOf(
+      result({ client_message: intro, questions: ['Подтвердите?'] }),
+      1,
+    )
+    expect(question).toMatchObject({ kind: 'agent', intro })
+    expect(feedQuestionPayloadSchema.safeParse(question).success).toBe(true)
+  })
+
   it('is null without a readable question: the result is read as an answer', () => {
     expect(agentQuestionOf(result(), 1)).toBeNull()
     expect(agentQuestionOf(result({ questions: ['​'] }), 1)).toBeNull()

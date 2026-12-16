@@ -1180,8 +1180,8 @@ describe('feed.question', () => {
 
   it('bounds the intro, the question and its options', () => {
     const withIntro = (intro: string) => accepts('feed.question', { ...agentQuestion, intro })
-    expect(withIntro('я'.repeat(2000))).toBe(true)
-    expect(withIntro('я'.repeat(2001))).toBe(false)
+    expect(withIntro('я'.repeat(feedLimits.intro))).toBe(true)
+    expect(withIntro('я'.repeat(feedLimits.intro + 1))).toBe(false)
     expect(withIntro('')).toBe(false)
     const withText = (text: string) =>
       accepts('feed.question', { ...agentQuestion, questions: questions(1, text) })
@@ -1224,8 +1224,12 @@ describe('feed.question', () => {
 
 describe('feed.result', () => {
   it('bounds the message', () => {
-    expect(accepts('feed.result', { ...result, message: 'я'.repeat(2000) })).toBe(true)
-    expect(accepts('feed.result', { ...result, message: 'я'.repeat(2001) })).toBe(false)
+    expect(accepts('feed.result', { ...result, message: 'я'.repeat(feedLimits.message) })).toBe(
+      true,
+    )
+    expect(accepts('feed.result', { ...result, message: 'я'.repeat(feedLimits.message + 1) })).toBe(
+      false,
+    )
     expect(accepts('feed.result', { ...result, message: '' })).toBe(false)
   })
 
@@ -1429,7 +1433,7 @@ describe('reading stored rows', () => {
       ],
       'feed.result': [
         { ...result, message: 42 },
-        { ...result, message: 'я'.repeat(2001) },
+        { ...result, message: 'я'.repeat(feedLimits.message + 1) },
         { ...result, message: '\u200B' },
         { ...result, filesChanged: 'много' },
         { ...result, filesChanged: undefined },
@@ -1757,7 +1761,7 @@ describe('reading stored rows', () => {
 describe('payload size', () => {
   it('counts UTF-8 bytes of the stored JSON', () => {
     expect(feedPayloadBytes({ a: 'я' })).toBe(10)
-    expect(feedLimits.payloadBytes).toBe(32 * 1024)
+    expect(feedLimits.payloadBytes).toBe(64 * 1024)
   })
 
   it('keeps the largest payload the schemas allow under the limit', () => {
@@ -1768,7 +1772,7 @@ describe('payload size', () => {
       v: 1,
       kind: 'agent',
       turn: 999_999,
-      intro: wide(2000),
+      intro: wide(feedLimits.intro),
       questions: Array.from({ length: 5 }, () => ({
         text: wide(500),
         options: Array.from({ length: 6 }, () => wide(200)),
@@ -1783,7 +1787,7 @@ describe('payload size', () => {
     expect(
       accepts('feed.question', {
         ...largest,
-        intro: escaped(2000),
+        intro: escaped(feedLimits.intro),
         questions: largest.questions.map(() => ({
           text: escaped(500),
           options: Array.from({ length: 6 }, () => escaped(200)),
@@ -2129,8 +2133,12 @@ describe('rows of a task in the browser', () => {
     // nothing, or what it did before the customer took the browser.
     for (const reason of feedBrowserReasons)
       expect(accepts('feed.question', { ...browserQuestion, reason })).toBe(true)
-    expect(accepts('feed.question', { ...browserQuestion, message: 'я'.repeat(2000) })).toBe(true)
-    expect(accepts('feed.question', { ...browserQuestion, message: 'я'.repeat(2001) })).toBe(false)
+    expect(
+      accepts('feed.question', { ...browserQuestion, message: 'я'.repeat(feedLimits.message) }),
+    ).toBe(true)
+    expect(
+      accepts('feed.question', { ...browserQuestion, message: 'я'.repeat(feedLimits.message + 1) }),
+    ).toBe(false)
     expect(accepts('feed.question', { ...browserQuestion, message: `Позвоните ${marker}` })).toBe(
       false,
     )
@@ -2152,9 +2160,9 @@ describe('rows of a task in the browser', () => {
       message: refused,
     })
     expect(
-      readFeedRow('feed.question', { ...browserQuestion, message: 'я'.repeat(2000) }),
-    ).toMatchObject({ message: 'я'.repeat(2000) })
-    for (const message of [7, '​', 'я'.repeat(2001)])
+      readFeedRow('feed.question', { ...browserQuestion, message: 'я'.repeat(feedLimits.message) }),
+    ).toMatchObject({ message: 'я'.repeat(feedLimits.message) })
+    for (const message of [7, '​', 'я'.repeat(feedLimits.message + 1)])
       expect(readFeedRow('feed.question', { ...browserQuestion, message })).toEqual({
         type: 'feed.question',
         kind: 'browser',
@@ -2312,7 +2320,7 @@ describe('rows of a task in the browser', () => {
     const largest = {
       ...result,
       turn: 999_999,
-      message: wide(2000),
+      message: wide(feedLimits.message),
       next: 'awaiting_approval',
       filesChanged: 10_000,
       objects: Array.from({ length: 20 }, () => ({

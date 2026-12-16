@@ -6,6 +6,7 @@ import { billingFixtures } from '@repo/billing/testing'
 import { bindAttachments, createAttachment, insertFeedEvent, markAttachmentReady } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
 import {
+  feedLimits,
   siteBusy,
   subscriptionBusy,
   subscriptionWait,
@@ -748,7 +749,7 @@ describe.skipIf(!databaseUrl)('the handler of a pass with PostgreSQL', () => {
         const dialog = await queued({ reserve: true })
         const job = await init(dialog)
 
-        await runner(answering(dialog.taskId, 'а'.repeat(2000))).passes.run(job)
+        await runner(answering(dialog.taskId, 'а'.repeat(feedLimits.message))).passes.run(job)
 
         expect(await failure(dialog.taskId)).toEqual([])
         expect(
@@ -762,7 +763,7 @@ describe.skipIf(!databaseUrl)('the handler of a pass with PostgreSQL', () => {
         const dialog = await queued({ reserve: true })
         const job = await init(dialog)
 
-        await runner(answering(dialog.taskId, 'а'.repeat(2001))).passes.run(job)
+        await runner(answering(dialog.taskId, 'а'.repeat(feedLimits.message + 1))).passes.run(job)
 
         expect(await failure(dialog.taskId)).toEqual([
           expect.objectContaining({ code: 'technical' }),

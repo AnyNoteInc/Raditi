@@ -194,7 +194,7 @@ export const FEED_VERSION = 1
 
 export const feedLimits = Object.freeze({
   /** A payload as UTF-8 JSON. */
-  payloadBytes: 32 * 1024,
+  payloadBytes: 64 * 1024,
   requestText: FEED_REQUEST_TEXT_LIMIT,
   attachments: attachmentLimits.perMessage,
   turn: 999_999,
@@ -213,7 +213,7 @@ export const feedLimits = Object.freeze({
   /**
    * Objects of the site a result, a failure or a cancellation names (docs/plan/57, Б23, Б24).
    * With the titles and the addresses below, twenty of them and the longest message still keep
-   * a payload under 32 KiB.
+   * a payload under 64 KiB.
    */
   objects: 20,
   objectTitle: 120,

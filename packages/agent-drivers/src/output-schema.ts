@@ -1,4 +1,9 @@
-import { agentOutputLimits, turnResultSchema, type TurnResult } from '@repo/domain'
+import {
+  AGENT_CLIENT_MESSAGE_TARGET,
+  agentOutputLimits,
+  turnResultSchema,
+  type TurnResult,
+} from '@repo/domain'
 import { z } from 'zod'
 
 /**
@@ -47,6 +52,7 @@ export const RESULT_CONTRACT = [
     'question for the client.',
   'The client_message must be in Russian and address the client respectfully. ' +
     `Keep summary within ${agentOutputLimits.summary} characters and client_message within ${agentOutputLimits.clientMessage}. ` +
+    `Aim for ${AGENT_CLIENT_MESSAGE_TARGET} characters in client_message. ` +
     RESULT_SIZE_NOTE,
   'Example of a turn that changed nothing:',
   JSON.stringify(RESULT_EXAMPLE),

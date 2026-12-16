@@ -332,6 +332,13 @@ export const tokenUsageSchema = z.object({
 export type TokenUsage = z.infer<typeof tokenUsageSchema>
 
 /**
+ * Soft length target for `client_message` told to the agent in instructions (spec §20, АЗ1):
+ * answers stay concise on a phone and longer texts go to artifacts, while `agentOutputLimits.clientMessage`
+ * leaves generous headroom so an overshoot never drops a finished turn.
+ */
+export const AGENT_CLIENT_MESSAGE_TARGET = 2000
+
+/**
  * Size limits for everything an agent prints. Agent output is untrusted: it is stored, streamed
  * over SSE and shown to the client, so every string and array is bounded. A driver that needs
  * to pass longer text (a long message) truncates it before validation.
@@ -356,7 +363,11 @@ export const agentOutputLimits = Object.freeze({
   questionOption: 200,
   failureReason: 2000,
   summary: 500,
-  clientMessage: 2000,
+  /**
+   * Generous over `AGENT_CLIENT_MESSAGE_TARGET`: models count characters imprecisely, so a small
+   * overshoot (e.g. 2039 chars in production task 01a27e0e) arrives intact instead of failing the turn.
+   */
+  clientMessage: 6000,
   filesChanged: 500,
   questions: 5,
   question: 500,
