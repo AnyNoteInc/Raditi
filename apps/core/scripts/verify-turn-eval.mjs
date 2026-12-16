@@ -118,7 +118,7 @@ export const MAX_REPEAT = 10
  */
 const NO_INTERNET = '0.0.0.0/1,128.0.0.0/1,::/1,8000::/1'
 /** The real rates of the profiles (₽ per 1M tokens): the costs of token_usage are real ₽. */
-const RATES = ['infra/billing/rates/2026-12-05-zai-coding-glm-5-4.json']
+const RATES = ['infra/billing/rates/2026-12-16-zai-coding-subscription.json']
 const AUDIT_RATES = 'infra/billing/rates/2026-12-05-zai-api-glm-5-4.json'
 const PROFILES = ['glm-5.4-light', 'glm-5.4-standard', 'glm-5.4-heavy']
 const AUDIT_PROFILE = 'glm-5.4-quick'

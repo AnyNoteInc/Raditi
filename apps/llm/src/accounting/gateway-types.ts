@@ -80,7 +80,8 @@ export interface GatewayAdmitInput {
   estimatedInputTokens: number
   /**
    * The call goes to the key's fallback account, on the route of its backend (`backendId`), not
-   * to the key's own account (ВР25). The key's model, budget and price stay.
+   * to the key's own account (ВР25). The key's budget stays, while the call is priced and
+   * recorded under the fallback provider's own matching profile (plan 118).
    */
   fallback?: boolean
 }

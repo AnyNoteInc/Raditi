@@ -141,6 +141,7 @@ interface OwnedTask {
 interface Profile {
   modelId: string
   providerId: string
+  providerModelId: string
   enabled: boolean
   reserveOutputTokens: number
 }
@@ -523,7 +524,13 @@ export class GatewayTurnCredentials implements TurnCredentialSource {
       const now = await clock(tx)
       await assertCurrentFence(tx, ref)
       if (expiresAt <= now) throw conflict('Turn credentials have expired')
-      const fallbackAccountId = await this.#fallbackAccount(tx, grant, task, stored.accountId)
+      const fallbackAccountId = await this.#fallbackAccount(
+        tx,
+        grant,
+        selected.profile,
+        task,
+        stored.accountId,
+      )
       const vision = await this.#visionProfile(tx, grant, selected.profile, task.now)
       const key = await tx.llmKey.create({
         data: {
@@ -592,13 +599,15 @@ export class GatewayTurnCredentials implements TurnCredentialSource {
   /**
    * An account of the fallback backend the gateway may carry this key's calls to once the
    * window of its own is out (ВР25): of an enabled provider, cleared for the class of data of the
-   * task's workspace, and one the pool would pick for a new turn. Read without its pool's lock —
-   * it is only where a call may go; the gateway admits each call on it under that account's lock.
-   * null when there is none: the key falls back on nothing.
+   * task's workspace, with an enabled priced profile matching this turn's model and class (plan
+   * 118), and one the pool would pick for a new turn. Read without its pool's lock — it is only
+   * where a call may go; the gateway admits each call on it under that account's lock. null when
+   * there is none: the key falls back on nothing.
    */
   async #fallbackAccount(
     tx: Transaction,
     grant: TurnCredentialGrant,
+    profile: Profile,
     task: OwnedTask,
     own: string,
   ): Promise<string | null> {
@@ -613,6 +622,20 @@ export class GatewayTurnCredentials implements TurnCredentialSource {
       !(await crossBorderCleared(tx, provider.id, { share: false }))
     )
       return null
+    const [fallbackModel] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT m.id FROM llm_models m
+      WHERE m.provider_id = ${provider.id}::uuid
+        AND m.enabled AND NOT m.quick
+        AND m.provider_model_id = ${profile.providerModelId}
+        AND m.model_class::text = ${grant.modelClass}
+        AND NOT m.vision
+        AND m.reserve_output_tokens > 0
+        AND EXISTS (
+          SELECT 1 FROM llm_model_prices r
+          WHERE r.model_id = m.id AND r.effective_from <= ${task.now}
+        )
+      LIMIT 1`
+    if (!fallbackModel) return null
     const accounts = await tx.$queryRaw<
       Array<{
         id: string
@@ -671,8 +694,8 @@ export class GatewayTurnCredentials implements TurnCredentialSource {
     requiredAccount?: string,
   ): Promise<Selection> {
     const models = await tx.$queryRaw<Profile[]>`
-      SELECT m.id AS "modelId", p.id AS "providerId", p.enabled AS enabled,
-        m.reserve_output_tokens AS "reserveOutputTokens"
+      SELECT m.id AS "modelId", p.id AS "providerId", m.provider_model_id AS "providerModelId",
+        p.enabled AS enabled, m.reserve_output_tokens AS "reserveOutputTokens"
       FROM llm_models m JOIN llm_providers p ON p.id = m.provider_id
       JOIN agent_drivers d ON d.id = ${grant.driverId} AND d.enabled
       WHERE p.slug = ${grant.backend} AND p.kind = 'subscription'

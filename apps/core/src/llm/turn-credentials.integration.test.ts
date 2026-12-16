@@ -1276,13 +1276,23 @@ describe.skipIf(!enabled)('fenced turn keys, write-once recovery and admission c
     expect(
       (await db.llmKey.findFirstOrThrow({ where: { taskId: plan.task.id } })).fallbackAccountId,
     ).toBeNull()
-    // The operator switches the API on with an account of it.
+    // The operator switches the API on with an account and matching priced profile of it.
     const api = await fixture({ backend: 'zai-api' })
     const next = await plan.taskFixture()
     await withFallback.issue(next.ref, plan.grant)
     expect(
       (await db.llmKey.findFirstOrThrow({ where: { taskId: next.task.id } })).fallbackAccountId,
     ).toBe(api.mainAccount.id)
+    // Without an enabled priced profile matching this model on the API, no fallback is attached
+    // (plan 118: fallback calls must be priced under the fallback provider's own profile).
+    await db.llmModel.update({ where: { id: api.model.id }, data: { enabled: false } })
+    const noFallbackProfile = await plan.taskFixture()
+    await withFallback.issue(noFallbackProfile.ref, plan.grant)
+    expect(
+      (await db.llmKey.findFirstOrThrow({ where: { taskId: noFallbackProfile.task.id } }))
+        .fallbackAccountId,
+    ).toBeNull()
+    await db.llmModel.update({ where: { id: api.model.id }, data: { enabled: true } })
     // A key of the API, the last of the registry, has none.
     const onApi = new GatewayTurnCredentials({
       prisma: db,

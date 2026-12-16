@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 
 import type { Prisma } from '@repo/db'
 import { suiteDb } from '@repo/db/testing'
@@ -109,6 +110,58 @@ describe('a file of rates', () => {
     ['nothing', null, ['(файл)']],
   ])('is refused with the fields that do not pass: %s', (_, value, fields) => {
     expect(parseCreditRates(value)).toEqual({ ok: false, problem: 'invalid', fields })
+  })
+
+  it('parses infra/billing/rates/2026-12-16-zai-coding-subscription.json and produces the subscription credits/1M table', () => {
+    const raw: unknown = JSON.parse(
+      readFileSync(
+        new URL(
+          '../../../infra/billing/rates/2026-12-16-zai-coding-subscription.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    )
+    const parsed = parseCreditRates(raw)
+    expect(parsed.ok).toBe(true)
+    if (!parsed.ok) throw new Error('Expected valid subscription rate file')
+    const preview = creditRatePreview({
+      effectiveFrom: new Date('2026-12-16T00:00:00.000Z'),
+      rubPerCredit: parsed.rates.rubPerCredit,
+      previous: null,
+      plans: [],
+      outstanding: { pack: 0, gift: 0 },
+      models: parsed.rates.prices.map((row) => ({
+        provider: row.provider,
+        model: row.model,
+        modelClass: row.model.endsWith('-heavy')
+          ? 'heavy'
+          : row.model.endsWith('-standard')
+            ? 'standard'
+            : 'light',
+        vision: row.model === 'glm-5.3-flash-low',
+        providerModelId: row.model.startsWith('glm-5.4') ? 'glm-5.4' : 'glm-5.3-flash',
+        listed: true,
+        prices: {
+          inputPer1m: row.inputPer1m,
+          cacheReadPer1m: row.cacheReadPer1m,
+          cacheWritePer1m: row.cacheWritePer1m,
+          outputPer1m: row.outputPer1m,
+        },
+      })),
+    })
+    expect(preview.models.find((m) => m.model === 'glm-5.4-standard')?.creditsPer1m).toEqual({
+      input: '3.53',
+      cacheRead: '0.84',
+      cacheWrite: '3.53',
+      output: '12.28',
+    })
+    expect(preview.models.find((m) => m.model === 'glm-5.3-flash-standard')?.creditsPer1m).toEqual({
+      input: '0.88',
+      cacheRead: '0.21',
+      cacheWrite: '0.88',
+      output: '3.07',
+    })
   })
 })
 
@@ -1090,6 +1143,31 @@ describe.skipIf(!disposable)('approving a credit rate with PostgreSQL', () => {
           approved: false,
           refusals: [{ reason: 'mixed_models_unconfirmed', classes: ['standard'] }],
         })
+      })
+    })
+
+    it('parses and approves the subscription rate file 2026-12-16-zai-coding-subscription.json', async () => {
+      const raw: unknown = JSON.parse(
+        readFileSync(
+          new URL(
+            '../../../infra/billing/rates/2026-12-16-zai-coding-subscription.json',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      )
+      const parsed = parseCreditRates(raw)
+      expect(parsed.ok).toBe(true)
+      if (!parsed.ok) throw new Error('Expected valid subscription rate file')
+      await rolledBack(async (tx) => {
+        const approval = await approveCreditRateIn(tx, {
+          rates: parsed.rates,
+          operator: 'owner',
+          reason: 'subscription rates Lite 20 USD +20%, plan 118',
+          confirmExposure: true,
+          confirmMixedModels: true,
+        })
+        expect(approval).toMatchObject({ approved: true, prices: 7 })
       })
     })
   })

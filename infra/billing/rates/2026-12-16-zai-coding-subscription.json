@@ -1,0 +1,76 @@
+{
+  "rubPerCredit": "6.00",
+  "basis": "Подписочные ставки профилей zai-coding (GLM Coding Plan Lite, docs/plan/118-zai-subscription-rates.md, решение владельца 16.12.2026): 20 USD/мес (факт ЭК15) × курс ЦБ РФ 83.3603 ₽ за 1 USD на 16.12.2026 ÷ 43 450 кредитов плана в месяц (10 000/нед × 4.345 нед/мес) × 1.20 (+20% маржа сверху) = 0.0460448147 ₽ за кредит плана. По пиковым множителям подписки Z.ai (https://docs.z.ai/devpack/overview), HALF_UP до 6 знаков: GLM-5.4 (4.6 / 1.1 / 16 за 10k) — 21.180615, 5.064930, 73.671704 ₽ за 1 млн токенов (3.53, 0.84, 12.28 кр/1М); GLM-5.3-Flash (1.15 / 0.28 / 4 за 10k, три класса и зрение glm-5.3-flash-low) — 5.295154, 1.289255, 18.417926 ₽ за 1 млн (0.88, 0.21, 3.07 кр/1М). НДС 0; курс кредита K = 6.00 ₽ (П85). Запасной zai-api остаётся на ставках API.",
+  "prices": [
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.4-light",
+      "inputPer1m": "21.180615",
+      "cacheReadPer1m": "5.064930",
+      "cacheWritePer1m": null,
+      "outputPer1m": "73.671704",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/devpack/overview"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.4-standard",
+      "inputPer1m": "21.180615",
+      "cacheReadPer1m": "5.064930",
+      "cacheWritePer1m": null,
+      "outputPer1m": "73.671704",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/devpack/overview"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.4-heavy",
+      "inputPer1m": "21.180615",
+      "cacheReadPer1m": "5.064930",
+      "cacheWritePer1m": null,
+      "outputPer1m": "73.671704",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/devpack/overview"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flash-light",
+      "inputPer1m": "5.295154",
+      "cacheReadPer1m": "1.289255",
+      "cacheWritePer1m": null,
+      "outputPer1m": "18.417926",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/devpack/overview"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flash-standard",
+      "inputPer1m": "5.295154",
+      "cacheReadPer1m": "1.289255",
+      "cacheWritePer1m": null,
+      "outputPer1m": "18.417926",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/devpack/overview"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flash-heavy",
+      "inputPer1m": "5.295154",
+      "cacheReadPer1m": "1.289255",
+      "cacheWritePer1m": null,
+      "outputPer1m": "18.417926",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/devpack/overview"
+    },
+    {
+      "provider": "zai-coding",
+      "model": "glm-5.3-flash-low",
+      "inputPer1m": "5.295154",
+      "cacheReadPer1m": "1.289255",
+      "cacheWritePer1m": null,
+      "outputPer1m": "18.417926",
+      "vatRate": "0.0000",
+      "sourceUrl": "https://docs.z.ai/devpack/overview"
+    }
+  ]
+}
