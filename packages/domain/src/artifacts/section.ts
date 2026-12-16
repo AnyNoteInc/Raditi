@@ -1,4 +1,4 @@
-import { agentOutputLimits } from '../ports/agent-driver.ts'
+import { AGENT_CLIENT_MESSAGE_TARGET } from '../ports/agent-driver.ts'
 import { sectionValue } from '../projects/text.ts'
 import {
   artifactKindSpecOf,
@@ -52,7 +52,7 @@ export function artifactsSection(
   const lines = [
     '',
     '## Artifacts',
-    `Artifacts are living objects the client and agents edit together, beside the chat. Your answer is \`client_message\`: an answer, an explanation, advice, a short text or a list goes there, within its ${agentOutputLimits.clientMessage} characters — shorten it to fit. Make an artifact only when the client asks for what a kind below is for, or needs a text longer than that. The kinds:`,
+    `Artifacts are living objects the client and agents edit together, beside the chat. Your answer is \`client_message\`: an answer, an explanation, advice, a short text or a list goes there, within its ${AGENT_CLIENT_MESSAGE_TARGET} characters — shorten it to fit. Make an artifact only when the client asks for what a kind below is for, or needs a text longer than that. The kinds:`,
     ...kindLines(released),
     'When the client named a file format (Word, Excel, PDF, PNG or JPEG, Markdown), make a file of it in the folder for the client, not an artifact.',
     '`raditi_artifact_import` turns a .md file of the outbox into a document, an .html or .svg file into a canvas of one screen, or either into the whole content of an artifact.',

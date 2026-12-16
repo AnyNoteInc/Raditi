@@ -132,6 +132,192 @@ const COMPACTED: TurnResult = {
  * ends the turn as TURN_OUTPUT_REJECTED and the client may run it again — unless `prose` is set
  * (a turn without a repository) and the model answered in plain words (`proseAnswer`, БМ10).
  */
+/** Control characters inside JSON string literals, escaped as JSON.parse expects. */
+const CONTROL_ESCAPES: Readonly<Record<string, string>> = { '\n': '\\n', '\r': '\\r', '\t': '\\t' }
+
+function escapeControlsInStrings(text: string): string {
+  let out = ''
+  let inString = false
+  let escaped = false
+  for (const char of text) {
+    if (!inString) {
+      if (char === '"') inString = true
+      out += char
+      continue
+    }
+    if (escaped) {
+      escaped = false
+      out += char
+      continue
+    }
+    if (char === '\\') escaped = true
+    else if (char === '"') inString = false
+    else if (char < ' ') {
+      out += CONTROL_ESCAPES[char] ?? `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`
+      continue
+    }
+    out += char
+  }
+  return out
+}
+
+function parseRawObject(text: string): Record<string, unknown> | null {
+  for (const source of [text, escapeControlsInStrings(text)]) {
+    try {
+      const value: unknown = JSON.parse(source)
+      if (value !== null && typeof value === 'object' && !Array.isArray(value))
+        return value as Record<string, unknown>
+    } catch {
+      // Try the escaped pass, else reject.
+    }
+  }
+  return null
+}
+
+/** Cuts `text` to at most `max` UTF-16 code units without splitting a surrogate pair. */
+function cutUtf16(text: string, max: number): string {
+  if (text.length <= max) return text
+  if (max <= 0) return ''
+  let end = max
+  const last = text.charCodeAt(end - 1)
+  if (last >= 0xd800 && last <= 0xdbff) end -= 1
+  return text.slice(0, end)
+}
+
+/** Cuts a plain prose field (`summary`, `chat_title`, a question) at a word boundary with `…`. */
+function clipPlainField(text: string, max: number): string {
+  if (text.length <= max) return text
+  const room = max - 1
+  const head = cutUtf16(text, room)
+  const space = Math.max(head.lastIndexOf(' '), head.lastIndexOf('\n'))
+  const kept = (space > room * 0.6 ? head.slice(0, space) : head).trimEnd()
+  return kept.length > 0 ? `${kept}…` : `${head}…`
+}
+
+const DIAGRAM_BLOCK_LANGUAGES = new Set(['mermaid', 'plantuml'])
+
+/**
+ * Cuts an over-long `client_message` to `max` UTF-16 code units without losing the turn: drops an
+ * unclosed diagram block (or a late unclosed code block) that the cut split in half, closes an
+ * early unclosed code block cleanly, and trims plain prose to a paragraph, line or word boundary
+ * with `…`.
+ */
+function clipClientMessage(text: string, max: number): string {
+  if (text.length <= max) return text
+  const marker = '…'
+  const room = max - marker.length
+  let head = cutUtf16(text, room)
+  const blocks = fencedBlocks(head)
+  const lastBlock = blocks.at(-1)
+  if (lastBlock && !lastBlock.closed) {
+    const before = head.slice(0, lastBlock.start).trimEnd()
+    const dropBlock =
+      before.length > 0 &&
+      (DIAGRAM_BLOCK_LANGUAGES.has(lastBlock.language) || before.length >= room * 0.5)
+    if (dropBlock) {
+      head = before
+    } else {
+      const lineEnd = head.indexOf('\n', lastBlock.start)
+      const fenceLine =
+        lineEnd < 0 ? head.slice(lastBlock.start) : head.slice(lastBlock.start, lineEnd)
+      const opening = OPENING_FENCE.exec(fenceLine)?.[1] ?? '```'
+      const closing = `\n${opening}\n${marker}`
+      if (max > closing.length) {
+        const body = cutUtf16(text, max - closing.length).trimEnd()
+        if (body.length > lastBlock.start) return `${body}${closing}`
+      }
+      head = before
+    }
+  } else {
+    const para = head.lastIndexOf('\n\n')
+    const line = head.lastIndexOf('\n')
+    const space = head.lastIndexOf(' ')
+    if (para > room * 0.65) head = head.slice(0, para).trimEnd()
+    else if (line > room * 0.7) head = head.slice(0, line).trimEnd()
+    else if (space > room * 0.7) head = head.slice(0, space).trimEnd()
+    else head = head.trimEnd()
+  }
+  const suffix = head.includes('\n') && head.length + 3 <= max ? `\n\n${marker}` : marker
+  return head.length > 0 ? `${head}${suffix}` : `${cutUtf16(text, room)}${marker}`
+}
+
+const KNOWN_RESULT_KEYS = new Set<string>(Object.keys(turnResultSchema.shape))
+
+/**
+ * If a complete result candidate only exceeds the string limits of its prose fields (`summary`,
+ * `client_message`, `chat_title` or an item of `questions`), clips those fields so a finished turn
+ * is not lost to an imprecise character count. Structural, enum and path checks remain strict.
+ */
+function clipOverlongResult(candidate: string): string | undefined {
+  const raw = parseRawObject(candidate)
+  if (!raw) return undefined
+  for (const key of Object.keys(raw)) if (!KNOWN_RESULT_KEYS.has(key)) return undefined
+  let changed = false
+  const next: Record<string, unknown> = { ...raw }
+  if (typeof next.summary === 'string' && next.summary.length > agentOutputLimits.summary) {
+    next.summary = clipPlainField(next.summary, agentOutputLimits.summary)
+    changed = true
+  }
+  if (
+    typeof next.client_message === 'string' &&
+    next.client_message.length > agentOutputLimits.clientMessage
+  ) {
+    next.client_message = clipClientMessage(next.client_message, agentOutputLimits.clientMessage)
+    changed = true
+  }
+  if (typeof next.chat_title === 'string' && next.chat_title.length > agentOutputLimits.chatTitle) {
+    next.chat_title = clipPlainField(next.chat_title, agentOutputLimits.chatTitle)
+    changed = true
+  }
+  if (
+    Array.isArray(next.questions) &&
+    next.questions.some(
+      (item): item is string =>
+        typeof item === 'string' && item.length > agentOutputLimits.question,
+    )
+  ) {
+    next.questions = next.questions.map((item) =>
+      typeof item === 'string' && item.length > agentOutputLimits.question
+        ? clipPlainField(item, agentOutputLimits.question)
+        : item,
+    )
+    changed = true
+  }
+  return changed ? JSON.stringify(next) : undefined
+}
+
+/**
+ * Closed-set diagnostic reason for `TURN_OUTPUT_REJECTED` logs: names only platform categories or
+ * known schema keys, never any key or text written by the agent.
+ */
+function rejectionReason(
+  events: readonly AgentEvent[],
+  last: Extract<AgentEvent, { type: 'message' }> | undefined,
+  whole: boolean,
+  candidate: string | undefined,
+): string {
+  if (!last) return 'no_message'
+  if (!whole) return 'truncated_message'
+  if (events.some((event) => event.type === 'failed')) return 'agent_failed'
+  if (events.at(-1)?.type !== 'completed') return 'not_completed'
+  if (candidate === undefined) return 'no_candidate'
+  const raw = parseRawObject(candidate)
+  if (!raw) return 'invalid_json'
+  const checked = turnResultSchema.safeParse(raw)
+  if (checked.success) return 'driver_rejected'
+  const issues = checked.error.issues
+  const issue =
+    issues.find((item) => item.code === 'unrecognized_keys') ??
+    issues.find((item) => item.code !== 'too_big') ??
+    issues[0]
+  if (!issue) return 'schema_invalid'
+  if (issue.code === 'unrecognized_keys') return 'schema_extra_key'
+  const key = issue.path[0]
+  if (typeof key === 'string' && KNOWN_RESULT_KEYS.has(key))
+    return issue.code === 'too_big' ? `schema_${key}_too_big` : `schema_${key}`
+  return 'schema_invalid'
+}
+
 export function readTurnResult(
   driver: Pick<AgentDriver, 'extractResult'>,
   events: readonly AgentEvent[],
@@ -139,23 +325,35 @@ export function readTurnResult(
   options: { prose?: boolean } = {},
 ): TurnResult {
   if (action === 'compact') {
-    if (events.at(-1)?.type !== 'completed') throw turnOutputRejected('The compaction did not end')
+    if (events.at(-1)?.type !== 'completed')
+      throw turnOutputRejected('The compaction did not end', { reason: 'compaction_incomplete' })
     return { ...COMPACTED }
   }
   let parsed = turnResultSchema.safeParse(driver.extractResult(events, null))
+  let last: Extract<AgentEvent, { type: 'message' }> | undefined
+  let whole = false
+  let candidate: string | undefined
   if (!parsed.success) {
-    const last = events.findLast((event) => event.type === 'message')
-    const whole = last !== undefined && last.text.length < agentOutputLimits.messageText
-    const candidate = whole ? resultCandidate(last.text) : undefined
+    last = events.findLast((event) => event.type === 'message')
+    whole = last !== undefined && last.text.length < agentOutputLimits.messageText
+    candidate = whole ? resultCandidate(last!.text) : undefined
     if (candidate !== undefined && candidate !== last!.text.trim())
       parsed = turnResultSchema.safeParse(driver.extractResult(events, candidate))
+    if (!parsed.success && candidate !== undefined) {
+      const clipped = clipOverlongResult(candidate)
+      if (clipped !== undefined)
+        parsed = turnResultSchema.safeParse(driver.extractResult(events, clipped))
+    }
   }
   if (!parsed.success && options.prose) {
     const answer = proseAnswer(events)
     if (answer !== undefined) return answer
   }
-  // Only a fixed text: the issues of a schema error name keys and values the agent chose.
-  if (!parsed.success) throw turnOutputRejected('Agent result failed its schema')
+  // Only a fixed text and a closed-set reason: never quote keys or values the agent chose.
+  if (!parsed.success)
+    throw turnOutputRejected('Agent result failed its schema', {
+      reason: rejectionReason(events, last, whole, candidate),
+    })
   return parsed.data
 }
 

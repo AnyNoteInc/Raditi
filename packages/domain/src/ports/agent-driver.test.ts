@@ -107,8 +107,8 @@ describe('limits on untrusted agent output', () => {
   it('bounds every string and array of the turn result', () => {
     expect(result({ summary: long(500) })).toBe(true)
     expect(result({ summary: long(501) })).toBe(false)
-    expect(result({ client_message: long(2000) })).toBe(true)
-    expect(result({ client_message: long(2001) })).toBe(false)
+    expect(result({ client_message: long(agentOutputLimits.clientMessage) })).toBe(true)
+    expect(result({ client_message: long(agentOutputLimits.clientMessage + 1) })).toBe(false)
     expect(result({ files_changed: Array.from({ length: 500 }, (_, i) => `f${i}.php`) })).toBe(true)
     expect(result({ files_changed: Array.from({ length: 501 }, (_, i) => `f${i}.php`) })).toBe(
       false,
@@ -157,7 +157,7 @@ describe('limits on untrusted agent output', () => {
   )
 
   it('exposes the limits for drivers that truncate before validation', () => {
-    expect(agentOutputLimits).toMatchObject({ clientMessage: 2000, messageText: 20_000 })
+    expect(agentOutputLimits).toMatchObject({ clientMessage: 6000, messageText: 20_000 })
     expect(Object.isFrozen(agentOutputLimits)).toBe(true)
   })
 })

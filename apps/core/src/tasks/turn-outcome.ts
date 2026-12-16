@@ -1,4 +1,5 @@
 import {
+  feedLimits,
   feedText,
   hasVisibleText,
   isDomainError,
@@ -131,10 +132,10 @@ export function agentQuestionOf(
   turn: number,
 ): Extract<FeedQuestionPayload, { kind: 'agent' }> | null {
   const questions = result.questions
-    .map((text) => agentWords(text, 500))
+    .map((text) => agentWords(text, feedLimits.question))
     .filter((text): text is string => text !== null)
     .map((text) => ({ text, options: [] }))
-  const intro = agentWords(result.client_message, 2000)
+  const intro = agentWords(result.client_message, feedLimits.intro)
   if (questions.length === 0 || intro === null) return null
   return { v: 1, kind: 'agent', turn, intro, questions }
 }

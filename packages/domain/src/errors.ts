@@ -84,8 +84,10 @@ export function isTooLarge(e: unknown): e is DomainError {
  * Turn failures that are neither the client's input (400) nor a size limit (413): the agent,
  * its driver or its sandbox misbehaved, and the turn may be retried.
  */
-export const turnOutputRejected = (message = 'Agent output was rejected'): DomainError =>
-  new DomainError('TURN_OUTPUT_REJECTED', message, 502)
+export const turnOutputRejected = (
+  message = 'Agent output was rejected',
+  details?: Record<string, unknown>,
+): DomainError => new DomainError('TURN_OUTPUT_REJECTED', message, 502, details)
 /** The agent changed CI or protected paths, or added a link, submodule or permission change. */
 export const publicationForbidden = (
   message = 'Publication changes files the agent must not change',
